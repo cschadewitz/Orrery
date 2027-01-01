@@ -28,9 +28,10 @@ use orrery_hooks::hook_runner::{
 };
 use orrery_hooks::hooks::{HookEnvelopeDaemon, HookSetup, HookTestRoots};
 use orrery_js::json::{from_value, stringify, to_value};
+use orrery_model::HookAssurance;
 use orrery_protocol::{
     DaemonCapability, HOOK_ACT_METHODS, HOOK_READ_METHODS, HOOKS_CHANGED, HOOKS_DELIVERIES_LIST_METHOD,
-    PROTOCOL_VERSION,
+    HOOKS_TEST_RESULT_SCHEMA, PROTOCOL_VERSION,
 };
 use orrery_reads::read_model::ReadModel;
 use orrery_run::generation::GenerationMaterial;
@@ -38,11 +39,11 @@ use orrery_run::model::{AgentRegistry, WorkflowRegistry};
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_store::{
-    HookDeliveryHook, HookDeliveryOpen, HookDeliverySettle, HookFailureReason, HookJournal, HookJournalCursor,
-    HookJournalCursorSource, HookJournalWriteOptions, HookTrustStoreOptions, InMemoryHookJournal, hook_journal_id,
-    memory_stores, open_hook_trust_store,
+    HookAttemptOutcome, HookAttemptOutcomeCompletion, HookDeliveryHook, HookDeliveryOpen, HookDeliverySettle,
+    HookFailureReason, HookJournal, HookJournalCursor, HookJournalCursorSource, HookJournalWriteOptions,
+    HookTrustStoreOptions, InMemoryHookJournal, hook_journal_id, memory_stores, open_hook_trust_store,
 };
-use orrery_testkit::TempWorkspace;
+use orrery_testkit::{TempWorkspace, assert_includes};
 
 use crate::support::{Client, TokenAuth, hello, request, rpc_as, run};
 
@@ -109,8 +110,9 @@ fn offered(hello: &Json) -> Vec<&str> {
     methods.iter().map(|method| method.as_str().unwrap()).collect()
 }
 
-/// A failed delivery of the run's, and a pending one of the daemon's own.
-async fn journal() -> InMemoryHookJournal {
+/// A failed delivery of the run's, and a pending one of the daemon's own. On Windows the failed one's
+/// program ended with its Job Object.
+async fn journal(windows: bool) -> InMemoryHookJournal {
     let journal = InMemoryHookJournal::new(None);
     let once = HookJournalWriteOptions::default;
     let opened = |delivery_id: &str, id: &str, event: &str, source, key: &str| HookDeliveryOpen {
@@ -140,8 +142,18 @@ async fn journal() -> InMemoryHookJournal {
     journal.open(&id, delivery, once()).await.unwrap();
     journal.start(&id, RUN_DELIVERY, 1, once()).await.unwrap();
     let failed = HookDeliverySettle::Failed {
-        reason: HookFailureReason::CompletionUnverified,
-        outcome: None,
+        reason: if windows {
+            HookFailureReason::ExitCode
+        } else {
+            HookFailureReason::CompletionUnverified
+        },
+        outcome: windows.then_some(HookAttemptOutcome {
+            completion: Some(HookAttemptOutcomeCompletion::Observed),
+            assurance: Some(HookAssurance::Job),
+            exit_code: Some(Some(1)),
+            duration_ms: Some(4),
+            http_status: None,
+        }),
     };
     journal.settle(&id, RUN_DELIVERY, 1, failed, once()).await.unwrap();
     let of_daemon = HookJournalCursorSource::Daemon;
@@ -155,8 +167,8 @@ async fn journal() -> InMemoryHookJournal {
 }
 
 /// The model of a configuration that declares `daemon/notify` and `daemon/webhook`, with a runner that
-/// answers as a verified run would. Needs the `hooks` flag on.
-async fn model(place: &TempWorkspace, roots: Option<HookTestRoots>) -> HooksModel {
+/// answers as a verified run would, or as one on `windows`. Needs the `hooks` flag on.
+async fn model(place: &TempWorkspace, roots: Option<HookTestRoots>, windows: bool) -> HooksModel {
     let path = |relative: &str| place.join(relative).to_str().unwrap().to_owned();
     std::fs::create_dir_all(place.join("workspace")).unwrap();
     let program = place.write("config/hooks/notify.sh", "#!/bin/sh\necho notify\n");
@@ -204,12 +216,20 @@ async fn model(place: &TempWorkspace, roots: Option<HookTestRoots>) -> HooksMode
     };
     let slots = HookProcessSlots::new(1).unwrap();
     let mut setup = HookSetup::new(store.clone(), daemon, path("workspace"), slots);
-    setup.runner = Some(Rc::new(|_, _| {
+    setup.runner = Some(Rc::new(move |_, _| {
         let (ok, on) = (HookCommandOutcome::Ok, HookDecisionValue::Continue);
-        let ran = HookCommandResult::new(ok, on, HookCompletion::Verified);
+        let ran = if windows {
+            HookCommandResult {
+                assurance: Some(HookAssurance::Job),
+                containment: Some(HookContainmentKind::JobObject),
+                ..HookCommandResult::new(ok, on, HookCompletion::Observed)
+            }
+        } else {
+            HookCommandResult::new(ok, on, HookCompletion::Verified)
+        };
         Box::pin(async move { Ok(ran) })
     }));
-    let journal: Rc<dyn HookJournal> = Rc::new(journal().await);
+    let journal: Rc<dyn HookJournal> = Rc::new(journal(windows).await);
     HooksModel::new(HooksModelOptions {
         generation: Rc::new(move || generation.clone()),
         config_dir: path("config"),
@@ -240,6 +260,8 @@ struct Setup {
     hooks: bool,
     /// The authoritative writable roots that a hook test needs.
     roots: bool,
+    /// Whether its command hooks run in Windows' route.
+    windows: bool,
 }
 
 const DRIVING: Setup = Setup {
@@ -247,6 +269,7 @@ const DRIVING: Setup = Setup {
     flag: true,
     hooks: true,
     roots: true,
+    windows: false,
 };
 
 struct Served {
@@ -271,7 +294,7 @@ impl Served {
         let model = {
             let _flag = only_features(&["hooks"]);
             let roots: Option<HookTestRoots> = setup.roots.then_some(Rc::new(|| Box::pin(async { Ok(Vec::new()) })));
-            Rc::new(model(&place, roots).await)
+            Rc::new(model(&place, roots, setup.windows).await)
         };
         let orchestrator = Orchestrator::new(OrchestratorOptions::new(
             memory_stores(None),
@@ -427,6 +450,8 @@ mod methods {
             let mut sorted = hooks.clone();
             sorted.sort_unstable();
             assert_eq!(sorted, all);
+            // What a client asks before it sends the parameter: a list, not the minor (#2073).
+            assert_eq!(hello["result"]["hookFields"], json!(["assurance"]));
         });
     }
 
@@ -470,6 +495,7 @@ mod methods {
                 let served = Served::new(setup).await;
                 let hello = served.hello().await;
                 assert!(!offered(&hello).iter().any(|name| name.starts_with("hooks.")));
+                assert_eq!(hello["result"].get("hookFields"), None);
                 let deliveries = [("hooks.list", json!({})), ("hooks.deliveries.list", json!({}))];
                 let named = [("hooks.get", notify())];
                 for (method, params) in acts().into_iter().chain(deliveries).chain(named) {
@@ -495,6 +521,70 @@ mod methods {
             served.trust().await;
             let answer = served.call(&served.owner, "hooks.test", a_test()).await;
             assert_eq!(error(&answer), "PROTOCOL_METHOD");
+        });
+    }
+}
+
+/// #2073.
+mod the_end_a_windows_job_object_showed {
+    use super::*;
+
+    async fn on_windows() -> Served {
+        Served::new(Setup {
+            windows: true,
+            ..DRIVING
+        })
+        .await
+    }
+
+    #[test]
+    fn of_a_test_is_named_only_to_a_client_that_asks_with_assurance_and_never_as_verified() {
+        run(async {
+            let served = on_windows().await;
+            served.trust().await;
+            let older = served.ask(&served.owner, "hooks.test", a_test()).await;
+            HOOKS_TEST_RESULT_SCHEMA.parse(&older).unwrap();
+            assert_includes(
+                &older,
+                json!({ "outcome": "ok", "decision": "continue", "completion": "observed" }),
+            );
+            assert_eq!((older.get("containment"), older.get("assurance")), (None, None));
+            let mut ask = a_test();
+            ask["assurance"] = json!(true);
+            let now = served.ask(&served.owner, "hooks.test", ask).await;
+            HOOKS_TEST_RESULT_SCHEMA.parse(&now).unwrap();
+            assert_includes(
+                &now,
+                json!({
+                    "outcome": "ok",
+                    "decision": "continue",
+                    "completion": "observed",
+                    "containment": "job-object",
+                    "assurance": "job",
+                }),
+            );
+        });
+    }
+
+    #[test]
+    fn of_a_delivery_is_listed_only_to_a_client_that_asks_with_assurance() {
+        run(async {
+            let served = on_windows().await;
+            let listed = async |params: Json| {
+                let answer = served.ask(&served.owner, "hooks.deliveries.list", params).await;
+                let mut deliveries = answer["deliveries"].as_array().unwrap().clone();
+                deliveries.retain(|delivery| delivery["deliveryId"] == json!(RUN_DELIVERY));
+                deliveries.remove(0)
+            };
+            let older = listed(json!({})).await;
+            assert_eq!(older["completion"], json!("observed"));
+            assert_eq!(older.get("assurance"), None);
+            let now = listed(json!({ "assurance": true })).await;
+            assert_includes(&now, json!({ "completion": "observed", "assurance": "job" }));
+            // A retry's answer names no reader, so it never carries it.
+            let retried = json!({ "deliveryId": RUN_DELIVERY });
+            let retried = served.ask(&served.owner, "hooks.deliveries.retry", retried).await;
+            assert_eq!(retried["delivery"].get("assurance"), None);
         });
     }
 }

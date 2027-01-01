@@ -260,6 +260,8 @@ fn starting(
                     executable: o.preflight.executable.clone(),
                     cwd: Some(o.cwd.clone()),
                     remote: o.remote.as_ref().map(|remote| remote.spawn.clone()),
+                    launches_dir: o.launches_dir.clone(),
+                    logger: o.logger.clone(),
                     on_sdk_abort: Some(Box::new(move || {
                         if let Some(stopping) = stopping.upgrade() {
                             stopping.stop_remote();

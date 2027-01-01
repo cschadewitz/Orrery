@@ -1,4 +1,4 @@
-//! The mobile read facade (#472, protocol 2.121; incubating flag `mobile-companion`): the daemon's
+//! The mobile read facade (#472, protocol 2.121; experimental flag `mobile-companion`): the daemon's
 //! side of `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and `mobile.artifact`
 //! (orrery-protocol's mobile.rs is the contract a phone reads them through). As of protocol 2.122 it
 //! also admits `mobile.watch` (the feed itself is mobile_watch.rs) and `mobile.renew` (the renewal
@@ -67,9 +67,9 @@ use orrery_protocol::artifacts::is_text_media_type;
 use orrery_protocol::mobile::*;
 use orrery_protocol::{
     ARTIFACT_TEXT_LIMIT_BYTES, ArtifactOmittedReason, ArtifactsGetResult, DisplayStatus, HelloResultIdentity,
-    InputKind, InputsListParams, InputsListResult, LiveInputViewState, OpenInputView, OperatorCollection,
-    OperatorPageParams, OperatorRow, OperatorTarget, PROTOCOL_VERSION, ProtocolFault, ProtocolOnlyErrorCode,
-    ProtocolVersion, wire_error,
+    InputKind, InputsListParams, InputsListResult, LiveInputViewState, OpenInputView, OpenInputViewPhoneGate,
+    OperatorCollection, OperatorPageParams, OperatorRow, OperatorTarget, PROTOCOL_VERSION, ProtocolFault,
+    ProtocolOnlyErrorCode, ProtocolVersion, wire_error,
 };
 use orrery_reads::operator_read_model::{ArtifactReads, OpenCollection};
 use orrery_reads::run_detail::{RunDetailIndex, RunHead, run_detail_index, run_head};
@@ -469,6 +469,9 @@ pub struct MobileSourceAttention {
     pub opened_at: String,
     /// What the decision is about. Absent: evidence is `omitted`.
     pub artifact_ids: Option<Vec<String>>,
+    /// A gate verified as a phone gate (protocol 2.172). The facade sends it only to a device that
+    /// may answer it ([`MobileFacadeOptions::phone_gates`]).
+    pub phone_gate: Option<MobilePhoneGate>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -517,7 +520,9 @@ impl MobileRunAccess for Authorizer {
     }
 }
 
-/// The `inputs.list` model, filtered through `scope` before any run is read.
+/// The `inputs.list` model, filtered through `scope` before any run is read. Each listed row is one the
+/// device may read. A durable gate's phone-gate marker (#476, 2.172) is read from the definition its run
+/// pinned; the facade and the answer handler decide whether this device may use it.
 #[async_trait(?Send)]
 pub trait MobileInputs {
     async fn inputs(&self, scope: ListScope) -> Result<InputsListResult>;
@@ -526,7 +531,11 @@ pub trait MobileInputs {
 #[async_trait(?Send)]
 impl MobileInputs for ReadModel {
     async fn inputs(&self, scope: ListScope) -> Result<InputsListResult> {
-        self.inputs_list(&InputsListParams::default(), Some(&scope)).await
+        let mut result = self.inputs_list(&InputsListParams::default(), Some(&scope)).await?;
+        for input in &mut result.inputs {
+            input.phone_gate = self.input_phone_gate(input).await;
+        }
+        Ok(result)
     }
 }
 
@@ -643,6 +652,17 @@ impl MobileAttentionProjection for WaitingInputs {
     }
 }
 
+/// The marker of `inputs.list` in the phone's contract.
+pub(crate) fn mobile_phone_gate(marker: OpenInputViewPhoneGate) -> MobilePhoneGate {
+    MobilePhoneGate {
+        shape: marker.shape,
+        workflow_id: marker.workflow_id,
+        step_name: marker.step_name,
+        continue_option_id: marker.continue_option_id,
+        stop_option_id: marker.stop_option_id,
+    }
+}
+
 fn waiting_input(input: OpenInputView) -> MobileSourceAttention {
     let live = input.live.as_ref().map(|live| live.state);
     // A gate's evidence is what its step had in hand. A live ask's is on the desktop.
@@ -671,6 +691,8 @@ fn waiting_input(input: OpenInputView) -> MobileSourceAttention {
         },
         opened_at: input.requested_at,
         artifact_ids: evident.then(|| input.artifacts.into_iter().map(|artifact| artifact.id).collect()),
+        // Only the verified marker's ids and the step's id: never the question or a label.
+        phone_gate: input.phone_gate.filter(|_| evident).map(mobile_phone_gate),
     }
 }
 
@@ -698,6 +720,7 @@ impl MobileAttentionProjection for FailedRuns {
                 owner: SourceOwner::Unknown,
                 opened_at: head.map_or(run.created_at, |head| head.updated_at),
                 artifact_ids: None,
+                phone_gate: None,
             });
         }
         // A failed run is listed, and is not counted: `waiting` is what waits on an answer.
@@ -759,6 +782,9 @@ pub struct MobileRenewDevice {
 pub type MobileRenew =
     Rc<dyn Fn(MobileRenewParams, MobileRenewDevice) -> LocalBoxFuture<'static, Result<MobileRenewResult>>>;
 
+/// Whether a device may answer a phone gate of a run now ([`MobileFacadeOptions::phone_gates`]).
+pub type MobilePhoneGates = Rc<dyn Fn(MobileViewer, String) -> LocalBoxFuture<'static, Result<bool>>>;
+
 pub struct MobileFacadeOptions {
     /// This daemon: the workspace it serves and this boot of it.
     pub identity: HelloResultIdentity,
@@ -777,6 +803,10 @@ pub struct MobileFacadeOptions {
     pub renew: Option<MobileRenew>,
     /// Whether this daemon serves the command methods (protocol 2.124, mobile_commands.rs).
     pub commands: bool,
+    /// Whether a device may answer a phone gate of a run now (protocol 2.172): commands served, the
+    /// policy `commands`, a confirmation key, the command grant, and the run in the scope it acts in.
+    /// Absent: no device is sent a `phone_gate`.
+    pub phone_gates: Option<MobilePhoneGates>,
 }
 
 impl MobileFacadeOptions {
@@ -793,6 +823,7 @@ impl MobileFacadeOptions {
             watch: false,
             renew: None,
             commands: false,
+            phone_gates: None,
         }
     }
 }
@@ -1064,7 +1095,14 @@ impl MobileFacade {
         {
             let allowed = self.options.access.allows_run(principal, &row.run_id).await?;
             read.check()?;
-            if allowed && let Some(item) = attention_row(row) {
+            let answerable = match &self.options.phone_gates {
+                Some(phone_gates) if allowed && row.phone_gate.is_some() => {
+                    phone_gates(read.viewer.clone(), row.run_id.clone()).await?
+                }
+                _ => false,
+            };
+            read.check()?;
+            if allowed && let Some(item) = attention_row(row, answerable) {
                 data.items.push(item);
                 if !fits(&data) {
                     data.items.pop();
@@ -1394,7 +1432,7 @@ fn run_row(row: &MobileSourceRun, head: &RunHead, detail: Option<&RunDetailIndex
     MobileRun::parse(&to_value(&run)).ok()
 }
 
-fn attention_row(row: &MobileSourceAttention) -> Option<MobileAttentionDataItems> {
+fn attention_row(row: &MobileSourceAttention, phone_gate: bool) -> Option<MobileAttentionDataItems> {
     let opened_at = utc(&row.opened_at)?;
     let lifetime = match row.lifetime {
         SourceLifetime::Durable => AttentionLifetime::Durable,
@@ -1432,6 +1470,12 @@ fn attention_row(row: &MobileSourceAttention) -> Option<MobileAttentionDataItems
             artifact_ids: ids.iter().take(MAX_PAGE_SIZE).cloned().collect(),
         },
     };
+    // A marker that does not hold to the contract is left off, never the whole row.
+    let gate = row
+        .phone_gate
+        .as_ref()
+        .filter(|_| phone_gate && source == MobileAttentionItemSource::Gate && lifetime == AttentionLifetime::Durable);
+    let gate = gate.and_then(|gate| MobilePhoneGate::parse(&to_value(gate)).ok());
     let item = MobileAttentionItem {
         source,
         run_id: row.run_id.clone(),
@@ -1447,6 +1491,7 @@ fn attention_row(row: &MobileSourceAttention) -> Option<MobileAttentionDataItems
             SourceOwner::Unknown => MobileAttentionItemOwner::Unknown,
         },
         evidence,
+        phone_gate: gate,
     };
     let item = MobileAttentionItem::parse(&to_value(&item)).ok()?;
     Some(item.into())

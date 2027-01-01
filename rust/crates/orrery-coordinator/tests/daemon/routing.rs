@@ -492,27 +492,58 @@ fn fans_out_one_group_per_daemon_each_with_its_freshness_unreachable_is_not_empt
 }
 
 #[test]
-fn refuses_a_call_when_the_linked_daemon_now_serves_another_store_than_the_approved_one() {
+fn asks_again_in_the_same_thread_when_the_linked_daemon_serves_another_store_than_the_approved_one() {
     local(async {
         let _on = remote_on();
-        let s = Linked::playing(vec![vec![list_runs("box")], vec![list_runs("box")], done()]).await;
+        let s = Linked::playing(vec![
+            vec![list_runs("box")],
+            vec![list_runs("box"), list_runs("all")],
+            vec![list_runs("box")],
+            done(),
+        ])
+        .await;
         s.talk.turn("box?").await;
-        s.approve_use().await;
+        let first = s.talk.actions().await.remove(0);
+        s.talk.approve(&first.id).await;
         // Same workspace, same enrollment and credential, another instance: a changed store.
-        let other = random_uuid();
-        let instance = other.clone();
-        s.hop.answer(async move |asked| {
+        let approved = s.hop.target().clone();
+        let other = OperatorTarget {
+            instance_id: random_uuid(),
+            ..approved.clone()
+        };
+        let (instance, own) = (other.instance_id.clone(), approved.instance_id.clone());
+        s.hop.answer(async move |mut asked| {
+            // The daemon behind this still knows itself by the old one, so requests name that again.
+            if asked.params["target"]["instanceId"] == json!(instance) {
+                asked.params["target"]["instanceId"] = json!(own);
+            }
             let mut result = asked.forward().await?;
-            if asked.method == "operator.discover" {
+            if ["operator.discover", "operator.page"].contains(&&*asked.method) {
                 result["target"]["instanceId"] = json!(instance);
             }
             Ok(result)
         });
         s.talk.turn("box again?").await;
-        let answer = s.talk.answer(1);
-        let (code, message) = error_of(&answer);
-        assert_eq!(code, "TARGET_CHANGED");
-        assert!(message.contains(&other), "{message}");
+        // The old approval reads nothing there: a new card names the store it serves now and the old one.
+        assert_eq!(s.talk.answer(1)["waiting"], json!(true));
+        let actions = s.talk.actions().await;
+        let again = actions
+            .iter()
+            .find(|action| action.id != first.id)
+            .expect("a second card");
+        let mut args = json!({ "daemon": "box" });
+        args[COORDINATOR_FIRST_USE_KEY] = json!({ "target": other, "replaces": approved });
+        assert_includes(
+            again,
+            json!({ "tool": "list_runs", "daemon": "box", "status": "proposed", "args": args }),
+        );
+        // Until it is approved, a fan-out shows none of its rows either.
+        let all = s.talk.answer(2);
+        assert_eq!(groups(&all)[1], ("box", "not-approved", None));
+        s.talk.approve(&again.id).await;
+        s.talk.turn("and now?").await;
+        assert_eq!(s.talk.answer(3)["result"]["target"], json!(other));
+        assert_eq!(s.talk.actions().await.len(), 2);
     });
 }
 

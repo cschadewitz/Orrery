@@ -169,3 +169,53 @@ describe("a write in progress when the process stops", () => {
     await expect(f.rc.ownedWrite(() => Promise.resolve())).rejects.toMatchObject({ code: "RUN_STATE" });
   });
 });
+
+/** What an agent was allowed, told by its session: nothing there waits for the record. */
+describe("the record of a decision that waits for the lease", () => {
+  function deciding(rc: Awaited<ReturnType<typeof working>>["rc"]) {
+    const failed: unknown[] = [];
+    const stepRunId = rc.state.stepOrder.at(-1)!;
+    return {
+      failed,
+      decide: (title: string) =>
+        rc.emitDetached(
+          { type: "agent.permission", payload: { stepRunId, sessionId: "sess_1", title, decision: "allow" } },
+          (error) => failed.push(error),
+        ),
+    };
+  }
+
+  it("is made when the run's authority ends meanwhile, and none that comes later", async () => {
+    const f = await working();
+    const queue = queueNextWrite(f.stores.leases);
+    const { decide, failed } = deciding(f.rc);
+    const before = await f.types();
+    decide("Read a.md");
+    await queue.queued;
+    const error = new OrreryError("RUN_STATE", "authority ended");
+    f.rc.interrupt(error);
+    decide("Read b.md");
+    f.finish.resolve();
+    await queue.releaseQueue();
+    expect(await f.outcome).toBe(error);
+    expect(await f.types()).toEqual([...before, "agent.permission"]);
+    expect((await f.stores.events.read(f.runId)).at(-1)?.payload).toMatchObject({ title: "Read a.md" });
+    expect(failed).toEqual([error]);
+    expect(f.counts.next).toBe(0);
+  });
+
+  it("is not made once the process is stopping, and nobody is told", async () => {
+    const f = await working();
+    const queue = queueNextWrite(f.stores.leases);
+    const { decide, failed } = deciding(f.rc);
+    const before = await f.types();
+    decide("Read a.md");
+    await queue.queued;
+    f.orchestrator.halt();
+    decide("Read b.md");
+    await queue.releaseQueue();
+    expect(await f.types()).toEqual(before);
+    expect(failed).toEqual([]);
+    expect(await queue.free(f.rc.lease!)).toBe("free");
+  });
+});

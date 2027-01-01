@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/core/src/model/secrets.ts"
 state = "ported"
-blob = "45b7ba83b6f17651e87d0731746f7b73b7ed160b"
+blob = "4fdeeccabf36f732bc531b194fead1277bbbafcf"
 rust = ["rust/crates/orrery-model/src/secrets.rs"]
 
 [[source]]
@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
 state = "ported"
-blob = "09ddd70f794877d53aeacb917caeaf651a1738fd"
+blob = "96e7d615ab0c1f95cd2144b99935989abb54d080"
 rust = ["rust/crates/orrery-config/src/config_model.rs"]
 
 [[source]]
@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-config/src/config_schema.rs"]
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
 state = "ported"
-blob = "6ee08677c17e4b2e9d85328b9301dc545b245067"
+blob = "403a69e4494d0f3d299be53fc719c60f845f379c"
 rust = ["rust/crates/orrery-reads/src/read_model"]
 
 [[source]]
@@ -79,7 +79,7 @@ rust = ["rust/crates/orrery-reads/src/read_projections.rs"]
 [[source]]
 ts = "packages/daemon/src/run-usage.ts"
 state = "ported"
-blob = "9752ff585eacc3b9826dfee8be1af2017d2833f3"
+blob = "1a278e73a90ceb766a0777657e04ff49f05ce2bb"
 rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
 
 [[source]]
@@ -97,13 +97,13 @@ rust = ["rust/crates/orrery-config/src/secrets_model.rs"]
 [[source]]
 ts = "packages/daemon/src/template-authoring.ts"
 state = "ported"
-blob = "b6036d564607383a5a1e6012116e5ece76693a08"
+blob = "c7c44702ba30b1c94c5911f498925fbab6844f03"
 rust = ["rust/crates/orrery-config/src/template_authoring.rs", "rust/crates/orrery-config/src/template_authoring/catalog.rs", "rust/crates/orrery-config/src/template_authoring/create.rs", "rust/crates/orrery-config/src/template_authoring/history.rs", "rust/crates/orrery-config/src/template_authoring/preview.rs", "rust/crates/orrery-config/src/template_authoring/rename.rs", "rust/crates/orrery-config/src/template_authoring/review.rs", "rust/crates/orrery-config/src/template_authoring/rewrite.rs", "rust/crates/orrery-config/src/template_authoring/save.rs"]
 
 [[source]]
 ts = "packages/daemon/src/template-methods.ts"
 state = "ported"
-blob = "4dbe1d61a7c4466f1849f0bc2f3e6a2499abcdfe"
+blob = "ab0b710e3cab19b89a2561124eb0c809882ab34e"
 rust = ["rust/crates/orrery-config/src/template_methods.rs"]
 
 [[source]]
@@ -140,7 +140,7 @@ note = "agentKindLabel only a client uses"
 [[source]]
 ts = "packages/protocol/src/config-presentation.ts"
 state = "ported"
-blob = "cc0643f7759563e594cb122c83a0f2b35151f222"
+blob = "302465f529f8c585b3ab7dcc703ae5c0d3a9f5c1"
 rust = ["rust/crates/orrery-protocol/src/config_presentation.rs"]
 note = "without the hints only a client reads"
 
@@ -159,7 +159,7 @@ rust = ["rust/crates/orrery-protocol/src/read_projections.rs"]
 [[source]]
 ts = "packages/protocol/src/runs.ts"
 state = "ported"
-blob = "1336de33313d7c7b70e651ff05a501e35e3fef0c"
+blob = "5bdfc593093870e942cb1c348a1eac2e33d6e072"
 rust = ["rust/crates/orrery-protocol/src/runs.rs", "rust/crates/orrery-protocol/src/generated/runs.rs"]
 
 [[source]]
@@ -177,7 +177,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/secrets.rs"]
 [[source]]
 ts = "packages/protocol/src/templates.ts"
 state = "ported"
-blob = "58853ee1cb56335571c10d3839110c362b96621e"
+blob = "d54c74e67964204556a0380ee863fa9606afd570"
 rust = ["rust/crates/orrery-protocol/src/templates.rs", "rust/crates/orrery-protocol/src/generated/templates.rs"]
 
 [[source]]
@@ -309,7 +309,7 @@ rust = ["rust/crates/orrery-server/tests/it/guard.rs"]
 [[test]]
 ts = "packages/daemon/test/run-usage-1820.test.ts"
 state = "ported"
-blob = "7a862749a08e76e941e711a1f0a132bcc8a5b6db"
+blob = "dd5d8a7b357b232de1044827eb1b57a285b0a485"
 rust = ["rust/crates/orrery-reads/tests/it/run_usage.rs"]
 
 [[test]]
@@ -333,7 +333,7 @@ rust = ["rust/crates/orrery-server/tests/it/reads.rs", "rust/crates/orrery-serve
 [[test]]
 ts = "packages/daemon/test/template-authoring-integration.test.ts"
 state = "ported"
-blob = "0bfca060bb7b14ae3b31b067d12f2051ad2c61ff"
+blob = "767fa414a139af6de3337c8339aa78b2ed4bdc50"
 rust = ["rust/crates/orrery-config/tests/it/templates.rs", "rust/crates/orrery-server/tests/it/activations.rs", "rust/crates/orrery-server/tests/it/configuration.rs"]
 
 [[test]]

@@ -1,13 +1,14 @@
-//! What a run's agents reported spending (#1820): one figure per session, forks that carry their
-//! source's total at the fork point, sessions that said nothing, a long persisted run read once
-//! and then only from where the last read ended, and `runs.get` holding its own watermark.
+//! What a run's agents reported spending (#1820) and using (#345): one figure per session, forks
+//! that carry their source's total at the fork point, sessions that said nothing, a long persisted
+//! run read once and then only from where the last read ended, and `runs.get` holding its own
+//! watermark.
 //! From packages/daemon/test/run-usage-1820.test.ts.
 
 use std::rc::Rc;
 
 use futures_util::future::join_all;
 use orrery_base::{FakeClock, Json, json};
-use orrery_core::events::RunUsageFold;
+use orrery_core::events::{RunSpend, RunTokens, RunUsageFold};
 use orrery_model::{OrreryEvent, OrreryEventInput};
 use orrery_protocol::{RunsGetParams, RunsListParams};
 use orrery_reads::ReadModel;
@@ -52,6 +53,20 @@ fn cost(session: &str, amount: f64) -> OrreryEventInput {
     cost_in(session, amount, "s", "USD")
 }
 
+/// A report of token totals, with `more` of them (cached input is 0 unless it says otherwise).
+fn tokens_in(session: &str, input: i64, output: i64, step: &str, more: Json) -> OrreryEventInput {
+    let mut tokens = json!({ "input": input, "cachedInput": 0, "output": output });
+    for (name, value) in more.as_object().unwrap() {
+        tokens[name] = value.clone();
+    }
+    let update = json!({ "kind": "usage_update", "tokens": tokens });
+    event(
+        RUN,
+        "agent.update",
+        json!({ "stepRunId": step, "sessionId": session, "update": update }),
+    )
+}
+
 fn text(session: &str, text: &str) -> OrreryEventInput {
     let update = json!({ "kind": "agent_message_chunk", "text": text });
     event(
@@ -61,8 +76,7 @@ fn text(session: &str, text: &str) -> OrreryEventInput {
     )
 }
 
-/// `[costs, sessions, counted]`
-fn fold(events: impl IntoIterator<Item = OrreryEventInput>) -> Json {
+fn spend(events: impl IntoIterator<Item = OrreryEventInput>) -> RunSpend {
     let mut all = RunUsageFold::default();
     for (seq, input) in events.into_iter().enumerate() {
         all.add(&OrreryEvent {
@@ -75,13 +89,18 @@ fn fold(events: impl IntoIterator<Item = OrreryEventInput>) -> Json {
             journal: None,
         });
     }
-    let spend = all.spend();
-    let costs: Vec<Json> = spend
-        .costs
-        .iter()
-        .map(|(currency, amount)| json!([currency, amount]))
-        .collect();
-    json!([costs, spend.sessions, spend.counted])
+    all.spend()
+}
+
+/// `[costs, sessions, counted]`
+fn fold(events: impl IntoIterator<Item = OrreryEventInput>) -> Json {
+    let spend = spend(events);
+    let costs = spend.costs.iter().map(|(currency, amount)| json!([currency, amount]));
+    json!([costs.collect::<Vec<_>>(), spend.sessions, spend.counted])
+}
+
+fn tokens_of(events: impl IntoIterator<Item = OrreryEventInput>) -> Option<RunTokens> {
+    spend(events).tokens
 }
 
 #[test]
@@ -125,17 +144,18 @@ fn never_adds_two_currencies_together() {
     assert_eq!(usage, json!([[["USD", 1.0], ["EUR", 2.0]], 2, 2]));
 }
 
+/// A fork of the session `a`.
+fn from(step: &str, point: Option<&str>) -> Json {
+    let mut fork = json!({ "fromStepRunId": step, "fromSessionId": "a" });
+    if let Some(point) = point {
+        fork["point"] = point.into();
+    }
+    fork
+}
+
 mod a_fork {
     use super::*;
     use pretty_assertions::assert_eq;
-
-    fn from(step: &str, point: Option<&str>) -> Json {
-        let mut fork = json!({ "fromStepRunId": step, "fromSessionId": "a" });
-        if let Some(point) = point {
-            fork["point"] = point.into();
-        }
-        fork
-    }
 
     fn review(amount: f64) -> OrreryEventInput {
         cost_in("f", amount, "review", "USD")
@@ -219,6 +239,217 @@ mod a_fork {
             review(1.0),
         ]);
         assert_eq!(usage, json!([[], 2, 0]));
+    }
+}
+
+/// #345
+mod tokens {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    fn tokens(session: &str, input: i64, output: i64, more: Json) -> OrreryEventInput {
+        tokens_in(session, input, output, "s", more)
+    }
+
+    #[test]
+    fn count_a_session_once_at_its_highest_totals_beside_a_cost_it_may_not_have() {
+        let events = || {
+            [
+                turn("a", "s"),
+                tokens("a", 100, 10, json!({ "cachedInput": 60, "cacheWrite": 5 })),
+                tokens("a", 300, 30, json!({ "cachedInput": 200, "cacheWrite": 9 })),
+                cost("a", 0.5),
+                turn("b", "s"),
+                tokens("b", 1000, 50, json!({ "partial": true })),
+                turn("c", "s"),
+            ]
+        };
+        assert_eq!(fold(events()), json!([[["USD", 0.5]], 3, 1]));
+        assert_eq!(
+            tokens_of(events()),
+            Some(RunTokens {
+                input: 1300,
+                cached_input: 200,
+                cache_write: Some(9),
+                output: 80,
+                counted: 2,
+                partial: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn keep_not_reported_apart_from_zero() {
+        assert_eq!(tokens_of([turn("a", "s"), cost("a", 1.0)]), None);
+        assert_eq!(
+            tokens_of([turn("a", "s"), tokens("a", 0, 0, json!({}))]),
+            Some(RunTokens {
+                input: 0,
+                cached_input: 0,
+                cache_write: None,
+                output: 0,
+                counted: 1,
+                partial: 0,
+            })
+        );
+    }
+
+    /// `[input, output, counted]`
+    fn figures(tokens: Option<RunTokens>) -> Option<[i64; 3]> {
+        tokens.map(|tokens| [tokens.input, tokens.output, tokens.counted])
+    }
+
+    mod of_a_fork {
+        use super::*;
+        use pretty_assertions::assert_eq;
+
+        fn source() -> Vec<OrreryEventInput> {
+            vec![
+                turn("a", "plan"),
+                tokens_in("a", 1000, 50, "plan", json!({})),
+                turn("a", "build"),
+            ]
+        }
+
+        /// The fork `f`, and its first turn.
+        fn forked(step: &str) -> [OrreryEventInput; 2] {
+            [fork_opened("f", Some(from(step, Some("end")))), turn("f", "review")]
+        }
+
+        fn review(input: i64, output: i64, cache_write: Option<i64>) -> OrreryEventInput {
+            let more = cache_write.map_or(json!({}), |count| json!({ "cacheWrite": count }));
+            tokens_in("f", input, output, "review", more)
+        }
+
+        #[test]
+        fn takes_off_what_its_source_had_used_at_the_fork_point() {
+            let mut events = source();
+            events.push(tokens_in("a", 2000, 100, "build", json!({})));
+            events.extend(forked("build"));
+            events.push(review(3000, 150, None));
+            assert_eq!(figures(tokens_of(events)), Some([3000, 150, 2]));
+        }
+
+        #[test]
+        fn counts_whole_when_any_total_is_below_what_it_would_have_carried() {
+            // A long first prompt of its own is past the source's input, but its output is not.
+            let mut events = source();
+            events.extend(forked("plan"));
+            events.push(review(5000, 20, None));
+            assert_eq!(figures(tokens_of(events)), Some([6000, 70, 2]));
+        }
+
+        #[test]
+        fn is_left_out_of_tokens_alone_when_only_its_tokens_are_not_settled() {
+            let [opened, begun] = forked("plan");
+            let events = [
+                turn("a", "plan"),
+                cost_in("a", 1.0, "plan", "USD"),
+                opened,
+                begun,
+                cost_in("f", 1.5, "review", "USD"),
+                review(500, 5, None),
+            ];
+            assert_eq!(fold(events.clone()), json!([[["USD", 1.5]], 2, 2]));
+            assert_eq!(tokens_of(events), None);
+        }
+
+        mod that_says_its_cache_writes_only_later {
+            use super::*;
+            use pretty_assertions::assert_eq;
+
+            /// The source, whose first turn wrote 400 tokens to the cache, and what it did after that.
+            fn cached(later: impl IntoIterator<Item = OrreryEventInput>) -> Vec<OrreryEventInput> {
+                let mut events = vec![
+                    turn("a", "plan"),
+                    tokens_in("a", 1000, 50, "plan", json!({ "cacheWrite": 400 })),
+                ];
+                events.extend(later);
+                events.extend(forked("plan"));
+                events
+            }
+
+            /// `[input, output, counted]` and the cache writes.
+            fn used(
+                mut before: Vec<OrreryEventInput>,
+                reports: impl IntoIterator<Item = OrreryEventInput>,
+            ) -> ([i64; 3], Option<i64>) {
+                before.extend(reports);
+                let tokens = tokens_of(before).unwrap();
+                assert_eq!((tokens.cached_input, tokens.partial), (0, 0));
+                let cache_write = tokens.cache_write;
+                (figures(Some(tokens)).unwrap(), cache_write)
+            }
+
+            #[test]
+            fn keeps_a_count_of_its_own_whole_also_where_they_pass_its_sources() {
+                for written in [30, 400, 900] {
+                    assert_eq!(
+                        used(cached([]), [review(200, 20, None), review(2000, 90, Some(written))]),
+                        ([3000, 140, 2], Some(400 + written))
+                    );
+                }
+            }
+
+            #[test]
+            fn takes_its_sources_off_when_its_first_report_showed_it_carried_them() {
+                let reports = [
+                    review(1500, 60, None),
+                    review(1800, 70, Some(450)),
+                    review(1900, 80, Some(500)),
+                ];
+                assert_eq!(used(cached([]), reports), ([1900, 80, 2], Some(500)));
+            }
+
+            #[test]
+            fn still_tells_the_two_apart_when_its_source_went_on_after_the_fork_point() {
+                let branched = || {
+                    cached([
+                        turn("a", "build"),
+                        tokens_in("a", 5000, 250, "build", json!({ "cacheWrite": 900 })),
+                    ])
+                };
+                // Judged alone, cache writes past both of the source's totals would leave the fork out.
+                assert_eq!(
+                    used(branched(), [review(1500, 60, None), review(1800, 70, Some(950))]),
+                    ([5800, 270, 2], Some(900 + 550))
+                );
+                let (figures, _) = used(branched(), [review(6000, 300, None), review(7000, 350, Some(950))]);
+                assert_eq!((figures[0], figures[2]), (5000, 1));
+            }
+
+            #[test]
+            fn leaves_out_only_the_cache_writes_when_what_it_carried_of_them_is_not_known() {
+                let reports = || [review(1500, 60, None), review(1800, 70, Some(100))];
+                // Below what it carried, though the rest showed that it did.
+                assert_eq!(used(cached([]), reports()), ([1800, 70, 2], Some(400)));
+                // Its source used tokens and never said how many were cache writes.
+                let mut unsaid = source();
+                unsaid.extend(forked("plan"));
+                assert_eq!(used(unsaid, reports()), ([1800, 70, 2], None));
+            }
+
+            #[test]
+            fn does_not_take_a_zeroed_report_for_the_first() {
+                let reports = || [review(1500, 60, None), review(1800, 70, Some(450))];
+                let zeroed = [review(0, 0, Some(0))].into_iter().chain(reports());
+                assert_eq!(used(cached([]), zeroed), used(cached([]), reports()));
+            }
+        }
+    }
+
+    #[test]
+    fn leave_each_currency_of_a_fork_to_be_judged_at_its_own_first_report() {
+        let usage = fold([
+            turn("a", "plan"),
+            cost_in("a", 1.0, "plan", "USD"),
+            cost_in("a", 10.0, "plan", "EUR"),
+            fork_opened("f", Some(from("plan", Some("end")))),
+            turn("f", "review"),
+            cost_in("f", 0.5, "review", "USD"),
+            cost_in("f", 12.0, "review", "EUR"),
+        ]);
+        assert_eq!(usage, json!([[["USD", 1.5], ["EUR", 12.0]], 2, 2]));
     }
 }
 
@@ -401,6 +632,7 @@ fn runs_get_holds_its_own_watermark() {
             opened("a"),
             turn("a", "s"),
             cost("a", 0.5),
+            tokens_in("a", 1000, 50, "s", json!({ "cachedInput": 800 })),
         ])
         .await;
         let clock = FakeClock::new();
@@ -417,7 +649,13 @@ fn runs_get_holds_its_own_watermark() {
         let operations = serde_json::to_value(got.run.operations.unwrap()).unwrap();
         assert_eq!(
             operations["usage"],
-            json!({ "costs": [{ "currency": "USD", "amount": 0.5 }], "sessions": 1, "counted": 1, "childRuns": 0 })
+            json!({
+                "costs": [{ "currency": "USD", "amount": 0.5 }],
+                "sessions": 1,
+                "counted": 1,
+                "childRuns": 0,
+                "tokens": { "input": 1000, "cachedInput": 800, "output": 50, "counted": 1, "partial": 0 },
+            })
         );
         // An older client's schema takes only this value here.
         assert_eq!(

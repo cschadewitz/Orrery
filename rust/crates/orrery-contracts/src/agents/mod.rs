@@ -18,6 +18,7 @@ pub mod registry;
 pub mod secrets;
 pub mod session;
 pub mod tool_hooks;
+pub mod update_media;
 pub mod usage_limits;
 
 pub use config_options::*;
@@ -38,4 +39,5 @@ pub use registry::*;
 pub use secrets::*;
 pub use session::*;
 pub use tool_hooks::*;
+pub use update_media::*;
 pub use usage_limits::*;

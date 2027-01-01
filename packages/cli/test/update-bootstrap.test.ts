@@ -10,6 +10,7 @@ import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@o
 import { bootstrapLocalOwner, openAuthDirectory } from "@orrery/daemon";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../app/src/client/auth.js";
+import { FirstRunRecovery, bindQuiescentConfiguration } from "../../app/src/main/first-run/recovery.js";
 import { randomUUID } from "node:crypto";
 import {
   fenceBoot,
@@ -18,7 +19,11 @@ import {
   fenceWrite,
   acquireFirstRunFence,
 } from "@orrery/protocol/first-run-fence";
-import { fencePorts, selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
+import {
+  fencePorts,
+  selectFenceDirectory,
+  selectOverlappingDirectory,
+} from "../../protocol/test/fixtures/fence-ports.js";
 
 // Only the bulk provisioning test turns flushes off: its 128 fixtures make about 1,150 synchronous
 // fsyncs, so on a runner with slow disk flushes its wall time tracked disk latency (#1224).
@@ -45,18 +50,19 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 type FixtureLayout = { base: string; workspace: string; control: string };
-async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void>) {
+async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void>, overlap?: "first" | "later") {
   for (let attempt = 0; ; attempt++) {
     const base = await mkdtemp(join(process.cwd(), "orrery-update-"));
     roots.push(base);
-    const workspace = join(base, "workspace"),
-      control = join(base, "recovery");
+    let workspace = join(base, "workspace");
+    const control = join(base, "recovery");
     await mkdir(workspace, { mode: 0o700 });
     await mkdir(control, { mode: 0o700 });
     // Fenced roots get identities whose slots lie outside kernel autobind (#807, #819, #1084),
     // so only the contention a test injects can refuse them. The workspace also holds the
     // first-run fence's port (#1088).
-    await selectFenceDirectory(workspace, [], { updateWindow: true, firstRun: true });
+    if (overlap) workspace = await selectOverlappingDirectory(workspace, overlap);
+    else await selectFenceDirectory(workspace, [], { updateWindow: true, firstRun: true });
     await selectFenceDirectory(control);
     await mkdir(join(workspace, ".orrery"), { mode: 0o700 });
     await writeFile(join(workspace, "orrery.config.yaml"), "storeDir: .orrery\n", { mode: 0o600 });
@@ -84,9 +90,12 @@ async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void
  * as initial provisioning does: nothing has started yet. `prepare` runs on each fixture before
  * closure, as the tests did before capturing.
  */
-async function capturedFixture<T = void>(prepare?: (f: Awaited<ReturnType<typeof fixture>>) => Promise<T>) {
+async function capturedFixture<T = void>(
+  prepare?: (f: Awaited<ReturnType<typeof fixture>>) => Promise<T>,
+  overlap?: "first" | "later",
+) {
   for (let attempt = 0; ; attempt++) {
-    const f = await fixture();
+    const f = await fixture(undefined, overlap);
     const prepared = (await prepare?.(f)) as T;
     f.owner.closeAdmission("a".repeat(64));
     if (await f.owner.capture()) return { ...f, prepared };
@@ -203,6 +212,7 @@ it("provisions 128 CLI fixtures with at most eight concurrent allocations", asyn
 });
 
 const cli = resolve("packages/cli/src/main.ts");
+const supervisor = resolve("packages/cli/test/fixtures/update-supervisor.ts");
 /** With an empty cache `tsx` compiles the whole CLI first: 6 s for these three at once, over 10 s on a busy machine. */
 const START_LIMIT_MS = 25_000;
 /** Runs the CLI, which must refuse by itself: one that the time limit ended has refused nothing. Returns what it says. */
@@ -294,72 +304,87 @@ async function retainFirstRun(workspace: string) {
   });
   return { attempt, bytes: await readFile(join(attempt, "writer.json")) };
 }
-it("starts the real authenticated same-boot closed first-run child without adoption, credential rotation or run/config control", async () => {
-  const f = await capturedFixture(async (f) => {
-    const retained = await retainFirstRun(f.workspace);
-    await bootstrapLocalOwner(openAuthDirectory(join(f.workspace, "auth")));
-    const tokenFile = join(f.workspace, "auth", "local-client.token");
-    return { retained, tokenFile, before: await readFile(tokenFile) };
-  });
-  const { retained, tokenFile, before } = f.prepared;
-  const permit = await f.owner.beginMigration();
-  const child = spawn(
-    process.execPath,
-    ["--import", "tsx", cli, "serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"],
-    {
-      env: { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token },
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  children.push(child);
-  let output = "";
-  const receiptReady = new Promise<void>((done, reject) => {
-    child.stdout.on("data", (chunk) => {
-      output += String(chunk);
-      if (output.includes("closed update validation: ")) done();
+it.each<[string, "first" | "later" | undefined]>([
+  ["", undefined],
+  // The update gives the shared slot to the child, which takes the first-run fence with it (#2698).
+  [", when its first-run port is its first update slot", "first"],
+  [", when its first-run port is a later update slot", "later"],
+])(
+  "starts the real authenticated same-boot closed first-run child without adoption, credential rotation or run/config control%s",
+  async (_, overlap) => {
+    const f = await capturedFixture(async (f) => {
+      const retained = await retainFirstRun(f.workspace);
+      await bootstrapLocalOwner(openAuthDirectory(join(f.workspace, "auth")));
+      const tokenFile = join(f.workspace, "auth", "local-client.token");
+      return { retained, tokenFile, before: await readFile(tokenFile) };
+    }, overlap);
+    const { retained, tokenFile, before } = f.prepared;
+    const permit = await f.owner.beginMigration();
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", cli, "serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"],
+      {
+        env: { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    children.push(child);
+    let output = "",
+      errors = "";
+    child.stderr.on("data", (chunk) => (errors += String(chunk)));
+    const ended = (code: number | null, signal: string | null) =>
+      `(exit ${code}, signal ${signal}): ${errors.replaceAll(permit.token, "[launch token]")}`;
+    const receiptReady = new Promise<void>((done, reject) => {
+      child.stdout.on("data", (chunk) => {
+        output += String(chunk);
+        if (output.includes("closed update validation: ")) done();
+      });
+      child.once("close", (code, signal) => reject(new Error(`Closed receipt unavailable ${ended(code, signal)}`)));
     });
-    child.once("exit", () => reject(new Error("Closed receipt unavailable")));
-  });
-  const url = await new Promise<string>((done, reject) => {
-    let bytes = "";
-    child.stdout.on("data", (chunk) => {
-      bytes += String(chunk);
-      const match = /listening on (http:\/\/127\.0\.0\.1:[0-9]+)/.exec(bytes);
-      if (match) done(match[1]!);
+    receiptReady.catch(() => {}); // Awaited below; an early exit is reported by the wait for the address.
+    const url = await new Promise<string>((done, reject) => {
+      let bytes = "";
+      child.stdout.on("data", (chunk) => {
+        bytes += String(chunk);
+        const match = /listening on (http:\/\/127\.0\.0\.1:[0-9]+)/.exec(bytes);
+        if (match) done(match[1]!);
+      });
+      child.once("close", (code, signal) =>
+        reject(new Error(`Closed child refused before listening ${ended(code, signal)}`)),
+      );
     });
-    child.once("exit", () => reject(new Error("Closed child refused before listening")));
-  });
-  const client = new DaemonClient(url, fetch, {
-    auth: new LocalDaemonToken({ url, workspace: f.workspace, tokenFile, env: {} }),
-  });
-  const hello = await client.hello("closed-source-test");
-  await receiptReady;
-  const receiptLine = output.split("\n").find((line) => line.startsWith("closed update validation: "));
-  expect(receiptLine).toBeDefined();
-  expect(JSON.parse(receiptLine!.slice("closed update validation: ".length))).toEqual({
-    version: 1,
-    target: { ...hello.identity, processId: child.pid },
-    fenceId: permit.attempt,
-    directory: join(f.workspace, ".orrery"),
-    epoch: "orrery-file-stores-v1",
-    work: "empty",
-  });
-  expect(output).not.toContain(permit.token);
-  expect(hello.capabilities).not.toContain("runs.control");
-  expect(hello.methods).not.toContain("config.set");
-  expect(hello.methods).not.toContain("runs.start");
-  expect(hello.methods).not.toContain("agents.ping");
-  expect(await readFile(tokenFile)).toEqual(before);
-  expect(await readFile(join(retained.attempt, "writer.json"))).toEqual(retained.bytes);
-  expect(await readdir(retained.attempt)).toEqual(["claim.json", "writer.json"]);
-  expect(await f.owner.endMigration()).toBe(false);
-  const ended = new Promise<void>((done) => child.once("close", () => done()));
-  child.kill("SIGTERM");
-  await ended;
-  expect(child.exitCode).toBe(0);
-  expect(await f.owner.endMigration()).toBe(true);
-  expect(f.owner.snapshot.phase).toBe("validating");
-});
+    const client = new DaemonClient(url, fetch, {
+      auth: new LocalDaemonToken({ url, workspace: f.workspace, tokenFile, env: {} }),
+    });
+    const hello = await client.hello("closed-source-test");
+    await receiptReady;
+    const receiptLine = output.split("\n").find((line) => line.startsWith("closed update validation: "));
+    expect(receiptLine).toBeDefined();
+    expect(JSON.parse(receiptLine!.slice("closed update validation: ".length))).toEqual({
+      version: 1,
+      target: { ...hello.identity, processId: child.pid },
+      fenceId: permit.attempt,
+      directory: join(f.workspace, ".orrery"),
+      epoch: "orrery-file-stores-v1",
+      work: "empty",
+    });
+    expect(output).not.toContain(permit.token);
+    expect(hello.capabilities).not.toContain("runs.control");
+    expect(hello.methods).not.toContain("config.set");
+    expect(hello.methods).not.toContain("runs.start");
+    expect(hello.methods).not.toContain("agents.ping");
+    expect(await readFile(tokenFile)).toEqual(before);
+    expect(await readFile(join(retained.attempt, "writer.json"))).toEqual(retained.bytes);
+    expect(await readdir(retained.attempt)).toEqual(["claim.json", "writer.json"]);
+    expect(await f.owner.endMigration()).toBe(false);
+    const closed = new Promise<void>((done) => child.once("close", () => done()));
+    child.kill("SIGTERM");
+    await closed;
+    expect(child.exitCode).toBe(0);
+    expect(await f.owner.endMigration()).toBe(true);
+    expect(f.owner.snapshot.phase).toBe("validating");
+  },
+);
 it("refuses uncertified plugin startup before module execution", async () => {
   const f = await capturedFixture(async (f) => {
     await writeFile(join(f.workspace, "orrery.config.yaml"), "storeDir: .orrery\nplugins: ['./plugin.mjs']\n");
@@ -375,6 +400,115 @@ it("refuses uncertified plugin startup before module execution", async () => {
   });
   expect(refusal).toContain("cannot execute uncertified plugin initialization");
   expect(await readdir(f.workspace)).not.toContain("executed");
+});
+it("an ordinary writer leaves its own first-run port free, whichever slot it is", async () => {
+  const f = await fixture(undefined, "first");
+  await retainFirstRun(f.workspace);
+  const lease = await enterUpdateWriter(f.workspace);
+  try {
+    expect(lease?.check()).toBe(true);
+    listeners.push(await acquireFirstRunFence(fenceDirectory(f.workspace), () => undefined));
+    // Both are held: the window still sees a live writer and cannot close over it.
+    f.owner.closeAdmission("a".repeat(64));
+    expect(await f.owner.capture()).toBe(false);
+  } finally {
+    await lease?.close();
+  }
+});
+it.each(["first", "later"] as const)(
+  "keeps a shared first-run port with the replacement when its app is killed (%s slot)",
+  async (slot) => {
+    const f = await fixture(undefined, slot);
+    await retainFirstRun(f.workspace);
+    await bootstrapLocalOwner(openAuthDirectory(join(f.workspace, "auth")));
+    const app = spawn(process.execPath, ["--import", "tsx", supervisor, f.control, f.workspace, cli], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(app);
+    let output = "";
+    await new Promise<void>((done, reject) => {
+      app.stdout.on("data", (chunk) => {
+        output += String(chunk);
+        if (output.includes("closed update validation: ")) done();
+      });
+      app.stderr.on("data", (chunk) => {
+        output += String(chunk);
+        if (/^error: /m.test(output)) reject(new Error(`The replacement refused: ${output}`));
+      });
+      app.once("exit", () => reject(new Error(`The app ended early: ${output}`)));
+    });
+    const [, pid, held] = /replacement (\d+) held (\w+)/.exec(output)!;
+    expect(held).toBe("true");
+    const alive = () => {
+      try {
+        process.kill(Number(pid), 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const killed = new Promise<void>((done) => app.once("exit", () => done()));
+      app.kill("SIGKILL");
+      await killed;
+      expect(alive()).toBe(true);
+      const hash = fenceHash(await readFile(join(f.workspace, "orrery.config.yaml"), "utf8"));
+      const bind = () => bindQuiescentConfiguration(f.workspace, hash, hash, () => {});
+      // Nobody else gets in while the replacement lives: not the first-run fence, the app's own
+      // recovery, an ordinary writer, or the next app's update window.
+      await expect(acquireFirstRunFence(fenceDirectory(f.workspace), () => undefined)).rejects.toMatchObject({
+        code: "EADDRINUSE",
+      });
+      await expect(bind()).rejects.toThrow();
+      const recovery = new FirstRunRecovery(f.workspace);
+      const { requestId } = recovery.prepare(() => {});
+      const reconcile = () => recovery.reconcile(requestId, () => {});
+      expect(await reconcile()).toMatchObject({ state: "surviving-owned-daemon" });
+      await expect(enterUpdateWriter(f.workspace)).rejects.toThrow();
+      const next = new ClosedUpdateWindow(f.control);
+      owners.push(next);
+      expect(await next.capture()).toBe(false);
+      expect((await readdir(join(f.workspace, ".orrery-first-run-ownership", "000001"))).sort()).toEqual([
+        "claim.json",
+        "recovery-request.json",
+        "writer.json",
+      ]);
+      process.kill(Number(pid), "SIGTERM");
+      await vi.waitFor(() => expect(alive()).toBe(false), 10_000);
+      // The same steps then succeed, so only the living replacement refused them.
+      expect(await reconcile()).toMatchObject({ state: "reconciled" });
+      await bind();
+      expect(await next.capture()).toBe(true);
+    } finally {
+      if (alive()) process.kill(Number(pid), "SIGKILL");
+    }
+  },
+);
+it.each([
+  ["no first-run records", false],
+  ["first-run records", true],
+])("admits one replacement for one launch in an overlapping workspace with %s", async (_, records) => {
+  for (const slot of ["first", "later"] as const) {
+    const f = await capturedFixture(async (f) => void (records && (await retainFirstRun(f.workspace))), slot);
+    const launch = await f.owner.beginMigration();
+    expect(f.owner.migrationHeld()).toBe(true);
+    const settled = await Promise.allSettled([1, 2, 3].map(() => enterUpdateWriter(f.workspace, launch)));
+    const leases = settled.flatMap((each) => (each.status === "fulfilled" && each.value ? [each.value] : []));
+    expect(leases).toHaveLength(1);
+    // The slot is given up only where a first-run fence needs it.
+    const fence = acquireFirstRunFence(fenceDirectory(f.workspace), () => undefined);
+    if (records) {
+      const held = await fence;
+      await leases[0]!.close();
+      expect(await f.owner.endMigration()).toBe(false);
+      await new Promise<void>((done) => held.close(() => done()));
+    } else {
+      await expect(fence).rejects.toMatchObject({ code: "EADDRINUSE" });
+      await leases[0]!.close();
+    }
+    expect(await f.owner.endMigration()).toBe(true);
+    expect(f.owner.check()).toBe(true);
+  }
 });
 it("refuses a surviving first-run writer on the same boot", async () => {
   const f = await capturedFixture(async (f) => {

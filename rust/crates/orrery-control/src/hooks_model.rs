@@ -353,6 +353,7 @@ impl HooksModel {
         Ok(HooksTestResult {
             decision: result.decision.as_deref().map(word).transpose()?,
             reason_code: result.reason_code.map(|reason| reason.as_str().to_owned()),
+            assurance: result.assurance,
             containment: containment.transpose()?,
             exit_code: result.exit_code.map(i64::from),
             ..HooksTestResult::new(
@@ -536,6 +537,7 @@ fn view_of(delivery: HookDelivery) -> Result<HookDeliveryView> {
         step_run_id: delivery.step_run_id,
         not_before: delivery.not_before,
         completion: completion.transpose()?,
+        assurance: outcome.assurance,
         exit_code: outcome.exit_code,
         duration_ms: outcome.duration_ms,
         ..HookDeliveryView::new(

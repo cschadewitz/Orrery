@@ -163,6 +163,7 @@ pub fn stores_over(events: Rc<dyn EventStore>, clock: &FakeClock) -> Stores {
         plan: memory_plan_stores(Some(clock)),
         workflows: Rc::new(InMemoryWorkflowVersionStore::new()),
         tool_telemetry: None,
+        media: None,
         memory: None,
         peers: None,
         capabilities: None,

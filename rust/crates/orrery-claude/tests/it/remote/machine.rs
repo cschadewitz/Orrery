@@ -64,7 +64,7 @@ pub fn which(program: &str) -> String {
 pub fn write_claude(dir: &TempDir, path: &str, auth: &str) -> String {
     let stand_in = repository().join("packages/agents/test/fixtures/claude-sdk-stand-in.mjs");
     let script = format!(
-        r#"if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+        r#"if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then echo '{auth}'; exit 0; fi
 exec "{}" "{}" "$@""#,
         which("node"),

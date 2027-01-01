@@ -220,18 +220,19 @@ pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIs
         }
     }
     for (id, def) in secrets {
-        let feedback = matches!(
-            def.purpose(),
-            Some(SecretPurpose::FeedbackSource | SecretPurpose::FeedbackPublisher)
-        );
-        if let Some(destination) = def.destination().filter(|_| feedback)
+        let token = match def.purpose() {
+            None | Some(SecretPurpose::ReviewJudge) => continue,
+            Some(SecretPurpose::FeedbackSource | SecretPurpose::FeedbackPublisher) => "feedback trigger",
+            Some(SecretPurpose::TrackerSource) => "tracker",
+        };
+        if let Some(destination) = def.destination()
             && canonical_api_destination(destination).as_deref() != Some(destination)
         {
             issue(
                 format!("secrets.{id}.destination"),
                 format!(
-                    "secret '{id}' is a feedback trigger token, so its destination must be an API endpoint written in \
-                     canonical form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)"
+                    "secret '{id}' is a {token} token, so its destination must be an API endpoint written in canonical \
+                     form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)"
                 ),
             );
         }

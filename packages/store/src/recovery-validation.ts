@@ -1,5 +1,6 @@
 /** Pure conclusions about local inventory evidence; execution and production recovery stay unavailable. */
 import {
+  COMPONENTS_ADDED_TO_V2,
   COMPONENTS_SINCE_V2,
   parseRecoveryManifest,
   pathCollisionKey,
@@ -114,6 +115,7 @@ export function validateRecoveryManifest(
       // A version 1 manifest predates these. It lists every entry of the root all the same, so one
       // that holds data there fails as ENTRY_UNCLASSIFIED, and one that does not is complete.
       if (manifest.version === 1 && root.role === "store" && COMPONENTS_SINCE_V2.has(id)) continue;
+      if (root.role === "store" && COMPONENTS_ADDED_TO_V2.has(id)) continue;
       coverage.push("COMPONENT_UNKNOWN");
     }
     if (root.role === "store") {

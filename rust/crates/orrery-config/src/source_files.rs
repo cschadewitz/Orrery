@@ -12,7 +12,7 @@ pub(crate) const MAX_TEXT: usize = 262_144;
 
 /// Writes a file whole, so that a reader sees the old text or the new. With `create` the file must
 /// not be there: one that is there is never replaced, and the error is `EEXIST`.
-pub(crate) async fn atomic_source(path: &str, text: &str, create: bool) -> Result<()> {
+pub async fn atomic_source(path: &str, text: &str, create: bool) -> Result<()> {
     let mode = if create {
         0o600
     } else {

@@ -328,6 +328,7 @@ fn the_claude_agent_sdk_route_qualifies_only_with_both_settings_on_and_on_this_m
 /// Sessions over the stand-in.
 #[cfg(unix)]
 mod sessions {
+    use orrery_claude::remote::CLAUDE_SDK_LAUNCH_VARIABLE;
     use orrery_claude::session::ClaudeSdkSessionOptions;
     use orrery_contracts::acp::StopReason;
     use orrery_contracts::agents::model::ConfiguredPermissionPolicy;
@@ -431,7 +432,13 @@ mod sessions {
                 ["ORRERY", "TOKEN", "CREDENTIAL"].iter().any(|word| name.contains(word))
             };
             let secrets: Vec<&String> = env.as_object().unwrap().keys().filter(|name| secret(name)).collect();
-            assert!(secrets.is_empty(), "{secrets:?}");
+            // Only the launch's marker (#1954), a random name on Linux that opens nothing.
+            let marker: &[&str] = if cfg!(target_os = "linux") {
+                &[CLAUDE_SDK_LAUNCH_VARIABLE]
+            } else {
+                &[]
+            };
+            assert_eq!(secrets, marker);
         });
     }
 

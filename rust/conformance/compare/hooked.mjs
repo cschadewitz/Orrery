@@ -55,8 +55,8 @@ const PLAYBOOK = {
   asked: [{ askPermission: true, permissionPath: "asked.md", body: "Somebody allowed it." }],
 };
 
-/** Write the workflows, the daemon's own `hooks` and the programs, `{ id: text }`, that they start. */
-export function writeHooks(workspace, home, { workflows, programs = {}, hooks = [] }) {
+/** Write the workflows, the daemon's own `hooks`, the programs, `{ id: text }`, and the catalog's `servers`. */
+export function writeHooks(workspace, home, { workflows, programs = {}, hooks = [], servers }) {
   if (Object.keys(programs).length > 0) needsPosix("its hooks are shell scripts");
   const files = workflows.map((definition) => {
     const file = join(workspace, `hooked-${definition.id}.yaml`);
@@ -85,7 +85,7 @@ secrets:
   hook-key: { host: local, provider: env, name: HOOK_KEY }
   hook-word: { host: local, provider: env, name: HOOK_WORD }
 memory: { repo: "git@github.com:Example/Demo.git" }
-`,
+${servers ? `capabilities: ${JSON.stringify({ mcpServers: servers })}\n` : ""}`,
   );
   const playbook = join(workspace, "demo-playbook.yaml");
   const kinds = Object.entries(PLAYBOOK).map(([kind, entries]) => `  ${kind}: ${JSON.stringify(entries)}\n`);
@@ -221,11 +221,11 @@ const REST = { rest: written("hooked-note") };
 const agentAt = /^(prompt|step\.completing|tool|permission)/;
 
 /**
- * A workflow of one hook for each of `cases`: its event, what the web says (`say`) or the program does
- * (`run`), the file the agent writes for a gate at a tool (`tool`), and what is not the default.
+ * A workflow of one hook for each of `cases`: its event, what the web says (`say`), the program does (`run`)
+ * or the tool it calls (`mcp`, `orrery`), the file the agent writes for a gate at a tool (`tool`), and what is not the default.
  */
 export const caseWorkflows = (home, cases) =>
-  Object.entries(cases).map(([id, { event, run, tool, match, onFailure, payload }]) =>
+  Object.entries(cases).map(([id, { event, run, mcp, orrery, tool, match, onFailure, payload }]) =>
     hooked(
       id,
       { it: agentAt.test(event) ? written(tool ?? "hooked-note", tool === undefined) : set, ...(tool && REST) },
@@ -234,7 +234,9 @@ export const caseWorkflows = (home, cases) =>
           id,
           event,
           ...((match || event === "step.pre") && { match: { ...(event === "step.pre" && { node: "it" }), ...match } }),
-          ...(run === undefined ? { http: http(id) } : { command: program(home, id) }),
+          ...(mcp && { mcp }),
+          ...(orrery && { orrery }),
+          ...(!mcp && !orrery && (run === undefined ? { http: http(id) } : { command: program(home, id) })),
           ...(/hangs/.test(id) && { timeout: 1 }),
           ...(onFailure && { onFailure }),
           ...(payload && { payload }),

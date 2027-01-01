@@ -58,6 +58,7 @@ use orrery_testkit::local;
 use orrery_triggers::address_feedback_candidate::FeedbackCandidateExecutor;
 use orrery_triggers::batcher::FeedbackSealOutcome;
 use orrery_triggers::dispatcher::FeedbackDispatchOutcome;
+use orrery_triggers::feedback_control::{EngineRuns, FeedbackControlWiring};
 use orrery_triggers::feedback_files::{feedback_batches, feedback_intents, feedback_lane_files, feedback_outbox_inbox};
 use orrery_triggers::feedback_intake::{FeedbackIntakeWiring, create_feedback_intake};
 use orrery_triggers::feedback_pipeline::{
@@ -159,6 +160,8 @@ pub struct FeedbackDaemon {
     pub wiring: FeedbackPipelineWiring,
     /// The trigger reads over this daemon's stores.
     pub reads: FeedbackReads,
+    /// What pauses, resumes and cancels over them, for a test to change a part of.
+    pub control: FeedbackControlWiring,
     /// The changes its pipeline announced.
     pub changes: Rc<RefCell<Vec<TriggerChange>>>,
     /// Runs whose execution could not be attached or failed to start: a test asserts there is none.
@@ -307,7 +310,18 @@ impl FeedbackDaemon {
             workspace_id: WORKSPACE_ID.to_owned(),
             bindings: bindings.clone(),
             journal: journal.clone(),
+            payloads: payloads.clone(),
         });
+        // Pause, resume and cancel over the same stores, as `serve` composes them.
+        let control = FeedbackControlWiring {
+            workspace_id: WORKSPACE_ID.to_owned(),
+            bindings: bindings.clone(),
+            credentials: auth.credentials.clone(),
+            runs: Rc::new(EngineRuns(app.orchestrator.clone())),
+            reads: reads.clone(),
+            clock: None,
+            confirm_ms: None,
+        };
         let polling = intake.clone();
         reads.attach_health(Rc::new(move || polling.health()));
         let changes: Rc<RefCell<Vec<TriggerChange>>> = Rc::default();
@@ -405,6 +419,7 @@ impl FeedbackDaemon {
             pipeline,
             wiring,
             reads,
+            control,
             changes,
             failed_executions,
             facts: world.clone(),

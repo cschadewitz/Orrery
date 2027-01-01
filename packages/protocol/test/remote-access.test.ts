@@ -398,6 +398,29 @@ describe("SshTunnel with a fake ssh", () => {
     await tunnel.close();
   });
 
+  it("closes a connection to its held address when its ssh stream breaks, and raises nothing", async () => {
+    const { tunnel, spawned } = fakeTunnel((ssh) => ssh.say(authed));
+    // An `error` nobody listens for on the ssh stream would surface here, and end a daemon.
+    const uncaught: unknown[] = [];
+    const note = (error: unknown) => uncaught.push(error);
+    process.on("uncaughtException", note);
+    try {
+      await tunnel.open();
+      const client = connect(tunnel.localPort!, "127.0.0.1");
+      client.on("error", () => {});
+      client.write("GET / HTTP/1.1\r\n\r\n");
+      await until(() => spawned.length === 2 && spawned[1]!.received !== "");
+      // ssh has gone while the client is still attached: the next write to it fails.
+      spawned[1]!.stdin.destroy(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+      await until(() => client.destroyed || uncaught.length > 0);
+      expect(uncaught).toEqual([]);
+      expect(client.destroyed).toBe(true);
+    } finally {
+      process.off("uncaughtException", note);
+      await tunnel.close();
+    }
+  });
+
   it("shows a stream that cannot authenticate, recovers on the next, and stops for a changed key", async () => {
     let next = "ok";
     const { tunnel, spawned, states } = fakeTunnel((ssh) => {

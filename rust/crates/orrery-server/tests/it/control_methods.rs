@@ -9,7 +9,6 @@ use orrery_auth::MethodContext;
 use orrery_base::{Clock, FakeClock, Json, Result, json};
 use orrery_config::{ConfigModel, ConfigModelOptions};
 use orrery_contracts::acp::{SessionUpdate, StopReason};
-use orrery_contracts::agents::summarize_update;
 use orrery_contracts::agents::{
     AgentRegistry, AgentRegistryConfig, AgentSession, OpenSessionOptions, SessionUpdateEvent, TurnResult,
 };
@@ -80,12 +79,8 @@ impl SessionFactory for Talking {
             session.on_prompt = Some(Box::new(move |_, _| {
                 clock.advance(60_000);
                 let said = SessionUpdate::agent_message("working on it".to_owned());
-                own.upgrade().unwrap().updates.emit(&SessionUpdateEvent {
-                    session_id: "session".to_owned(),
-                    summary: summarize_update(&said),
-                    raw: said,
-                    at: clock.now(),
-                });
+                let event = SessionUpdateEvent::new("session", said, clock.now());
+                own.upgrade().unwrap().updates.emit(&event);
                 Box::pin(async { Ok(TurnResult::new(StopReason::EndTurn, 1)) })
             }));
             session

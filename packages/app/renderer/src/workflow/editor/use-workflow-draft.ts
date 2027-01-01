@@ -29,7 +29,9 @@
  * daemon and the connection as the call goes out, the main process refuses the call on any other
  * connection, and an answer that arrives with another daemon in front is dropped, its findings
  * left `checking` until the push that follows re-reads. What is accepted keeps its daemon beside
- * it in the state, for a write made from what is on screen.
+ * it in the state, for a write made from what is on screen. Review, publish, discard and a dry
+ * run go the same way: each is about one daemon's draft, and a copied store can hold the same one
+ * at the same revision, so none is sent once another daemon is in front.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -68,12 +70,18 @@ export interface WorkflowDraftController {
    * configuration they were checked against changed, and the re-read has not answered.
    */
   checking: boolean;
-  apply(ops: DraftOperation[]): Promise<boolean>;
-  undo(): Promise<void>;
-  redo(): Promise<void>;
-  review(): Promise<WorkflowDraftReview | undefined>;
-  publish(reviewToken: string): Promise<WorkflowDraftPublishResult | undefined>;
-  discard(): Promise<boolean>;
+  /*
+   * `readFrom` is the daemon of the draft the press was made on, as rendered. The hook can hold
+   * another daemon's draft before the screen shows it, and a press from the old screen is for the
+   * old draft: it is sent to that daemon or not at all.
+   */
+  apply(ops: DraftOperation[], readFrom: Daemon): Promise<boolean>;
+  undo(readFrom: Daemon): Promise<void>;
+  redo(readFrom: Daemon): Promise<void>;
+  review(readFrom: Daemon): Promise<WorkflowDraftReview | undefined>;
+  /** `reviewedOn`: the daemon whose review the token is from; it is published there or not at all. */
+  publish(reviewToken: string, reviewedOn: Daemon): Promise<WorkflowDraftPublishResult | undefined>;
+  discard(readFrom: Daemon): Promise<boolean>;
   /**
    * Simulate the draft at `revision` (#183) - the one on screen when the fixtures were chosen -
    * with these fixtures. Queued behind any edit already sent; if one of those moved the draft
@@ -89,6 +97,7 @@ export interface WorkflowDraftController {
   dryRun(
     fixtures: DryRunFixtures,
     revision: number,
+    readFrom: Daemon,
     current: () => boolean,
   ): Promise<{ kind: "result"; result: WorkflowDraftDryRunResult } | { kind: "moved" } | undefined>;
   reload(): Promise<void>;
@@ -97,8 +106,8 @@ export interface WorkflowDraftController {
   clearMessage(): void;
 }
 
-/** The calls that answer with the draft, and what each answers. */
-interface ViewCalls {
+/** The calls about the draft, and what each answers. */
+interface DraftCalls {
   "workflowDrafts.open": { params: { workflowId: string }; result: WorkflowDraftView };
   "workflowDrafts.get": { params: { workflowId: string }; result: WorkflowDraftGetResult };
   "workflowDrafts.apply": {
@@ -107,14 +116,24 @@ interface ViewCalls {
   };
   "workflowDrafts.undo": { params: { workflowId: string; expectedRevision: number }; result: WorkflowDraftView };
   "workflowDrafts.redo": { params: { workflowId: string; expectedRevision: number }; result: WorkflowDraftView };
+  "workflowDrafts.review": { params: { workflowId: string; expectedRevision: number }; result: WorkflowDraftReview };
+  "workflowDrafts.publish": {
+    params: { workflowId: string; expectedRevision: number; reviewToken: string };
+    result: WorkflowDraftPublishResult;
+  };
+  "workflowDrafts.discard": { params: { workflowId: string; expectedRevision: number }; result: unknown };
+  "workflowDrafts.dryRun": {
+    params: { workflowId: string; expectedRevision: number; fixtures: DryRunFixtures };
+    result: WorkflowDraftDryRunResult;
+  };
 }
 
-/** An edit held back here: the daemon in front is not the one its draft was read from. */
+/** A call held back here: the daemon in front is not the one its draft was read from. */
 const NOT_SENT = {
   ok: false as const,
   error: {
     code: "CONNECTION_STALE" as const,
-    message: "The daemon changed or restarted since this edit was made, so it was not sent.",
+    message: "The daemon changed or restarted since this draft was read, so nothing was sent.",
   },
 };
 
@@ -195,31 +214,31 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const again = useRef<() => void>(() => undefined);
 
   /**
-   * Send a call that answers with the draft, on the connection of this moment and no other, and
+   * Send a call about the draft, on the connection of this moment and no other, and
    * say which daemon it was asked of. `here` is false when another connection is in front by now,
    * or was when the call reached the main process: nothing in the answer is this window's to draw,
    * the findings are `checking`, and the draft is read again once the window is told of the move.
    *
-   * `of` is the daemon an edit's draft was read from. An edit that waited in the queue is not
+   * `of` is the daemon the draft it is about was read from. A call that waited in the queue is not
    * sent when another one is in front by its turn: a copied store can have the same draft at the
    * same revision. Without a grant the scope named is one main never accepts, so a grant that
    * appears on the way does not make this call good for it.
    */
   const ask = useCallback(
-    async <M extends keyof ViewCalls>(
+    async <M extends keyof DraftCalls>(
       method: M,
-      params: ViewCalls[M]["params"],
+      params: DraftCalls[M]["params"],
       of?: Daemon,
-    ): Promise<{ daemon: Daemon; result: BridgeResult<ViewCalls[M]["result"]>; here: boolean }> => {
+    ): Promise<{ daemon: Daemon; result: BridgeResult<DraftCalls[M]["result"]>; here: boolean }> => {
       const sentUnder = freshness.current;
       const daemon = readDaemon();
       const { authority } = window.orrery.connection.read();
       const bridge = window.orrery.workflowDrafts as unknown as {
         call(
           method: M,
-          params: ViewCalls[M]["params"],
+          params: DraftCalls[M]["params"],
           expected?: string,
-        ): Promise<BridgeResult<ViewCalls[M]["result"]>>;
+        ): Promise<BridgeResult<DraftCalls[M]["result"]>>;
       };
       const result =
         of && !sameDaemon(of, daemon)
@@ -233,7 +252,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
       const here = (!refused || denied) && sameDaemon(daemon, readDaemon());
       if (!here && live.current && sentUnder === freshness.current) {
         invalidate();
-        // An edit that was not sent is said: the re-read will not show it.
+        // What was not sent is said: the re-read will not show it.
         if (refused && method !== "workflowDrafts.open" && method !== "workflowDrafts.get")
           setMessage(describe(result.error));
         unsent.current = refused;
@@ -358,19 +377,25 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     });
   }, [revalidate]);
 
-  /** Run `call` after everything already queued, with the busy flag and the refusal handling. */
   /**
    * Run `call` after everything already queued, under the freshness it was asked in: a call
    * asked for the previous context is never sent to the next one, against a revision it
    * never saw. `call` gets that freshness to check its own answer against.
+   *
+   * `of` is the daemon whose draft the call is about. The draft held by its turn can be another
+   * daemon's, already read and current: the call is dropped and said, and that draft left alone.
    */
   const enqueue = useCallback(
-    <T>(call: (draft: WorkflowDraftView, sentUnder: number) => Promise<T>): Promise<T | undefined> => {
+    <T>(of: Daemon, call: (draft: WorkflowDraftView, sentUnder: number) => Promise<T>): Promise<T | undefined> => {
       const queuedUnder = freshness.current;
       const next = queue.current.then(async () => {
         await settling.current;
         const draft = latest.current;
-        if (!draft || !live.current || queuedUnder !== freshness.current) return undefined;
+        const elsewhere = heldFrom.current !== undefined && !sameDaemon(of, heldFrom.current.daemon);
+        if (!draft || !live.current || elsewhere || queuedUnder !== freshness.current) {
+          if (live.current && (elsewhere || !sameDaemon(of, readDaemon()))) setMessage(NOT_SENT.error.message);
+          return undefined;
+        }
         setBusy(true);
         try {
           return await call(draft, queuedUnder);
@@ -398,9 +423,9 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   );
 
   const mutate = useCallback(
-    (method: "workflowDrafts.undo" | "workflowDrafts.redo") =>
-      enqueue(async (draft, sentUnder) => {
-        const answer = await ask(method, { workflowId, expectedRevision: draft.revision }, heldFrom.current?.daemon);
+    (method: "workflowDrafts.undo" | "workflowDrafts.redo", readFrom: Daemon) =>
+      enqueue(readFrom, async (draft, sentUnder) => {
+        const answer = await ask(method, { workflowId, expectedRevision: draft.revision }, readFrom);
         if (!answer.here) return;
         const { daemon, result } = answer;
         if (result.ok) {
@@ -413,12 +438,12 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   );
 
   const apply = useCallback(
-    async (ops: DraftOperation[]): Promise<boolean> =>
-      (await enqueue(async (draft, sentUnder) => {
+    async (ops: DraftOperation[], readFrom: Daemon): Promise<boolean> =>
+      (await enqueue(readFrom, async (draft, sentUnder) => {
         const answer = await ask(
           "workflowDrafts.apply",
           { workflowId, expectedRevision: draft.revision, ops },
-          heldFrom.current?.daemon,
+          readFrom,
         );
         // Applied where it was sent, or not sent at all; either way not this window's to show.
         if (!answer.here) return answer.result.ok;
@@ -437,29 +462,32 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   );
 
   const review = useCallback(
-    () =>
-      enqueue(async (draft, sentUnder) => {
-        const result = await window.orrery.workflowDrafts!.call("workflowDrafts.review", {
-          workflowId,
-          expectedRevision: draft.revision,
-        });
+    (readFrom: Daemon) =>
+      enqueue(readFrom, async (draft, sentUnder) => {
+        const { result, here } = await ask(
+          "workflowDrafts.review",
+          { workflowId, expectedRevision: draft.revision },
+          readFrom,
+        );
+        if (!here) return undefined;
         // A preview from a context that has moved on is evidence for nothing on screen.
         if (result.ok) return sentUnder === freshness.current ? result.result : undefined;
         await refused(result.error, sentUnder);
         return undefined;
       }),
-    [enqueue, workflowId, refused],
+    [enqueue, workflowId, ask, refused],
   );
 
   const publish = useCallback(
-    (reviewToken: string) =>
-      enqueue(async (draft, sentUnder) => {
+    (reviewToken: string, reviewedOn: Daemon) =>
+      enqueue(reviewedOn, async (draft, sentUnder) => {
         const sentTo = scope.current;
-        const result = await window.orrery.workflowDrafts!.call("workflowDrafts.publish", {
-          workflowId,
-          expectedRevision: draft.revision,
-          reviewToken,
-        });
+        const { result, here } = await ask(
+          "workflowDrafts.publish",
+          { workflowId, expectedRevision: draft.revision, reviewToken },
+          reviewedOn,
+        );
+        if (!here) return undefined;
         if (result.ok) {
           // Published where it was sent; another daemon or workflow does not hear of it. The
           // configuration the publish itself activated is not another context (see `scope`).
@@ -470,16 +498,18 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
         await refused(result.error, sentUnder);
         return undefined;
       }),
-    [enqueue, workflowId, refused],
+    [enqueue, workflowId, ask, refused],
   );
 
   const discard = useCallback(
-    async (): Promise<boolean> =>
-      (await enqueue(async (draft, sentUnder) => {
-        const result = await window.orrery.workflowDrafts!.call("workflowDrafts.discard", {
-          workflowId,
-          expectedRevision: draft.revision,
-        });
+    async (readFrom: Daemon): Promise<boolean> =>
+      (await enqueue(readFrom, async (draft, sentUnder) => {
+        const { result, here } = await ask(
+          "workflowDrafts.discard",
+          { workflowId, expectedRevision: draft.revision },
+          readFrom,
+        );
+        if (!here) return false;
         if (result.ok) {
           if (sentUnder !== freshness.current) return false;
           latest.current = undefined;
@@ -488,28 +518,27 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
         await refused(result.error, sentUnder);
         return false;
       })) ?? false,
-    [enqueue, workflowId, refused],
+    [enqueue, workflowId, ask, refused],
   );
 
   const dryRun = useCallback(
-    (fixtures: DryRunFixtures, revision: number, current: () => boolean) =>
+    (fixtures: DryRunFixtures, revision: number, readFrom: Daemon, current: () => boolean) =>
       enqueue(
+        readFrom,
         async (
           draft,
           sentUnder,
         ): Promise<{ kind: "result"; result: WorkflowDraftDryRunResult } | { kind: "moved" } | undefined> => {
           // Rechecked here, at dispatch: the press may have waited behind edits while the
-          // app was pointed elsewhere or its grant changed.
-          if (!current() || draft.workflowId !== workflowId) return undefined;
+          // app was pointed elsewhere or its grant changed. Another daemon in front is `ask`'s to say.
+          if ((sameDaemon(readFrom, readDaemon()) && !current()) || draft.workflowId !== workflowId) return undefined;
           if (draft.revision !== revision) return { kind: "moved" };
-          const bridge = window.orrery.workflowDrafts;
-          if (!bridge) return undefined;
-          const result = await bridge.call("workflowDrafts.dryRun", {
-            workflowId,
-            expectedRevision: revision,
-            fixtures,
-          });
-          if (!current() || sentUnder !== freshness.current) return undefined;
+          const { result, here } = await ask(
+            "workflowDrafts.dryRun",
+            { workflowId, expectedRevision: revision, fixtures },
+            readFrom,
+          );
+          if (!here || !current() || sentUnder !== freshness.current) return undefined;
           if (result.ok) {
             setMessage(undefined);
             return { kind: "result", result: result.result };
@@ -518,7 +547,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
           return undefined;
         },
       ),
-    [enqueue, workflowId, refused],
+    [enqueue, workflowId, ask, refused],
   );
 
   return {
@@ -528,8 +557,8 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     conflict,
     checking,
     apply,
-    undo: async () => void (await mutate("workflowDrafts.undo")),
-    redo: async () => void (await mutate("workflowDrafts.redo")),
+    undo: async (readFrom) => void (await mutate("workflowDrafts.undo", readFrom)),
+    redo: async (readFrom) => void (await mutate("workflowDrafts.redo", readFrom)),
     review,
     publish,
     discard,

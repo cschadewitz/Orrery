@@ -44,7 +44,7 @@ import { EditorSidebar, ValidationPanel, type PaletteHandle } from "./editor-pan
 import { DryRunPanel, traceOf } from "./dry-run-panel.js";
 import { stepPrompts } from "./step-prompt-preview.js";
 import { useWorkflowDraft } from "./use-workflow-draft.js";
-import { sameDaemon, writeConnection, type Daemon } from "../create-offer.js";
+import { readDaemon, sameDaemon, writeConnection, type Daemon } from "../create-offer.js";
 import { registerWorkflowFolder } from "../new-workflow.js";
 import "./editor.css";
 
@@ -127,9 +127,9 @@ function Editor({
   const readOnly = !draft.owner.you || !writable.can;
   const [path, setPath] = useState<DraftGraphPath>([]);
   const [selection, setSelection] = useState<EditorSelection | undefined>(undefined);
-  const [heldReview, setReview] = useState<
-    { value: WorkflowDraftReview; request: number; targetEpoch: number | undefined } | undefined
-  >(undefined);
+  const [heldReview, setReview] = useState<{ value: WorkflowDraftReview; request: number; daemon: Daemon } | undefined>(
+    undefined,
+  );
   const reviewRequest = useRef(0);
   const latest = useRef({ draft, readOnly, busy: controller.busy, checking: controller.checking });
   latest.current = { draft, readOnly, busy: controller.busy, checking: controller.checking };
@@ -181,7 +181,9 @@ function Editor({
     draft.base.current
       ? heldReview.value
       : undefined;
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  /** The daemon whose draft the first press asked about; another daemon's draft is asked about anew. */
+  const [discarding, setDiscarding] = useState<Daemon | undefined>(undefined);
+  const confirmDiscard = discarding !== undefined && sameDaemon(discarding, daemon);
   /* The dry run panel (#183), and the last result it showed. A result belongs to one scope -
      this workflow's draft, its owner, and the daemon target it was asked of - and to the
      request that asked: anything that changes the scope drops it, and an answer that arrives
@@ -288,17 +290,17 @@ function Editor({
   const apply = useCallback(
     (ops: DraftOperation[]) => {
       invalidateReview();
-      return controller.apply(scoped(ops));
+      return controller.apply(scoped(ops), daemon);
     },
-    [controller, scoped, invalidateReview],
+    [controller, scoped, daemon, invalidateReview],
   );
   const undo = () => {
     invalidateReview();
-    return controller.undo();
+    return controller.undo(daemon);
   };
   const redo = () => {
     invalidateReview();
-    return controller.redo();
+    return controller.redo(daemon);
   };
 
   if (!graph)
@@ -432,8 +434,7 @@ function Editor({
     if (readOnly || controller.busy || controller.checking) return;
     const request = ++reviewRequest.current;
     const revision = draft.revision;
-    const targetEpoch = window.orrery.daemonConnection?.read().epoch;
-    const result = await controller.review();
+    const result = await controller.review(daemon);
     if (
       result &&
       request === reviewRequest.current &&
@@ -442,9 +443,9 @@ function Editor({
       latest.current.draft.base.current &&
       latest.current.draft.revision === revision &&
       result.revision === revision &&
-      targetEpoch === window.orrery.daemonConnection?.read().epoch
+      sameDaemon(daemon, readDaemon())
     )
-      setReview({ value: result, request, targetEpoch });
+      setReview({ value: result, request, daemon });
   };
 
   const registerFolder = async (pattern: string, key: "workflows" | "templates" = "workflows") => {
@@ -469,10 +470,10 @@ function Editor({
       latest.current.busy ||
       latest.current.checking ||
       latest.current.draft.revision !== review.revision ||
-      heldReview.targetEpoch !== window.orrery.daemonConnection?.read().epoch
+      !sameDaemon(heldReview.daemon, daemon)
     )
       return;
-    const result = await controller.publish(review.reviewToken);
+    const result = await controller.publish(review.reviewToken, heldReview.daemon);
     if (!result) return;
     announce(`Published ${draft.workflowId} version ${result.version}.`);
     onPublished(result.version);
@@ -480,7 +481,7 @@ function Editor({
 
   /* The fixtures were chosen against the revision on screen, so that is the revision asked
      for. The press is bound to its scope - this workflow's draft and owner, the daemon target
-     (its epoch) and the grant on it (its authority, which moves on the same target when access
+     (its epoch; the draft's own once another is in front) and the grant on it (its authority, which moves on the same target when access
      is refused or re-granted) - and that binding is checked again just before the call goes
      out and when its answer comes back; an answer from outside it is never shown. */
   const dryRun = async (fixtures: DryRunFixtures) => {
@@ -489,7 +490,7 @@ function Editor({
     const scope = {
       workflowId: draft.workflowId,
       owner: draft.owner.principalId,
-      epoch: window.orrery.daemonConnection?.read().epoch,
+      epoch: sameDaemon(daemon, readDaemon()) ? window.orrery.daemonConnection?.read().epoch : daemon.epoch,
       authority: window.orrery.connection.read().authority,
     };
     lastFixtures.current = { fixtures, ...scope };
@@ -505,7 +506,7 @@ function Editor({
       );
     };
     setDryNotice(undefined);
-    const answer = await controller.dryRun(fixtures, draft.revision, current);
+    const answer = await controller.dryRun(fixtures, draft.revision, daemon, current);
     if (!answer || !current()) return;
     if (answer.kind === "moved") {
       setDryNotice("The draft changed before the dry run started. Check the choices, then run it again.");
@@ -525,11 +526,11 @@ function Editor({
 
   const discard = async () => {
     if (!confirmDiscard) {
-      setConfirmDiscard(true);
+      setDiscarding(daemon);
       return;
     }
     invalidateReview();
-    if (await controller.discard()) {
+    if (await controller.discard(daemon)) {
       announce("Draft discarded.");
       onClose();
     }
@@ -656,7 +657,7 @@ function Editor({
                 size="sm"
                 tone={confirmDiscard ? "danger" : "ghost"}
                 onClick={() => void discard()}
-                onBlur={() => setConfirmDiscard(false)}
+                onBlur={() => setDiscarding(undefined)}
               >
                 {confirmDiscard
                   ? draft.created

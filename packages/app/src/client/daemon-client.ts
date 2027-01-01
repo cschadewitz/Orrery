@@ -29,6 +29,21 @@ import {
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
   EVALS_CANCEL_METHOD,
+  EVALS_SUITES_GET_METHOD,
+  EvalsSuitesGetResultSchema,
+  type EvalsSuitesGetParams,
+  EVALS_SUITES_CHOICES_METHOD,
+  EvalsSuitesChoicesResultSchema,
+  type EvalsSuitesChoicesParams,
+  EVALS_SUITES_CHECK_METHOD,
+  EvalsSuitesCheckResultSchema,
+  type EvalsSuitesCheckParams,
+  EVALS_CASES_FROM_RUN_METHOD,
+  EvalsCasesFromRunResultSchema,
+  type EvalsCasesFromRunParams,
+  EVALS_SUITES_SAVE_METHOD,
+  EvalsSuitesSaveResultSchema,
+  type EvalsSuitesSaveParams,
   EVALS_EXPERIMENTS_GET_METHOD,
   EVALS_EXPERIMENTS_LIST_METHOD,
   EVALS_PLAN_METHOD,
@@ -51,6 +66,16 @@ import {
   type EvalsTrialsListParams,
 } from "@orrery/protocol";
 import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
+import {
+  FILES_READ_METHOD,
+  FILES_STAT_METHOD,
+  FilesReadResultSchema,
+  FilesStatResultSchema,
+  type FilesReadParams,
+  type FilesReadResult,
+  type FilesStatParams,
+  type FilesStatResult,
+} from "@orrery/protocol";
 import {
   UI_FEEDBACK_ADD_METHOD,
   UI_FEEDBACK_LIST_METHOD,
@@ -137,7 +162,17 @@ import {
   MEMORY_UNDO_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_DECLINE_PIN_METHOD,
+  MEMORY_ADD_METHOD,
+  MEMORY_FORGET_METHOD,
+  MEMORY_LIST_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_UNPIN_METHOD,
+  MemoryListResultSchema,
   MemoryDeclinePinResultSchema,
+  type MemoryAddParams,
+  type MemoryForgetParams,
+  type MemoryListParams,
+  type MemorySupersedeParams,
   type MemoryDeclinePinParams,
   type MemoryLevelParams,
   MemoryDigestResultSchema,
@@ -203,6 +238,12 @@ import {
   type CoordinatorThreadsGetParams,
   type CoordinatorThreadsListParams,
   type CoordinatorThreadsOpenParams,
+  INTAKE_GET_METHOD,
+  INTAKE_LIST_METHOD,
+  IntakeGetResultSchema,
+  IntakeListResultSchema,
+  type IntakeGetParams,
+  type IntakeListParams,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
@@ -717,6 +758,22 @@ export class DaemonClient {
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
   }
+  /** The Memory surface (#1407): the notes the caller may see, and a person's changes to them. */
+  memoryList(params: MemoryListParams = {}) {
+    return this.call(MEMORY_LIST_METHOD, params, MemoryListResultSchema);
+  }
+  memoryAdd(params: MemoryAddParams) {
+    return this.call(MEMORY_ADD_METHOD, params, MemoryEntryResultSchema);
+  }
+  memorySupersede(params: MemorySupersedeParams) {
+    return this.call(MEMORY_SUPERSEDE_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryUnpin(params: MemoryLevelParams) {
+    return this.call(MEMORY_UNPIN_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryForget(params: MemoryForgetParams) {
+    return this.call(MEMORY_FORGET_METHOD, params, MemoryForgetResultSchema);
+  }
 
   /**
    * A view's bindings, answered for this client's principal (#1970): only while
@@ -750,6 +807,13 @@ export class DaemonClient {
   }
   triggersSetEnabled(params: TriggersSetEnabledParams) {
     return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
+  }
+  /** The feedback a trigger's source saw (#454): envelopes, and one observation's untrusted text on request. */
+  intakeList(params: IntakeListParams) {
+    return this.call(INTAKE_LIST_METHOD, params, IntakeListResultSchema);
+  }
+  intakeGet(params: IntakeGetParams) {
+    return this.call(INTAKE_GET_METHOD, params, IntakeGetResultSchema);
   }
   /**
    * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): the list, and the owner's acts.
@@ -834,6 +898,22 @@ export class DaemonClient {
   evalsCancel(params: EvalsCancelParams) {
     return this.call(EVALS_CANCEL_METHOD, params, EvalsCancelResultSchema);
   }
+  /** Writing suites (#2476). All but the save change nothing. */
+  evalsSuitesGet(params: EvalsSuitesGetParams) {
+    return this.call(EVALS_SUITES_GET_METHOD, params, EvalsSuitesGetResultSchema);
+  }
+  evalsSuitesChoices(params: EvalsSuitesChoicesParams = {}) {
+    return this.call(EVALS_SUITES_CHOICES_METHOD, params, EvalsSuitesChoicesResultSchema);
+  }
+  evalsSuitesCheck(params: EvalsSuitesCheckParams) {
+    return this.call(EVALS_SUITES_CHECK_METHOD, params, EvalsSuitesCheckResultSchema);
+  }
+  evalsCasesFromRun(params: EvalsCasesFromRunParams) {
+    return this.call(EVALS_CASES_FROM_RUN_METHOD, params, EvalsCasesFromRunResultSchema);
+  }
+  evalsSuitesSave(params: EvalsSuitesSaveParams) {
+    return this.call(EVALS_SUITES_SAVE_METHOD, params, EvalsSuitesSaveResultSchema);
+  }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {
     return this.call("inputs.revise", params, RevisionResultSchema);
@@ -868,6 +948,16 @@ export class DaemonClient {
   /** One artifact's body, or the reason it is not being shown. */
   artifactsGet(params: Params<ArtifactsGetParams>): Promise<ArtifactsGetResult> {
     return this.call(ARTIFACTS_GET_METHOD, params, ArtifactsGetResultSchema);
+  }
+
+  /** What a file of a run is, or why it is not sent (#2533). Ask `hello.methods` first. */
+  filesStat(params: FilesStatParams, signal?: AbortSignal): Promise<FilesStatResult> {
+    return this.call(FILES_STAT_METHOD, params, FilesStatResultSchema, true, signal);
+  }
+
+  /** One piece of exactly the version `files.stat` described. */
+  filesRead(params: FilesReadParams, signal?: AbortSignal): Promise<FilesReadResult> {
+    return this.call(FILES_READ_METHOD, params, FilesReadResultSchema, true, signal);
   }
 
   /** Every workflow the daemon has registered, as rows for a picker or a viewer list (#174). */
@@ -1155,8 +1245,8 @@ export class DaemonClient {
 
   /**
    * Set an enrolled device's mode alone (#476, `devices.setMode`, protocol 2.171): `commands` lets
-   * it answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or
-   * passcode. The daemon keeps the artifact-body grant it holds, in the same transaction. Called
+   * it cancel runs and answer continue-or-stop gates, each confirmed on the iPhone with Face ID or
+   * passcode (other gates stay on the desktop). The daemon keeps the artifact-body grant it holds, in the same transaction. Called
    * only while `hello.methods` lists it; a daemon without it is never sent `devices.setPolicy` in
    * its place.
    */

@@ -11,6 +11,7 @@ import { seeded } from "../random.mjs";
 import { writeScript } from "../stand-in-program.mjs";
 
 export const about = "a Claude Code that says what a seed makes up: odd tool calls, results and notices";
+export const inFiles = "its stand-in reads the run's log to see what is noted";
 export const env = everyFeature;
 
 const CLAUDE = new URL("../claude-made-up.mjs", import.meta.url).href;
@@ -249,7 +250,7 @@ export function prepare(workspace, home) {
   writeFileSync(log, "");
   const command = join(home, "claude");
   writeScript(command, [
-    'if (process.argv[2] === "--version") { console.log("2.1.357 (Claude Code)"); process.exit(0); }',
+    'if (process.argv[2] === "--version") { console.log("2.1.358 (Claude Code)"); process.exit(0); }',
     'if (process.argv[2] === "auth") { console.log(\'{"loggedIn":true,"authMethod":"oauth_token"}\'); process.exit(0); }',
     `process.env.MADE_UP_LOG = ${JSON.stringify(log)};`,
     `import(${JSON.stringify(CLAUDE)});`,
@@ -299,13 +300,13 @@ export async function session({ start, home, record }) {
   });
   let seed = FIRST;
   for (const id of Object.keys(AGENTS).filter(only)) for (let left = RUNS; left > 0; left--) await play(id, seed++);
-  record(
-    "what Claude was told",
-    readFileSync(join(home, "made-up.jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line)),
-  );
+  const told = readFileSync(join(home, "made-up.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  record("what Claude was told", told);
+  const never = told.flatMap(({ neverLogged }) => neverLogged ?? []);
+  if (never.length > 0) throw new Error(`no update of a run's log told of ${never.join(", ")}`);
   await daemon.call("memory.list", {});
   await daemon.stop();
 }

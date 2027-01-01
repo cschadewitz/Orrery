@@ -48,6 +48,7 @@ import {
   routeOf,
   sameRoute,
 } from "./enrollment.js";
+import type { ParentActive } from "./receipts.js";
 import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile, tailnetOf } from "./index.js";
 import {
   assertPurposeEnabled,
@@ -64,6 +65,8 @@ export interface RemotesSource {
   config: () => Pick<OrreryConfig, "remotes" | "agents"> & Partial<Pick<OrreryConfig, "pools">>;
   /** This daemon's delegation receipts (the store's `delegations/`). */
   receiptsDir: string;
+  /** Whether a parent run is still going on: only its delegations hold back an enrollment (#2606). */
+  parentActive?: ParentActive;
   /**
    * The principal a remote issues this workspace's credential to, for a purpose
    * (`issuingPrincipal`): `delegate-<workspace id>` for delegation, which is also what a call
@@ -454,6 +457,7 @@ export function remotesModel(source: RemotesSource): RemotesModel {
         file: files.enrollmentFile,
         workflows,
         receiptsDir: source.receiptsDir,
+        ...(source.parentActive ? { parentActive: source.parentActive } : {}),
         ...(issue
           ? { issue: { principal: await source.principal(), rotate } }
           : token !== undefined

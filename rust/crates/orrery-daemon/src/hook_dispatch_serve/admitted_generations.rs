@@ -68,8 +68,13 @@ impl<G: Clone + 'static> AdmittedGenerations<G> {
             return Ok(remembered);
         }
         let resolved = resolve().await;
-        resolved.ok_or_else(|| OrreryError::plain("hook dispatch: the run's admitted generation is unavailable"))
+        resolved.ok_or_else(unavailable)
     }
+}
+
+/// Nothing may be checked against the current roots alone in its place.
+pub(super) fn unavailable() -> OrreryError {
+    OrreryError::plain("hook dispatch: the run's admitted generation is unavailable")
 }
 
 impl<G: 'static> Remembered<G> {

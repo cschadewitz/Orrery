@@ -6,17 +6,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use orrery_base::{FakeClock, OrreryError, Promise, json};
-use orrery_coordinator::coordinator_model::CoordinatorChange;
+use orrery_coordinator::coordinator_model::{CoordinatorChange, CoordinatorModel as _};
+use orrery_js::json::to_value;
 use orrery_protocol::{CoordinatorUpdateItem, ProtocolFault, ProtocolOnlyErrorCode};
 use orrery_store::CoordinatorJournal;
 use orrery_testkit::{local, local_paused};
 use pretty_assertions::assert_eq;
 
-use crate::rig::{Parts, Rig};
+use crate::rig::{Parts, Rig, me};
 use crate::scripted::Step;
 use crate::support::{
     START_MS, TestJournal, agent_config, assert_includes, coordinator_on, discovery, from_agent, from_daemon,
-    from_person, not_supported,
+    from_person, not_supported, typed,
 };
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -58,6 +59,49 @@ fn closes_a_session_idle_for_idle_close_minutes_and_keeps_its_thread() {
         at.turn(&thread, "hi").await;
         assert_eq!(at.script.opened(), 2);
         assert_eq!(at.journal.thread_json(&thread).await["status"], "open");
+        at.service.shutdown().await;
+    });
+}
+
+#[test]
+fn reports_the_configured_agent_and_the_model_its_session_named_kept_after_the_session_closes() {
+    local_paused(async {
+        let _on = coordinator_on();
+        let parts = Parts {
+            model: Some("model-a"),
+            ..Parts::default()
+        };
+        let at = parts.start();
+        let thread = at.open().await;
+        let host = async || {
+            let read = typed(json!({ "threadId": thread, "limit": 1 }));
+            let read = at.service.get(read, Some(&me())).await.unwrap();
+            read.thread.host.map(|host| to_value(&host))
+        };
+        // Nothing has opened yet: the agent is known, its model is not.
+        assert_eq!(host().await, Some(json!({ "agentId": "coord" })));
+        let listed = at
+            .service
+            .list(typed(json!({ "limit": 10 })), Some(&me()))
+            .await
+            .unwrap();
+        assert_eq!(to_value(&listed.host), json!({ "agentId": "coord" }));
+        at.turn(&thread, "hi").await;
+        let known = Some(json!({ "agentId": "coord", "model": "model-a" }));
+        assert_eq!(host().await, known);
+        tokio::time::sleep(10 * MINUTE).await;
+        assert_eq!(at.closed(), [true]);
+        assert_eq!(host().await, known);
+        // Another agent configured: the last one's model is not its.
+        at.config.borrow_mut().host.agent = Some("other".to_owned());
+        assert_eq!(host().await, Some(json!({ "agentId": "other" })));
+        at.config.borrow_mut().host.agent = None;
+        assert_eq!(host().await, Some(json!({})));
+        // A closed thread has nothing that answers.
+        let close = typed(json!({ "threadId": thread }));
+        let closed = at.service.close(close, Some(&me())).await.unwrap();
+        assert_eq!(closed.thread.host, None);
+        assert_eq!(host().await, None);
         at.service.shutdown().await;
     });
 }

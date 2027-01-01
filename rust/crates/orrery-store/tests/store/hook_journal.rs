@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use orrery_base::{Clock, ErrorCode, FakeClock, Json, LocalBoxFuture, OrreryError, Result, json};
-use orrery_model::HookEventName as Event;
+use orrery_model::{HookAssurance, HookEventName as Event};
 use orrery_store::{
     HOOK_JOURNAL_DIR, HookAttemptOutcome, HookAttemptOutcomeCompletion, HookDelivery, HookDeliveryHook,
     HookDeliveryOpen, HookDeliveryReason, HookDeliveryReopen, HookDeliveryRetry, HookDeliverySettle,
@@ -544,7 +544,8 @@ fn writes_the_records_typescript_writes() {
         journal.open(&id, opening(1), plain()).await.unwrap();
         journal.start(&id, &delivery_id_of(1), 1, plain()).await.unwrap();
         let outcome = HookAttemptOutcome {
-            completion: Some(HookAttemptOutcomeCompletion::Verified),
+            completion: Some(HookAttemptOutcomeCompletion::Observed),
+            assurance: Some(HookAssurance::Job),
             exit_code: Some(None),
             duration_ms: Some(4),
             http_status: None,
@@ -562,7 +563,7 @@ fn writes_the_records_typescript_writes() {
             format!(r#"{{"type":"hook.delivery.opened","v":1,"seq":0,{at},{hook},{cursor},"runId":"{RUN_ID}"}}"#),
             format!(r#"{{"type":"hook.delivery.started","v":1,"seq":1,{at},"attempt":1,"redelivery":false}}"#),
             format!(
-                r#"{{"type":"hook.delivery.settled","v":1,"seq":2,{at},"attempt":1,"state":"failed","reason":"signal","outcome":{{"completion":"verified","exitCode":null,"durationMs":4}}}}"#
+                r#"{{"type":"hook.delivery.settled","v":1,"seq":2,{at},"attempt":1,"state":"failed","reason":"signal","outcome":{{"completion":"observed","assurance":"job","exitCode":null,"durationMs":4}}}}"#
             ),
             String::new(),
         ];

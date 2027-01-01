@@ -14,6 +14,11 @@
 //!   mirror whose participant closed normally, with the same grant, drains first: the messages that
 //!   participant sent before it closed (already admitted on its own side) still go out as its mirror in
 //!   that pass, and the mirror closes after the forwarding.
+//! - **Each delegated run's mirrors are its own.** One scope may hold the mirrors of several delegated
+//!   runs, on the same remote too. An end lists only the mirrors registered under its own binding, so one
+//!   run's bridge never reads another's as mirrors whose origin went away.
+//! - **The end.** Once the delegated run ended and its last pass ran, [`PeerBridge::close`] closes every
+//!   mirror still open on both ends: nobody pumps them again. Each end is closed whatever the other does.
 //! - **Forwarding is delivery to a mirror.** A message sent to a mirror waits in the mirror's mailbox like
 //!   any other. The bridge claims it there, sends it on the other side as the sender's mirror to the real
 //!   recipient, and confirms the claim. Each end admits it under its own rules and grants, so authority is
@@ -45,7 +50,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_auth::errors::auth_forbidden;
-use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_base::{AbortSignal, ErrorCode, OrreryError, Promise, Result};
 use orrery_contracts::agents::TurnCollaborationLimits;
 use orrery_core::peers::{
     PeerClaimOptions, PeerMessageFilter, PeerRegistration, PeerReleaseOptions, PeerSendInput, PeerService,
@@ -103,7 +108,7 @@ pub(crate) fn takes_field(hello: &HelloResult, field: &str) -> bool {
 pub trait PeerBridgeEnd {
     /// The daemon workspace this side runs in.
     fn workspace_id(&self) -> &str;
-    /// Every participant of the bridged group on this side, mirrors included.
+    /// Every participant of the bridged group on this side, with this bridge's own mirrors and no other's.
     async fn participants(&self) -> Result<Vec<PeerBridgeParticipant>>;
     /// The mirror of `of` (a participant of the other side), registered once; its caller.
     async fn mirror(&self, of: PeersBridgeMirrorParamsOf, from_workspace_id: &str) -> Result<PeerBridgeCaller>;
@@ -179,16 +184,22 @@ impl LocalPeerBridgeEnd {
         Ok(members)
     }
 
+    /// Whether `mirror` was registered under this end's binding: by the bridge of that delegated step, not
+    /// another's.
+    fn bound_here(&self, mirror: &PeerParticipant) -> bool {
+        matches!(
+            &mirror.binding,
+            PeerBinding::Step(step)
+                if step.run_id == self.binding.run_id && step.delegation_id == self.binding.delegation_id
+        )
+    }
+
     /// Whether `participant` is a mirror registered through this end: by its owner, for its run and
     /// delegation.
     pub(crate) fn holds(&self, participant: &PeerParticipant) -> bool {
         participant.bridged.is_some()
             && participant.owner_principal_id == self.owner_principal_id
-            && matches!(
-                &participant.binding,
-                PeerBinding::Step(step)
-                    if step.run_id == self.binding.run_id && step.delegation_id == self.binding.delegation_id
-            )
+            && self.bound_here(participant)
     }
 }
 
@@ -231,7 +242,9 @@ impl PeerBridgeEnd for LocalPeerBridgeEnd {
     }
 
     async fn participants(&self) -> Result<Vec<PeerBridgeParticipant>> {
-        Ok(self.members().await?.into_iter().map(wire_participant).collect())
+        let mut members = self.members().await?;
+        members.retain(|participant| participant.bridged.is_none() || self.bound_here(participant));
+        Ok(members.into_iter().map(wire_participant).collect())
     }
 
     async fn mirror(&self, of: PeersBridgeMirrorParamsOf, from_workspace_id: &str) -> Result<PeerBridgeCaller> {
@@ -400,6 +413,93 @@ pub struct PeerBridgePass {
     pub interrupted: Option<String>,
 }
 
+/// `end`, held to `signal` as read at each operation: once it aborts, the operation under way is no longer
+/// waited for and no other starts, so a pass or a close over it stops there. An operation already handed to
+/// the journal or the remote may still take effect; every one is safe to repeat.
+pub struct BoundedPeerBridgeEnd {
+    pub end: Rc<dyn PeerBridgeEnd>,
+    pub signal: Rc<dyn Fn() -> AbortSignal>,
+}
+
+impl BoundedPeerBridgeEnd {
+    /// `work` on the end, which goes on by itself when it is no longer waited for.
+    async fn within<T: Clone + 'static>(
+        &self,
+        work: impl AsyncFnOnce(&dyn PeerBridgeEnd) -> Result<T> + 'static,
+    ) -> Result<T> {
+        let signal = (self.signal)();
+        let out_of_time = || Err(OrreryError::plain("out of time"));
+        if signal.aborted() {
+            return out_of_time();
+        }
+        // Whichever is first: what the work comes to, or the abort, also where that is what ends the work.
+        let (settled, settle) = Promise::with_resolver();
+        let settle = Rc::new(settle);
+        let _stop = signal.on_abort({
+            let settle = settle.clone();
+            move |_| settle.resolve(out_of_time())
+        });
+        let end = self.end.clone();
+        drop(Promise::start(async move { settle.resolve(work(&*end).await) }));
+        settled.await
+    }
+}
+
+#[async_trait(?Send)]
+impl PeerBridgeEnd for BoundedPeerBridgeEnd {
+    fn workspace_id(&self) -> &str {
+        self.end.workspace_id()
+    }
+
+    async fn participants(&self) -> Result<Vec<PeerBridgeParticipant>> {
+        self.within(async |end| end.participants().await).await
+    }
+
+    async fn mirror(&self, of: PeersBridgeMirrorParamsOf, from_workspace_id: &str) -> Result<PeerBridgeCaller> {
+        let from = from_workspace_id.to_owned();
+        self.within(async move |end| end.mirror(of, &from).await).await
+    }
+
+    async fn close_mirror(&self, mirror: &PeerBridgeCaller) -> Result<()> {
+        let mirror = mirror.clone();
+        self.within(async move |end| end.close_mirror(&mirror).await).await
+    }
+
+    async fn claim(&self, r#as: &PeerBridgeCaller, limits: TurnCollaborationLimits) -> Result<PeersBridgeClaimResult> {
+        let mirror = r#as.clone();
+        self.within(async move |end| end.claim(&mirror, limits).await).await
+    }
+
+    async fn confirm(&self, r#as: &PeerBridgeCaller, claim_id: &str) -> Result<()> {
+        let (mirror, claim) = (r#as.clone(), claim_id.to_owned());
+        self.within(async move |end| end.confirm(&mirror, &claim).await).await
+    }
+
+    async fn release(&self, r#as: &PeerBridgeCaller, claim_id: &str, may_have_reached: bool) -> Result<()> {
+        let (mirror, claim) = (r#as.clone(), claim_id.to_owned());
+        self.within(async move |end| end.release(&mirror, &claim, may_have_reached).await)
+            .await
+    }
+
+    async fn send(&self, r#as: &PeerBridgeCaller, input: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult> {
+        let mirror = r#as.clone();
+        self.within(async move |end| end.send(&mirror, input).await).await
+    }
+
+    async fn counterparts(&self) -> Result<Vec<(String, String)>> {
+        self.within(async |end| end.counterparts().await).await
+    }
+}
+
+/// What closing the bridge did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PeerBridgeClosing {
+    /// Mirrors closed, on both ends.
+    pub closed: usize,
+    /// The first failure of each end that could not be closed; closing again takes up what is left.
+    pub failed: Vec<String>,
+}
+
 /// The two ends of one delegation, and the messages known to have crossed.
 #[derive(Clone)]
 pub struct PeerBridge(Rc<Inner>);
@@ -424,6 +524,13 @@ enum Side {
 }
 
 impl Side {
+    fn name(self) -> &'static str {
+        match self {
+            Side::Home => "home",
+            Side::Remote => "remote",
+        }
+    }
+
     fn other(self) -> Side {
         match self {
             Side::Home => Side::Remote,
@@ -519,6 +626,18 @@ impl PeerBridge {
                 })
             })
             .clone()
+    }
+
+    /// The delegated run ended: close every mirror still open on both ends, whatever their origins' state.
+    /// What still waits for one becomes undeliverable. Never fails; safe to call again.
+    pub async fn close(&self) -> PeerBridgeClosing {
+        let closing = RefCell::default();
+        // Side by side: an end that is slow or gone takes none of the other's time.
+        tokio::join!(
+            self.0.close_side(Side::Home, &closing),
+            self.0.close_side(Side::Remote, &closing),
+        );
+        closing.into_inner()
     }
 }
 
@@ -737,6 +856,24 @@ impl Inner {
             Err(error) => return Err(error),
         }
         Ok(())
+    }
+
+    async fn close_side(&self, side: Side, closing: &RefCell<PeerBridgeClosing>) {
+        let closed = async {
+            let all = self.end(side).participants().await?;
+            for mirror in self.recorded_mirrors(side, &all).values() {
+                if mirror.state == PeerParticipantState::Closed {
+                    continue;
+                }
+                self.end(side).close_mirror(&caller_of(mirror)).await?;
+                closing.borrow_mut().closed += 1;
+            }
+            Ok::<_, OrreryError>(())
+        };
+        if let Err(error) = closed.await {
+            let failed = format!("{}: {}", side.name(), error.message());
+            closing.borrow_mut().failed.push(failed);
+        }
     }
 
     async fn pass(&self) -> PeerBridgePass {

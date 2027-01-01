@@ -6,4 +6,5 @@ use orrery_schema::types::{Again, again};
 pub static TYPES: &[(&str, u32, Again)] = &[
     ("Given", 2, again::<indexmap::IndexMap<String, String>>),
     ("Receipt", 7, again::<super::workspace_owned_root_worktree::Receipt>),
+    ("CommandFixtureSchema", 11, again::<super::dry_run::CommandFixture>),
 ];

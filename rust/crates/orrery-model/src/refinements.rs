@@ -9,6 +9,7 @@ mod agent;
 mod hooks;
 mod model;
 mod peers;
+mod trackers;
 
 /// The lists. Add a line for a module.
 pub static FUNCTIONS: &[&[Function]] = &[
@@ -17,6 +18,7 @@ pub static FUNCTIONS: &[&[Function]] = &[
     hooks::FUNCTIONS,
     model::FUNCTIONS,
     peers::FUNCTIONS,
+    trackers::FUNCTIONS,
 ];
 
 #[cfg(test)]

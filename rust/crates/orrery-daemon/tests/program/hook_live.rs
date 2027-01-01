@@ -3,7 +3,7 @@
 //! `serve` composes; the real trust store, journal and runner. No account, key or spend.
 //!
 //! From packages/cli/test/hooks-acceptance-e2e.test.ts and hooks-tool-pre-ssh-1947.test.ts. The route that
-//! a hook's processes run in is synthetic, so that both of its ends are seen on every host. The host's own
+//! a hook's processes run in is synthetic, so that all of its ends are seen on every host. The host's own
 //! routes are in tests/hooks and orrery-hooks.
 #![cfg(unix)]
 
@@ -23,12 +23,12 @@ use orrery_daemon::hook_trust_serve::daemon_hook_trust;
 use orrery_daemon::launch::{CliHost, Launch};
 use orrery_daemon::store_opening::StoreOpening;
 use orrery_hooks::hook_runner::{
-    ChildOpen, HOOK_CGROUP_OBSERVED_REASON, HookCommandLine, HookCompletion, HookContainment, HookContainmentChoice,
-    HookContainmentKind, HookContainmentRefusal, HookContainmentRefusalCode, HookEndSeen, HookEnv, HookLaunch,
-    HookLaunchControl, HookLaunchSettled, HookStdio, hook_end_completion,
+    ChildOpen, HOOK_CGROUP_OBSERVED_REASON, HOOK_JOB_OBSERVED_REASON, HookCommandLine, HookCompletion, HookContainment,
+    HookContainmentChoice, HookContainmentKind, HookContainmentRefusal, HookContainmentRefusalCode, HookEndSeen,
+    HookEnv, HookLaunch, HookLaunchControl, HookLaunchSettled, HookStdio, hook_end_completion,
 };
 use orrery_js::json::{parse, stringify, to_value};
-use orrery_model::HookEventName;
+use orrery_model::{HookAssurance, HookEventName};
 use orrery_protocol::HelloResultIdentity;
 use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
 use orrery_store::{HookDelivery, HookDeliveryState, HookJournal as _, StoreBackend, open_hook_journal};
@@ -75,6 +75,7 @@ impl HookContainment for Supervisor {
         match self.seen {
             HookEndSeen::Cgroup { .. } => HookContainmentKind::Cgroup,
             HookEndSeen::PidNamespace { .. } => HookContainmentKind::PidNamespace,
+            HookEndSeen::JobObject { .. } => HookContainmentKind::JobObject,
         }
     }
 
@@ -83,7 +84,15 @@ impl HookContainment for Supervisor {
     }
 
     fn completion_reason(&self) -> Option<&'static str> {
-        (self.kind() == HookContainmentKind::Cgroup).then_some(HOOK_CGROUP_OBSERVED_REASON)
+        match self.kind() {
+            HookContainmentKind::Cgroup => Some(HOOK_CGROUP_OBSERVED_REASON),
+            HookContainmentKind::JobObject => Some(HOOK_JOB_OBSERVED_REASON),
+            HookContainmentKind::PidNamespace => None,
+        }
+    }
+
+    fn assurance(&self) -> Option<HookAssurance> {
+        (self.kind() == HookContainmentKind::JobObject).then_some(HookAssurance::Job)
     }
 
     fn launch(&self, line: &HookCommandLine, cwd: &str, env: &HookEnv) -> HookLaunch {
@@ -130,11 +139,15 @@ impl HookContainment for Supervisor {
 enum Route {
     /// A pid namespace: nothing that the hook starts can leave it.
     Verified,
+    /// A Job Object, whose end counts though it is only observed.
+    Job,
     /// A cgroup leaf, which shows only what stayed in it.
     Observed,
-    /// Neither, so no program starts.
+    /// None, so no program starts.
     Refused,
 }
+
+const ROUTES: [Route; 4] = [Route::Verified, Route::Job, Route::Observed, Route::Refused];
 
 /// The Node that runs the stand-in, for a `claude` that is started with a PATH of its own.
 fn node() -> String {
@@ -206,7 +219,7 @@ impl Owner {
     fn claude(&self) -> String {
         let stand_in = repository().join("packages/agents/test/fixtures/claude-sdk-stand-in.mjs");
         let text = format!(
-            r#"if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+            r#"if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}}'; exit 0; fi
 exec "{}" "{}" "$@""#,
             node(),
@@ -342,6 +355,11 @@ fn containment(route: Route, started: &Rc<RefCell<Vec<HookEnv>>>) -> HookContain
             started: true,
             holder_ended: true,
         },
+        Route::Job => HookEndSeen::JobObject {
+            started: true,
+            job_empty: true,
+            pipes_closed: true,
+        },
         Route::Observed => HookEndSeen::Cgroup {
             started: true,
             leaf_empty: true,
@@ -416,7 +434,7 @@ async fn marked(answer: &Json, route: Route, then: Then) -> (Ran, bool) {
 
 #[test]
 fn a_hooks_deny_stops_the_agents_call_and_the_hook_is_named() {
-    for route in [Route::Verified, Route::Observed, Route::Refused] {
+    for route in ROUTES {
         local(async {
             let denies = json!({ "decision": "deny", "reason": "not here" });
             let (ran, marker) = marked(&denies, route, Then::Runs).await;
@@ -439,16 +457,17 @@ fn a_hooks_deny_stops_the_agents_call_and_the_hook_is_named() {
 }
 
 #[test]
-fn a_hooks_continue_lets_the_call_run_only_where_its_end_is_verified() {
+fn a_hooks_continue_lets_the_call_run_only_where_its_end_counts() {
     let continues = json!({ "decision": "continue" });
-    for route in [Route::Verified, Route::Observed, Route::Refused] {
+    for route in ROUTES {
+        let counts = matches!(route, Route::Verified | Route::Job);
         local(async {
             let (ran, marker) = marked(&continues, route, Then::Runs).await;
-            assert_eq!(marker, route == Route::Verified, "{route:?}");
+            assert_eq!(marker, counts, "{route:?}");
             assert_eq!(ran.payloads("hook.ran").len(), 1, "{route:?}");
             let (ran, _) = marked(&continues, route, Then::Asks).await;
             let decision = ran.permission()["decision"].as_str().unwrap();
-            if route == Route::Verified {
+            if counts {
                 assert_eq!(decision, "allow");
             } else {
                 assert_eq!(decision, "gate:deny:hook", "{route:?}");

@@ -31,6 +31,15 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
 - **Absence is not deletion.** A full scan that does not come across an item leads to a `lookup`,
   which answers `present`, `moved`, `gone` or `not-visible`. The plan item is kept in every case, and
   a person decides.
+- **Links and position are saved together.** One file for each source holds both, so an import that
+  stops goes on from its last save. A rate limit is waited for up to a minute, three tries in all.
+  After that the import stops and says so.
+- **A sync makes its own full scan** when the adapter is `best-effort` and the last one is a week old.
+- **A person turns a source on, after a preview.** `orrery trackers preview` does a full read and
+  shows every addition and change, and keeps none of it. Only a source that was previewed can be
+  turned on, and only one that is on can be synced.
+- **The token is pinned for this one use.** It is a configured secret with the purpose
+  `tracker-source`, read in the owner's own process and sent only to the tracker's API.
 - **A lost answer is looked into, not retried.** A write is a stored intent first, in the effect
   outbox's shape. An intent without an outcome is reconciled: a create is searched for by the
   correlation it was made with, an update is read back. What cannot be told is held for a person.
@@ -71,8 +80,10 @@ item Orrery creates starts with Orrery's values and is then under the same matri
 - An issue with "blocked by" links costs one more request, and so does a parent not read yet.
 - A dependency in another repository is shown by its address only, because GitHub names that
   repository and does not give its id.
-- Not decided here: where mappings and checkpoints are stored, how a repository is turned on, and the
-  preview a person approves (the rest of #349); which fields Orrery may write (#350).
+- A sync only keeps links. Putting an imported item in a plan is a separate step, because work in a
+  plan can be handed to an agent, which costs money.
+- Not decided here: how imported items enter a plan and the schedule syncs run on (the rest of
+  #349), and which fields Orrery may write (#350).
 
 ## Alternatives considered
 - **Two-way sync of every field.** It needs a rule for every conflict and makes a mistake visible to

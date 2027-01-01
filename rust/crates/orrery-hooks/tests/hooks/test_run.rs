@@ -15,7 +15,7 @@ use orrery_hooks::hook_runner::{
 };
 use orrery_hooks::hooks::*;
 use orrery_hooks::lifecycle::LifecycleEvent;
-use orrery_model::HookEventName as Event;
+use orrery_model::{HookAssurance, HookEventName as Event};
 use orrery_store::{HookFailureReason, HookUntrustedReason};
 use orrery_testkit::local;
 
@@ -181,6 +181,7 @@ fn reports_a_gates_decision_from_a_verified_end_and_nothing_the_hook_wrote() {
                 decision: Some("deny".to_owned()),
                 reason_code: None,
                 completion: HookCompletion::Verified,
+                assurance: None,
                 containment: Some(HookContainmentKind::PidNamespace),
                 exit_code: Some(2),
                 duration_ms: 12,
@@ -220,6 +221,23 @@ fn takes_no_decision_from_an_end_it_could_not_verify() {
         assert_eq!(result.reason_code, Some(HookFailureReason::CompletionUnverified));
         assert_eq!(result.completion, HookCompletion::Observed);
         assert_eq!(result.decision, None);
+    });
+}
+
+/// #2073.
+#[test]
+fn takes_a_decision_from_the_end_a_windows_job_object_showed_and_says_what_it_assures() {
+    local(async {
+        let mut seen = denied();
+        seen.completion = HookCompletion::Observed;
+        seen.assurance = Some(HookAssurance::Job);
+        seen.containment = Some(HookContainmentKind::JobObject);
+        let result = Test::of(seen).result().await;
+        assert_eq!(result.outcome, HookTestOutcome::Ok);
+        assert_eq!(result.decision.as_deref(), Some("deny"));
+        assert_eq!(result.completion, HookCompletion::Observed);
+        assert_eq!(result.assurance, Some(HookAssurance::Job));
+        assert_eq!(result.containment, Some(HookContainmentKind::JobObject));
     });
 }
 

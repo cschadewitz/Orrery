@@ -1,5 +1,15 @@
 /** Makes up workflows for `workflows.rec.mjs`: valid ones, most of which do something and come to an end. */
 
+/** Schemas of a typed result, some of which no placeholder fits (#1809). */
+const SHAPES = [
+  { type: "object", properties: { verdict: { enum: [null, "reject"] }, by: { type: ["null", "string"] } } },
+  { type: "object", properties: { n: { type: "integer", minimum: 3 }, verdict: { pattern: "^z", type: "string" } } },
+  { type: "object", properties: { verdict: { type: "string", pattern: "^z" } }, required: ["verdict"] },
+  { type: "object", properties: { verdict: { type: "string", default: "approve" } }, additionalProperties: false },
+];
+/** What a command's fixture may not say. */
+const ODD_RESULTS = ["fine", '{ "exitCode": "1" }', '{ "exitCode": 1.5, "out": "x", "stderr": null }', "[]", "null"];
+
 /**
  * `random` is from 0 to 1. With `agents`, about half of the steps are agents', and there are `turns` for them.
  * With `wide` there is also what is rarer: declared inputs, templates, matrices, overrides, a second crash, a
@@ -367,7 +377,22 @@ export function workflows(random, { crash, agents, wide, given, binary, dry, lim
     ...maybe(0.5, "completion", () => ({ maxFollowUps: below(3), maxAttempts: 1 + below(3) })),
     ...(given && from === 0 && maybe(0.5, "secretEnv", () => ({ TOKEN: "key" }))),
   });
-  const rehearsed = () => (chance(0.5) ? drawing() : agentStep());
+  /** Its result is what Orrery itself records of it: typed, a code review's or a command's (#1809). */
+  const recorded = () =>
+    pick([
+      commandStep,
+      reviewStep,
+      () => ({
+        ...agentStep(),
+        // Neither of the two has a typed result.
+        command: undefined,
+        review: undefined,
+        ...(chance(0.5) ? { prompt: asked(), template: undefined } : { template: "ask", prompt: undefined }),
+        agent: able(),
+        output: { ...typed(), ...maybe(0.5, "schema", () => pick(SHAPES)) },
+      }),
+    ])();
+  const rehearsed = () => pick([drawing, agentStep, recorded, recorded])();
   /** What a step's agent is given beside its task. The secrets are inputs of the first workflow alone. */
   const givenStep = (from) => {
     if (binary && chance(0.7)) return drawing(from);
@@ -381,19 +406,21 @@ export function workflows(random, { crash, agents, wide, given, binary, dry, lim
       ...(from === 0 && maybe(0.4, "secretEnv", () => ({ TOKEN: "key", ...maybe(0.1, "ANOTHER", () => "other") }))),
     };
   };
+  const commandStep = () => {
+    const run = ["check", pick(["it", "all of it"])];
+    return { type: "agent", agent: able(), command: { run, ...maybe(0.5, "name", () => "note") } };
+  };
+  const reviewStep = () => {
+    const review = pick([
+      { target: "uncommitted-changes" },
+      { target: "base-branch", branch: "main", name: "report" },
+      { target: "commit", sha: "abc1234", title: "One" },
+    ]);
+    return { type: "agent", agent: able(), review };
+  };
   const agentStep = () => {
-    if (chance(0.08)) {
-      const run = ["check", pick(["it", "all of it"])];
-      return { type: "agent", agent: able(), command: { run, ...maybe(0.5, "name", () => "note") } };
-    }
-    if (chance(0.08)) {
-      const review = pick([
-        { target: "uncommitted-changes" },
-        { target: "base-branch", branch: "main", name: "report" },
-        { target: "commit", sha: "abc1234", title: "One" },
-      ]);
-      return { type: "agent", agent: able(), review };
-    }
+    if (chance(0.08)) return commandStep();
+    if (chance(0.08)) return reviewStep();
     const output = maybe(0.15, "output", typed);
     return {
       type: "agent",
@@ -691,19 +718,39 @@ export function workflows(random, { crash, agents, wide, given, binary, dry, lim
       const deeper = inside.flatMap(([name, to]) => (to?.graph ? nodesOf(to.graph, `${way}${id}::${name}`) : []));
       return [[`${way}${id}`, node], ...deeper];
     });
+  /** What a fixture says Orrery itself recorded of a step, or nothing. */
+  const recordedText = ({ output, review, command }, id) => {
+    const own = output ?? review ?? command;
+    if (!own || chance(0.4)) return {};
+    const text = command
+      ? pick(["{}", '{ "exitCode": 0, "stdout": "fine\\n" }', '{ "stderr": "é" }', '{ "exitCode": 2 }', ...ODD_RESULTS])
+      : review
+        ? pick(["One finding.", "---\nverdict: reject\n---\nTwo.", "Fine.\n", " \n"])
+        : pick([
+            '{ "verdict": "approve", "n": 1 }',
+            '{ "verdict": "reject", "2": [] }',
+            '{ "verdict": 1 }',
+            "Yes.",
+            "",
+          ]);
+    return { [chance(0.97) ? (own.name ?? id) : id]: text };
+  };
   /** What the agents of a dry run write, and what is chosen in it. */
   const fixturesFor = (definition) => {
     const fixtures = { agents: {}, choices: {} };
     const often = (make) => (chance(0.4) ? Array.from({ length: 1 + below(3) }, make) : make());
     const named = (way) => (chance(0.7) ? way : way.split("::").at(-1));
-    for (const [way, { type, source, options = ["yes", "no"], produces = [] }] of nodesOf(definition)) {
-      const written = () =>
-        Object.fromEntries(
+    for (const [way, node] of nodesOf(definition)) {
+      const { type, source, options = ["yes", "no"], produces = [] } = node;
+      const written = () => ({
+        ...Object.fromEntries(
           produces
             .filter(() => chance(0.7))
             .map(({ kind, name = kind }) => [chance(0.995) ? name : "other", chance(0.8) ? FIELDS : words()[0]])
             .filter(([, content]) => content !== null),
-        );
+        ),
+        ...recordedText(node, way.split("::").at(-1)),
+      });
       if (type === "agent" && chance(0.5))
         fixtures.agents[named(way)] = often(() => ({
           ...maybe(0.8, "artifacts", written),

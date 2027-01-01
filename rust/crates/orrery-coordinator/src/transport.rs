@@ -10,13 +10,13 @@
 //! own process, which a session opened with it reaches as `local_mcp_servers`. The scripted test
 //! agent uses it, and so does the Claude Agent SDK route (#1904), which serves each
 //! `local_mcp_servers` entry to Claude Code as an in-process SDK MCP server and opens Claude Code
-//! with no built-in tools. The Claude ACP relay and Codex dynamic tools are the rest of #1904.
+//! with no built-in tools.
 //!
-//! TODO(#1855): the stdio transport, over the shared stdio MCP host `orrery mcp --toolset <name>`:
-//! `attach` registers the `coordinator` toolset with that host, issues a token scoped to
-//! `coordinator.tools.list` and `coordinator.tools.call` for the binding's thread (memory only,
-//! revoked by `detach`), and returns the session's `mcpServers` entry that starts the host with it.
-//! No second stdio host or token type is to be built here.
+//! There is no stdio transport (ADR 0014, "The host route"): the only agents it would serve are ACP
+//! ones, which run tools of their own in their own process and so never qualify as the host
+//! (`tool_only_refusal`), and it would hand the agent's process a credential the in-process one does
+//! without. The shared stdio host (`orrery mcp --toolset`, #1855) serves peer sessions only, and the
+//! wire `coordinator.tools.call` refuses every caller (service).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -64,15 +64,8 @@ impl ToolTransportAttachment {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoordinatorToolTransportKind {
-    InProcess,
-    Stdio,
-}
-
 #[async_trait(?Send)]
 pub trait CoordinatorToolTransport {
-    fn kind(&self) -> CoordinatorToolTransportKind;
     async fn attach(&self, binding: Rc<dyn GatewaySessionBinding>) -> Result<ToolTransportAttachment>;
 }
 
@@ -87,10 +80,6 @@ struct InProcess;
 
 #[async_trait(?Send)]
 impl CoordinatorToolTransport for InProcess {
-    fn kind(&self) -> CoordinatorToolTransportKind {
-        CoordinatorToolTransportKind::InProcess
-    }
-
     async fn attach(&self, binding: Rc<dyn GatewaySessionBinding>) -> Result<ToolTransportAttachment> {
         let tools = binding.list().await?;
         let attached = Rc::new(Cell::new(true));

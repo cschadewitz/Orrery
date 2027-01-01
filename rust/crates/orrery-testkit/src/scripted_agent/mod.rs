@@ -640,17 +640,26 @@ impl Agent {
                 self.say(session, format!("Permission denied for {path}.\n")).await;
                 continue;
             }
-            let content = self.render(entry, &written);
+            let (content, length) = match &entry.file {
+                Some(file) => {
+                    let bytes = std::fs::read(Path::new(&self.cwd).join(file)).map_err(failed)?;
+                    let length = format!("{} bytes", bytes.len());
+                    (bytes, length)
+                }
+                None => {
+                    let text = self.render(entry, &written);
+                    let length = format!("{} chars", text.encode_utf16().count());
+                    (text.into_bytes(), length)
+                }
+            };
             let file = Path::new(&self.cwd).join(path);
             write(&file, &content)?;
             self.update(session, ended("completed")).await;
-            let length = content.encode_utf16().count();
-            self.say(session, format!("Wrote {kind} ({length} chars) to {path}\n"))
-                .await;
+            self.say(session, format!("Wrote {kind} ({length}) to {path}\n")).await;
             reason = entry.stop_reason.unwrap_or(reason);
         }
         if let Some(file) = &self.state_file {
-            write(Path::new(file), &stringify(&state))?;
+            write(Path::new(file), stringify(&state))?;
         }
         Ok(reason)
     }
@@ -805,7 +814,7 @@ fn failed(error: std::io::Error) -> RpcError {
     RpcError::internal(error.to_string())
 }
 
-fn write(file: &Path, content: &str) -> std::result::Result<(), RpcError> {
+fn write(file: &Path, content: impl AsRef<[u8]>) -> std::result::Result<(), RpcError> {
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(failed)?;
     }

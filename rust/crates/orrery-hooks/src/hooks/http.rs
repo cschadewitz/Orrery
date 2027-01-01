@@ -111,6 +111,8 @@ pub struct HookBoundLaunch {
     pub confirm_trust: Rc<dyn Fn() -> HookHttpTrustConfirmation>,
     /// The principal recorded as granting the trust (`HookTrustRecord::by`).
     pub principal_id: String,
+    /// The digest of the `mcp` hook's server that the trust covers.
+    pub server_definition: Option<String>,
 }
 
 /// Whether `hook`'s `http` handler may be posted to now: trusted, afresh. When it may, the grant
@@ -160,6 +162,7 @@ pub async fn bind_hook_trust(
     let (trust, reference) = (trust.clone(), hook.r#ref.clone());
     Ok(HookBoundLaunch {
         principal_id,
+        server_definition: trusted.server_definition,
         confirm_trust: Rc::new(move || {
             let refused = |reason: &str| Err(reason.to_owned());
             match trust.current_sync(&reference) {

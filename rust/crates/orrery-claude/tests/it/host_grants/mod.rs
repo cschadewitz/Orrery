@@ -22,9 +22,8 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{OrreryError, Promise, Resolver, Result, Subscription, json};
-use orrery_claude::host_grants::{
-    ClaudeSdkRestartState, ConfirmClaudeSdkStopped, ProcessGroupFound, confirm_claude_sdk_stopped,
-};
+use orrery_claude::host_grants::{ClaudeSdkRestartState, ConfirmClaudeSdkStopped, confirm_claude_sdk_stopped};
+use orrery_claude::process_group::ProcessGroupFound;
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::model::SessionConfigOption;
 use orrery_contracts::agents::{
@@ -261,39 +260,35 @@ struct Confirming {
     ask: ConfirmClaudeSdkStopped,
 }
 
-/// Asks about a Claude Code that has exited; its group is found as `found` says, probe by probe.
+/// Asks about a Claude Code that has exited; what is left of it is found as `found` says, probe by probe.
 fn confirming(found: impl Fn(usize) -> ProcessGroupFound + 'static) -> Confirming {
     let (kills, probes): (Rc<Cell<usize>>, Rc<Cell<usize>>) = Default::default();
     let (killed, probed) = (kills.clone(), probes.clone());
     let kill = Rc::new(move || killed.set(killed.get() + 1));
-    let probe = Rc::new(move |pid| {
-        assert_eq!(pid, 42);
-        found(probed.replace(probed.get() + 1))
-    });
+    let probe = Rc::new(move || found(probed.replace(probed.get() + 1)));
     let ask = ConfirmClaudeSdkStopped {
-        probe,
         timeout_ms: 50,
         poll_ms: 1,
-        ..ConfirmClaudeSdkStopped::new(Some(42), Promise::resolved(()), kill)
+        ..ConfirmClaudeSdkStopped::new(Some(42), Promise::resolved(()), kill, probe)
     };
     Confirming { kills, probes, ask }
 }
 
 #[test]
-fn confirms_only_an_observed_exit_and_an_empty_process_group() {
+fn confirms_only_an_observed_exit_and_nothing_left_of_what_it_started() {
     local_paused(async {
         let asked = confirming(|probe| match probe {
             0 => ProcessGroupFound::Alive,
             _ => ProcessGroupFound::Gone,
         });
         assert!(confirm_claude_sdk_stopped(asked.ask).await);
-        // Something left in the group was killed again before it was found gone.
+        // Something left was killed again before it was found gone.
         assert_eq!(asked.kills.get(), 1);
     });
 }
 
 #[test]
-fn does_not_confirm_a_group_that_stays_one_it_may_not_probe_an_exit_never_seen_or_no_pid() {
+fn does_not_confirm_something_that_stays_one_it_may_not_probe_an_exit_never_seen_or_no_pid() {
     local_paused(async {
         for found in [ProcessGroupFound::Alive, ProcessGroupFound::Unknown] {
             let asked = confirming(move |_| found);

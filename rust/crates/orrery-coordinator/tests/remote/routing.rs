@@ -211,6 +211,30 @@ fn in_a_turn_a_watch_started_reads_only_an_approved_daemon_and_proposes_nothing_
         assert_eq!(read.outcome, GatewayOutcome::Ok, "{read:?}");
         assert_eq!(read.result.unwrap()["daemon"], "box");
         assert_eq!(approved.methods_called(), ["operator.page"]);
+        // Approved as another store than it serves now (#2255): no card in a watch's turn, nothing asked.
+        let (gateway, now) = stand(|_| {});
+        let before = watching(approved_scope(&moved(&there()), "laptop"));
+        let changed = call(&gateway, "list_runs", json!({ "daemon": "box" }), &before).await;
+        assert_eq!(outcome(changed), denied("TARGET_CHANGED"));
+        assert!(now.calls.borrow().is_empty());
+    });
+}
+
+#[test]
+fn asks_again_only_where_the_person_can_be_asked_never_making_the_call_on_the_old_approval() {
+    local(async {
+        let _on = remote_on();
+        let before = moved(&there());
+        let (gateway, linked) = stand(|_| {});
+        for (name, args) in [("list_runs", json!({ "daemon": "box" })), ("cancel_run", args())] {
+            let scope = approved_scope(&before, "laptop");
+            let card = gated(call(&gateway, name, args.clone(), &scope).await);
+            assert_eq!(card.effect, CoordinatorActionEffect::Mutate, "{name}");
+            let mut stored = args;
+            stored[COORDINATOR_FIRST_USE_KEY] = json!({ "target": there(), "replaces": before });
+            assert_eq!(card.args.map(Json::Object), Some(stored), "{name}");
+        }
+        assert!(linked.calls.borrow().is_empty());
     });
 }
 

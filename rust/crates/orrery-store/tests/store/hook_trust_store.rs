@@ -18,8 +18,10 @@ fn is_refused_on_windows_without_the_boundary_that_keeps_it_private() {
 
 #[cfg(unix)]
 mod posix {
+    use std::cell::RefCell;
     use std::os::unix::fs::{PermissionsExt as _, symlink};
     use std::process::Command;
+    use std::rc::Rc;
 
     use orrery_base::{ErrorCode, Json, json};
     use orrery_core::hooks::{DeclaredHook, HookRefusedRoot, hook_digest};
@@ -475,8 +477,69 @@ mod posix {
                 program: None,
                 program_digest: None,
                 interpreter: None,
+                server_definition: None,
             };
             assert_eq!(host.check(&store, &hook).await, HookTrustCheck::Trusted(trusted));
+        });
+    }
+
+    // ------------------------------------- an mcp hook's trust covers its server's definition (#1943)
+
+    fn page() -> DeclaredHook {
+        let page = json!({ "id": "page", "event": "run.finished", "mcp": { "server": "pager", "tool": "page" } });
+        declared(page, HookOrigin::Daemon)
+    }
+
+    fn covered(check: &HookTrustCheck) -> Option<&str> {
+        check.trusted()?.server_definition.as_deref()
+    }
+
+    #[test]
+    fn a_server_defined_otherwise_ends_trust_until_it_is_reviewed_again_and_the_old_review_trusts_nothing() {
+        local(async {
+            let host = Host::new();
+            let defined = Rc::new(RefCell::new(Some("m1:a")));
+            let now = defined.clone();
+            let server_definition = move |server: &str| match server {
+                "pager" => now.borrow().map(str::to_owned),
+                _ => None,
+            };
+            let options = HookTrustStoreOptions {
+                server_definition: Some(Rc::new(server_definition)),
+                ..Default::default()
+            };
+            let store = open_hook_trust_store(&host.at("store"), options).unwrap();
+            let hook = page();
+            let reviewed = store.inspect(host.subject(&hook)).await.unwrap();
+            host.trust(&store, &hook, &reviewed).await.unwrap();
+            assert_eq!(covered(&host.check(&store, &hook).await), Some("m1:a"));
+
+            *defined.borrow_mut() = Some("m1:b");
+            let changed = HookTrustCheck::Untrusted {
+                r#ref: hook.r#ref.clone(),
+                reason: HookUntrustedReason::DefinitionChanged,
+            };
+            assert_eq!(host.check(&store, &hook).await, changed);
+            assert_code(host.trust(&store, &hook, &reviewed).await, ErrorCode::RevisionStale);
+            host.trust_reviewed(&store, &hook).await.unwrap();
+            assert_eq!(covered(&host.check(&store, &hook).await), Some("m1:b"));
+
+            *defined.borrow_mut() = None;
+            assert_eq!(host.check(&store, &hook).await, changed);
+            let refusal = assert_code(store.inspect(host.subject(&hook)).await, ErrorCode::ConfigInvalid);
+            assert_eq!(
+                refusal.message(),
+                "the hook's MCP server 'pager' is not in the capability catalog"
+            );
+        });
+    }
+
+    #[test]
+    fn a_store_that_is_not_told_how_servers_are_defined_trusts_no_mcp_hook() {
+        local(async {
+            let host = Host::new();
+            let refusal = host.trust_reviewed(&host.store(), &page()).await;
+            assert_code(refusal, ErrorCode::ConfigInvalid);
         });
     }
 

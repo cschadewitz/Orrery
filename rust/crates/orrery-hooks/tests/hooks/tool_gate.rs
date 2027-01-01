@@ -19,13 +19,15 @@ use orrery_contracts::agents::tool_hooks::{
 use orrery_core::features::only_features;
 use orrery_core::hooks::{DeclaredHook, HookDecisionValue as Decision};
 use orrery_hooks::hook_runner::{
-    HookCommandFailure as Failure, HookCommandOutcome as Outcome, HookCommandRequest, HookCommandResult, HookCompletion,
+    HookCommandFailure as Failure, HookCommandOutcome as Outcome, HookCommandRequest, HookCommandResult,
+    HookCompletion, HookContainmentKind,
 };
 use orrery_hooks::hooks::*;
 use orrery_js::json::{stringify, to_value};
+use orrery_model::HookAssurance;
 use orrery_protocol::{HOOK_ASK_NOTES_SCHEMA, HookAskNoteHooks, HookAskNotesNotes};
 use orrery_store::HookUntrustedReason;
-use orrery_testkit::{local, local_paused};
+use orrery_testkit::{assert_includes, local, local_paused};
 
 use crate::support::*;
 
@@ -328,6 +330,34 @@ mod tool_pre {
             let throws = |_: &HookCommandRequest| Err(OrreryError::plain(CANARY));
             let made = try_gate(Fixture::new(), vec![pre("guard")], throws, |_| {}).unwrap();
             denies(made, "handler-error").await;
+        });
+    }
+
+    /// #2073.
+    #[test]
+    fn a_windows_answer_counts_and_its_end_is_recorded_as_job_scoped_never_verified() {
+        let windows = |assurance| HookCommandResult {
+            completion: HookCompletion::Observed,
+            containment: Some(HookContainmentKind::JobObject),
+            assurance,
+            ..ask()
+        };
+        local(async {
+            let counted = gate(vec![pre("no-prod")], move |_| windows(Some(HookAssurance::Job)));
+            assert_eq!(counted.tool_pre().await.decision, ToolHookDecision::Ask);
+            assert_includes(
+                &counted.only_ran(),
+                json!({ "decision": "ask", "completion": "observed", "assurance": "job" }),
+            );
+            // The same end without the job's assurance is not read: the gate fails closed.
+            let refused = gate(vec![pre("no-prod")], move |_| windows(None));
+            assert_eq!(refused.tool_pre().await.decision, ToolHookDecision::Deny);
+            let ran = refused.only_ran();
+            assert_includes(
+                &ran,
+                json!({ "outcome": "failed", "reasonCode": "completion-unverified" }),
+            );
+            assert_eq!(ran.get("assurance"), None);
         });
     }
 

@@ -1,4 +1,10 @@
 [[source]]
+ts = "packages/cli/src/feedback-control.ts"
+state = "ported"
+blob = "887f891643e7fc0fef26c804b6a5533f1d8a50bf"
+rust = ["rust/crates/orrery-triggers/src/feedback_control.rs"]
+
+[[source]]
 ts = "packages/cli/src/feedback-intake.ts"
 state = "ported"
 blob = "b89ddd1d0219a362955b5df28eba17f3b2fd4a35"
@@ -19,7 +25,7 @@ rust = ["rust/crates/orrery-triggers/src/feedback_profile.rs", "rust/crates/orre
 [[source]]
 ts = "packages/cli/src/feedback-reads.ts"
 state = "ported"
-blob = "d70b96604599c59fe1955522366069122447aec4"
+blob = "b8e191a44b2c83c487a5241af6a9283e982ade4c"
 rust = ["rust/crates/orrery-triggers/src/feedback_reads.rs"]
 
 [[source]]
@@ -43,7 +49,7 @@ rust = ["rust/crates/orrery-triggers/src/intake_model.rs"]
 [[source]]
 ts = "packages/daemon/src/triggers-control.ts"
 state = "ported"
-blob = "c8564d5296da3d9092f6c1788c2e7de61d73815f"
+blob = "f8b45f89516c993290ac8408ab61cbb831d8d766"
 rust = ["rust/crates/orrery-triggers/src/triggers_control.rs"]
 
 [[source]]
@@ -289,7 +295,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/intake.rs"]
 [[source]]
 ts = "packages/protocol/src/triggers.ts"
 state = "ported"
-blob = "1e871ecd692219234a8bea14765f377da406c573"
+blob = "53cd53f8a0b19cc9d20aacb93f57a72f16a1a290"
 rust = ["rust/crates/orrery-protocol/src/generated/triggers.rs"]
 
 [[test]]

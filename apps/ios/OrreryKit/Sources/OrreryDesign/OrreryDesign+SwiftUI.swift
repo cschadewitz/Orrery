@@ -19,7 +19,7 @@ extension OrreryRGBA {
 }
 
 extension OrreryColorToken {
-    #if canImport(UIKit)
+    #if canImport(UIKit) && !os(watchOS)
     /// The token as a UIKit colour that resolves per appearance, for the system bars.
     public var uiColor: UIColor {
         let light = self.light.components
@@ -33,7 +33,11 @@ extension OrreryColorToken {
 
     /// The token as a colour that resolves per appearance: light, or dark when the system is dark.
     public var color: Color {
-        #if canImport(UIKit)
+        #if os(watchOS)
+        // watchOS has one appearance, on black: the dark theme's value.
+        let dark = self.dark.components
+        return Color(red: dark.red, green: dark.green, blue: dark.blue, opacity: dark.alpha)
+        #elseif canImport(UIKit)
         return Color(uiColor: uiColor)
         #elseif canImport(AppKit)
         let light = self.light.components

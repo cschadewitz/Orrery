@@ -1,18 +1,15 @@
-//! The public log of a run holds what an eval case is made from (#2470), and no protected value. From
-//! packages/engine/test/evals-from-run-2470.test.ts. The daemon never makes the case itself, so there is
-//! no `evalCaseFromRun` here: this checks each thing that it reads from the log.
+//! An eval case from a run the engine really ran (#2470): its public log is enough, and holds no protected
+//! value. From packages/engine/test/evals-from-run-2470.test.ts.
 
-use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use orrery_base::json;
-use orrery_core::events::reduce_run;
+use orrery_core::evals::{EvalValidationContext, eval_case_from_run, parse_eval_suite, validate_eval_suite};
 use orrery_js::json::{stringify, to_value};
-use orrery_model::workflow_inputs::sensitive_input_names;
-use orrery_model::{OrreryEventPayload, RunOutcome, RunStatus};
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::orchestrator::Orchestrator as _;
-use orrery_testkit::local;
+use orrery_testkit::{assert_includes, local};
 use pretty_assertions::assert_eq;
 
 use crate::support::{Engine, starting, workflow};
@@ -35,7 +32,7 @@ edges: [{ from: s, to: e }]
 "#;
 
 #[test]
-fn the_log_a_case_is_made_from_names_the_protected_inputs_and_holds_none_of_their_values() {
+fn names_the_protected_inputs_holds_none_of_their_values_and_fits_the_workflow() {
     local(async {
         let definition = workflow(GREET);
         let engine = Engine::with([definition.clone()], |options| {
@@ -50,37 +47,30 @@ fn the_log_a_case_is_made_from_names_the_protected_inputs_and_holds_none_of_thei
         engine.orchestrator.run(&run_id).await.unwrap();
 
         let events = engine.orchestrator.stores().events.read(&run_id).await.unwrap();
-        let log = stringify(&to_value(&events));
-        assert!(!log.contains(TOKEN), "{log}");
-
-        // A case is made only from a finished run of its own of this very definition.
-        let run = reduce_run(&events).unwrap().run;
-        assert_eq!(run.status, RunStatus::Completed);
-        assert!(run.dry_run.is_none() && run.origin.is_none() && run.parent_run_id.is_none());
-        assert_eq!(
-            (&run.workflow_id, &run.workflow_version),
-            (&definition.id, &definition.version)
-        );
-        // The check it suggests.
-        assert_eq!(run.outcome, Some(RunOutcome::Failure));
-
-        let OrreryEventPayload::RunCreated(created) = &events[0].payload else {
-            panic!("{log}")
+        let made = eval_case_from_run(&events, &definition, None).unwrap();
+        let outcome = json!({ "type": "outcome", "expect": "failure" });
+        assert_includes(&made.case, json!({ "vars": { "name": "Ada" }, "graders": [outcome] }));
+        let missing: Vec<(&str, &str)> = made.missing.iter().map(|m| (&*m.name, &*m.message)).collect();
+        let [header, token] = missing[..] else {
+            panic!("{missing:?}")
         };
-        // `name` is copied, `header` is missing because it is redacted, and `token` because it is protected:
-        // its value is the mark alone, or the log would be taken for a private one.
-        let vars: BTreeMap<&str, _> = created
-            .vars
-            .iter()
-            .map(|(name, value)| (name.as_str(), value))
-            .collect();
-        let copied = json!("Ada");
-        let redacted = json!("Bearer [REDACTED]");
-        let protected = json!("[REDACTED]");
-        assert_eq!(
-            vars,
-            BTreeMap::from([("name", &copied), ("header", &redacted), ("token", &protected)]),
+        assert!(
+            header.0 == "header" && header.1.contains("held a protected value"),
+            "{header:?}"
         );
-        assert_eq!(sensitive_input_names(definition.input_schema.as_ref()), ["token"]);
+        assert!(
+            token.0 == "token" && token.1.contains("is a protected input"),
+            "{token:?}"
+        );
+        assert!(!format!("{made:?}").contains(TOKEN), "{made:?}");
+
+        let suite = json!({ "id": "s", "target": { "workflow": "greet" }, "cases": [to_value(&made.case)] });
+        let suite = parse_eval_suite(&stringify(&suite), "s.json").unwrap();
+        let definition = Arc::new(definition);
+        let context = EvalValidationContext {
+            workflow: Some(Rc::new(move |_, _| Some(definition.clone()))),
+            ..EvalValidationContext::default()
+        };
+        assert_eq!(validate_eval_suite(&suite, &context).unwrap().errors, []);
     });
 }

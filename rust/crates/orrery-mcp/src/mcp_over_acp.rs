@@ -1,5 +1,5 @@
 //! Serves MCP servers to an ACP agent over `mcp/message`: `McpOverAcpProvider` of the ACP SDK
-//! (2.8.0, `dist/mcp/core.js`), as far as Orrery uses it. One provider serves one connection.
+//! (2.16.0, `dist/mcp/core.js`), as far as Orrery uses it. One provider serves one connection.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,10 +19,10 @@ pub const MCP_META_CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCa
 /// Inner MCP `_meta` key carrying the caller's MCP client info.
 pub const MCP_META_CLIENT_INFO: &str = "io.modelcontextprotocol/clientInfo";
 
-/// Outer ACP error code: a limit of the binding was exceeded.
-const RESOURCE_LIMIT_EXCEEDED: i64 = -33000;
+/// Outer ACP error code: the server answers as many requests as it can. A later attempt can succeed.
+const OVERLOADED: i64 = -32004;
 /// Outer ACP error code: no registration is available for the requested server id.
-const SERVER_UNAVAILABLE: i64 = -33001;
+const RESOURCE_NOT_FOUND: i64 = -32002;
 
 const MAX_ACTIVE_REQUESTS: usize = 64;
 
@@ -129,7 +129,7 @@ impl McpOverAcpProvider {
         let server = self.servers.registered.borrow().get(&message.server_id).cloned();
         let Some(server) = server else {
             return Err(RequestError::new(
-                SERVER_UNAVAILABLE,
+                RESOURCE_NOT_FOUND,
                 "MCP server registration unavailable",
                 Some(server_id()),
             ));
@@ -144,7 +144,7 @@ impl McpOverAcpProvider {
         }
         if server.active.borrow().len() >= MAX_ACTIVE_REQUESTS {
             return Err(RequestError::new(
-                RESOURCE_LIMIT_EXCEEDED,
+                OVERLOADED,
                 "MCP-over-ACP active request limit exceeded",
                 Some(server_id()),
             ));

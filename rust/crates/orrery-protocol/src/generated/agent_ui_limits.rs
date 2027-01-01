@@ -141,14 +141,14 @@ pub type UiFieldName = String;
 pub type UiRefId = String;
 
 /// `UiIdSchema`
-pub static UI_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1325);
+pub static UI_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1332);
 /// `UiFieldNameSchema`
-pub static UI_FIELD_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1326);
+pub static UI_FIELD_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1333);
 /// `UiRefIdSchema`
-pub static UI_REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1327);
+pub static UI_REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1334);
 /// `UiWindowSchema`
-pub static UI_WINDOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1328);
+pub static UI_WINDOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1335);
 /// `UiTimeWindowSchema`
-pub static UI_TIME_WINDOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1329);
+pub static UI_TIME_WINDOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1336);
 /// `UiTimeFieldSchema`
-pub static UI_TIME_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1330);
+pub static UI_TIME_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1337);

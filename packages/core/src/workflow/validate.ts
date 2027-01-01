@@ -9,6 +9,7 @@ import type { AgentSelector, CapabilityScope } from "../model/agent.js";
 import type { NodeDef, WorkflowDefinition, WorkflowGraph } from "../model/workflow.js";
 import { checkTemplate } from "../template/render.js";
 import { outgoing, reachable } from "./graph.js";
+import { phoneGateOf } from "./phone-gate.js";
 import { varExpression } from "./vars.js";
 import { featureEnabled, featureTurnOn } from "../features.js";
 import { PEER_COLLABORATION_FLAG } from "../peers/scope.js";
@@ -162,6 +163,9 @@ function validateGraph(
       if (unconditional.length > 1) err(p, "decision nodes may have at most one unconditional (default) edge");
       if (outs.length > 0 && outs.every((e) => !e.when))
         warn(p, "decision node has no conditional edges; every choice goes the same way");
+      // A gate a phone may answer: what each of its two options does is proved from the graph.
+      const phone = phoneGateOf(graph, id);
+      if (phone && !phone.ok) for (const problem of phone.problems) err(`${p}.phone`, problem);
     } else if (
       n.type === "start" ||
       n.type === "agent" ||
