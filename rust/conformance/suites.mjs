@@ -39,6 +39,8 @@ export const NOT_A_DAEMON = [
   "packages/app/test/runtime-auth-startup.test.ts",
   "packages/integrations/test/acp-diagnostic-privacy.test.ts",
   "packages/cli/test/typed-workspace-compatibility.test.ts",
+  // `serve --help`, which has printed its usage and gone before a daemon would start.
+  "packages/cli/test/bundle-stray-error.test.ts",
   // Parts of a fixture that starts one: its timeouts, reports and checksums.
   "packages/integrations/test/fixture-helper-timeout.test.ts",
   "packages/integrations/test/mcp-replay-diagnostics.test.ts",

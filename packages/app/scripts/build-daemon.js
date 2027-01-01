@@ -107,9 +107,13 @@ const result = await build({
   // rest of the repository import it as a module — and the bundle is called something
   // else, so imported as-is it would parse, export `main`, and exit 0 having served
   // nothing. Calling `main()` explicitly is the honest way to say "this file is a program".
+  // The same guard keeps `main.js` from installing its handlers for what escapes a command, so
+  // the entry installs them too, as `main.js` does when it is the program: before `main()`, and
+  // `serve` anywhere in the arguments is the daemon, which logs and keeps serving (#268).
   stdin: {
     contents: [
-      'import { main } from "./main.js";',
+      'import { installProcessErrorHandlers, main } from "./main.js";',
+      'installProcessErrorHandlers({ keepRunning: process.argv.slice(2).includes("serve") });',
       "process.exitCode = await main(process.argv.slice(2), { program: true });",
       "",
     ].join("\n"),

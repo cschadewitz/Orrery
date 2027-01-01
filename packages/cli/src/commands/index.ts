@@ -1263,9 +1263,8 @@ const unreadOutput = () => {};
 /**
  * The daemon can outlive whoever reads its output: `orrery serve | head`, or an app that crashed,
  * whose daemon has yet to close (`watchOwner`). Every write then fails, and an `error` nobody listens
- * for ends the bundled daemon, or, where `installProcessErrorHandlers` reports it, is another write
- * that fails, without end. Here and not in an entry point, because `main.ts` and the bundle
- * (build-daemon.js) differ.
+ * for is reported by `installProcessErrorHandlers` with another write that fails, without end. Here
+ * and not in an entry point, because there are two: `main.ts` and the bundle's (build-daemon.js).
  */
 function serveWithoutReader(): void {
   for (const stream of [process.stdout, process.stderr])

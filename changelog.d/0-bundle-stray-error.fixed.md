@@ -1,0 +1,1 @@
+- **daemon:** the daemon that the desktop app and the server bundle run now logs an error that escapes a request and keeps serving, as `orrery serve` from the command line already did. Before, such an error ended the daemon.

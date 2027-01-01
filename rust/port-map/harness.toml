@@ -225,6 +225,12 @@ blob = "ad07cd0c59593805c0fb2882dc031c16ce96d0b2"
 rust = ["rust/crates/orrery-daemon/tests/bootstrap/app.rs", "rust/crates/orrery-daemon/tests/bootstrap/config.rs", "rust/crates/orrery-daemon/tests/bootstrap/model_choice.rs", "rust/crates/orrery-daemon/tests/bootstrap/permission_rules.rs", "rust/crates/orrery-daemon/tests/bootstrap/protected_paths.rs", "rust/crates/orrery-daemon/tests/bootstrap/workspaces.rs", "rust/crates/orrery-daemon/tests/plugins/loading.rs"]
 
 [[test]]
+ts = "packages/cli/test/bundle-stray-error.test.ts"
+state = "not-needed"
+blob = "2cffd44b954dc843e5f4b6a3ebb746865d349324"
+note = "Node's uncaught exceptions and unobserved rejections in the bundled TypeScript program; the Rust daemon has neither."
+
+[[test]]
 ts = "packages/cli/test/claims.test.ts"
 state = "not-needed"
 blob = "0bccd4acfa4506468092a6e36eead6b6eb6f48b7"
