@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-claude/src/launch.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/launches.ts"
 state = "ported"
-blob = "a3759ae24346a6816191bb323fc99a61bcca5a87"
+blob = "a9e72a39b1b328bef288a656192f9dabe66f99d4"
 rust = ["rust/crates/orrery-claude/src/launches.rs"]
 
 [[source]]
@@ -345,7 +345,7 @@ rust = ["rust/crates/orrery-claude/tests/it/launches/mod.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-launches-unreadable-1954.test.ts"
 state = "ported"
-blob = "c6bafeabdc7eb911e1eb6c19cc50d210593b1a80"
+blob = "644bd05b6a50c253854dea13d57ca3ca40eb3453"
 rust = ["rust/crates/orrery-claude/tests/it/launches/unreadable.rs"]
 
 [[test]]

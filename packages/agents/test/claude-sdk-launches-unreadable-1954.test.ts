@@ -24,7 +24,7 @@ import { CLAUDE_SDK_LAUNCH_VARIABLE } from "../src/claude-sdk/remote.js";
 const failing = vi.hoisted(() => new Map<string, string>());
 const fail = (path: string, code = "EMFILE") => failing.set(path, code);
 /** What files of `/proc` hold instead of what is there. */
-const contents = vi.hoisted(() => new Map<string, string>());
+const contents = vi.hoisted(() => new Map<string, string | (() => string | undefined)>());
 /** What a listing of `/proc` gives, from the names really there. */
 const listing = vi.hoisted(() => ({ of: (names: string[]) => names }));
 vi.mock("node:fs", async (original) => {
@@ -34,7 +34,8 @@ vi.mock("node:fs", async (original) => {
     (...args: A): R => {
       const code = failing.get(String(args[0]));
       if (code) throw Object.assign(new Error(code), { code });
-      const content = contents.get(String(args[0]));
+      const given = contents.get(String(args[0]));
+      const content = typeof given === "function" ? given() : given;
       if (content !== undefined) return content as R;
       const answer = read(...args);
       return args[0] === "/proc" ? (listing.of(answer as string[]) as R) : answer;
@@ -299,29 +300,81 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
     expect(claudeLaunchProcesses({ token: "b".repeat(32), start: undefined })).toEqual({ pids: [], complete: false });
   });
 
-  it("ends its look on a machine where processes keep exiting", () => {
-    // Pids above any the kernel gives out. Each listing finds one more of them exited since it was listed.
-    const others = Array.from({ length: 30 }, (_, i) => String(2 ** 23 + i));
-    for (const pid of others) contents.set(`/proc/${pid}/environ`, "HOME=/\0");
-    let readings = 0;
+  /** Above any pid the kernel gives out, so that only this test says what such a process is. */
+  const NONE = 2 ** 23;
+  /** What `/proc/<pid>/stat` says of a process that runs, started at `start`. */
+  const statLine = (pid: number, start: number) =>
+    [pid, "(n)", "S", process.pid, ...Array(17).fill(0), start, ...Array(25).fill(0), 7, 9, 0].join(" ");
+  function invent(pid: number, process: { start: number; token?: string } | undefined): void {
+    for (const file of ["stat", "environ"]) contents.delete(`/proc/${pid}/${file}`);
+    if (!process) return;
+    contents.set(`/proc/${pid}/stat`, statLine(pid, process.start));
+    contents.set(
+      `/proc/${pid}/environ`,
+      `${process.token ? `${CLAUDE_SDK_LAUNCH_VARIABLE}=${process.token}` : "A=1"}\0`,
+    );
+  }
+  const lookFor = (token: string) => claudeLaunchProcesses({ token, start: claudeLaunchStart(process.pid) });
+
+  it("reads a new process first, so that it can end its look where processes keep exiting", () => {
+    const old = Array.from({ length: 30 }, (_, i) => NONE + 100 + i);
+    for (const pid of old) invent(pid, { start: 5 });
+    let listings = 0;
+    // Every listing has a new process, which has exited by the time that the others were read. Its pid is
+    // the lowest, as when the kernel has begun again from the start.
     listing.of = (names) => {
-      const exiting = `/proc/${others[readings++]}/environ`;
-      contents.delete(exiting);
-      fail(exiting, "ENOENT");
-      return [...own(names), ...others];
+      const pid = NONE + listings++;
+      let others = 0;
+      for (const other of old) {
+        contents.set(`/proc/${other}/stat`, () => {
+          others++;
+          return statLine(other, 5);
+        });
+      }
+      contents.set(`/proc/${pid}/stat`, () => (others > 10 ? undefined : statLine(pid, 6)));
+      contents.set(`/proc/${pid}/environ`, "A=1\0");
+      return [...own(names), String(pid), ...old.map(String)];
     };
-    expect(claudeLaunchProcesses({ token: "b".repeat(32), start: claudeLaunchStart(process.pid) })).toEqual({
-      pids: [],
-      complete: true,
-    });
-    // Once more for the one that had exited before it was ever read; the later ones were ruled out.
-    expect(readings).toBe(2);
+    expect(lookFor("b".repeat(32))).toEqual({ pids: [], complete: true });
+    // All were new to the first one.
+    expect(listings).toBe(2);
+  });
+
+  it.each(["ruled out", "a zombie"])(
+    "reads a pid again that was %s, and is another process's by the next listing",
+    (was) => {
+      const [reused, exited] = [NONE + 1, NONE + 2];
+      let listings = 0;
+      listing.of = (names) => {
+        if (listings++ === 0) {
+          invent(reused, { start: 5 });
+          if (was === "a zombie") contents.set(`/proc/${reused}/stat`, statLine(reused, 5).replace(" S ", " Z "));
+          // Makes the look go on: whoever was listed there has exited.
+          return [...own(names), String(reused), String(exited)];
+        }
+        invent(reused, { start: 6, token: TOKEN });
+        return [...own(names), String(reused)];
+      };
+      expect(lookFor(TOKEN)).toEqual({ pids: [reused], complete: true });
+    },
+  );
+
+  it("does not take what it read for a process's own when its pid changed hands meanwhile", () => {
+    const pid = NONE + 1;
+    let [listings, stats] = [0, 0];
+    listing.of = (names) => {
+      if (listings++ === 0) {
+        invent(pid, { start: 5 });
+        contents.set(`/proc/${pid}/stat`, () => statLine(pid, stats++ === 0 ? 5 : 6));
+      } else invent(pid, { start: 6, token: TOKEN });
+      return [...own(names), String(pid)];
+    };
+    expect(lookFor(TOKEN)).toEqual({ pids: [pid], complete: true });
   });
 
   it("finds what a process started that exited before it was read", async () => {
     const left = await waiting();
-    const parentPid = String(2 ** 23);
-    fail(`/proc/${parentPid}/environ`, "ENOENT");
+    const parentPid = String(NONE);
     let readings = 0;
     // The first listing was made before the child was there.
     listing.of = (names) =>
@@ -376,9 +429,7 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
   it("does not take a list for complete in which a new process had exited every time", () => {
     let readings = 0;
     listing.of = (names) => {
-      const pid = String(2 ** 23 + readings++);
-      fail(`/proc/${pid}/environ`, "ENOENT");
-      return [...own(names), pid];
+      return [...own(names), String(NONE + readings++)];
     };
     expect(claudeLaunchProcesses({ token: "b".repeat(32), start: claudeLaunchStart(process.pid) })).toEqual({
       pids: [],

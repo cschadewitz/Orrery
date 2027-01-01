@@ -69,6 +69,8 @@ const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException).code
 const isGone = (error: unknown): boolean => ["ENOENT", "ESRCH"].includes(codeOf(error));
 
 interface Stat {
+  /** A zombie: it has exited, and only its parent has not read that yet. */
+  exited: boolean;
   parent: number;
   /** In clock ticks since boot. */
   start: string;
@@ -79,8 +81,14 @@ interface Stat {
 /** `PF_KTHREAD` in the kernel's `include/linux/sched.h`. */
 const KERNEL_THREAD = 0x00200000;
 
-/** What `/proc/<pid>/stat` says of a process, `gone` when there is no such process, or `unknown`. */
+/** What `/proc/<pid>/stat` says of a process, `gone` when there is none that runs, or `unknown`. */
 function statOf(pid: number): Stat | "gone" | "unknown" {
+  const stat = readStat(pid);
+  return typeof stat === "object" && stat.exited ? "gone" : stat;
+}
+
+/** The same, with a zombie as the process it was. `gone` is then only a pid that no process has. */
+function readStat(pid: number): Stat | "gone" | "unknown" {
   let stat: string;
   try {
     stat = readFileSync(`/proc/${pid}/stat`, "latin1");
@@ -96,11 +104,10 @@ function statOf(pid: number): Stat | "gone" | "unknown" {
   }
   // The command name can hold anything, a closing bracket included: fields count from the last one.
   const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  // A zombie has exited; only its parent has not read that yet.
-  if (fields[0] === "Z" || fields[0] === "X") return "gone";
   const [parent, flags, start] = [fields[1], fields[6], fields[19]];
   if (![parent, flags, start].every((field) => field !== undefined && /^\d+$/.test(field))) return "unknown";
   return {
+    exited: fields[0] === "Z" || fields[0] === "X",
     parent: Number(parent),
     start: start!,
     kernelThread: (Number(flags) & KERNEL_THREAD) !== 0,
@@ -192,8 +199,41 @@ function outside(pid: number, launch: ClaudeLaunch, adopting: Set<number> | unde
   return again === "gone" || (again !== "unknown" && again.start === stat.start && again.parent === stat.parent);
 }
 
-/** The most readings of the process list one look takes; after the first, each reads only new processes. */
-const READINGS = 50;
+/** The most readings of the process list one look takes. Who waits for an answer looks again (`confirmClaudeSdkStopped`). */
+const READINGS = 20;
+
+/**
+ * What one listed process is to a launch. `again`: it exited, or its pid changed hands, while it was
+ * read, so that this listing may lack something it started. `known` has the processes an earlier
+ * reading ruled out, and the zombies it met, whose children were all there before this listing. Each is
+ * there by pid and start time, and read again: a pid alone may be another process's by now.
+ */
+function reading(
+  pid: number,
+  launch: ClaudeLaunch,
+  adopting: () => Set<number> | undefined,
+  known: Map<number, string>,
+): "launch" | "other" | "again" | "unknown" {
+  const before = readStat(pid);
+  if (before === "gone") return "again";
+  if (before === "unknown") return "unknown";
+  if (before.kernelThread || known.get(pid) === before.start) return "other";
+  if (before.exited) {
+    known.set(pid, before.start);
+    return "again";
+  }
+  const found = tokenOf(pid);
+  if (typeof found === "object" && found.token === launch.token) return "launch";
+  if (found === "unknown") return "unknown";
+  if (found === "gone" || found === "between") return "again";
+  if (found === "denied" && !outside(pid, launch, adopting())) return "unknown";
+  // Still the same process, so what was read above was its own, not that of another one given its pid.
+  const after = readStat(pid);
+  if (typeof after === "string") return after === "gone" ? "again" : after;
+  if (after.start !== before.start) return "again";
+  known.set(pid, before.start);
+  return "other";
+}
 
 /**
  * The processes running now that carry this launch's token; Orrery's own is never one of them.
@@ -201,41 +241,39 @@ const READINGS = 50;
  * nothing shows to be outside the launch.
  *
  * A process that exits between the listing and its read can leave a child that is not in that
- * listing. Finding none therefore counts only after a reading that met no newly exited process, and
- * none whose environment was not in place. One ruled out is not read again: what it starts later is not the launch's either. Without that, this
- * would never end on a machine where processes start and exit all the time. It relies on no pid being
- * given to another process during one look.
+ * listing. Finding none therefore counts only for a listing of which every process was still there
+ * when it was read. So that a reading can succeed on a machine where processes start and exit all the time,
+ * it begins with those that the last listing did not have, which are the likeliest to exit soon.
  */
 export function claudeLaunchProcesses(launch: ClaudeLaunch): { pids: number[]; complete: boolean } {
-  const ruledOut = new Set([process.pid]);
-  let adopting: { pids: Set<number> | undefined } | undefined;
-  for (let reading = 0; reading < READINGS; reading++) {
+  const known = new Map<number, string>();
+  let last = new Set<number>();
+  for (let count = 0; count < READINGS; count++) {
     let names: string[];
     try {
       names = readdirSync("/proc");
     } catch {
       return { pids: [], complete: false };
     }
+    const listed = names
+      .filter((name) => /^\d+$/.test(name))
+      .map(Number)
+      .filter((pid) => pid !== process.pid)
+      .reverse();
     const pids: number[] = [];
     // Init is always there: one that is not listed means that `/proc` hides other users' processes.
     let complete = names.includes("1");
     let again = false;
-    for (const name of names) {
-      const pid = Number(name);
-      if (!/^\d+$/.test(name) || ruledOut.has(pid)) continue;
-      const found = tokenOf(pid);
-      if (typeof found === "object" && found.token === launch.token) pids.push(pid);
+    let adopting: { pids: Set<number> | undefined } | undefined;
+    // Only an order: each one listed is read.
+    for (const pid of [...listed.filter((pid) => !last.has(pid)), ...listed.filter((pid) => last.has(pid))]) {
+      const found = reading(pid, launch, () => (adopting ??= { pids: adopters() }).pids, known);
+      if (found === "launch") pids.push(pid);
       else if (found === "unknown") complete = false;
-      else if (found === "between") again = true;
-      else if (found === "denied" && !outside(pid, launch, (adopting ??= { pids: adopters() }).pids)) complete = false;
-      else {
-        ruledOut.add(pid);
-        // The next listing has whatever this one started before it exited.
-        if (found === "gone" || (found === "denied" && statOf(pid) === "gone")) again = true;
-      }
+      else if (found === "again") again = true;
     }
-    if (pids.length > 0 || !complete) return { pids, complete };
-    if (!again) return { pids, complete };
+    if (pids.length > 0 || !complete || !again) return { pids, complete };
+    last = new Set(listed);
   }
   return { pids: [], complete: false };
 }
