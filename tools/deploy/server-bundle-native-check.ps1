@@ -4,12 +4,14 @@ a host's scheduled task runs the daemon (limited privileges). An elevated CI acc
 Windows gives the files it creates to the Administrators group, and the daemon rightly refuses
 those as not private to its user.
 
-  pwsh server-bundle-native-check.ps1 -Bundle DIR
+  pwsh server-bundle-native-check.ps1 -Bundle DIR [-NoHooks]
+
+-NoHooks is for a release line from before command hooks ran on Windows (#2073).
 
 Needs an elevated session (GitHub's Windows runners are one) to make the temporary account, which is
 removed afterwards with the copy of the bundle it worked on. DIR itself is not touched.
 #>
-param([Parameter(Mandatory)][string]$Bundle)
+param([Parameter(Mandatory)][string]$Bundle, [switch]$NoHooks)
 $ErrorActionPreference = "Stop"
 $name = "orrery_native"
 $work = Join-Path $env:SystemDrive ("orrery-native-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
@@ -30,6 +32,8 @@ try {
   New-Item -ItemType Directory -Path $profileDir | Out-Null
   $script = Join-Path $work "check.mjs"
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot "server-bundle-native-check.mjs") -Destination $script
+  $arguments = @($script, $copy)
+  if ($NoHooks) { $arguments += "--no-hooks" }
   $out = Join-Path $work "out.txt"
   $err = Join-Path $work "err.txt"
   # The process inherits this session's environment, whose folders belong to the elevated account.
@@ -40,7 +44,7 @@ try {
     [Environment]::SetEnvironmentVariable($key, $profileDir)
   }
   try {
-    $process = Start-Process -FilePath (Join-Path $copy "runtime\node.exe") -ArgumentList $script, $copy `
+    $process = Start-Process -FilePath (Join-Path $copy "runtime\node.exe") -ArgumentList $arguments `
       -Credential ([pscredential]::new($name, $secret)) -LoadUserProfile -WorkingDirectory $work -NoNewWindow -Wait -PassThru `
       -RedirectStandardOutput $out -RedirectStandardError $err
   } finally {
