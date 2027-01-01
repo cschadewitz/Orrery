@@ -5,7 +5,7 @@
  * `triggers.list` answers with an opaque `binding`: the connection target's epoch, the app's
  * grant on that daemon (`ConnectionMachine.authority`, #882) and the daemon's identity, as they
  * were both before and after the read. `triggers.setEnabled` (pause, resume, pause-and-cancel)
- * carries the binding of the read its row came from, and is refused here, before any daemon
+ * and `triggers.settleEffect` carry the binding of the read its row came from, and is refused here, before any daemon
  * client is touched, unless that binding is still the current one. A switch to another daemon, or
  * a new grant on the same daemon, therefore makes an act from an older screen fail rather than
  * land on whichever daemon is current. The binding's `revision` protects the row's version; this
@@ -26,6 +26,8 @@ import type {
   TriggersListResult,
   TriggersSetEnabledParams,
   TriggersSetEnabledResult,
+  TriggersSettleEffectParams,
+  TriggersSettleEffectResult,
 } from "@orrery/protocol";
 import { DaemonClientError, type DaemonClient } from "../client/daemon-client.js";
 import type { TriggersBound } from "../bridge.js";
@@ -44,7 +46,7 @@ export interface TriggersConnectionFacts {
 
 export type TriggersClient = Pick<
   DaemonClient,
-  "triggersList" | "triggersGet" | "triggersSetEnabled" | "intakeList" | "intakeGet"
+  "triggersList" | "triggersGet" | "triggersSetEnabled" | "triggersSettleEffect" | "intakeList" | "intakeGet"
 >;
 
 export interface TriggersBindingDeps {
@@ -112,6 +114,10 @@ export function triggersBindingHandlers(deps: TriggersBindingDeps) {
       // Strip the binding: the daemon's strict schema knows nothing of it.
       const { binding, ...rest } = params ?? ({} as TriggersBound<TriggersSetEnabledParams>);
       return checked(binding).triggersSetEnabled(rest);
+    },
+    settleEffect: async (params: TriggersBound<TriggersSettleEffectParams>): Promise<TriggersSettleEffectResult> => {
+      const { binding, ...rest } = params ?? ({} as TriggersBound<TriggersSettleEffectParams>);
+      return checked(binding).triggersSettleEffect(rest);
     },
   };
 }

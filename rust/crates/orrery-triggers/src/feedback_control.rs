@@ -1,5 +1,5 @@
-//! What `orrery serve` gives `triggers.setEnabled` (#454, #1852; experimental flag
-//! `feedback-triggers`), so a person can pause, resume, and pause and cancel a feedback trigger from
+//! What `orrery serve` gives `triggers.setEnabled` and `triggers.settleEffect` (#454, #1852; experimental
+//! flag `feedback-triggers`), so a person can pause, resume, and pause and cancel a feedback trigger from
 //! the app. The rules are the method's (`triggers_control`); this file supplies the stores and the
 //! cancel.
 //!
@@ -18,13 +18,15 @@
 //! - **`cancelled` is confirmed, not assumed.** Only a run whose own record says this principal
 //!   cancelled it is answered so. One that ended without it, before or during the cancel, is
 //!   `run-ended`; one asked to stop that has not within `confirm_ms` is `cancel-requested`.
+//! - **Settling an effect** is the pipeline's (`FeedbackPipeline::settle_effect`), attached once it runs;
+//!   until then, or with no pipeline in this process, it is refused.
 //!
 //! The lane is not written here: the recovery and publishing sweeps, which run for a paused binding
 //! too, see the cancelled run and hold its lane.
 //!
 //! From packages/cli/src/feedback-control.ts.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -32,16 +34,18 @@ use async_trait::async_trait;
 use orrery_auth::EngineSource;
 use orrery_auth::credentials::CredentialStore;
 use orrery_auth::resources::ResourceResolver as _;
-use orrery_base::{Clock, ErrorCode, OrreryError, Result, system_clock};
+use orrery_base::{Clock, ErrorCode, OrreryError, Result, json, system_clock};
 use orrery_model::{FeedbackBinding, FeedbackBindingPrincipal, MutationActor, OrreryEventPayload, RunStatus};
 use orrery_protocol::generated::TriggersChangedParamsKind;
 use orrery_run::orchestrator::{CancelGuard, OrchestratorControl};
 use tokio::time::{Instant, sleep};
 
+use crate::feedback_pipeline::FeedbackPipeline;
 use crate::feedback_reads::FeedbackReads;
 use crate::trigger_principal::{TriggerPrincipalRefusal, resolve_trigger_principal};
 use crate::triggers_control::{
-    BindingChange, TriggerBindings, TriggerCancelOutcome, TriggerHeldRun, TriggerNotCancelled, TriggersControlSource,
+    BindingChange, SettleEffect, TriggerBindings, TriggerCancelOutcome, TriggerHeldRun, TriggerNotCancelled,
+    TriggersControlSource,
 };
 use crate::triggers_model::{TriggerChange, trigger_not_found};
 
@@ -108,10 +112,36 @@ pub struct FeedbackControlWiring {
     pub confirm_ms: Option<u64>,
 }
 
-pub fn feedback_control(wiring: FeedbackControlWiring) -> TriggersControlSource {
+/// The control source, with the seam the running pipeline fills in once it starts.
+#[derive(Clone)]
+pub struct FeedbackControl {
+    pub source: TriggersControlSource,
+    settles: Rc<RefCell<Option<FeedbackPipeline>>>,
+}
+
+impl FeedbackControl {
+    pub fn attach_settle(&self, pipeline: &FeedbackPipeline) {
+        *self.settles.borrow_mut() = Some(pipeline.clone());
+    }
+}
+
+pub fn feedback_control(wiring: FeedbackControlWiring) -> FeedbackControl {
+    let settles: Rc<RefCell<Option<FeedbackPipeline>>> = Rc::default();
+    let attached = settles.clone();
+    let settle_effect: SettleEffect = Rc::new(move |binding, effect, authorize| {
+        let pipeline = attached.borrow().clone();
+        Box::pin(async move {
+            let Some(pipeline) = pipeline else {
+                let message = "this daemon is not running its feedback triggers";
+                return Err(OrreryError::new(ErrorCode::NotSupported, message)
+                    .with_details(json!({ "bindingId": binding.binding_id })));
+            };
+            pipeline.settle_effect(binding.repository_id, effect, authorize).await
+        })
+    });
     let control = Rc::new(Control(wiring));
     let (held, cancelling) = (control.clone(), control.clone());
-    TriggersControlSource {
+    let source = TriggersControlSource {
         bindings: control,
         held_runs: Some(Rc::new(move |binding| {
             let control = held.clone();
@@ -121,7 +151,9 @@ pub fn feedback_control(wiring: FeedbackControlWiring) -> TriggersControlSource 
             let control = cancelling.clone();
             Box::pin(async move { Ok(control.cancel_runs(&binding, run_ids).await) })
         })),
-    }
+        settle_effect: Some(settle_effect),
+    };
+    FeedbackControl { source, settles }
 }
 
 struct Control(FeedbackControlWiring);

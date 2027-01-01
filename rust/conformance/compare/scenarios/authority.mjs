@@ -888,6 +888,7 @@ export async function session(session) {
     "peers.bridge.release": peerRuns({ ...mirror, claimId: `pcl_${ZERO}`, mayHaveReached: false }),
     "peers.bridge.send": peerRuns({ ...mirror, input: { to: [`ppt_${ZERO}`], body: "Hello.", idempotencyKey: "x" } }),
     "triggers.setEnabled": [{ bindingId: "none", revision: 1, enabled: false }],
+    "triggers.settleEffect": [{ bindingId: "none", effectId: "push-none", reason: "effect-uncertain" }],
     "hooks.trust": [{ hookRef: "daemon/none" }],
     "hooks.revoke": [{ hookRef: "daemon/none" }],
     "hooks.test": [{ hookRef: "daemon/none" }],

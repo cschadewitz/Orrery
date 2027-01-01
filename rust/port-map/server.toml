@@ -253,7 +253,7 @@ rust = ["rust/crates/orrery-auth/tests/it/auth_device_fence.rs", "rust/crates/or
 [[test]]
 ts = "packages/daemon/test/auth-operations.test.ts"
 state = "ported"
-blob = "9b86e7f1c69ffe90b6d3fdf513bba6184abcf59a"
+blob = "001d3595d026cadb161a8d9eef19133172473f84"
 rust = ["rust/crates/orrery-auth/tests/it/auth_operations.rs", "rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]

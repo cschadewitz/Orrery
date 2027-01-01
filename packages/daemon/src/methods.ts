@@ -225,6 +225,7 @@ import {
 import type { CoordinatorModel } from "./coordinator-model.js";
 import type { CoordinatorRelays } from "./coordinator/relay.js";
 import { relayCredential, type RelayCredentialSource } from "./coordinator/relay-credential.js";
+import { authForbidden } from "./auth/errors.js";
 import { principalOf } from "./auth/guard.js";
 import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principal.js";
 import type { DraftInstance } from "./workflow-drafts.js";
@@ -278,6 +279,8 @@ import {
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
+  TRIGGERS_SETTLE_EFFECT_METHOD,
+  TriggersSettleEffectParamsSchema,
   TriggersSetEnabledParamsSchema,
   TriggersGetParamsSchema,
   TriggersListParamsSchema,
@@ -665,6 +668,8 @@ export interface MethodContext {
   intake?: IntakeModel | undefined;
   /** `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`. */
   triggersControl?: TriggersControl | undefined;
+  /** Whether the caller holds `triggers.manage` on its credential as it stands at this call; absent, nobody does. */
+  mayManageTriggers?: ((invocation: MethodContext) => boolean) | undefined;
   /** Evals (#2474), present only with the `evals` flag on and a source wired. */
   evals?: EvalsMethodsSource | undefined;
   /**
@@ -1994,6 +1999,15 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: TriggersSetEnabledParamsSchema,
       handle: (p: z.infer<typeof TriggersSetEnabledParamsSchema>) => control.setEnabled(p),
     };
+    const settleEffect = control.settleEffect;
+    if (settleEffect)
+      table[TRIGGERS_SETTLE_EFFECT_METHOD] = {
+        params: TriggersSettleEffectParamsSchema,
+        handle: (p: z.infer<typeof TriggersSettleEffectParamsSchema>, call) =>
+          settleEffect(p, () => {
+            if (!ctx.mayManageTriggers?.(call)) throw authForbidden();
+          }),
+      };
   }
   if (ctx.intake) {
     const intake = ctx.intake;

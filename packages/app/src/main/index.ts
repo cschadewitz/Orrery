@@ -958,6 +958,9 @@ handle("orrery:triggers.get", (params: Parameters<typeof triggersBound.get>[0]) 
 handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.setEnabled>[0]) =>
   triggersBound.setEnabled(params),
 );
+handle("orrery:triggers.settleEffect", (params: Parameters<typeof triggersBound.settleEffect>[0]) =>
+  triggersBound.settleEffect(params),
+);
 handle("orrery:triggers.intakeList", (params: Parameters<typeof triggersBound.intakeList>[0]) =>
   triggersBound.intakeList(params),
 );

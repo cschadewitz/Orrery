@@ -144,6 +144,7 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "triggers.list",
     "triggers.get",
     "triggers.setEnabled",
+    "triggers.settleEffect",
     "intake.list",
     "intake.get",
     "evals.suites.list",

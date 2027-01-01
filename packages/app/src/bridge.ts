@@ -732,6 +732,10 @@ export interface OrreryBridge {
     setEnabled: (
       params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
+    /** Stop an effect left open for a person (protocol 2.180), bound as `setEnabled` is. */
+    settleEffect: (
+      params: TriggersBound<import("@orrery/protocol").TriggersSettleEffectParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSettleEffectResult>>;
     /**
      * The feedback one binding's source saw (`intake.list`, `intake.get`, protocol 2.80), bound to
      * the list's connection as `get` is. The text `intakeGet` returns with `payload` is untrusted

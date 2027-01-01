@@ -1,10 +1,11 @@
-/** Feedback triggers from the app: pause, resume, pause and cancel, and what a trigger has seen. */
+/** Feedback triggers from the app: pause, resume, pause and cancel, stop an effect, and what a trigger has seen. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { needsLinux } from "../systems.mjs";
 import { configure, env as flagged, serve, write } from "./triggers.mjs";
 
-export const about = "enrolled repositories paused, resumed and their runs cancelled, and the feedback they have seen";
+export const about =
+  "enrolled repositories paused, resumed, their runs cancelled and an open effect stopped, and the feedback they have seen";
 export const env = flagged;
 
 /** Waits for the person that its child asks. */
@@ -140,6 +141,43 @@ async function switched({ call }) {
     await call("triggers.setEnabled", params);
 }
 
+/**
+ * The push that is left open for a person, stopped for the reason its lane shows, and every way to ask wrongly.
+ * Nothing here can be read at the provider, so it is the person who decides.
+ */
+async function settled({ call }) {
+  const bindingId = "fb-disabled";
+  const look = () => call("triggers.get", { bindingId, laneStates: ["publishing"] });
+  const { result } = await look();
+  const effects = (prNumber) => result.trigger.laneViews.find((lane) => lane.prNumber === prNumber).batches[0].effects;
+  const ours = { bindingId, effectId: effects(19)[0].effectId, reason: "effect-uncertain" };
+  for (const params of [
+    undefined,
+    {},
+    { ...ours, bindingId: undefined },
+    { ...ours, effectId: undefined },
+    { ...ours, reason: undefined },
+    { ...ours, effectId: "" },
+    { ...ours, reason: "" },
+    { ...ours, reason: 7 },
+    { ...ours, nothing: 1 },
+    { ...ours, reason: "head-moved" },
+    { ...ours, reason: "no such reason" },
+    { ...ours, effectId: "push-none" },
+    { ...ours, bindingId: "fb-none" },
+    { ...ours, bindingId: "fb-elsewhere" },
+    { ...ours, bindingId: "fb-suspended" },
+    [],
+    null,
+  ])
+    await call("triggers.settleEffect", params);
+  await look();
+  // Nobody is asked about the first. Once the push is stopped its lane is free, and nothing of its batch is open.
+  for (const { effectId } of [effects(12)[0], ...effects(19), effects(19)[0]])
+    await call("triggers.settleEffect", { ...ours, effectId });
+  await call("triggers.get", { bindingId, laneCursor: 20, laneLimit: 1 });
+}
+
 /** Who may do which of it. The binding is one that says no to any change, so none of them changes it. */
 async function callers({ call }, tokens, eventId) {
   for (const as of [...Object.values(tokens), false]) {
@@ -147,6 +185,8 @@ async function callers({ call }, tokens, eventId) {
     await call("intake.get", { bindingId: "fb-disabled", eventId }, { as });
     await call("intake.get", { bindingId: "fb-disabled", eventId, payload: true }, { as });
     await call("triggers.setEnabled", { bindingId: "fb-suspended", revision: 1, enabled: false }, { as });
+    const none = { bindingId: "fb-suspended", effectId: "push-none", reason: "effect-uncertain" };
+    await call("triggers.settleEffect", none, { as });
   }
 }
 
@@ -166,6 +206,7 @@ export async function session(session) {
   await watching.request(1, "subscribe", { methods: ["triggers.changed"] });
   watching.drain("it subscribes");
   await switched(reads);
+  await settled(reads);
   await watching.request(2, "triggers.list", { limit: 1 });
   watching.drain("what was changed");
   watching.close(1000);

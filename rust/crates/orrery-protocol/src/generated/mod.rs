@@ -1014,12 +1014,14 @@ pub use triggers::{
     TRIGGERS_GET_PARAMS_SCHEMA, TRIGGERS_GET_RESULT_SCHEMA, TRIGGERS_LIST_LIMIT_DEFAULT, TRIGGERS_LIST_LIMIT_MAX,
     TRIGGERS_LIST_METHOD, TRIGGERS_LIST_PARAMS_SCHEMA, TRIGGERS_LIST_RESULT_SCHEMA, TRIGGERS_READ_METHODS,
     TRIGGERS_RESULT_MAX_BYTES, TRIGGERS_SET_ENABLED_METHOD, TRIGGERS_SET_ENABLED_PARAMS_SCHEMA,
-    TRIGGERS_SET_ENABLED_RESULT_SCHEMA, TriggerBatchView, TriggerBatchViewDispatch, TriggerBatchViewEvents,
+    TRIGGERS_SET_ENABLED_RESULT_SCHEMA, TRIGGERS_SETTLE_EFFECT_METHOD, TRIGGERS_SETTLE_EFFECT_PARAMS_SCHEMA,
+    TRIGGERS_SETTLE_EFFECT_RESULT_SCHEMA, TriggerBatchView, TriggerBatchViewDispatch, TriggerBatchViewEvents,
     TriggerDetailView, TriggerDetailViewBaseline, TriggerDetailViewLimits, TriggerEffectView, TriggerEffectViewKind,
     TriggerEffectViewOutcome, TriggerEventCountsView, TriggerLaneView, TriggerSourceHealthView,
     TriggerSourceHealthViewState, TriggerSummaryView, TriggerSummaryViewReviewers, TriggersGetParams,
     TriggersGetResult, TriggersListParams, TriggersListResult, TriggersSetEnabledParams, TriggersSetEnabledResult,
-    TriggersSetEnabledResultNotCancelled,
+    TriggersSetEnabledResultNotCancelled, TriggersSettleEffectParams, TriggersSettleEffectResult,
+    TriggersSettleEffectResultKind, TriggersSettleEffectResultOutcome, TriggersSettleEffectResultSettledBy,
 };
 pub use update_go_back::{
     APP_STATE_EPOCH, BUILD_STORE_EPOCH, INSTALLED_IDENTITY_FEED_KEYS, INSTALLED_IDENTITY_SCHEMA, InstalledIdentity,

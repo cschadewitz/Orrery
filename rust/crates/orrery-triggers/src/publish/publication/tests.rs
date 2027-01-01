@@ -6,7 +6,8 @@ use std::cell::{Cell, RefCell};
 
 use orrery_base::{OrreryError, system_clock};
 use orrery_model::{FeedbackBindingState, FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackEventKind};
-use orrery_store::InboxWriteOptions;
+use orrery_model::{FeedbackDispatchIntentReceipt, FeedbackLane, FeedbackLaneState};
+use orrery_store::{FeedbackBatchContent, FeedbackLaneStore, InboxWriteOptions, feedback_batch_id};
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
@@ -17,7 +18,8 @@ use crate::publish::comment_publisher::{
 use crate::publish::effect_tag::{EffectTagScope, verified_effect};
 use crate::publish::gates::FeedbackRunCandidate;
 use crate::publish::git_publisher::GitResult;
-use crate::testing::lanes::digest;
+use crate::publish::publishing_sweep::{FeedbackPublishingDeps, FeedbackPublishingSweep};
+use crate::testing::lanes::{digest, intent_for, lane_with, memory_lanes, unguarded};
 use crate::testing::publishing::{OUTBOX, PublishFixture, SpyGit, enrolled, memory_outbox, pull_request, push_intent};
 
 use FeedbackReasonCode as Reason;
@@ -33,6 +35,8 @@ struct Source {
     /// The binding as stored now: a test may disable, replace or remove it mid-publication.
     binding: RefCell<Option<FeedbackBinding>>,
     login: Cell<&'static str>,
+    /// Why the pull request cannot be read.
+    down: RefCell<Option<OrreryError>>,
     secrets: Result<Vec<String>>,
     secret_reads: Cell<usize>,
     /// The publish token for git; the stored binding may be changed while it is read.
@@ -55,7 +59,7 @@ impl FeedbackPublicationSource for Source {
     }
 
     async fn pull_request(&self, _repository_id: i64, _pr_number: i64) -> Result<FeedbackPullRequestFacts> {
-        Ok(pull_request())
+        self.down.borrow().clone().map_or_else(|| Ok(pull_request()), Err)
     }
 
     async fn reviewers(&self, _batch: &FeedbackBatch) -> Result<Vec<FeedbackCommentReviewer>> {
@@ -148,7 +152,7 @@ struct Setup {
 struct World {
     f: PublishFixture,
     outbox: FeedbackEffectOutbox,
-    publication: FeedbackPublication,
+    publication: Rc<FeedbackPublication>,
     comments: Rc<Comments>,
     source: Rc<Source>,
     spy: Rc<SpyGit>,
@@ -223,6 +227,7 @@ impl World {
             evidence,
             binding: RefCell::new(Some(enrolled())),
             login: Cell::new("cal"),
+            down: RefCell::default(),
             secrets: if setup.unreadable_secrets {
                 Err(OrreryError::plain("a secret file that cannot be read"))
             } else {
@@ -242,7 +247,7 @@ impl World {
             Some(git) => git(&f, spy.runner()),
             None => spy.runner(),
         };
-        let publication = FeedbackPublication::new(FeedbackPublicationOptions {
+        let publication = Rc::new(FeedbackPublication::new(FeedbackPublicationOptions {
             outbox: outbox.clone(),
             outbox_id: OUTBOX.to_owned(),
             source: source.clone(),
@@ -253,10 +258,12 @@ impl World {
             git,
             gates: FeedbackGateLimits::default(),
             clock: system_clock(),
-        });
+        }));
+        let mut batch = f.batch();
+        batch.batch_id = feedback_batch_id(&FeedbackBatchContent::of(&batch));
         World {
             end: FeedbackRunEnd {
-                batch: f.batch(),
+                batch,
                 run_id: "run-1".to_owned(),
                 status: FeedbackRunEndStatus::Completed,
             },
@@ -313,7 +320,10 @@ impl World {
 
     /// A push intent for this batch left in the outbox (a crash after `record_intent`), synthetic.
     async fn open_push(&self, is_uncertain: bool) {
-        let intent = push_intent(&self.f.head, &self.f.candidate, &self.ids().push);
+        let intent = FeedbackPushIntent {
+            batch_id: self.end.batch.batch_id.clone(),
+            ..push_intent(&self.f.head, &self.f.candidate, &self.ids().push)
+        };
         let uncertain = FeedbackEffectOutcomePush {
             effect_id: intent.effect_id.clone(),
             outcome: FeedbackEffectOutcomeKind::Uncertain,
@@ -840,4 +850,317 @@ async fn holds_the_comment_on_the_no_candidate_path_when_the_binding_is_disabled
     assert_eq!(states(result.comment.as_ref()), held);
     assert_eq!(t.comments.bodies().len(), 0);
     assert_eq!(t.effects().await, [("comment", HELD)]);
+}
+
+// ------------------------------------------------------------------ a person's stop (#454)
+
+/// A lane on a real store that waits for `world`'s batch, for `reason`.
+struct Waiting {
+    world: World,
+    lanes: Rc<FeedbackLaneStore>,
+    reason: Reason,
+}
+
+fn always() -> FeedbackAuthorize {
+    Rc::new(|| Ok(()))
+}
+
+impl Waiting {
+    async fn on(world: World, reason: Reason) -> Self {
+        let (lanes, writer) = (memory_lanes(), unguarded(1));
+        let batch = &world.end.batch;
+        lanes.put_batch(batch.clone(), &writer).await.unwrap();
+        let mut intent = intent_for(batch);
+        intent.command.vars.repository_id = batch.lane.repository_id;
+        lanes.put_intent(intent, &writer).await.unwrap();
+        let receipt = FeedbackDispatchIntentReceipt {
+            operation_id: "op_1".to_owned(),
+            admission_id: None,
+            run_id: Some("run-1".to_owned()),
+        };
+        lanes.record_receipt(&batch.batch_id, receipt, &writer).await.unwrap();
+        let mut lane = lane_with(batch, FeedbackLaneState::Publishing);
+        lane.reason = Some(reason);
+        lanes.write(lane, None, &writer).await.unwrap();
+        Waiting { world, lanes, reason }
+    }
+
+    /// Waiting for a push, uncertain or only recorded.
+    async fn for_push(world: World, is_uncertain: bool) -> Self {
+        world.open_push(is_uncertain).await;
+        Waiting::on(world, Reason::EffectUncertain).await
+    }
+
+    /// Waiting for the comment whose answer was lost, its push made.
+    async fn for_comment(reason: Reason) -> Self {
+        let world = World::new();
+        world.comments.lose_next.set(true);
+        assert_comment(&world.publish().await, UNCERTAIN);
+        Waiting::on(world, reason).await
+    }
+
+    fn sweep(&self) -> FeedbackPublishingSweep {
+        let end = self.world.end.status;
+        FeedbackPublishingSweep::new(FeedbackPublishingDeps {
+            lanes: self.lanes.clone(),
+            clock: system_clock(),
+            writer: unguarded(1),
+            publication: self.world.publication.clone(),
+            run_end: Rc::new(move |_| Box::pin(async move { Ok(Some(end)) })),
+            limit: 32,
+        })
+    }
+
+    async fn stop_as(&self, effect_id: &str, authorize: FeedbackAuthorize) -> Result<FeedbackSettled> {
+        let sweep = self.sweep();
+        let effect = FeedbackOpenEffect {
+            effect_id: effect_id.to_owned(),
+            reason: self.reason.as_str().to_owned(),
+        };
+        sweep.settle(&self.world.end.batch.lane, &effect, &authorize).await
+    }
+
+    async fn stop(&self, effect_id: &str) -> FeedbackSettled {
+        self.stop_as(effect_id, always()).await.unwrap()
+    }
+
+    async fn lane(&self) -> FeedbackLane {
+        let lane = self.lanes.get(&self.world.end.batch.lane).await;
+        lane.unwrap().unwrap()
+    }
+
+    async fn assert_freed(&self) {
+        let lane = self.lane().await;
+        assert_eq!((lane.state, lane.active_batch_id), (FeedbackLaneState::Idle, None));
+    }
+
+    /// Everything a refused stop leaves as it was.
+    async fn traces(&self) -> (usize, usize, Vec<(&'static str, EffectState)>, FeedbackLane) {
+        let World { spy, comments, .. } = &self.world;
+        let asked_git = ["push", "ls-remote", "fetch"].map(|sub| spy.count(sub)).iter().sum();
+        let effects = self.world.effects().await;
+        (asked_git, comments.lists.get(), effects, self.lane().await)
+    }
+}
+
+#[track_caller]
+fn assert_stopped(settled: &FeedbackSettled) {
+    assert_eq!(settled.by, FeedbackSettledBy::Person);
+    assert_eq!(
+        (settled.outcome.outcome(), settled.outcome.reason()),
+        (FeedbackEffectOutcomeKind::Failed, Some(Reason::SettledByPerson))
+    );
+}
+
+/// Everything a resend needs is there: the remote at the expected head, input-bound evidence and the
+/// authority.
+#[tokio::test(flavor = "local")]
+async fn a_stopped_push_is_never_sent_again_though_a_sweep_now_could() {
+    for is_uncertain in [true, false] {
+        let t = Waiting::for_push(World::new(), is_uncertain).await;
+        let world = &t.world;
+        let asked = Rc::new(Cell::new(0));
+        let asks = asked.clone();
+        let authorize = Rc::new(move || {
+            asks.set(asks.get() + 1);
+            Ok(())
+        });
+        let settled = t.stop_as(&world.ids().push, authorize).await.unwrap();
+        assert_stopped(&settled);
+        assert!(matches!(settled.outcome, FeedbackEffectOutcome::Push(_)));
+        assert_eq!(world.spy.count("ls-remote"), 1);
+        assert_eq!(world.spy.count("push"), 0);
+        assert_eq!(world.feature(), world.f.head);
+        // Then the batch's summary, its own effect, which claims neither a push nor none.
+        assert_eq!(
+            world.effects().await,
+            [("push", EffectState::Failed), ("comment", SUCCESS)]
+        );
+        let body = world.comments.body();
+        assert!(
+            body.contains("A push was stopped before Orrery could confirm it (`settled-by-person`)."),
+            "{body}"
+        );
+        assert!(!body.contains("No commit was pushed"), "{body}");
+        t.assert_freed().await;
+        assert_eq!(asked.get(), 4);
+    }
+    // What the stop kept from happening: a sweep in its place sends it.
+    let swept = World::new();
+    swept.open_push(true).await;
+    assert_eq!(swept.publish().await.push.unwrap().state, SUCCESS);
+    assert_eq!(swept.spy.count("push"), 1);
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_push_that_did_land_stands_when_a_person_stops_it() {
+    let t = Waiting::for_push(World::new(), true).await;
+    t.world.f.push_candidate();
+    let settled = t.stop(&t.world.ids().push).await;
+    assert_eq!(settled.by, FeedbackSettledBy::Read);
+    assert_eq!(settled.outcome.outcome(), FeedbackEffectOutcomeKind::Success);
+    assert_eq!(t.world.spy.count("push"), 0);
+    t.assert_freed().await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_push_nobody_can_read_is_stopped_without_a_token_a_binding_or_github() {
+    let no_token = World::with(Setup {
+        remote_url: Some("https://github.test/acme/widgets.git"),
+        git: Some(|_, _| {
+            Rc::new(|_| {
+                let unreadable = GitResult {
+                    code: Some(128),
+                    stdout: String::new(),
+                    raw: vec![],
+                    truncated: false,
+                    stderr: String::new(),
+                    timed_out: false,
+                };
+                Box::pin(async move { unreadable })
+            })
+        }),
+        ..Setup::default()
+    });
+    let unbound = World::new();
+    unbound.source.binding.take();
+    let down = World::new();
+    down.source.down.replace(Some(OrreryError::plain("GitHub is down")));
+    for world in [no_token, unbound, down] {
+        let t = Waiting::for_push(world, true).await;
+        assert_stopped(&t.stop(&t.world.ids().push).await);
+        assert_eq!(t.world.spy.count("push"), 0);
+        assert_eq!(t.world.effects().await[0], ("push", EffectState::Failed));
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn nothing_is_stopped_once_the_publishers_tenure_ended() {
+    let t = Waiting::for_push(World::new(), true).await;
+    let ended = OrreryError::new(ErrorCode::RevisionStale, "tenure ended");
+    t.world.source.down.replace(Some(ended));
+    let refused = t.stop_as(&t.world.ids().push, always()).await.unwrap_err();
+    assert_eq!(refused.message(), "tenure ended");
+    assert_eq!(t.world.effects().await, [("push", UNCERTAIN)]);
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_stop_reads_exactly_the_comment_it_names_and_never_posts_it_again() {
+    let landed = Waiting::for_comment(Reason::EffectUncertain).await;
+    let (asked_git, ..) = landed.traces().await;
+    let settled = landed.stop(&landed.world.ids().comment).await;
+    assert_eq!(settled.by, FeedbackSettledBy::Read);
+    let FeedbackEffectOutcome::Comment(outcome) = settled.outcome else {
+        panic!("not a comment's outcome");
+    };
+    assert_eq!(outcome.comment_id, Some(1));
+    assert_eq!(landed.traces().await.0, asked_git);
+    landed.assert_freed().await;
+
+    let gone = Waiting::for_comment(Reason::EffectUncertain).await;
+    gone.world.comments.posted.take();
+    assert_stopped(&gone.stop(&gone.world.ids().comment).await);
+    assert_eq!(gone.world.comments.bodies().len(), 0);
+    let effects = gone.world.effects().await;
+    assert_eq!(effects, [("push", SUCCESS), ("comment", EffectState::Failed)]);
+    gone.assert_freed().await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_stop_of_an_effect_the_batch_does_not_wait_for_reads_and_writes_nothing() {
+    let push_open = Waiting::for_push(World::new(), true).await;
+    let nothing = Waiting::on(World::new(), Reason::EffectUncertain).await;
+    // The push settled and its successor waits, for the very reason the push was shown with.
+    let comment_open = Waiting::for_comment(Reason::EffectUncertain).await;
+    // The lane still carries the push's reason, which no comment is left open for.
+    let late = Waiting::for_comment(Reason::VerifyProvisional).await;
+    for (t, effect_id) in [
+        (&push_open, push_open.world.ids().comment),
+        (&push_open, "push-unknown".to_owned()),
+        (&nothing, nothing.world.ids().push),
+        (&nothing, nothing.world.ids().comment),
+        (&comment_open, comment_open.world.ids().push),
+        (&late, late.world.ids().comment),
+    ] {
+        let before = t.traces().await;
+        let refused = t.stop_as(&effect_id, always()).await.unwrap_err();
+        assert!(refused.is(ErrorCode::RevisionStale), "{refused}");
+        assert_eq!(t.traces().await, before);
+    }
+}
+
+/// A right that is asked for `passes` times before it is gone.
+fn revoked_after(passes: usize) -> FeedbackAuthorize {
+    let left = Cell::new(passes);
+    Rc::new(move || match left.get() {
+        0 => Err(OrreryError::plain("revoked")),
+        more => {
+            left.set(more - 1);
+            Ok(())
+        }
+    })
+}
+
+/// The right goes once the provider read has begun, and the read then proves the effect landed.
+#[tokio::test(flavor = "local")]
+async fn refuses_a_caller_revoked_while_a_landed_effect_is_read_and_leaves_the_rest_to_the_sweep() {
+    for is_push in [true, false] {
+        let t = if is_push {
+            let t = Waiting::for_push(World::new(), true).await;
+            t.world.f.push_candidate();
+            t
+        } else {
+            Waiting::for_comment(Reason::EffectUncertain).await
+        };
+        let world = &t.world;
+        let (spy, comments) = (world.spy.clone(), world.comments.clone());
+        let reads = move || spy.count("ls-remote") + comments.lists.get();
+        let (before, pushes, posted) = (reads(), world.spy.count("push"), world.comments.bodies().len());
+        let authorize = Rc::new(move || {
+            if reads() > before {
+                return Err(OrreryError::plain("revoked"));
+            }
+            Ok(())
+        });
+        let ids = world.ids();
+        let effect_id = if is_push { ids.push } else { ids.comment };
+        let refused = t.stop_as(&effect_id, authorize).await.unwrap_err();
+        assert_eq!(refused.message(), "revoked");
+        // What the read proved is the daemon's own record; nothing follows from the refused call.
+        let view = world.outbox.get(OUTBOX, &effect_id).await.unwrap().unwrap();
+        assert_eq!(view.state, SUCCESS);
+        assert_eq!(world.comments.bodies().len(), posted);
+        assert_eq!(t.lane().await.state, FeedbackLaneState::Publishing);
+        t.sweep().sweep().await.unwrap();
+        t.assert_freed().await;
+        assert_eq!(world.comments.bodies().len(), 1);
+        assert_eq!(world.spy.count("push"), pushes);
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn keeps_a_stop_written_while_the_caller_held_the_right_and_leaves_the_summary_to_the_sweep() {
+    let t = Waiting::for_push(World::new(), true).await;
+    let settled = t.stop_as(&t.world.ids().push, revoked_after(3)).await.unwrap();
+    assert_stopped(&settled);
+    assert_eq!(t.world.comments.bodies().len(), 0);
+    t.sweep().sweep().await.unwrap();
+    t.assert_freed().await;
+    assert_eq!(t.world.comments.bodies().len(), 1);
+}
+
+#[tokio::test(flavor = "local")]
+async fn no_stop_is_written_for_a_caller_who_loses_the_right_to_it_before_the_read_or_during_it() {
+    for passes in [0, 1, 2] {
+        let t = Waiting::for_push(World::new(), true).await;
+        let refused = t.stop_as(&t.world.ids().push, revoked_after(passes)).await.unwrap_err();
+        assert_eq!(refused.message(), "revoked");
+        assert_eq!(t.world.spy.count("ls-remote"), passes.min(1));
+        assert_eq!(t.world.effects().await, [("push", UNCERTAIN)]);
+        let lane = t.lane().await;
+        assert_eq!(
+            (lane.state, lane.reason),
+            (FeedbackLaneState::Publishing, Some(Reason::EffectUncertain))
+        );
+    }
 }

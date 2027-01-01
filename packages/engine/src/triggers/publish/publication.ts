@@ -47,6 +47,7 @@ import {
   type Clock,
   type FeedbackBatch,
   type FeedbackBinding,
+  type FeedbackEffectIntent,
   type FeedbackEffectOutcome,
   type FeedbackReasonCode,
 } from "@orrery/core";
@@ -152,6 +153,38 @@ export interface FeedbackPublicationResult {
   /** Why nothing was pushed, when nothing was. */
   reason?: FeedbackReasonCode;
 }
+
+/** One open effect a person asked to stop, as they were shown it. */
+export interface FeedbackSettleOpen {
+  batch: FeedbackBatch;
+  effectId: string;
+  /** The reason the lane showed for it. */
+  reason: string;
+  /** Throws unless the person may still do this: asked first, after the provider is read, and as the stop is written. */
+  authorize: () => void;
+}
+
+export interface FeedbackSettled {
+  /** `person`: stopped as asked. `read`: the provider showed what became of it, and that stands. */
+  by: "person" | "read";
+  outcome: FeedbackEffectOutcome;
+}
+
+/** An effect that is not what the person was shown any more: nothing was read or written for it. */
+export const effectMoved = (effectId: string) =>
+  new OrreryError(
+    "REVISION_STALE",
+    `effect ${effectId} is no longer open for the reason shown; read the trigger again`,
+    { effectId },
+  );
+
+/** Every reason a comment can be left open for (`CommentPublisher.reconcileStored`). */
+const COMMENT_OPEN_REASONS: ReadonlySet<string> = new Set<FeedbackReasonCode>([
+  "effect-uncertain",
+  "binding-not-current",
+  "repository-mismatch",
+  "publisher-secret-unavailable",
+]);
 
 /** The effect ids of a batch: one push, one comment, never more. */
 export function feedbackEffectIds(batchId: string): { push: string; comment: string } {
@@ -302,6 +335,82 @@ export class FeedbackPublication {
     const binding = await this.o.source.binding(batch.bindingId);
     if (!binding) return "binding-not-current";
     return feedbackVerifyRefusal(evidence, binding.verify);
+  }
+
+  /**
+   * Settle the open effect of `batch` a person was shown, without ever sending it. In order:
+   *
+   * 1. Nothing is read from the provider or written unless `effectId` is the effect the batch is
+   *    waiting for now and `reason` can be its (`openEffect`); otherwise `REVISION_STALE`.
+   * 2. The effect alone is read from the provider (`readOpen`), which cannot push or post whatever
+   *    the current authority allows. What it decides is the daemon's own reconciliation: it is recorded
+   *    and stands (`read`), but a caller who lost the right meanwhile is refused (`authorize`).
+   * 3. Still undecided, or unreadable (no token, provider down): a `failed` outcome with
+   *    `settled-by-person` (`person`), with `authorize` asked under the outbox's lock, after the fence.
+   *    The effect is never sent again; nothing says it was not applied.
+   *
+   * The batch's other effects are not touched: the caller publishes again for those.
+   */
+  async settleOpen({ batch, effectId, reason, authorize }: FeedbackSettleOpen): Promise<FeedbackSettled> {
+    authorize();
+    const open = await this.openEffect(batch, effectId, reason);
+    let read: PublishResult | undefined;
+    try {
+      read = await this.readOpen(batch, open);
+    } catch (error) {
+      // This writer no longer holds the outbox. Any other failure does not keep a person from stopping it.
+      if (error instanceof OrreryError && error.code === "REVISION_STALE") throw error;
+    }
+    // What the provider showed is recorded as a sweep would record it, whoever asked. The answer and
+    // the stop are the caller's, who may have lost the right to them while it was read.
+    authorize();
+    if (read && settled(read) && read.outcome) return { by: "read", outcome: read.outcome };
+    const options = this.o.writeOptions?.() ?? {};
+    const { outcome } = await this.o.outbox.recordOutcome(
+      this.o.outboxId,
+      {
+        v: 1,
+        kind: open.kind,
+        effectId,
+        outcome: "failed",
+        reason: "settled-by-person",
+        at: (this.o.clock ?? systemClock).isoNow(),
+      },
+      {
+        ...options,
+        guard: async () => {
+          await options.guard?.();
+          authorize();
+        },
+      },
+    );
+    return { by: "person", outcome };
+  }
+
+  /**
+   * The intent of `effectId`, when it is the one the batch is waiting for: its push while that is
+   * open, else its comment. A comment is only ever left open for `COMMENT_OPEN_REASONS`, so any other
+   * reason was the push's.
+   */
+  private async openEffect(batch: FeedbackBatch, effectId: string, reason: string): Promise<FeedbackEffectIntent> {
+    const ids = feedbackEffectIds(batch.batchId);
+    const view = async (id: string) => this.o.outbox.get(this.o.outboxId, id);
+    const push = await view(ids.push);
+    const open = push && !push.outcome ? push : await view(ids.comment);
+    const shown = open?.intent.kind === "push" || COMMENT_OPEN_REASONS.has(reason);
+    if (!open || open.outcome || open.intent.effectId !== effectId || !shown) throw effectMoved(effectId);
+    return open.intent;
+  }
+
+  /** Read one open effect from the provider, as a sweep would, with no way to send it. */
+  private async readOpen(batch: FeedbackBatch, intent: FeedbackEffectIntent): Promise<PublishResult> {
+    if (intent.kind === "comment")
+      return this.commentPublisher.reconcileStored(intent.effectId, this.commentScope(batch));
+    const target = await this.pushTarget(batch, intent.runId);
+    // A resend refusal given by the caller is final in `reconcile`: it reads, and never pushes.
+    return target
+      ? this.pushes.reconcile(intent, target, { resendRefusal: "settled-by-person" })
+      : { state: "pending", blocked: "binding-not-current" };
   }
 
   /** The batches with an effect not yet settled, by id with their run: the sweep's work. */
