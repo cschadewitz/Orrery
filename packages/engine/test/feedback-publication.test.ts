@@ -292,6 +292,7 @@ describe("a person's stop of an open effect", () => {
       spy,
       ids,
       stop,
+      sweep,
       asked: () => asked,
       lane: () => lanes.get(batch.lane),
       effects: async () => (await s.outbox.list("github-42")).map((v) => [v.intent.kind, v.state]),
@@ -324,7 +325,7 @@ describe("a person's stop of an open effect", () => {
       expect(s.comments[0]!.body).toContain("A push was stopped before Orrery could confirm it (`settled-by-person`).");
       expect(s.comments[0]!.body).not.toContain("No commit was pushed");
       await freed(s);
-      expect(s.asked()).toBe(2);
+      expect(s.asked()).toBe(4);
     });
 
   it("is what keeps that push from being sent: a sweep in its place sends it", async () => {
@@ -428,8 +429,53 @@ describe("a person's stop of an open effect", () => {
     }
   });
 
+  /** The right goes once the provider read has begun, and the read then proves the effect landed. */
+  for (const kind of ["push", "comment"] as const)
+    it(`refuses a caller revoked while a ${kind} that landed is read, and leaves the rest to the sweep`, async () => {
+      const s = await waiting();
+      if (kind === "push") {
+        await openPush(s, true);
+        await exec("git", ["push", "-q", s.f.remote.url, `${s.f.candidate}:refs/heads/feature`], {
+          cwd: s.f.clone,
+          env: s.f.remote.env,
+        });
+      } else {
+        s.loseComment();
+        await s.publication.publish(s.end);
+      }
+      const reads = () => s.spy.count("ls-remote") + s.lists();
+      const [before, pushes] = [reads(), s.spy.count("push")];
+      const posted = s.comments.length;
+      const authorize = () => {
+        if (reads() > before) throw new Error("revoked");
+      };
+      await expect(s.stop({ effectId: s.ids[kind], authorize })).rejects.toThrow("revoked");
+      // What the read proved is the daemon's own record; nothing follows from the refused call.
+      expect((await s.outbox.get("github-42", s.ids[kind]))?.state).toBe("success");
+      expect(s.comments).toHaveLength(posted);
+      expect(await s.lane()).toMatchObject({ state: "publishing", reason: "effect-uncertain" });
+      await s.sweep.sweep();
+      await freed(s);
+      expect(s.comments).toHaveLength(1);
+      expect(s.spy.count("push")).toBe(pushes);
+    });
+
+  it("keeps a stop written while the caller held the right, and leaves the summary to the sweep after", async () => {
+    const s = await waiting();
+    await openPush(s, true);
+    let left = 3;
+    const authorize = () => {
+      if (left-- === 0) throw new Error("revoked");
+    };
+    expect(await s.stop({ effectId: s.ids.push, authorize })).toMatchObject({ by: "person" });
+    expect(s.comments).toEqual([]);
+    await s.sweep.sweep();
+    await freed(s);
+    expect(s.comments).toHaveLength(1);
+  });
+
   it("writes no stop for a caller who loses the right to it, before the read or during it", async () => {
-    for (const passes of [0, 1]) {
+    for (const passes of [0, 1, 2]) {
       const s = await waiting();
       await openPush(s, true);
       let left = passes;
@@ -437,7 +483,7 @@ describe("a person's stop of an open effect", () => {
         if (left-- === 0) throw new Error("revoked");
       };
       await expect(s.stop({ effectId: s.ids.push, authorize })).rejects.toThrow("revoked");
-      expect(s.spy.count("ls-remote")).toBe(passes);
+      expect(s.spy.count("ls-remote")).toBe(Math.min(passes, 1));
       expect(await s.effects()).toEqual([["push", "uncertain"]]);
       expect(await s.lane()).toMatchObject({ state: "publishing", reason: "effect-uncertain" });
     }

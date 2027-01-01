@@ -899,16 +899,20 @@ impl Waiting {
         Waiting::on(world, reason).await
     }
 
-    async fn stop_as(&self, effect_id: &str, authorize: FeedbackAuthorize) -> Result<FeedbackSettled> {
+    fn sweep(&self) -> FeedbackPublishingSweep {
         let end = self.world.end.status;
-        let sweep = FeedbackPublishingSweep::new(FeedbackPublishingDeps {
+        FeedbackPublishingSweep::new(FeedbackPublishingDeps {
             lanes: self.lanes.clone(),
             clock: system_clock(),
             writer: unguarded(1),
             publication: self.world.publication.clone(),
             run_end: Rc::new(move |_| Box::pin(async move { Ok(Some(end)) })),
             limit: 32,
-        });
+        })
+    }
+
+    async fn stop_as(&self, effect_id: &str, authorize: FeedbackAuthorize) -> Result<FeedbackSettled> {
+        let sweep = self.sweep();
         let effect = FeedbackOpenEffect {
             effect_id: effect_id.to_owned(),
             reason: self.reason.as_str().to_owned(),
@@ -979,7 +983,7 @@ async fn a_stopped_push_is_never_sent_again_though_a_sweep_now_could() {
         );
         assert!(!body.contains("No commit was pushed"), "{body}");
         t.assert_freed().await;
-        assert_eq!(asked.get(), 2);
+        assert_eq!(asked.get(), 4);
     }
     // What the stop kept from happening: a sweep in its place sends it.
     let swept = World::new();
@@ -1085,21 +1089,73 @@ async fn a_stop_of_an_effect_the_batch_does_not_wait_for_reads_and_writes_nothin
     }
 }
 
+/// A right that is asked for `passes` times before it is gone.
+fn revoked_after(passes: usize) -> FeedbackAuthorize {
+    let left = Cell::new(passes);
+    Rc::new(move || match left.get() {
+        0 => Err(OrreryError::plain("revoked")),
+        more => {
+            left.set(more - 1);
+            Ok(())
+        }
+    })
+}
+
+/// The right goes once the provider read has begun, and the read then proves the effect landed.
+#[tokio::test(flavor = "local")]
+async fn refuses_a_caller_revoked_while_a_landed_effect_is_read_and_leaves_the_rest_to_the_sweep() {
+    for is_push in [true, false] {
+        let t = if is_push {
+            let t = Waiting::for_push(World::new(), true).await;
+            t.world.f.push_candidate();
+            t
+        } else {
+            Waiting::for_comment(Reason::EffectUncertain).await
+        };
+        let world = &t.world;
+        let (spy, comments) = (world.spy.clone(), world.comments.clone());
+        let reads = move || spy.count("ls-remote") + comments.lists.get();
+        let (before, pushes, posted) = (reads(), world.spy.count("push"), world.comments.bodies().len());
+        let authorize = Rc::new(move || {
+            if reads() > before {
+                return Err(OrreryError::plain("revoked"));
+            }
+            Ok(())
+        });
+        let ids = world.ids();
+        let effect_id = if is_push { ids.push } else { ids.comment };
+        let refused = t.stop_as(&effect_id, authorize).await.unwrap_err();
+        assert_eq!(refused.message(), "revoked");
+        // What the read proved is the daemon's own record; nothing follows from the refused call.
+        let view = world.outbox.get(OUTBOX, &effect_id).await.unwrap().unwrap();
+        assert_eq!(view.state, SUCCESS);
+        assert_eq!(world.comments.bodies().len(), posted);
+        assert_eq!(t.lane().await.state, FeedbackLaneState::Publishing);
+        t.sweep().sweep().await.unwrap();
+        t.assert_freed().await;
+        assert_eq!(world.comments.bodies().len(), 1);
+        assert_eq!(world.spy.count("push"), pushes);
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn keeps_a_stop_written_while_the_caller_held_the_right_and_leaves_the_summary_to_the_sweep() {
+    let t = Waiting::for_push(World::new(), true).await;
+    let settled = t.stop_as(&t.world.ids().push, revoked_after(3)).await.unwrap();
+    assert_stopped(&settled);
+    assert_eq!(t.world.comments.bodies().len(), 0);
+    t.sweep().sweep().await.unwrap();
+    t.assert_freed().await;
+    assert_eq!(t.world.comments.bodies().len(), 1);
+}
+
 #[tokio::test(flavor = "local")]
 async fn no_stop_is_written_for_a_caller_who_loses_the_right_to_it_before_the_read_or_during_it() {
-    for passes in [0, 1] {
+    for passes in [0, 1, 2] {
         let t = Waiting::for_push(World::new(), true).await;
-        let left = Cell::new(passes);
-        let authorize = Rc::new(move || match left.get() {
-            0 => Err(OrreryError::plain("revoked")),
-            more => {
-                left.set(more - 1);
-                Ok(())
-            }
-        });
-        let refused = t.stop_as(&t.world.ids().push, authorize).await.unwrap_err();
+        let refused = t.stop_as(&t.world.ids().push, revoked_after(passes)).await.unwrap_err();
         assert_eq!(refused.message(), "revoked");
-        assert_eq!(t.world.spy.count("ls-remote"), passes);
+        assert_eq!(t.world.spy.count("ls-remote"), passes.min(1));
         assert_eq!(t.world.effects().await, [("push", UNCERTAIN)]);
         let lane = t.lane().await;
         assert_eq!(

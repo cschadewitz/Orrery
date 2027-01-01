@@ -160,7 +160,7 @@ export interface FeedbackSettleOpen {
   effectId: string;
   /** The reason the lane showed for it. */
   reason: string;
-  /** Throws unless the person may still do this: asked first, and again as the stop is written. */
+  /** Throws unless the person may still do this: asked first, after the provider is read, and as the stop is written. */
   authorize: () => void;
 }
 
@@ -343,7 +343,8 @@ export class FeedbackPublication {
    * 1. Nothing is read from the provider or written unless `effectId` is the effect the batch is
    *    waiting for now and `reason` can be its (`openEffect`); otherwise `REVISION_STALE`.
    * 2. The effect alone is read from the provider (`readOpen`), which cannot push or post whatever
-   *    the current authority allows. What it decides stands (`read`).
+   *    the current authority allows. What it decides is the daemon's own reconciliation: it is recorded
+   *    and stands (`read`), but a caller who lost the right meanwhile is refused (`authorize`).
    * 3. Still undecided, or unreadable (no token, provider down): a `failed` outcome with
    *    `settled-by-person` (`person`), with `authorize` asked under the outbox's lock, after the fence.
    *    The effect is never sent again; nothing says it was not applied.
@@ -353,13 +354,17 @@ export class FeedbackPublication {
   async settleOpen({ batch, effectId, reason, authorize }: FeedbackSettleOpen): Promise<FeedbackSettled> {
     authorize();
     const open = await this.openEffect(batch, effectId, reason);
+    let read: PublishResult | undefined;
     try {
-      const read = await this.readOpen(batch, open);
-      if (settled(read) && read.outcome) return { by: "read", outcome: read.outcome };
+      read = await this.readOpen(batch, open);
     } catch (error) {
       // This writer no longer holds the outbox. Any other failure does not keep a person from stopping it.
       if (error instanceof OrreryError && error.code === "REVISION_STALE") throw error;
     }
+    // What the provider showed is recorded as a sweep would record it, whoever asked. The answer and
+    // the stop are the caller's, who may have lost the right to them while it was read.
+    authorize();
+    if (read && settled(read) && read.outcome) return { by: "read", outcome: read.outcome };
     const options = this.o.writeOptions?.() ?? {};
     const { outcome } = await this.o.outbox.recordOutcome(
       this.o.outboxId,

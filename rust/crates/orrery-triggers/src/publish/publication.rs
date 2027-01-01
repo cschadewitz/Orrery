@@ -163,7 +163,8 @@ pub struct FeedbackOpenEffect {
     pub reason: String,
 }
 
-/// Fails unless the person may still stop an effect: asked first, and again as the stop is written.
+/// Fails unless the person may still stop an effect: asked first, after the
+/// provider is read, and as the stop is written.
 pub type FeedbackAuthorize = Rc<dyn Fn() -> Result<()>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,7 +204,8 @@ pub trait FeedbackPublisher {
     /// 1. Nothing is read from the provider or written unless the effect is the one the batch is
     ///    waiting for now and the reason can be its; otherwise `REVISION_STALE`.
     /// 2. The effect alone is read from the provider, which cannot push or post whatever the current
-    ///    authority allows. What that decides stands (`Read`).
+    ///    authority allows. What that decides is the daemon's own reconciliation: it is recorded and
+    ///    stands (`Read`), but a caller who lost the right meanwhile is refused (`authorize`).
     /// 3. Still undecided, or unreadable (no token, provider down): a `failed` outcome with
     ///    `settled-by-person` (`Person`), with `authorize` asked under the outbox's lock, after the fence.
     ///    The effect is never sent again; nothing says it was not applied.
@@ -357,19 +359,19 @@ impl FeedbackPublisher for FeedbackPublication {
     ) -> Result<FeedbackSettled> {
         authorize()?;
         let intent = self.open_effect(batch, effect).await?;
-        match self.read_open(batch, &intent).await {
-            Ok(Some(PublishResult {
-                state,
-                outcome: Some(outcome),
-                ..
-            })) if !state.is_open() => {
-                let by = FeedbackSettledBy::Read;
-                return Ok(FeedbackSettled { by, outcome });
-            }
+        let read = match self.read_open(batch, &intent).await {
+            Ok(read) => read,
             // This writer no longer holds the outbox. Any other failure does not keep a person from
             // stopping it.
             Err(error) if is_stale(&error) => return Err(error),
-            Ok(_) | Err(_) => {}
+            Err(_) => None,
+        };
+        // What the provider showed is recorded as a sweep would record it, whoever asked. The answer and
+        // the stop are the caller's, who may have lost the right to them while it was read.
+        authorize()?;
+        if let Some(outcome) = read.filter(|read| !read.state.is_open()).and_then(|read| read.outcome) {
+            let by = FeedbackSettledBy::Read;
+            return Ok(FeedbackSettled { by, outcome });
         }
         let (id, at) = (effect.effect_id.clone(), self.o.clock.iso_now());
         let (failed, reason) = (

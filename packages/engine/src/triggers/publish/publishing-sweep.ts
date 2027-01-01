@@ -171,7 +171,7 @@ export class FeedbackPublishingSweep {
    * were shown and it is the effect the batch waits for. It is then settled without being sent
    * (`FeedbackPublication.settleOpen`). Only once its outcome is durable is the lane published as in any
    * sweep, which ends it or goes on to the batch's summary comment, another effect; if that fails,
-   * the next sweep does it.
+   * or the caller lost the right to it by then, the next sweep does it.
    */
   async settle({ key, ...request }: FeedbackSettleRequest): Promise<FeedbackSettled> {
     const { lanes, publication } = this.deps;
@@ -185,8 +185,14 @@ export class FeedbackPublishingSweep {
 
     const settled = await publication.settleOpen({ ...request, batch });
     const now = await lanes.get(key);
-    if (now?.state === "publishing" && now.activeBatchId === batch.batchId)
-      await this.publish(now).catch(() => undefined);
+    if (now?.state === "publishing" && now.activeBatchId === batch.batchId) {
+      try {
+        request.authorize();
+        await this.publish(now);
+      } catch {
+        // The next sweep does it.
+      }
+    }
     return settled;
   }
 

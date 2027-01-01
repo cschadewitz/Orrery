@@ -177,7 +177,7 @@ impl FeedbackPublishingSweep {
     /// were shown and it is the effect the batch waits for. It is then settled without being sent
     /// (`FeedbackPublisher::settle_open`). Only once its outcome is durable is the lane published as in
     /// any sweep, which ends it or goes on to the batch's summary comment, another effect; if that
-    /// fails, the next sweep does it.
+    /// fails, or the caller lost the right to it by then, the next sweep does it.
     pub async fn settle(
         &self,
         key: &FeedbackLaneKey,
@@ -202,7 +202,9 @@ impl FeedbackPublishingSweep {
         let same = |now: &FeedbackLane| {
             now.state == FeedbackLaneState::Publishing && now.active_batch_id.as_ref() == Some(&batch.batch_id)
         };
-        if let Some(now) = lanes.get(key).await?.filter(same) {
+        if let Some(now) = lanes.get(key).await?.filter(same)
+            && authorize().is_ok()
+        {
             let _ = self.publish(&now).await;
         }
         Ok(settled)

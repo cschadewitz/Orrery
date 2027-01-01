@@ -27,7 +27,8 @@
 //! the reason they were shown. The source runs it as the lanes' only writer: it reads that effect from
 //! the provider once more first, never sending it, and an effect that read decides keeps that outcome.
 //! It may wait for a cycle in progress, so the caller's `triggers.manage` is asked again, on the
-//! credential as it stands then, when its turn comes and as the stop is written (`FeedbackAuthorize`).
+//! credential as it stands then, when its turn comes, after the read and as the stop is
+//! written (`FeedbackAuthorize`). What the read proved stays recorded even if the caller is then refused.
 //! Works on a paused or suspended binding too.
 //!
 //! Experimental, not a certified guard: an admission in flight when the pause lands (a lane still
