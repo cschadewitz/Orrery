@@ -355,6 +355,13 @@ async function play({ start, workspace, record: kept, near }) {
   const own = (await stepsOf(first)).own;
   await show(refTo("did/nothing.json", { stepRunId: own }), { named: "of a step done here" });
   await show(refTo("src/notes.md", { stepRunId: own }), { named: "a file there, of a step done here" });
+  // What a run has, also of the step done there: none of its paths is taken for one of this workspace.
+  for (const [named, more] of [
+    ["all", {}],
+    ["of the step done there", { stepRunId: giving }],
+    ["of the step done here", { stepRunId: own }],
+  ])
+    await ask(`the files of the run, ${named}`, "files.list", { runId: first, ...more });
   sent("for a step done here");
   for (const path of ["src/notes.md", "src/ours.md", "src/theirs.md", "src/nothing"])
     await show(refTo(path), { named: `${path} once it ended` });

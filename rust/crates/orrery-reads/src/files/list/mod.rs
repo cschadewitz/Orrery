@@ -12,7 +12,8 @@
 //! step's tool wrote: such an entry has no `stepRunId`, because nothing says which step did it.
 //!
 //! **A step that another daemon ran** has what it delivered and returned here. The paths its tools named
-//! are in that daemon's workspace, and may be the same as paths of this one, so they are left out.
+//! are in that daemon's workspace, and may be the same as paths of this one, so they are left out. Who ran
+//! a step is on record with the delegation. The log need not show it: such a step may have named no file.
 //!
 //! **Pages.** The order does not depend on when a page is asked for, and the cursor says after which
 //! file to go on, so a file that does not change is on exactly one page. What the log recorded after
@@ -178,20 +179,9 @@ impl FileList {
         }
 
         let delegated = self.options.as_ref().and_then(|options| options.delegated.as_ref());
-        let named: HashSet<&String> = log
-            .folders
-            .keys()
-            .chain(log.written.keys().map(|(step, _)| step))
-            .collect();
-        let mut elsewhere = HashSet::new();
-        for step in named {
-            if let Some(delegated) = delegated
-                && state.steps.contains_key(step)
-                && delegated.has(&state, step)?
-            {
-                elsewhere.insert(step.as_str());
-            }
-        }
+        // A record that cannot be read is still one of a step that was handed over.
+        let is_elsewhere = |step: &&str| delegated.is_some_and(|by| by.has(&state, step).unwrap_or(true));
+        let elsewhere: HashSet<&str> = state.steps.keys().map(String::as_str).filter(is_elsewhere).collect();
         if step_run_id.map_or(!elsewhere.is_empty(), |step| elsewhere.contains(step)) {
             place.gaps.insert(Gap::Elsewhere);
         }
@@ -411,12 +401,16 @@ impl Folders<'_> {
         let placed = |step: &str, path: &str| {
             let folder = (self.folder_of)(step);
             if let Some(name) = relative_to(&folder, Some(path)) {
-                let owner = owners.get(&place_of(folder));
-                return (owner.cloned().unwrap_or_default(), name);
+                if self.is_own(&folder) {
+                    return Some((String::new(), name));
+                }
+                // A folder that only a step of another daemon has is not listed, and its names are no
+                // other folder's.
+                return owners.get(&place_of(folder)).map(|owner| (owner.clone(), name));
             }
             // Named by a path through a link, or elsewhere: the host tells which.
             let name = relative_to(self.own, Some(path)).unwrap_or_else(|| path.to_owned());
-            (String::new(), name)
+            Some((String::new(), name))
         };
         let mut written: HashMap<String, IndexMap<String, String>> = HashMap::new();
         let mut by_others = NamesOf::new();
@@ -427,7 +421,9 @@ impl Folders<'_> {
             if self.elsewhere.contains(step.as_str()) {
                 continue;
             }
-            let (key, name) = placed(step, path);
+            let Some((key, name)) = placed(step, path) else {
+                continue;
+            };
             if self.step_run_id.is_none_or(|asked| step == asked) {
                 written.entry(key).or_default().insert(name, step.clone());
             } else {
@@ -436,8 +432,8 @@ impl Folders<'_> {
         }
         let deliver = |files: &[&FoundFile], into: &mut NamesOf| {
             for file in files {
-                if let Some(path) = &file.path {
-                    let (key, name) = placed(&file.step_run_id, path);
+                let at = file.path.as_deref().and_then(|path| placed(&file.step_run_id, path));
+                if let Some((key, name)) = at {
                     into.entry(key).or_default().insert(name);
                 }
             }

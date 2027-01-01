@@ -23,6 +23,10 @@ use orrery_contracts::agents::{
 };
 use orrery_core::features::{OnlyFeatures, only_features};
 use orrery_core::util::hash::sha256;
+use orrery_delegation::delegated::{DelegatedWorkspacesOptions, delegated_workspaces};
+use orrery_delegation::receipts::{DelegationBinding, DelegationReceipt, DelegationReceiptState, DelegationReceipts};
+use orrery_delegation::remote_reach::ReachOptions;
+use orrery_delegation::step_runs::{StepRun, StepRuns};
 use orrery_engine::workspace::{GitWorktreeProvider, GitWorktreeProviderOptions};
 use orrery_hosts::ssh_owned_helper_script::OWNED_FS_HELPER_BOOTSTRAP;
 use orrery_hosts::{LocalFileSystem, SshHostOptions};
@@ -166,6 +170,13 @@ struct Files {
     _flags: OnlyFeatures,
 }
 
+/// What is on record of a step that another daemon ran.
+#[derive(Clone, Copy)]
+enum Known {
+    Run,
+    Receipt,
+}
+
 /// How many pages, and what they held.
 struct All {
     entries: Vec<Json>,
@@ -229,7 +240,15 @@ impl Files {
         let files = WorkspaceFileOptions {
             refuse: vec![dir.named("ws/.orrery"), dir.named("ws/orrery.config.yaml")],
             copies: Rc::new(Snapshots::new(dir.named("copies"), SnapshotOptions::default())),
-            delegated: None,
+            delegated: Some(delegated_workspaces(DelegatedWorkspacesOptions {
+                reach: ReachOptions {
+                    remotes: Rc::new(Vec::new),
+                    ready: Rc::new(|_| Err(OrreryError::plain("a listing asked another daemon"))),
+                },
+                receipts_dir: dir.named("delegations"),
+                stall_ms: None,
+                call_ms: None,
+            })),
         };
         let extra = Extra {
             stores: Some(file_stores(&dir.named("store"), None, None).unwrap()),
@@ -382,6 +401,36 @@ impl Files {
         steps.try_into().unwrap()
     }
 
+    /// Makes the step one that another daemon ran: by the run it became there, or only by what was asked of it.
+    fn hand_over(&self, step: &str, known: Known) {
+        let receipts = self.dir.named("delegations");
+        let (run_id, step, profile) = (self.h.runs.alice.clone(), step.to_owned(), "box".to_owned());
+        let (workspace_id, principal_id) = ("w".to_owned(), "alice".to_owned());
+        if let Known::Run = known {
+            let step = StepRun {
+                parent_run_id: run_id,
+                step_run_id: step,
+                profile,
+                remote_run_id: "r".to_owned(),
+                workspace_id,
+                principal_id,
+            };
+            return StepRuns::new(&receipts).record(&step).unwrap();
+        }
+        let binding = DelegationBinding {
+            workspace_id,
+            principal_id,
+            credential_id: "c".to_owned(),
+            workflow_id: "x".to_owned(),
+            config_generation: "g".to_owned(),
+            enrollment: "e".to_owned(),
+            target: "t".to_owned(),
+        };
+        let (key, state) = ("k".to_owned(), DelegationReceiptState::Submitting);
+        let receipt = DelegationReceipt::new(0, profile, binding, run_id, step, 0, key, state, String::new());
+        DelegationReceipts::new(&receipts).create(receipt).unwrap();
+    }
+
     async fn protect(&self, secret: &str) {
         let (execution, run_id) = (&self.h.stores.execution, &self.h.runs.alice);
         if execution.get_inputs(run_id).await.unwrap().is_some() {
@@ -416,6 +465,55 @@ fn shorts(page: &Json) -> Vec<String> {
 
 fn incomplete(page: &Json) -> &str {
     page["incomplete"].as_str().unwrap_or_default()
+}
+
+#[test]
+fn the_files_of_a_run_are_not_those_of_a_step_another_daemon_ran_that_named_none() {
+    for known in [Known::Run, Known::Receipt] {
+        run(async {
+            let (f, ws) = Files::in_worktrees().await;
+            let [local, there] = &f.steps().await;
+            f.hand_over(there, known);
+            write(&ws.join("edited.txt"), "changed here\n");
+            write(&ws.join("out.md"), "brought back\n");
+            f.deliver_as(there, "out", Some(&ws.join("out.md"))).await;
+            let delivered = format!("artifact out.md by {there}");
+            let why = "Files of a step that another daemon ran are not listed";
+            let is_told = async || {
+                let asked = || (f.host.looks.borrow().len(), f.host.scans.borrow().len());
+                let before = asked();
+                let theirs = f.list(json!({ "stepRunId": there })).await;
+                assert_eq!(shorts(&theirs), [delivered.as_str()]);
+                assert!(incomplete(&theirs).contains(why));
+                assert_eq!(asked(), before);
+                let whole = f.list(json!({})).await;
+                assert_eq!(shorts(&whole), [delivered.as_str(), "changed edited.txt"]);
+                assert!(incomplete(&whole).contains(why));
+                let here = f.list(json!({ "stepRunId": local })).await;
+                assert_eq!(shorts(&here), ["changed edited.txt"]);
+                assert_eq!(incomplete(&here), "");
+            };
+            is_told().await;
+
+            // What is on record cannot be read any more: that it was handed over is known all the same.
+            let records = f.dir.at(match known {
+                Known::Run => "delegations/steps",
+                Known::Receipt => "delegations",
+            });
+            let records = fs::read_dir(records).unwrap().map(|entry| entry.unwrap().path());
+            let records: Vec<PathBuf> = records
+                .filter(|path| path.extension().is_some_and(|e| e == "json"))
+                .collect();
+            assert_eq!(records.len(), 1);
+            fs::write(&records[0], "{").unwrap();
+            is_told().await;
+
+            // A file it delivered to a folder of its own does not hide the run's file of that name.
+            f.session(there, &f.dir.at("apart")).await;
+            f.deliver_as(there, "edited", Some(&f.dir.at("apart/edited.txt"))).await;
+            assert!(f.listed().await.contains(&"changed edited.txt".to_owned()));
+        });
+    }
 }
 
 fn sources(page: &Json) -> Vec<&str> {
