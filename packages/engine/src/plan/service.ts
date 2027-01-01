@@ -464,18 +464,22 @@ export class PlanService {
    * Add one work item that is ready to be scheduled the moment it can be seen: what it waits for is
    * stored before the item is, so neither a schedule made meanwhile nor a stop half-way can show it
    * without its blockers. Until the item is written nothing refers to what was stored for it, and
-   * calling this again with the same id starts over. `names` are as in `bindWaitingFor`.
+   * calling this again with the same id starts over, in this plan or another.
+   *
+   * Linking its request and what waits for it is the caller's, afterwards: `linkRequest` and
+   * `bindWaitingFor` can be repeated.
    */
   async addWorkItem(
     planId: string,
     item: WorkItem,
     waitsFor: readonly DependencyTarget[],
     origin: PlanOrigin,
-    names: readonly string[] = [],
   ): Promise<WorkItem> {
     return this.withPlan(planId, async () => {
       if (await this.stores.workItems.get(item.id))
-        throw new OrreryError("PLAN_INVALID", `work item ${item.id} is in the plan already`);
+        throw new OrreryError("PLAN_INVALID", `work item ${item.id} exists already`);
+      if ((await this.stores.workItems.list((w) => w.planId === planId && w.slug === item.slug)).length)
+        throw new OrreryError("PLAN_INVALID", `the plan has other work called '${item.slug}'`);
       const workItem: WorkItem = { ...item, planId };
       const dependencies = waitsFor.map((target) =>
         this.dependencyRecord(planId, item.id, target, { type: "blocks", requiredBy: DEPENDENCY_START_PHASE }, origin),
@@ -484,12 +488,10 @@ export class PlanService {
       for (const left of await this.stores.plan.dependencies.list((d) => d.from === item.id && !ids.has(d.id)))
         await this.stores.plan.dependencies.delete(left.id);
       await this.stores.plan.dependencies.putMany(dependencies);
-      await this.linkRequest(planId, item.requestId, origin);
       await this.stores.workItems.put(workItem);
       await this.journal({ type: "work-item.added", planId, origin, payload: { workItem } });
       for (const dependency of dependencies)
         await this.journal({ type: "dependency.added", planId, origin, payload: { dependency } });
-      await this.bindWaitingFor(planId, workItem, origin, names);
       return workItem;
     });
   }

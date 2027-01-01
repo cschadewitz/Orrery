@@ -293,15 +293,16 @@ const relationText = (relation: TrackerRelation) =>
   relation.kind === "item" ? trackerItemKey(relation.ref) : relation.url;
 
 /**
- * What a plan calls an item that is not imported: readable, the same each time, and different for each
- * item. When the item is imported later, the dependency is found by this and not by the item's slug.
+ * What a plan calls a tracker item that it waits for and does not have: readable, the same each time,
+ * and different for each item. The `/` keeps it apart from every slug, so no other work can be taken
+ * for the item.
  */
 export function trackerExternalKey(relation: TrackerRelation): string {
   const text =
     relation.kind === "item"
       ? `${relation.ref.source.provider} ${relation.ref.source.namespace} ${relation.ref.nativeId}`
       : relation.url.replace(/^https?:\/\//, "");
-  return `${slugify(text)}-${sha256(relationText(relation)).slice(0, 8)}`;
+  return `tracker/${slugify(text)}-${sha256(relationText(relation)).slice(0, 16)}`;
 }
 
 function freeSlug(item: TrackerItem, taken: ReadonlySet<string>): string {

@@ -49,6 +49,8 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
   and a schedule reads the items before the dependencies. A pick that stops before the work item is
   written has added nothing, and the next one starts over. Once it is written, later syncs do not
   change what it waits for.
+- **Only the issue itself ends a wait for it.** The external dependency is named by the tracker's own
+  identity for the issue, in a form no slug can have, so other work with a like name does not count.
 - **The token is pinned for this one use.** It is a configured secret with the purpose
   `tracker-source`, read in the owner's own process and sent only to the tracker's API.
 - **A lost answer is looked into, not retried.** A write is a stored intent first, in the effect
