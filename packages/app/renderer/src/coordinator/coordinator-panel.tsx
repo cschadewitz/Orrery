@@ -875,9 +875,14 @@ function FailedTurn({
         {entry.text}
       </Text>
       {onRetry !== undefined && (
-        <Button size="sm" disabled={busy} {...(busy ? { disabledReason: "Sending." } : {})} onClick={onRetry}>
-          Try again
-        </Button>
+        <>
+          <Text style="caption" as="p">
+            Send again sends your last message as a new one. Whatever the coordinator already did stays done.
+          </Text>
+          <Button size="sm" disabled={busy} {...(busy ? { disabledReason: "Sending." } : {})} onClick={onRetry}>
+            Send again
+          </Button>
+        </>
       )}
     </li>
   );

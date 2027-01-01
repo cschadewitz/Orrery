@@ -300,7 +300,10 @@ describe("the coordinator panel", () => {
     expect(within(conversation).getByText("failed")).toBeTruthy();
     expect(within(conversation).getByText(/busy in another thread/)).toBeTruthy();
     expect(region.querySelector("[aria-live]")).toBeNull();
-    fireEvent.click(within(conversation).getByRole("button", { name: "Try again" }));
+    expect(
+      within(conversation).getByText(/as a new one. Whatever the coordinator already did stays done/),
+    ).toBeTruthy();
+    fireEvent.click(within(conversation).getByRole("button", { name: "Send again" }));
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith({ threadId: THREAD, text: "Why did the nightly build fail?" }),
     );

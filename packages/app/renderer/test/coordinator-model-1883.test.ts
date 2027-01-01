@@ -189,10 +189,30 @@ describe("a turn that did not finish (#2674)", () => {
     expect(retryOffer(thread({ messages: [asked], turns: [woke] }))).toBeUndefined();
     expect(retryOffer(thread({ ...failed, status: "closed" }))).toBeUndefined();
     expect(retryOffer(thread({ ...failed, runningTurn: "turn_3" }))).toBeUndefined();
-    const answered = turn({ id: "turn_3", status: "completed", startedAt: LATER });
+    const answered = turn({ id: "turn_3", changedSeq: 8, status: "completed", startedAt: LATER });
     expect(retryOffer(thread({ ...failed, turns: [turn(), answered] }))).toBeUndefined();
     const since = { ...asked, seq: 9, at: LATER, text: "and now?" };
     expect(retryOffer(thread({ ...failed, messages: [asked, since] }))).toBeUndefined();
+  });
+
+  it("knows the turn's message by the journal's order, not the clock", () => {
+    // Saved with no turn of its own, at the same instant or after the clock was set back.
+    for (const at of [AT, "2026-12-09T09:00:00.000Z"])
+      expect(
+        retryOffer(thread({ messages: [asked, { ...asked, seq: 5, at, text: "another" }], turns: [turn()] })),
+      ).toBeUndefined();
+    // Two turns of one instant, in either order of the list: the later one in the journal counts.
+    const second = { ...asked, seq: 6, text: "again" };
+    const turns = [turn({ id: "turn_2", changedSeq: 8 }), turn()];
+    for (const held of [turns, [...turns].reverse()]) {
+      expect(retryOffer(thread({ messages: [asked, second], turns: held }))).toEqual({
+        turnId: "turn_2",
+        text: "again",
+      });
+      // Its own message is not among those read: an earlier one is not offered in its place.
+      expect(retryOffer(thread({ messages: [asked], turns: held }))).toBeUndefined();
+    }
+    expect(retryOffer(thread({ messages: [], turns: [turn()] }))).toBeUndefined();
   });
 });
 

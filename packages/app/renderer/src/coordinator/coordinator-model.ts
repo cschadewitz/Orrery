@@ -287,17 +287,23 @@ export function turnFailedWords(turn: Pick<CoordinatorTurnView, "cause" | "code"
 }
 
 /**
- * What "Try again" sends again (#2674): the person's last message, when the turn it started is the
- * one that did not finish and nothing is running or was asked since. Undefined when there is
- * nothing to offer. `turnId` is the row it belongs on.
+ * What "Send again" sends (#2674): the person's last message, when the turn it started is the one
+ * that did not finish and nothing is running or was asked since. Undefined when there is nothing to
+ * offer, or the message is not certain. `turnId` is the row it belongs on.
+ *
+ * Which message a turn answered is read off the journal's own order, never the clock: a thread has
+ * one turn at a time, and takes no message while it runs. So a message saved after the turn ended is
+ * not its message, and neither is one that an earlier turn had already ended after.
  */
 export function retryOffer(
   thread: Pick<CoordinatorThreadView, "status" | "messages" | "turns" | "runningTurn">,
 ): { turnId: string; text: string } | undefined {
   if (thread.status !== "open" || thread.runningTurn !== undefined) return undefined;
-  const turn = thread.turns.filter((t) => t.cause === "message").at(-1);
-  const asked = thread.messages.filter((m) => m.role === "user").at(-1);
-  if (turn === undefined || asked === undefined || !turnUnfinished(turn) || asked.at > turn.startedAt) return undefined;
+  const turns = thread.turns.filter((t) => t.cause === "message").sort((a, b) => b.changedSeq - a.changedSeq);
+  const [turn, earlier] = turns;
+  const asked = thread.messages.filter((m) => m.role === "user").sort((a, b) => b.seq - a.seq)[0];
+  if (turn === undefined || asked === undefined || !turnUnfinished(turn)) return undefined;
+  if (asked.seq > turn.changedSeq || (earlier !== undefined && asked.seq < earlier.changedSeq)) return undefined;
   return { turnId: turn.id, text: asked.text };
 }
 
