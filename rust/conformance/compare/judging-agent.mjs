@@ -102,7 +102,8 @@ function serve(dir) {
 
   /** Answer the question that ends with a request for a verdict. */
   async function judge(turn, text) {
-    note({ question: text, at: Date.now() });
+    // Whatever is started for the next question has a later name than `from`. It may be up before this is read.
+    note({ question: text, at: Date.now(), from: nameOf(process.hrtime.bigint() - 1_000_000_000n) });
     const frame = JSON.parse(text.slice(text.lastIndexOf("\n") + 1));
     const play = /play-([\w-]+)/.exec(JSON.stringify(frame.action))?.[1] ?? "covered";
     const made = (VERDICTS[play] ?? VERDICTS.covered)(frame);
