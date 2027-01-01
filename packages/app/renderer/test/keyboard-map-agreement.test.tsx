@@ -25,9 +25,10 @@
  * the palette) or leave the table's promise unkept in a way that shows up here rather than
  * in somebody's hands.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
+import { FILES_LIST_METHOD, type FileEntry } from "@orrery/protocol";
 import { DockedPanel } from "../src/chrome/docked-panel.js";
 import { ArtifactPanelProvider, useArtifactPanel, type ArtifactTarget } from "../src/artifacts/panel-context.js";
 import { cardName } from "../src/attention/answer-card.js";
@@ -37,6 +38,7 @@ import { RUN_ART } from "./fixtures-artifacts.js";
 import { FIVE_GATES, INPUTS_AS_OF } from "./fixtures-inputs.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import type { FakeBridge } from "./fake-bridge.js";
+import { fakeFiles, SERVES_FILES } from "./fake-files.js";
 import { editableConfig } from "./fixtures-config-form.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
 import { MESSAGES, PARTICIPANTS_ANSWER, peerConnection } from "./fixtures-peers.js";
@@ -106,6 +108,18 @@ const KEYBOARD_MAP: readonly { scope: ShortcutScope; key: string; action: string
   { scope: "peer-messages", key: "ArrowDown", action: "Move selection down" },
   { scope: "peer-messages", key: "ArrowUp", action: "Move selection up" },
   { scope: "peer-messages", key: "Enter", action: "Open the selected message" },
+  { scope: "run-files", key: "J", action: "Move selection down" },
+  { scope: "run-files", key: "K", action: "Move selection up" },
+  { scope: "run-files", key: "ArrowDown", action: "Move selection down" },
+  { scope: "run-files", key: "ArrowUp", action: "Move selection up" },
+  { scope: "run-files", key: "Enter", action: "Open the selected file" },
+  { scope: "run-pictures", key: "J", action: "Next line of pictures" },
+  { scope: "run-pictures", key: "K", action: "Previous line of pictures" },
+  { scope: "run-pictures", key: "ArrowDown", action: "Next line of pictures" },
+  { scope: "run-pictures", key: "ArrowUp", action: "Previous line of pictures" },
+  { scope: "run-pictures", key: "ArrowRight", action: "Next picture" },
+  { scope: "run-pictures", key: "ArrowLeft", action: "Previous picture" },
+  { scope: "run-pictures", key: "Enter", action: "Open the selected picture" },
   { scope: "workflow", key: "ArrowDown", action: "Next node in this layer" },
   { scope: "workflow", key: "ArrowUp", action: "Previous node in this layer" },
   { scope: "workflow", key: "ArrowRight", action: "Next layer" },
@@ -296,6 +310,43 @@ async function dockOnPeerMessages(): Promise<Harness> {
 }
 
 /**
+ * A run with a picture and another file, in an app and a daemon that list files (#2544): `run-files`
+ * and `run-pictures`. The section reads once it is on screen, which no layout says here, so the
+ * observer says it.
+ */
+async function chromeOnTheFilesOfARun(): Promise<Harness> {
+  fake = installBridge({
+    deepLink: "orrery://run/run-parent",
+    connection: { ...SERVES_FILES, methods: [...(SERVES_FILES.methods ?? []), FILES_LIST_METHOD] },
+  });
+  teardown.push(fake.install());
+  const files = fakeFiles();
+  const named = (name: string, mediaType: string): FileEntry => ({
+    ref: { kind: "workspace", runId: "run-parent", path: name },
+    name,
+    mediaType,
+    source: "written",
+  });
+  files.lists(() => ({ entries: [named("plot.png", "image/png"), named("main.ts", "text/plain")] }));
+  fake.bridge.files = files.bridge;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(private readonly tell: (seen: { isIntersecting: boolean }[]) => void) {}
+      observe(): void {
+        this.tell([{ isIntersecting: true }]);
+      }
+      disconnect(): void {}
+    },
+  );
+  teardown.push(() => vi.unstubAllGlobals());
+  const h = harness();
+  renderChrome(h);
+  await screen.findByRole("listbox", { name: "Pictures" });
+  return h;
+}
+
+/**
  * The Config surface with an unsaved edit: `config`. The key is registered only while
  * there is a draft to save — a `⌘S` offered over a form nobody has touched would be a
  * command in the palette that does nothing — so the mounting has to type something.
@@ -326,7 +377,7 @@ function Opener({ target }: { target: ArtifactTarget }): null {
 
 describe("every action in the map is registered", () => {
   it("covers the whole table, in the scope the table files it under", async () => {
-    /* Nine mountings rather than one, because the table spans six screens: no single
+    /* Ten mountings rather than one, because the table spans six screens: no single
        screen has a card, a run tree, a stream, an open artifact panel, a graph canvas, a
        config draft and a plan on it at once, and a fourth list on one screen is not a
        missing scope (AGENTS.md). The union is what the app offers across the surfaces that
@@ -342,6 +393,7 @@ describe("every action in the map is registered", () => {
       chromeOnThePlan("schedule"),
       chromeOnThePlan("journal"),
       dockOnPeerMessages,
+      chromeOnTheFilesOfARun,
     ]) {
       for (const slot of slotsOf(await registered(mount))) found.add(slot);
     }

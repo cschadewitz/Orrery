@@ -10,7 +10,15 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ArtifactPanelProvider, useArtifactPanel, type ArtifactTarget } from "../src/artifacts/panel-context.js";
 import { DockedPanel } from "../src/chrome/docked-panel.js";
 import type { FakeBridge } from "./fake-bridge.js";
-import { SERVES_FILES, artifactReads, fakeFiles, fileArtifact, ready, type FakeFiles } from "./fake-files.js";
+import {
+  SERVES_FILES,
+  artifactReads,
+  fakeActions,
+  fakeFiles,
+  fileArtifact,
+  ready,
+  type FakeFiles,
+} from "./fake-files.js";
 import { RUN_ART } from "./fixtures-artifacts.js";
 import { harness, installBridge, type Harness } from "./harness.js";
 
@@ -186,6 +194,30 @@ describe("text", () => {
     expect(document.querySelector("h1")).toBeNull();
     expect(screen.queryByRole("group", { name: "Show as" })).toBeNull();
     expect(files.opened).toEqual([]);
+  });
+
+  it("can be saved like any other file, by its ref, where the app can do that (#2542)", async () => {
+    const actions = fakeActions();
+    fake.bridge.files = { ...files.bridge, actions: actions.bridge };
+    await show("page", 1);
+    const row = screen.getByRole("group", { name: "Actions for page" });
+    expect(row.compareDocumentPosition(body()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click("Save to Downloads");
+    const page = { ref: { kind: "artifact", artifactId: "page-v1" } };
+    expect(actions.ran).toEqual([{ action: "save", file: page }]);
+    expect(files.opened).toEqual([]);
+  });
+
+  it("has no such row over a diff, nor where the daemon serves no files", async () => {
+    fake.bridge.files = { ...files.bridge, actions: fakeActions().bridge };
+    await show("diagram", 2, 1);
+    await click("Text");
+    expect(screen.queryByRole("group", { name: /^Actions for / })).toBeNull();
+    cleanup();
+    h.dispose();
+    fake.connect({ ...SERVES_FILES, methods: [] });
+    await show("page", 1);
+    expect(screen.queryByRole("group", { name: /^Actions for / })).toBeNull();
   });
 });
 

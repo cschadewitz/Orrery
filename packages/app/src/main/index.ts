@@ -54,7 +54,11 @@ import { RemoteProfiles } from "./remote-profiles.js";
 import { CredentialSetupRefusal } from "./remote-credentials.js";
 import { authenticationCode } from "../client/auth.js";
 import { HttpsConnections } from "./https-connections.js";
+import { electronActions, wireFileActions } from "./files/actions-wiring.js";
 import { AppFiles } from "./files/app-files.js";
+import { wireCurrentFiles } from "./files/current-wiring.js";
+import { FileActions } from "./files/file-actions.js";
+import { OpenedCopies } from "./files/opened-copies.js";
 import { callingWindow, followWindow, registerFileScheme, serveFileScheme } from "./files/window-wiring.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
@@ -103,9 +107,10 @@ import {
   protocol,
   session,
   shell,
+  webContents,
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
-import type { NotificationMessage } from "@orrery/protocol";
+import type { FilesListParams, NotificationMessage } from "@orrery/protocol";
 import type {
   AlertItem,
   AlertsUpdate,
@@ -1372,6 +1377,8 @@ function publishAlerts(): void {
 let relayStarted = false;
 /** Files of runs (#2537), made below once everything they ask exists. */
 let appFiles: AppFiles | undefined;
+/** Opening, saving, copying and dragging them (#2542), made with it. */
+let fileActions: FileActions | undefined;
 let rebuildMenu: (() => void) | undefined;
 const connection = new ConnectionMachine({
   hello: () => client().hello(`orrery-app/${app.getVersion()}`),
@@ -1382,6 +1389,7 @@ const connection = new ConnectionMachine({
   },
   onChange: (snapshot) => {
     send("orrery:connection", snapshot);
+    appFiles?.reachabilityChanged();
     syncFocus();
   },
   // A refusal takes the focused daemon's alerts down with it: they were read under an
@@ -1538,6 +1546,7 @@ const workspace = new Workspace({
         if (n.method === "run.changed" && n.params.event === "run.failed") observeDiagnostic("run", "run_failed");
         broadcast({ kind: "notification", method: n.method, params: n.params });
         if (fleetStarted) fleet.focusedChanged(n);
+        appFiles?.notified(n);
         // The cursor the stream would resume from. A sequence number is per-run, so this
         // store-wide subscription has none and the status bar shows no event number — see
         // the note on `ConnectionMachine.sawCursor`.
@@ -1971,8 +1980,16 @@ ipcMain.handle("orrery:server.approve", (_event, approval: unknown) => {
 ipcMain.handle("orrery:server.update", (_event, request: unknown) => {
   const parsed = ServerUpdateRequestSchema.safeParse(request);
   if (!parsed.success) return { status: "unavailable", reason: "Invalid update request" };
-  return serverUpdater.update(parsed.data);
+  return serverUpdater.update(parsed.data).finally(() => appFiles?.updateEnded());
 });
+/** The connected server or this app is being updated or restarted. */
+function updateRunning(): boolean {
+  return (
+    serverUpdater.busy ||
+    macUpdateWindows.active ||
+    [updates, linuxRestart, storeSwitch, daemonRestart].some((restart) => restart?.state?.phase === "restarting")
+  );
+}
 
 ipcMain.handle("orrery:profiles.list", () => remoteProfiles.list());
 // Synchronous, like `daemon.read`: the Machines surface draws from it on its first pass.
@@ -2246,7 +2263,12 @@ ipcMain.on("orrery:docker.enabled", (event) => {
    the files of a connection that is removed, signed out or refused. */
 const remoteFiles = remoteFilesEnabled();
 const filesDir = join(app.getPath("userData"), "remote-files");
-const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
+const openedCopies = new OpenedCopies({
+  dir: join(app.getPath("userData"), "opened-files"),
+  write: (work) => appWriters.run(work),
+});
+const FileAddressSchema = z.object({ url: z.string().max(200) }).strict();
+const ShownRunSchema = z.string().min(1).max(200).nullable();
 ipcMain.on("orrery:files.enabled", (event) => {
   event.returnValue = remoteFiles;
 });
@@ -2260,6 +2282,7 @@ if (remoteFiles || existsSync(filesDir))
     client,
     // `versions` is there once a hello was accepted; a daemon from before `methods` lists none.
     methods: () => (connection.current.versions ? (connection.current.methods ?? []) : undefined),
+    fileFields: () => connection.current.fileFields,
     profile: (id) => remoteProfiles.get(id),
     saved: () => ({
       profiles: remoteProfiles.list().flatMap(({ id }) => remoteProfiles.get(id) ?? []),
@@ -2268,17 +2291,66 @@ if (remoteFiles || existsSync(filesDir))
         ...[preferences.read().daemonUrl, process.env.ORRERY_DAEMON_URL].filter((url) => typeof url === "string"),
       ],
     }),
+    removesOnly: !remoteFiles,
+    offline: () => connection.current.state !== "live" && connection.current.state !== "file",
+    onBattery: () => powerMonitor.isOnBatteryPower(),
+    cacheBytes: preferences.read().files?.cacheBytes,
+    onChecked: (window, checked) => {
+      const contents = webContents.fromId(window);
+      if (contents && !contents.isDestroyed()) contents.send("orrery:keptFiles.checked", checked);
+    },
+    signIn: {
+      up: () => connection.current.state === "live" && workspace.subscription?.state === "live",
+      steady: () => workspace.steady && !updateRunning(),
+      daemonVersion: () => connection.current.orreryVersion,
+      renew: (profile, context) => appWriters.run(() => remoteProfiles.renewForFiles(profile, context)),
+      handOver: (daemonClient) => workspace.reopenStream(daemonClient),
+      log: (line) => console.warn(line),
+    },
   });
 if (remoteFiles && appFiles) {
   registerFileScheme(protocol);
-  const { files } = appFiles;
+  const kept = appFiles;
+  const { files } = kept;
+  ipcMain.on("orrery:keptFiles.showing", (event, runId: unknown) => {
+    const shown = ShownRunSchema.safeParse(runId);
+    // A page that is going away has no frame any more, and `followWindow` hears that it goes.
+    if (shown.success && event.senderFrame === event.sender.mainFrame) kept.showing(event.sender.id, shown.data);
+  });
+  const answerBytes = async (work: () => Promise<number>): Promise<BridgeResult<number>> => {
+    try {
+      return { ok: true, result: await work() };
+    } catch (error) {
+      console.error("The files kept on this computer could not be read or deleted", error);
+      return {
+        ok: false,
+        error: { code: "FILE_CACHE", message: "The files kept on this computer could not be read or deleted." },
+      };
+    }
+  };
+  ipcMain.handle("orrery:keptFiles.used", () => answerBytes(() => kept.usedBytes()));
+  ipcMain.handle("orrery:keptFiles.clear", () => answerBytes(() => kept.clear()));
   handle("orrery:files.open", (params: unknown, event) => files.open(callingWindow(event), params));
+  handle("orrery:files.list", (params: FilesListParams) => client().filesList(params));
+  handle("orrery:files.workspaces", () => kept.workspaces());
   // Not through `handle`: an address can be given back whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
-    const parsed = FilesReleaseSchema.safeParse(params);
+    const parsed = FileAddressSchema.safeParse(params);
     if (parsed.success) files.release(callingWindow(event), parsed.data.url);
     return { ok: true, result: null };
   });
+  fileActions = new FileActions({
+    files,
+    copies: openedCopies,
+    system: electronActions,
+    onError: (message, cause) => console.error(message, cause),
+  });
+  const admitFileCall = (channel: string, epoch: number) => {
+    assertDispatchAllowed(channel);
+    workspace.assertEpoch(epoch);
+  };
+  wireCurrentFiles(ipcMain, files, admitFileCall);
+  wireFileActions(ipcMain, fileActions, admitFileCall);
 }
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();
@@ -2751,7 +2823,10 @@ const daemonRestart = new DaemonRestart({
       workspace.runOnServer(command, onLine, input),
     );
   },
-  changed: (state) => send("orrery:daemonRestart", state),
+  changed: (state) => {
+    send("orrery:daemonRestart", state);
+    appFiles?.updateEnded();
+  },
 });
 daemonRestartRef.current = daemonRestart;
 daemonRestart.refresh();
@@ -3008,6 +3083,7 @@ ipcMain.handle("orrery:preferences.write", (_event, patch: unknown): BridgeResul
     const next = preferences.write(patch);
     applyTheme(next.theme);
     autoUpdates.refresh();
+    appFiles?.setCacheBytes(next.files?.cacheBytes);
     return { ok: true, result: next };
   } catch (e) {
     return { ok: false, error: { code: "PREFERENCES", message: e instanceof Error ? e.message : String(e) } };
@@ -3173,7 +3249,7 @@ function createWindow(): void {
       sandbox: true,
     },
   });
-  if (remoteFiles && appFiles) followWindow(win.webContents, appFiles.files);
+  if (remoteFiles && appFiles) followWindow(win.webContents, appFiles);
   const diagnosticsWindowId = win.webContents.id;
   const advanceDiagnosticDocument = () => {
     diagnosticWindowGenerations.set(
@@ -3290,6 +3366,9 @@ if (!primary) {
     refreshFleet();
     if (remoteFiles && appFiles) serveFileScheme(session.defaultSession, appFiles.files);
     appFiles?.start();
+    // Without the flag nothing opens a copy, and those from before still go with their age.
+    if (fileActions) fileActions.start();
+    else void openedCopies.clean();
     // Not awaited: the shell paints while the daemon starts, and a call that arrives in
     // that second or two waits on `workspace.ready()` rather than going to the wrong URL.
     const startupEpoch = workspace.connectionTarget.epoch;
@@ -3387,7 +3466,7 @@ function closeForQuit(): void {
   localSignIns.close();
   tailnetPresence.close();
   // Unfinished files are removed; once the writers are paused, the next start removes them instead.
-  if (appFiles) appWriters.run(() => appFiles.close()).catch(() => undefined);
+  if (appFiles) appWriters.run(() => Promise.all([fileActions?.close(), appFiles.close()])).catch(() => undefined);
   void Promise.allSettled([workspaceClosed, fleet.close()]).finally(() =>
     remoteProfiles.close().catch(() => undefined),
   );

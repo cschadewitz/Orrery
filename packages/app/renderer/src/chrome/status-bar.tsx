@@ -14,12 +14,16 @@
  * rather than the exception: no daemon advertises `runs.control` yet, so a connected app is
  * a readable one, and saying so plainly beats a screen of controls that do nothing.
  *
+ * A file that takes more than a second to open, save or copy is here too, with its Cancel
+ * (`files/file-progress.tsx`), and nothing is in its place while there is none.
+ *
  * The active run count the mock shows is still missing — no protocol method serves it — so
  * it is absent rather than an invented zero (docs/design/60-implementation.md).
  */
 import type { JSX } from "react";
 import { Button, ConnectionIndicator, Text, textClass } from "../ui/index.js";
 import { writability, type Connection } from "../connection.js";
+import { FileProgress } from "../files/index.js";
 
 export interface StatusBarProps {
   connection: Connection;
@@ -42,6 +46,7 @@ export function StatusBar({ connection }: StatusBarProps): JSX.Element {
         </Button>
       )}
       <span className="orrery-spacer" />
+      <FileProgress />
       {connection.state === "live" && !writes.can ? (
         <Text style="caption" className="orrery-faint orrery-truncate" title={`read-only — ${writes.reason}`}>
           {`read-only — ${writes.reason}`}

@@ -165,7 +165,7 @@ export function installationId(dir: string): string {
 }
 
 /** Where a credential was issued: which server, through which CLI, for which workspace config. */
-const TargetSchema = z
+export const TargetSchema = z
   .object({
     server: z.string().max(1024),
     /** The pinned host keys (server, and jump host) it was issued through: its server's identity. */
@@ -257,6 +257,9 @@ export function revokeCommand(target: CredentialTarget, credentialId: string): s
   ];
 }
 
+/** What reading a file in a run's workspace takes besides seeing the run (#2539, `docs/daemon-security.md`). */
+export const WORKSPACE_FILES_PERMISSION = "files.read";
+
 const CREDENTIAL_ID = /^[A-Za-z0-9_-]{12}$/;
 
 const IssuedSchema = z.object({
@@ -266,6 +269,8 @@ const IssuedSchema = z.object({
     principal: z.string(),
     label: z.string(),
     expiresAt: z.string().datetime({ offset: true }),
+    /** What a credential holds of the workspace file grant (#2539). Absent from an older CLI. */
+    filePermissions: z.unknown().optional(),
   }),
 });
 
@@ -273,6 +278,8 @@ export interface Issued {
   token: string;
   credentialId: string;
   expiresAt: string;
+  /** The CLI says it holds `files.read`. */
+  readsWorkspaceFiles: boolean;
 }
 
 /**
@@ -296,7 +303,9 @@ export function issuedFrom(
   } catch {
     throw credentialRefusal("cli-failed", profile);
   }
-  const issued = { token: parsed.token, credentialId: parsed.credential.id, expiresAt: parsed.credential.expiresAt };
+  const { id, expiresAt, filePermissions } = parsed.credential;
+  const readsWorkspaceFiles = Array.isArray(filePermissions) && filePermissions.includes(WORKSPACE_FILES_PERMISSION);
+  const issued = { token: parsed.token, credentialId: id, expiresAt, readsWorkspaceFiles };
   // Not the credential that was asked for, or a token that is not this credential's: never
   // stored, and never revoked by the id it names.
   if (

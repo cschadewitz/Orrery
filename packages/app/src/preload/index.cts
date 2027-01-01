@@ -46,7 +46,7 @@ import type {
   OrreryBridge,
   WorkspaceSnapshot,
 } from "../bridge.js";
-import type { FilesBridge } from "../files-bridge.js";
+import type { FileProgress, FilesBridge, KeptFileChecked, KeptFilesBridge } from "../files-bridge.js";
 import type { UpdateSnapshot } from "../update-contract.js";
 import type { ServerUpdateOutcome, ServerUpdateProgress, ServerUpdatePreview } from "../server-update.js";
 import type { MacUpdateView } from "../mac-update-contract.js";
@@ -595,7 +595,35 @@ const bridge: OrreryBridge = {
         files: {
           open: (params) => call("orrery:files.open", params),
           release: (params) => call("orrery:files.release", params),
+          list: (params) => call("orrery:files.list", params),
+          workspaces: () => call("orrery:files.workspaces", {}),
+          newer: (params) => call("orrery:files.newer", params),
+          text: (params) => call("orrery:files.text", params),
+          actions: {
+            run: (params) => call("orrery:files.run", params),
+            saveAll: (params) => call("orrery:files.saveAll", params),
+            cancel: (params) => call("orrery:files.cancel", params),
+            show: (params) => call("orrery:files.show", params),
+            drag: (params) => ipcRenderer.send("orrery:files.drag", params, targetEpoch),
+            onProgress: (listener) => {
+              const forward = (_event: unknown, running: readonly FileProgress[]) => listener(running);
+              ipcRenderer.on("orrery:files.progress", forward);
+              return () => void ipcRenderer.off("orrery:files.progress", forward);
+            },
+          },
         } satisfies FilesBridge,
+        keptFiles: {
+          showing: (runId) => ipcRenderer.send("orrery:keptFiles.showing", runId),
+          onChecked: (listener) => {
+            const forward = (_event: unknown, checked: KeptFileChecked) => listener(checked);
+            ipcRenderer.on("orrery:keptFiles.checked", forward);
+            return () => {
+              ipcRenderer.off("orrery:keptFiles.checked", forward);
+            };
+          },
+          used: () => ipcRenderer.invoke("orrery:keptFiles.used") as Promise<BridgeResult<number>>,
+          clear: () => ipcRenderer.invoke("orrery:keptFiles.clear") as Promise<BridgeResult<number>>,
+        } satisfies KeptFilesBridge,
       }
     : {}),
   workflows: {

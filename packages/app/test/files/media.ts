@@ -5,8 +5,11 @@
 import { randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 
-/** A valid PNG that hardly compresses: about `width * height * 3` bytes. */
-export function noisePng(width: number, height: number): Buffer {
+/**
+ * A valid PNG that hardly compresses: about `width * height * 3` bytes. With a `middle` that is its
+ * colour, so a screenshot tells which picture it is.
+ */
+export function noisePng(width: number, height: number, middle?: readonly [number, number, number]): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
     const [length, crc] = [Buffer.alloc(4), Buffer.alloc(4)];
@@ -20,6 +23,10 @@ export function noisePng(width: number, height: number): Buffer {
   header.set([8, 2, 0, 0, 0], 8); // 8 bits, RGB
   const rows = randomBytes(height * (1 + width * 3));
   for (let y = 0; y < height; y += 1) rows[y * (1 + width * 3)] = 0; // no filter
+  if (middle)
+    for (let y = Math.floor(height / 4); y < (height * 3) / 4; y += 1)
+      for (let x = Math.floor(width / 4); x < (width * 3) / 4; x += 1)
+        rows.set(middle, y * (1 + width * 3) + 1 + x * 3);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header),
