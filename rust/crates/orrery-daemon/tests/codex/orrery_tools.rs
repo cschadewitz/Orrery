@@ -12,10 +12,14 @@
 //! - a resumed thread keeps the tools Codex was given, and a session that does not admit the read
 //!   refuses a call to it.
 //!
+//! Such a session also has Codex's experimental API, so its background terminals are listed and
+//! stopped here (#1652).
+//!
 //! From packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::Result;
@@ -24,8 +28,8 @@ use orrery_codex::codex_app_server_session::options::{CodexOfferedOrreryTools, O
 use orrery_contracts::acp::{PermissionOptionKind, RequestPermissionRequest, StopReason};
 use orrery_contracts::agents::{
     AgentHost, AgentSession, AskPermission, BoundFs, BoundReadOptions, FsAccess, FsAuthorizationRecord, FsIoMode,
-    FsOperationOutcome, FsOutcomeRecorder, HostFileSystem, HostLayer, OwnedFsBinding, PromptOptions, ReadBytesOptions,
-    TurnContext, TurnDeliverable, TurnResult,
+    FsOperationOutcome, FsOutcomeRecorder, HostFileSystem, HostLayer, LiveSessionControl, LiveSessionControlKind,
+    OwnedFsBinding, PromptOptions, ReadBytesOptions, TurnContext, TurnDeliverable, TurnResult,
 };
 use orrery_js::json::{Value, json, parse, stringify, to_value};
 use orrery_testkit::assert_includes;
@@ -212,6 +216,71 @@ fn read_notes(place: &Place) -> Step {
 
 fn has_orrerys_tools(place: &Place) -> bool {
     place.model.tools.borrow().contains("orrery")
+}
+
+#[test]
+fn lists_a_command_left_running_in_a_background_terminal_and_stops_it() {
+    real(120, async {
+        let place = place().await;
+        let mut options = place.options();
+        options.agent = place.agent(json!({ "permissions": { "default": "allow" } }));
+        options.orrery_tools = steps();
+        options.ask_permission = Some(Rc::new(|request: RequestPermissionRequest, _, _| {
+            let mut offered = request.options.into_iter();
+            let once = offered.find(|option| option.kind == PermissionOptionKind::AllowOnce);
+            Box::pin(async move { Ok(once.map(|option| option.option_id)) })
+        }));
+        let session = open(options).await;
+        let live = session.live_controls().expect("live controls");
+        assert!(live.kinds().contains(&LiveSessionControlKind::StopTask));
+        let listed = async || live.diagnostics().await.expect("diagnostics").tasks;
+        assert_eq!(listed().await, []);
+        let beats = place.path("work/beats.txt");
+        let size = || std::fs::metadata(&beats).map_or(0, |file| file.len());
+        let command = "while :; do echo beat >> beats.txt; sleep 0.1; done";
+        let left = json!({
+            "cmd": command,
+            "yield_time_ms": 500,
+            "sandbox_permissions": "require_escalated",
+            "justification": "test",
+        });
+        prompt(&session, &script(&[Step::tool("exec_command", left)])).await;
+
+        let tasks = listed().await;
+        assert_eq!(tasks.len(), 1, "{tasks:?}");
+        let task = &tasks[0];
+        assert!(task.task_id.bytes().all(|b| b.is_ascii_digit()), "{task:?}");
+        assert_eq!(
+            (task.r#type.as_str(), task.description.as_deref()),
+            ("terminal", Some(command))
+        );
+        let before = size();
+        soon(async || size() > before).await;
+        let stop = || LiveSessionControl::StopTask {
+            task_id: task.task_id.clone(),
+        };
+        let stopped = live.apply(stop(), None).await.expect("a stop");
+        assert_eq!(stopped.record, format!("background terminal {} stopped", task.task_id));
+        soon(async || listed().await.is_empty()).await;
+        // Stopped, and not only off the list: the file no longer grows.
+        let after = size();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(size(), after);
+        let again = live.apply(stop(), None).await.expect_err("nothing to stop");
+        assert_eq!(again.code().as_str(), "NOT_SUPPORTED");
+        session.close().await.expect("a close");
+    });
+}
+
+/// Wait until `holds`, five seconds at most.
+async fn soon(holds: impl AsyncFn() -> bool) {
+    for _ in 0..100 {
+        if holds().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("it did not come to hold in five seconds");
 }
 
 #[test]

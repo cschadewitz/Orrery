@@ -127,23 +127,59 @@ fn tool_use(block: &Value, tools: &mut HashMap<String, String>, updates: &mut Ve
 fn tool_result(id: &str, block: &Value) -> SessionUpdate {
     let failed = block.get("is_error") == Some(&Value::Bool(true));
     let update = ToolCallUpdate::new(id).with_status(if failed { "failed" } else { "completed" });
-    let text = tool_result_text(block.get("content")).filter(|text| !text.is_empty());
-    SessionUpdate::ToolCallUpdate(match text {
-        Some(text) => update.with_content(vec![ToolCallContent::text(text)]),
-        None => update,
+    let content = tool_result_content(block.get("content"));
+    SessionUpdate::ToolCallUpdate(if content.is_empty() {
+        update
+    } else {
+        update.with_content(content)
     })
 }
 
-fn tool_result_text(content: Option<&Value>) -> Option<String> {
-    if let Some(text) = text_of(content) {
-        return Some(text.to_owned());
+/// A tool result as ACP content: its text, joined where it is consecutive, and its pictures between (#2536).
+/// A picture given by address or file id is only a note: nothing is fetched.
+fn tool_result_content(result: Option<&Value>) -> Vec<ToolCallContent> {
+    enum Block {
+        Text(String),
+        Image { data: String, media_type: String },
     }
-    let parts: Vec<&str> = items_of(content)
-        .iter()
-        .filter(|part| text_of(part.get("type")) == Some("text"))
-        .filter_map(|part| text_of(part.get("text")))
-        .collect();
-    (!parts.is_empty()).then(|| parts.join("\n"))
+    let mut blocks = Vec::new();
+    let say = |blocks: &mut Vec<Block>, text: &str| match blocks.last_mut() {
+        Some(Block::Text(last)) => {
+            last.push('\n');
+            last.push_str(text);
+        }
+        _ => blocks.push(Block::Text(text.to_owned())),
+    };
+    if let Some(text) = text_of(result) {
+        say(&mut blocks, text);
+    }
+    for part in items_of(result) {
+        match text_of(part.get("type")) {
+            Some("text") => {
+                if let Some(text) = text_of(part.get("text")) {
+                    say(&mut blocks, text);
+                }
+            }
+            Some("image") => {
+                let source = |field: &str| text_of(part.get("source").and_then(|source| source.get(field)));
+                match (source("data"), source("media_type")) {
+                    (Some(data), Some(media_type)) => blocks.push(Block::Image {
+                        data: data.to_owned(),
+                        media_type: media_type.to_owned(),
+                    }),
+                    _ => say(&mut blocks, "[image]"),
+                }
+            }
+            _ => {}
+        }
+    }
+    let content = blocks.into_iter().filter_map(|block| match block {
+        Block::Text(text) => (!text.is_empty()).then(|| ToolCallContent::text(text)),
+        Block::Image { data, media_type } => Some(ToolCallContent::block(
+            json!({ "type": "image", "data": data, "mimeType": media_type }),
+        )),
+    });
+    content.collect()
 }
 
 fn plan_entries(input: Option<&Value>) -> Option<Vec<PlanEntry>> {

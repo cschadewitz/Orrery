@@ -66,6 +66,12 @@ pub struct SpawnOptions {
     pub detached: bool,
     /// Show no console window on Windows.
     pub windows_hide: bool,
+    /// On Windows join the arguments as they are, each already quoted as the program reads it.
+    pub windows_verbatim_arguments: bool,
+    /// Start it stopped before its first instruction, and in no job of this process's: the caller places
+    /// it and then has it run (`hook_job`).
+    #[cfg(windows)]
+    pub suspended: bool,
 }
 
 /// How a child ended: `exit`'s `code` and `signal`. Both are `None` only if the system could not say.
@@ -168,7 +174,7 @@ pub fn spawn<A: AsRef<OsStr>>(
     let cwd = options.cwd.as_deref().map(Path::as_os_str);
     let program = ChildProgram::find(file, cwd, path).map_err(|error| spawn_error(file, &error))?;
     let build = || {
-        let mut command = program.command(&args);
+        let mut command = command_of(&program, &args, &options);
         command
             .stdin(options.stdin)
             .stdout(options.stdout)
@@ -214,6 +220,25 @@ pub fn spawn<A: AsRef<OsStr>>(
     })
 }
 
+/// The command that starts `program` with `args`. It writes them as Node does, but for those that on Windows are
+/// written already.
+#[cfg_attr(
+    unix,
+    expect(unused_variables, reason = "a program gets its arguments one by one here")
+)]
+fn command_of(program: &ChildProgram<'_>, args: &[OsString], options: &SpawnOptions) -> Command {
+    #[cfg(windows)]
+    if options.windows_verbatim_arguments {
+        use std::os::windows::process::CommandExt;
+        let mut command = program.command(std::iter::empty::<&OsStr>());
+        for arg in args {
+            command.raw_arg(arg);
+        }
+        return command;
+    }
+    program.command(args)
+}
+
 struct Started {
     child: tokio::process::Child,
     #[cfg(unix)]
@@ -253,6 +278,7 @@ fn start(build: impl Fn() -> Command, options: &SpawnOptions) -> io::Result<Star
     use std::os::windows::process::CommandExt;
     const DETACHED_PROCESS: u32 = 0x8;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+    const CREATE_SUSPENDED: u32 = 0x4;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     if options.extra_pipes > 0 {
         return Err(io::Error::new(
@@ -268,9 +294,12 @@ fn start(build: impl Fn() -> Command, options: &SpawnOptions) -> io::Result<Star
     if options.windows_hide {
         flags |= CREATE_NO_WINDOW;
     }
+    if options.suspended {
+        flags |= CREATE_SUSPENDED;
+    }
     command.creation_flags(flags);
     let child = tokio::process::Command::from(command).spawn()?;
-    if !options.detached {
+    if !options.detached && !options.suspended {
         end_with_this_process(&child);
     }
     Ok(Started { child })

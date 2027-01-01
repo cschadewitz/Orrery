@@ -2,7 +2,7 @@
  * Runs with sessions of the real Claude Code that go from one daemon to the other, both ways round: a session that a
  * later step forks, a step that was cut off while Claude asked for something, and files that Claude changed.
  */
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { checkout, configure, runs, step, workflowOf } from "../agents.mjs";
@@ -18,6 +18,16 @@ let model;
 
 /** What a daemon needs to note what it has just seen. */
 const NOTED_MS = 500;
+
+/** How many programs work in `folder`. */
+const workingIn = (folder) =>
+  readdirSync("/proc").filter((pid) => {
+    try {
+      return /^\d+$/.test(pid) && readlinkSync(`/proc/${pid}/cwd`).startsWith(folder);
+    } catch {
+      return false;
+    }
+  }).length;
 
 const gate = { type: "decision", source: { kind: "human", question: "Go on?" }, options: ["on"] };
 
@@ -82,9 +92,10 @@ export async function session({ start, workspace, home, record, transcript }) {
     for (const route of ROUTES) cut.push(await asked(await begin(`${route}-cut-off`)));
     told("the first daemon");
     await daemon.stop("SIGKILL");
-    // A Claude Code that waits for its model outlives its daemon until it has the answer.
+    // A Claude Code that waits for its model outlives its daemon until it has the answer. The next daemon stops
+    // those it still finds, and says so (#1953): which it finds would depend on how fast it starts.
     goOn();
-    await wait(NOTED_MS);
+    for (const end = Date.now() + 30_000; workingIn(workspace) > 0 && Date.now() < end;) await wait(50);
 
     daemon = await start({ by: second });
     await daemon.call("inputs.list", {});

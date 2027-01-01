@@ -126,7 +126,7 @@ function withCoordinator(workspace, home) {
   writeFileSync(script, `mcpcall ${JSON.stringify(reads)}`);
   const signedIn = { loggedIn: true, authMethod: "oauth_token", apiProvider: "firstParty" };
   const program = `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '${JSON.stringify(signedIn)}'; exit 0; fi
 STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${script}' exec '${process.execPath}' '${STAND_IN}' "$@"
 `;

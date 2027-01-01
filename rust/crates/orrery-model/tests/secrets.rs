@@ -129,6 +129,8 @@ fn checks_what_a_pinned_secret_may_be() {
         "loose": {"host": "local", "provider": "env", "name": "B", "purpose": "review-judge"},
         "feed": {"host": "local", "provider": "env", "name": "C", "purpose": "feedback-source",
                  "destination": "https://api.example/"},
+        "issues": {"host": "local", "provider": "env", "name": "D", "purpose": "tracker-source",
+                   "destination": "https://api.example/"},
         "stored": {"host": "local", "provider": "file", "path": "/k", "destination": api},
         "twice": {"host": "local", "provider": "env", "name": "github_token", "destination": api},
     }));
@@ -152,6 +154,10 @@ fn checks_what_a_pinned_secret_may_be() {
              endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or \
              credentials)"
                 .to_owned(),
+            "secrets.issues.destination: secret 'issues' is a tracker token, so its destination must be an API \
+             endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or \
+             credentials)"
+                .to_owned(),
             "secrets.stored.provider: secret 'stored' is pinned to a destination, which needs provider 'env': a file \
              path cannot yet be bound to the file a read opens"
                 .to_owned(),
@@ -162,7 +168,7 @@ fn checks_what_a_pinned_secret_may_be() {
                 .to_owned(),
         ]
     );
-    assert_eq!(pinned_env_names(Some(&secrets)), ["A", "C", "github_token"]);
+    assert_eq!(pinned_env_names(Some(&secrets)), ["A", "C", "D", "github_token"]);
     assert_eq!(pinned_env_names(None), Vec::<String>::new());
 }
 

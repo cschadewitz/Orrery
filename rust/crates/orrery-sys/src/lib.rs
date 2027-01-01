@@ -44,5 +44,7 @@ pub mod protected_file;
 pub mod spawn;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::hook_job;
 
 pub use error::{NodeError, SysResult, SysResultExt};

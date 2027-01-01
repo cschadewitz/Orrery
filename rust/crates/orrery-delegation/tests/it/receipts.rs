@@ -1,13 +1,14 @@
 //! Delegation receipts on disk, from the receipt cases of packages/cli/test/delegation-883.test.ts.
 
 use std::process::Command;
+use std::rc::Rc;
 
 use orrery_base::json;
 use orrery_delegation::receipts::*;
 use orrery_js::json::{parse, stringify};
 use orrery_sys::fs::sync as fs;
 use orrery_sys::os::hostname;
-use orrery_testkit::TempWorkspace;
+use orrery_testkit::{TempWorkspace, local};
 
 fn binding() -> DelegationBinding {
     DelegationBinding {
@@ -34,6 +35,15 @@ fn receipt(parent_run_id: &str, state: DelegationReceiptState) -> DelegationRece
         state,
         String::new(),
     )
+}
+
+fn in_use(
+    receipts: &DelegationReceipts,
+    profile: &str,
+    parent_active: Option<&ParentActive>,
+    credential_id: Option<&str>,
+) -> usize {
+    local(async { receipts.in_use(profile, parent_active, credential_id).await.unwrap() })
 }
 
 fn setup() -> (TempWorkspace, DelegationReceipts) {
@@ -207,10 +217,10 @@ fn reads_and_moves_on_a_receipt_written_before_instances() {
         ..receipt("run_old_d", DelegationReceiptState::Settled)
     });
     assert_eq!(submitting.instance, None);
-    assert_eq!(receipts.unsettled("direct", None).unwrap(), 2);
-    assert_eq!(receipts.unsettled("direct", Some("credential")).unwrap(), 2);
-    assert_eq!(receipts.unsettled("direct", Some("another")).unwrap(), 0);
-    assert_eq!(receipts.unsettled("another", None).unwrap(), 0);
+    assert_eq!(in_use(&receipts, "direct", None, None), 2);
+    assert_eq!(in_use(&receipts, "direct", None, Some("credential")), 2);
+    assert_eq!(in_use(&receipts, "direct", None, Some("another")), 0);
+    assert_eq!(in_use(&receipts, "another", None, None), 0);
     let moved = receipts
         .write(DelegationReceipt {
             state: DelegationReceiptState::Settled,
@@ -238,7 +248,7 @@ fn reads_and_moves_on_a_receipt_written_before_instances() {
 #[test]
 fn a_receipt_that_cannot_be_read_refuses_and_counts() {
     let (_work, receipts) = setup();
-    assert_eq!(receipts.unsettled("direct", None).unwrap(), 0);
+    assert_eq!(in_use(&receipts, "direct", None, None), 0);
     assert_eq!(receipts.read("run_1", "run_1_step1").unwrap(), None);
     receipts
         .create(receipt("run_1", DelegationReceiptState::Settled))
@@ -252,7 +262,44 @@ fn a_receipt_that_cannot_be_read_refuses_and_counts() {
     for text in ["{", "{}"] {
         fs::write_file(&file, text).unwrap();
         assert!(receipts.read("run_1", "run_1_step1").is_err());
-        assert_eq!(receipts.unsettled("another", None).unwrap(), 1);
+        assert_eq!(in_use(&receipts, "another", None, None), 1);
         assert_eq!(receipts.cancel_pending(&binding()), []);
     }
+}
+
+#[test]
+fn counts_only_the_delegations_of_parents_that_still_go_on_and_any_it_cannot_read() {
+    use DelegationReceiptState as State;
+    let (_work, receipts) = setup();
+    let admitted = |run: &str, state| {
+        let made = DelegationReceipt {
+            remote_run_id: Some(format!("remote_{run}")),
+            outcome: (state == State::Settled).then_some(DelegationReceiptOutcome::Succeeded),
+            ..receipt(run, state)
+        };
+        receipts.create(made).unwrap()
+    };
+    admitted("run_a", State::Admitted);
+    admitted("run_b", State::CancelPending);
+    let settled = admitted("run_c", State::Settled);
+    let active: ParentActive = Rc::new(|run| {
+        let active = run == "run_a";
+        Box::pin(async move { Ok(active) })
+    });
+    let ended: ParentActive = Rc::new(|_| Box::pin(async { Ok(false) }));
+    assert_eq!(in_use(&receipts, "direct", None, None), 2);
+    assert_eq!(in_use(&receipts, "direct", Some(&active), None), 1);
+    assert_eq!(in_use(&receipts, "direct", Some(&ended), None), 0);
+    assert_eq!(in_use(&receipts, "direct", Some(&active), Some("another")), 0);
+    assert_eq!(in_use(&receipts, "another", None, None), 0);
+    // A settled file that is replaced is read again.
+    let again = DelegationReceipt {
+        state: State::Admitted,
+        outcome: None,
+        ..settled
+    };
+    receipts.write(again).unwrap();
+    assert_eq!(in_use(&receipts, "direct", None, None), 3);
+    fs::write_file(format!("{}/torn.json", receipts.dir), "{").unwrap();
+    assert_eq!(in_use(&receipts, "direct", Some(&ended), None), 1);
 }

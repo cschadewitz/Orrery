@@ -25,6 +25,8 @@ async fn exit_beside_it(remote: Option<Launch>, said: &str) -> ! {
         cwd: Some("/".into()),
         remote,
         on_sdk_abort: None,
+        launches_dir: None,
+        logger: orrery_base::silent_logger(),
     });
     let options = SpawnOptions {
         command: "/bin/sh".into(),

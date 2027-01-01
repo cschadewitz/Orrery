@@ -398,7 +398,6 @@ impl Stage {
             "templates.delete" => told(templates.remove(read(params), check).await),
             "templates.rename" => told(templates.rename(read(params), check).await),
             "templates.publish" => told(templates.publish(read(params), check).await),
-            "templates.assign" => told(templates.assign(read(params), check).await),
             "templates.history" => {
                 let (key, target) = (read(&params["key"]), read(&params["target"]));
                 told(templates.history(key, target, check).await)

@@ -166,6 +166,9 @@ pub struct ClaudeSdkSessionOptions {
     /// session never takes a prewarmed spare, and one with role subagents, or a tool-only one, goes without
     /// them.
     pub memory_tools: Option<Rc<dyn LocalMcpServer>>,
+    /// Where this machine's running Claude Codes are recorded, spares included, so that a daemon starting after
+    /// a crash can stop the ones left (#1953, `stop_left_claude_code`). `None`: none is recorded.
+    pub launches_dir: Option<String>,
     pub runtime_attestation: ClaudeSdkSessionAttestation,
     /// Claude Code on another machine (#1130): how its process is started there and stopped there (over SSH,
     /// `claude_sdk_ssh_launch`) instead of as Orrery's own child. Its image is not attested (so
@@ -285,6 +288,7 @@ impl ClaudeSdkSessionOptions {
             live_steer: false,
             peer_tools: None,
             memory_tools: None,
+            launches_dir: None,
             runtime_attestation: ClaudeSdkSessionAttestation::default(),
             remote: None,
             protected_paths: None,

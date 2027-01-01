@@ -86,7 +86,7 @@ pub enum TriggerPrincipalRefusal {
 }
 
 impl TriggerPrincipalRefusal {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             TriggerPrincipalRefusal::PrincipalRevoked => "principal-revoked",
             TriggerPrincipalRefusal::BindingNotCurrent => "binding-not-current",

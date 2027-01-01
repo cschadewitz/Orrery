@@ -64,23 +64,10 @@ async function apply({ adapter }, outcome = "applied") {
   await adapter.read();
 }
 
-/** Has the step of the workflow use the template, as the workflow editor does. */
-async function assign({ ask, target, adapter }, templateId, version) {
-  const { result: catalog } = await ask("templates.get");
-  const [assignment] = catalog.assignments;
-  const command = {
-    target: { workspaceId: target.workspaceId, instanceId: target.instanceId },
-    expectedCatalogRevision: catalog.catalogRevision,
-    expectedConfigGeneration: catalog.generation,
-    key: assignment.key,
-    expectedSourceRevision: assignment.revision,
-    templateId,
-    version,
-  };
-  const { result: reviewed } = await ask("templates.assign", { ...command, validateOnly: true });
-  same(reviewed.written, false, "whether a review writes");
-  const { ok } = await ask("templates.assign", { ...command, candidateRevision: reviewed.candidateRevision });
-  same(ok, true, "whether it was assigned");
+/** Has the step of the workflow use the template, in a new version of its file. */
+async function select({ byHand, adapter }, template) {
+  const flow = FLOW.replace("version: '1'", "version: '2'").replace("template: sdlc/review", `template: ${template}`);
+  await byHand({ "workflows/review.yaml": flow });
   await adapter.read();
 }
 
@@ -95,7 +82,7 @@ const refused = async (promise) => {
 
 const STORIES = [
   {
-    name: "edits shipped review, derives a strict pack, previews fixtures, saves then explicitly Applies and assigns",
+    name: "edits shipped review, derives a strict pack, previews fixtures, saves then explicitly Applies and is selected",
     async story(f) {
       const { controller } = f;
       const review = key(f, "sdlc/review");
@@ -113,7 +100,7 @@ const STORIES = [
       // Nothing is active before it is applied.
       f.provenance("review-work");
       await apply(f);
-      await assign(f, "strict/sdlc/review", "2");
+      await select(f, "strict/sdlc/review");
       await apply(f);
       const { template } = f.provenance("review-work").selections[0];
       same([template.value, template.partials.length], ["strict/sdlc/review", 1], "what a run comes from");
@@ -205,7 +192,7 @@ const STORIES = [
       await controller.validate();
       await controller.publish();
       await apply(f);
-      await assign(f, "security", "2");
+      await select(f, "security");
       await apply(f);
       await f.adapter.history(key(f, "security"));
       // A rename applies what it wrote by itself.

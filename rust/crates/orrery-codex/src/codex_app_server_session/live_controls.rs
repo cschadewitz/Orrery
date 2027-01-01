@@ -7,17 +7,18 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, JsonObject, Result};
+use orrery_base::{ErrorCode, JsonObject, OrreryError, Result};
 use orrery_contracts::agents::{
     LiveControlScope, LiveDiagnosticsPart, LiveMcpServer, LiveSessionControl, LiveSessionControlKind,
     LiveSessionControlOutcome, LiveSessionControls, LiveSessionDiagnostics, LiveSettingKind, LiveSettingRestored,
-    LiveSettingsApply, LiveSettingsCheckpoint, SessionConfigOption, SteerDelivery, SteerFrom, SteerOutcome,
+    LiveSettingsApply, LiveSettingsCheckpoint, LiveTask, SessionConfigOption, SteerDelivery, SteerFrom, SteerOutcome,
 };
+use orrery_model::secrets::redact_secret_text;
 use serde_json::{Value, json};
 
 use crate::codex_app_server_live_controls::{
     CodexListedModel, codex_listed_models, codex_live_hooks, codex_live_mcp_servers, codex_live_model_choices,
-    codex_visible_models,
+    codex_live_terminals, codex_visible_models,
 };
 use crate::json::{known, text};
 
@@ -89,6 +90,40 @@ impl Session {
         Ok(servers)
     }
 
+    /// The commands still running in the thread's terminals (#1652), read now. Only a session that asked
+    /// for Codex's experimental API has the method.
+    async fn list_terminals(&self, c: &Connection) -> Result<Vec<LiveTask>> {
+        let mut terminals = Vec::new();
+        let mut cursor: Option<String> = None;
+        // Codex keeps at most 64 at a time, so more pages than this is not a list to trust.
+        for _ in 0..20 {
+            let mut params = JsonObject::new();
+            params.insert("threadId".into(), self.thread_id().into());
+            if let Some(cursor) = cursor {
+                params.insert("cursor".into(), cursor.into());
+            }
+            let answer = c
+                .request_within("thread/backgroundTerminals/list", Value::Object(params), LIVE_PART_MS)
+                .await?;
+            terminals.extend(codex_live_terminals(&answer, |text| {
+                redact_secret_text(text, &self.setup.values.borrow())
+            })?);
+            // Only null ends the list. Anything else that is no cursor leaves it unknown whether more follow.
+            if answer.get("nextCursor").is_some_and(Value::is_null) {
+                return Ok(terminals);
+            }
+            cursor = text(&answer, "nextCursor")
+                .filter(|next| !next.is_empty())
+                .map(str::to_owned);
+            if cursor.is_none() {
+                return Err(OrreryError::plain(
+                    "Codex's list of background terminals has no valid cursor",
+                ));
+            }
+        }
+        Err(OrreryError::plain("Codex's list of background terminals has no end"))
+    }
+
     async fn live_diagnostics(&self) -> Result<LiveSessionDiagnostics> {
         let c = self.live_connection()?;
         let servers = async {
@@ -97,12 +132,18 @@ impl Session {
             }
             self.list_mcp_servers(&c).await
         };
-        // Asked for as the join gets to it, so the three go out in the order they stand here.
+        // Asked for as the join gets to it, so the four go out in the order they stand here.
         let hooks = async {
             let thread = json!({ "threadId": self.thread_id() });
             c.request_within("hooks/list", thread, LIVE_PART_MS).await
         };
-        let (models, servers, hooks) = tokio::join!(self.list_models(&c), servers, hooks);
+        let terminals = async {
+            if !self.setup.experimental_api {
+                return Ok(Vec::new());
+            }
+            self.list_terminals(&c).await
+        };
+        let (models, servers, hooks, terminals) = tokio::join!(self.list_models(&c), servers, hooks, terminals);
         let mut unavailable = Vec::new();
         for (failed, part) in [
             (models.is_err(), LiveDiagnosticsPart::Models),
@@ -125,6 +166,8 @@ impl Session {
             effort: filled(self.effort.borrow().clone()),
             turn_running: self.active.borrow().is_some(),
             mcp_servers: servers.unwrap_or_default(),
+            tasks_unavailable: terminals.is_err(),
+            tasks: terminals.unwrap_or_default(),
             hooks: hooks.ok().map(|hooks| codex_live_hooks(&hooks)),
             settings_apply: Some(LiveSettingsApply::NextTurn),
             unavailable,
@@ -203,6 +246,57 @@ impl Session {
         *self.config_options.borrow_mut() = config_options_from(listed, model.as_deref(), effort.as_deref());
     }
 
+    async fn stop_terminal(
+        &self,
+        c: &Rc<Connection>,
+        asked: &str,
+        scope: Option<&LiveControlScope>,
+    ) -> Result<LiveSessionControlOutcome> {
+        let refuse = |why: &str| self.refusal(ErrorCode::NotSupported, why, json!({ "control": "stop-task" }));
+        if !self.setup.experimental_api {
+            return Err(refuse("Codex sessions do not take that control"));
+        }
+        let terminals = self.list_terminals(c).await.map_err(|_| {
+            self.refusal(
+                ErrorCode::AgentProtocol,
+                "Codex did not list its background terminals",
+                Value::Null,
+            )
+        })?;
+        self.still_on(c, scope)?;
+        // Only an id Codex just listed for this thread goes back to it.
+        let Some(terminal) = terminals.into_iter().find(|terminal| terminal.task_id == asked) else {
+            return Err(refuse("no background terminal with that id is running"));
+        };
+        let id = terminal.task_id;
+        let params = json!({ "threadId": self.thread_id(), "processId": id });
+        let answer = c
+            .request_within("thread/backgroundTerminals/terminate", params, LIVE_PART_MS)
+            .await;
+        // No answer, or a refusal: whether it still runs is not known.
+        match answer.ok().and_then(|answer| answer.get("terminated")?.as_bool()) {
+            Some(true) => {}
+            Some(false) => {
+                return Err(refuse(&format!(
+                    "background terminal {id} was not stopped: Codex no longer has it running"
+                )));
+            }
+            None => {
+                return Err(self.refusal(
+                    ErrorCode::AgentProtocol,
+                    &format!("Codex did not confirm that it stopped background terminal {id}; it may still be running"),
+                    Value::Null,
+                ));
+            }
+        }
+        self.logger()
+            .info("Codex background terminal stopped", json!({ "processId": id }));
+        Ok(LiveSessionControlOutcome {
+            record: format!("background terminal {id} stopped"),
+            delivery: None,
+        })
+    }
+
     async fn steer_live(
         &self,
         c: &Rc<Connection>,
@@ -243,9 +337,9 @@ impl Session {
         match control {
             LiveSessionControl::Model { model } => self.switch_model(&c, &model, scope.as_ref()).await,
             LiveSessionControl::Effort { effort } => self.switch_effort(&c, effort, scope.as_ref()).await,
+            LiveSessionControl::StopTask { task_id } => self.stop_terminal(&c, &task_id, scope.as_ref()).await,
             LiveSessionControl::Steer { text } => self.steer_live(&c, &text, scope).await,
             LiveSessionControl::PermissionMode { .. }
-            | LiveSessionControl::StopTask { .. }
             | LiveSessionControl::McpReconnect { .. }
             | LiveSessionControl::McpEnabled { .. } => Err(self.refusal(
                 ErrorCode::NotSupported,
@@ -261,11 +355,18 @@ pub(super) struct CodexLiveControls(pub Rc<Session>);
 #[async_trait(?Send)]
 impl LiveSessionControls for CodexLiveControls {
     fn kinds(&self) -> &[LiveSessionControlKind] {
-        &[
+        const KINDS: [LiveSessionControlKind; 4] = [
             LiveSessionControlKind::Model,
             LiveSessionControlKind::Effort,
             LiveSessionControlKind::Steer,
-        ]
+            LiveSessionControlKind::StopTask,
+        ];
+        // Stopping a task needs Codex's experimental API.
+        if self.0.setup.experimental_api {
+            &KINDS
+        } else {
+            &KINDS[..3]
+        }
     }
 
     async fn diagnostics(&self) -> Result<LiveSessionDiagnostics> {

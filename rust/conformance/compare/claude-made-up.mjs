@@ -3,7 +3,8 @@
  * either daemon. All it says is what the SDK lets through; what a model writes itself, the names
  * and inputs of its tools above all, may be anything. Every answer it gets goes into the log it is named.
  */
-import { appendFileSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 
 const log = (entry) => appendFileSync(process.env.MADE_UP_LOG, `${JSON.stringify(entry)}\n`);
@@ -221,6 +222,31 @@ const SERVED = {
 
 /** What a daemon needs to note what it was told, and what it needs at the end of a turn. */
 const [NOTED_MS, ENDS_MS] = [120, 1_000];
+/** The longest wait for the run's log to name a call, and the wait for a call that nobody was told of. */
+const [NAMED_MS, UNNAMED_MS] = [20_000, 1_000];
+const LOGS = join(HERE, ".orrery", "runs");
+
+/**
+ * Whether the log of this run holds the update that told of this call: no other run has a call of that name, which
+ * holds the seed. A permission names the call too, and may come first.
+ */
+const logNames = (id) =>
+  readdirSync(LOGS)
+    .filter((name) => name.endsWith(".jsonl"))
+    .some((name) => readFileSync(join(LOGS, name), "utf8").includes(`{"kind":"tool_call","toolCallId":"${id}"`));
+
+/**
+ * Waits until the update that told of a call is in the run's log. A tool that writes there itself takes another way
+ * than the updates do, and neither daemon promises which of two that close together is written first. An update that
+ * never comes is noted, and fails the play (`neverLogged` in scenarios/claude-made-up.mjs).
+ */
+async function noted(id, told) {
+  const until = Date.now() + (told ? NAMED_MS : UNNAMED_MS);
+  while (!logNames(id)) {
+    if (Date.now() >= until) return void (told && log({ neverLogged: id }));
+    await pause(25);
+  }
+}
 
 /** Ask the SDK these things at once and resolve with the answers, which are logged. */
 async function askAll(requests) {
@@ -333,7 +359,8 @@ async function turn(seed) {
     const served = server && pick(SERVED[server]);
     const [tool, id] = [server ? `mcp__${server}__${served}` : pick(TOOLS), `toolu_${seed}_${calls.length}`];
     const its = input(tool);
-    if (chance(0.95)) assistant([...many(1, block), { type: "tool_use", id, name: tool, input: its }]);
+    const told = chance(0.95);
+    if (told) assistant([...many(1, block), { type: "tool_use", id, name: tool, input: its }]);
     calls.push(id);
     const caller = started.size > 0 && chance(0.6) ? pick([...started.keys()]) : chance(0.1) ? "agent-1" : undefined;
     const kind = chance(0.8) ? started.get(caller) : pick(["helper", "reader", "Explore", ""]);
@@ -385,12 +412,14 @@ async function turn(seed) {
       runs = answer?.behavior === "allow";
     }
     // Now and then a call that was refused, that names no use, or whose input is another by now.
-    if (server && (runs || chance(0.2)))
+    if (server && (runs || chance(0.2))) {
+      if (REMEMBERS.includes(served)) await noted(id, told);
       await message(server, "tools/call", {
         name: served,
         arguments: chance(0.9) ? its : input(tool),
         ...(chance(0.9) && { _meta: { "claudecode/toolUseId": chance(0.95) ? id : pick(calls) } }),
       });
+    }
     if (chance(0.1))
       say("tool_progress", { tool_use_id: id, tool_name: tool, parent_tool_use_id: null, elapsed_time_seconds: 3 });
     if (chance(0.95))
@@ -480,13 +509,13 @@ async function turn(seed) {
     permissionMode: "default",
     slash_commands: [],
     apiKeySource: "none",
-    claude_code_version: "2.1.357",
+    claude_code_version: "2.1.358",
     output_style: "default",
     skills: [],
     plugins: [],
   });
   for (const server of servers) {
-    const clientInfo = { name: "claude-code", version: "2.1.357" };
+    const clientInfo = { name: "claude-code", version: "2.1.358" };
     await message(server, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo });
     await message(server, "tools/list");
   }

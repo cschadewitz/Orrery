@@ -280,6 +280,7 @@ pub fn delivery_of(service: Rc<dyn PeerService>, caller: &PeerCaller, clock: &Fa
     StepPeerDelivery {
         service,
         caller: Rc::new(move || Some(caller.clone())),
+        receives: true,
         inbox_turns: 1,
         max_batch_messages: PeerLimits::DEFAULTS.max_batch_messages,
         max_batch_bytes: PeerLimits::DEFAULTS.max_batch_bytes,

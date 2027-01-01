@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import { OrreryError, parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import { memoryStores } from "@orrery/store";
 
 const workflow = `
@@ -20,9 +20,31 @@ nodes:
 edges: [{ from: s, to: work }, { from: work, to: e }]
 `;
 
+const asking = `
+id: asking
+name: Asking
+start: s
+nodes:
+  s: { type: start }
+  gate: { type: decision, source: { kind: human, question: "Which?" }, options: [a, b] }
+  e: { type: end }
+edges: [{ from: s, to: gate }, { from: gate, to: e }]
+`;
+
+const parent = `
+id: parent
+name: Parent
+start: s
+nodes:
+  s: { type: start }
+  child: { type: subworkflow, workflow: asking }
+  e: { type: end }
+edges: [{ from: s, to: child }, { from: child, to: e }]
+`;
+
 function setup() {
   const workflows = new WorkflowRegistry();
-  workflows.register(parseWorkflow(workflow));
+  for (const source of [workflow, asking, parent]) workflows.register(parseWorkflow(source));
   const stores = memoryStores();
   let started!: () => void;
   const running = new Promise<void>((r) => (started = r));
@@ -34,6 +56,7 @@ function setup() {
     workflows,
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+    humanInput: new PausingHumanInput(),
     sessionFactory: async (o: OpenSessionOptions) => {
       let close!: () => void;
       const closed = new Promise<void>((r) => (close = r));
@@ -107,5 +130,32 @@ describe("a keyed cancel's guard (#474)", () => {
     await orchestrator.cancel(runId, "operator");
     expect((await done).run.status).toBe("cancelled");
     expect((await cancelled(runId))[0]!.payload).not.toHaveProperty("commandId");
+  });
+
+  it("checks before each run of a parked tree, children first, and a refusal cancels none of them", async () => {
+    const { orchestrator, cancelled } = setup();
+    const parent = await orchestrator.startAndRun({ workflowId: "parent" });
+    expect(parent.run.status).toBe("paused");
+    const [child] = Object.values(parent.steps).flatMap((step) => step.childRunIds);
+    const runs = [parent.run.id, child!];
+    await expect(
+      orchestrator.cancel(parent.run.id, "operator", undefined, {
+        beforeCancel: () => Promise.reject(new OrreryError("RUN_STATE", "revoked")),
+      }),
+    ).rejects.toMatchObject({ message: "revoked" });
+    for (const runId of runs) {
+      expect(await cancelled(runId)).toHaveLength(0);
+      expect((await orchestrator.getState(runId)).run.status).toBe("paused");
+    }
+
+    let checks = 0;
+    await orchestrator.cancel(parent.run.id, "operator", undefined, {
+      commandId: "op_tree",
+      beforeCancel: async () => void checks++,
+    });
+    expect(checks).toBe(2);
+    expect((await cancelled(parent.run.id))[0]).toMatchObject({ payload: { commandId: "op_tree" } });
+    // The marker is the named run's alone.
+    expect((await cancelled(child!))[0]!.payload).not.toHaveProperty("commandId");
   });
 });

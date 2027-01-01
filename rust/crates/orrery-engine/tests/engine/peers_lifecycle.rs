@@ -23,7 +23,7 @@ use pretty_assertions::assert_eq;
 use crate::sessions::{Sessions, assert_completed, end_turn, engine, session};
 use crate::support::Engine;
 
-const WORKFLOW: &str = r#"
+pub const WORKFLOW: &str = r#"
 id: team
 name: team
 start: work
@@ -32,14 +32,14 @@ nodes:
     type: agent
     agent: local-a
     prompt: "Go."
-    collaboration: { group: build-team, can: [discover, send, receive] }
+    collaboration: { group: build-team, can: $can }
   done: { type: end }
 edges: [{ from: work, to: done }]
 "#;
 
-const FLAG: &[&str] = &["peer-collaboration"];
+pub const FLAG: &[&str] = &["peer-collaboration"];
 
-fn config() -> Option<PeerCollaborationConfig> {
+pub fn config() -> Option<PeerCollaborationConfig> {
     Some(from_value(json!({ "groups": { "build-team": { "maxParticipants": 8 } } })).unwrap())
 }
 
@@ -54,6 +54,10 @@ struct Team {
 
 impl Team {
     fn new() -> Self {
+        Self::whose_node_may("[discover, send, receive]")
+    }
+
+    fn whose_node_may(can: &str) -> Self {
         let journal = InMemoryMailboxJournal::new(system_clock());
         let service = Rc::new(JournalPeerService::new(JournalPeerServiceOptions::new(Rc::new(
             journal,
@@ -90,7 +94,7 @@ impl Team {
             }
         });
         let agents = json!([{ "id": "local-a", "command": "unused" }]);
-        let engine = engine(WORKFLOW, agents, &sessions, |_| {});
+        let engine = engine(&WORKFLOW.replace("$can", can), agents, &sessions, |_| {});
         engine.orchestrator.peers.set(Some(Rc::new(PeerStepSeam::new(options))));
         Team {
             engine,
@@ -131,6 +135,21 @@ fn registers_the_steps_participant_at_its_session_serves_its_seat_and_closes_it_
                 "groups": ["build-team"],
                 "binding": { "kind": "step", "runId": state.run.id, "nodeId": "work" },
             }),
+        );
+    });
+}
+
+#[test]
+fn runs_a_step_that_may_send_and_not_receive_to_its_end_nothing_is_claimed_for_its_prompts() {
+    let _on = only_features(FLAG);
+    local(async {
+        let team = Team::whose_node_may("[send]");
+        let state = team.run().await;
+        assert_completed(&state);
+        assert_eq!(team.seen.take()[0].as_ref().unwrap().can, [PeerAction::Send]);
+        assert_includes(
+            &team.participants(&state.run.id).await[0],
+            json!({ "deliveryMode": "none", "closeReason": "step-completed" }),
         );
     });
 }

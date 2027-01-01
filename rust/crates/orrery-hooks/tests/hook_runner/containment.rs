@@ -2,13 +2,14 @@
 //! "Containment"): in each route this host has, a descendant that leaves the hook's session and
 //! process group with an empty environment from `/` (the gap the `/proc` scan of #1935 could not see)
 //! is caught and ended. The result is `verified` only from the pid namespace, once the kernel showed
-//! that end; a cgroup leaf's end is only `observed`, since the hook's account may move a descendant
-//! out of the leaf. A synthetic supervisor (no kernel containment, no escape attempt: a harmless
+//! that end; a Windows Job Object's is `observed` with `assurance: job`, which counts too; a cgroup leaf's
+//! is `observed` alone, which does not, since the hook's account may move a descendant out of the leaf.
+//! What is Windows' own is in `job_object.rs`. A synthetic supervisor (no kernel containment, no escape attempt: a harmless
 //! program and a scripted observation) checks that verdict.
 //!
 //! CI names the routes its host is set up for in `ORRERY_HOOK_TEST_CONTAINMENT` (`cgroup`,
-//! `pid-namespace`, both comma-separated, or `none`); the suite then fails unless this host has
-//! exactly those. A route this host lacks is checked through its refusal instead.
+//! `pid-namespace`, both comma-separated, `job-object`, or `none`); the suite then fails unless this
+//! host has exactly those. A route this host lacks is checked through its refusal instead.
 //!
 //! Which route a host gets, and what each observation amounts to, are the unit tests of
 //! `containment.rs` and `completion.rs`. The diagnostic `/proc` scan is not ported: the daemon never
@@ -16,29 +17,42 @@
 
 use std::cell::Cell;
 use std::fs;
-use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{ProcessExit, Promise, Signal};
+use orrery_core::hooks::NODE_PLATFORM;
 use orrery_hooks::hook_runner::{
-    ChildOpen, HOOK_CGROUP_OBSERVED_REASON, HOOK_CONTAINMENT_ORDER, HookCgroupPlace, HookCommandFailure as Failure,
-    HookCommandLine, HookCommandOutcome as Outcome, HookCommandRequest, HookCommandResult, HookCompletion,
-    HookContainment, HookContainmentKind as Kind, HookEndSeen, HookEnv, HookLaunch, HookLaunchControl,
-    HookLaunchSettled, HookStdio, hook_cgroup_containment, hook_end_completion, own_hook_cgroup, probe_hook_cgroup,
-    probe_hook_pid_namespace, require_verified_completion,
+    ChildOpen, HOOK_CGROUP_OBSERVED_REASON, HOOK_JOB_OBSERVED_REASON, HookCommandFailure as Failure, HookCommandLine,
+    HookCommandOutcome as Outcome, HookCommandRequest, HookCommandResult, HookCompletion, HookContainment,
+    HookContainmentKind as Kind, HookEndSeen, HookEnv, HookLaunch, HookLaunchControl, HookLaunchSettled, HookStdio,
+    hook_containment_order, hook_end_completion, require_accepted_completion,
 };
+#[cfg(target_os = "linux")]
+use orrery_hooks::hook_runner::{
+    HookCgroupPlace, hook_cgroup_containment, own_hook_cgroup, probe_hook_cgroup, probe_hook_pid_namespace,
+};
+use orrery_model::HookAssurance;
 use orrery_model::HookEventName as Event;
 use orrery_model::hooks::HookDecisionValue as Decision;
 use orrery_sys::spawn::{ChildHandle, SpawnOptions, spawn};
 use orrery_testkit::local;
 
-use crate::support::{Bench, SIGKILL, Where, best, chosen, fixture, holder, node, node_hook, only, probe, read_json};
+#[cfg(target_os = "linux")]
+use crate::support::holder;
+use crate::support::{Bench, SIGKILL, Where, best, chosen, fixture, node, node_hook, only, probe, read_json};
 
 const ASK: &str = r#"{"decision":"ask","reason":"r"}"#;
 
+/// The `orrery-hook-` leaves in this process's own cgroup. Windows has none.
+#[cfg(windows)]
+fn leaves() -> Vec<String> {
+    Vec::new()
+}
+
 /// The `orrery-hook-` leaves in this process's own cgroup.
+#[cfg(target_os = "linux")]
 fn leaves() -> Vec<String> {
     let Ok(own) = own_hook_cgroup() else {
         return Vec::new();
@@ -54,9 +68,9 @@ fn leaves() -> Vec<String> {
 fn this_host_has_exactly_the_routes_it_is_set_up_for() {
     local(async {
         let mut available = Vec::new();
-        for kind in HOOK_CONTAINMENT_ORDER {
-            if probe(kind).await.is_ok() {
-                available.push(kind);
+        for kind in hook_containment_order(NODE_PLATFORM) {
+            if probe(*kind).await.is_ok() {
+                available.push(*kind);
             }
         }
         if let Ok(expected) = std::env::var("ORRERY_HOOK_TEST_CONTAINMENT") {
@@ -73,6 +87,7 @@ fn this_host_has_exactly_the_routes_it_is_set_up_for() {
     });
 }
 
+#[cfg(target_os = "linux")]
 mod the_probes {
     use super::*;
 
@@ -99,7 +114,10 @@ mod the_probes {
             );
             // `false` stands in for a bubblewrap the kernel or AppArmor refuses.
             let refusing = ["/usr/bin/false", "/bin/false"];
-            let refusing = refusing.into_iter().find(|path| Path::new(path).exists()).unwrap();
+            let refusing = refusing
+                .into_iter()
+                .find(|path| std::path::Path::new(path).exists())
+                .unwrap();
             let refused = probe_hook_pid_namespace(Some(refusing.to_owned()), holder())
                 .await
                 .err()
@@ -150,6 +168,7 @@ async fn catches_and_ends_a_descendant_that_left_with_no_trace_of_the_hook(kind:
             assert!(hex.len() == 18 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
             assert!(!leaves().iter().any(|name| name == leaf));
         }
+        Kind::JobObject => {}
     }
 }
 
@@ -166,14 +185,22 @@ async fn gives_a_clean_hooks_own_answer(kind: Kind) {
         Kind::PidNamespace => {
             assert_eq!(result.completion_reason, None);
             assert_eq!(
-                require_verified_completion(result).unwrap().reason.as_deref(),
+                require_accepted_completion(result).unwrap().reason.as_deref(),
                 Some("r")
             );
         }
         Kind::Cgroup => {
             assert_eq!(result.completion_reason, Some(HOOK_CGROUP_OBSERVED_REASON));
-            let refused = require_verified_completion(result).unwrap_err().to_string();
+            let refused = require_accepted_completion(result).unwrap_err().to_string();
             assert!(refused.contains("only observed"), "{refused}");
+        }
+        Kind::JobObject => {
+            assert_eq!(result.completion_reason, Some(HOOK_JOB_OBSERVED_REASON));
+            assert_eq!(result.assurance, Some(HookAssurance::Job));
+            assert_eq!(
+                require_accepted_completion(result).unwrap().reason.as_deref(),
+                Some("r")
+            );
         }
     }
 }
@@ -222,8 +249,13 @@ fn leaves_nothing_running_when_orrery_goes_away(kind: Kind) {
         }
         let child: Where = read_json(&file);
         assert!(child.still_running());
-        // Nobody stops it, and nothing here says a word to it.
-        std::mem::forget(launch.control);
+        // Nobody stops it, and nothing here says a word to it. A job is a handle that this end holds, which
+        // the daemon's death closes too.
+        if kind == Kind::JobObject {
+            drop(launch.control);
+        } else {
+            std::mem::forget(launch.control);
+        }
         true
     });
     if !started {
@@ -272,6 +304,7 @@ macro_rules! in_the_route {
 
 in_the_route!(in_the_pid_namespace_route, Kind::PidNamespace);
 in_the_route!(in_the_cgroup_route, Kind::Cgroup);
+in_the_route!(in_the_job_object_route, Kind::JobObject);
 
 /// A synthetic supervisor: a route with no kernel containment behind it. It runs a harmless program
 /// (the fixture's `print`, which leaves nothing behind), and when the program's pipes have closed it
@@ -303,6 +336,7 @@ impl HookContainment for Synthetic {
         match self.0 {
             HookEndSeen::Cgroup { .. } => Kind::Cgroup,
             HookEndSeen::PidNamespace { .. } => Kind::PidNamespace,
+            HookEndSeen::JobObject { .. } => Kind::JobObject,
         }
     }
 
@@ -378,7 +412,7 @@ mod the_verdict_from_a_synthetic_supervisor {
             assert_eq!(result.completion, HookCompletion::Observed);
             assert_eq!(result.completion_reason, Some(HOOK_CGROUP_OBSERVED_REASON));
             assert_eq!(result.containment, Some(Kind::Cgroup));
-            let refused = require_verified_completion(result).unwrap_err().to_string();
+            let refused = require_accepted_completion(result).unwrap_err().to_string();
             assert!(refused.contains("only observed"), "{refused}");
         });
     }
@@ -394,7 +428,7 @@ mod the_verdict_from_a_synthetic_supervisor {
             assert_eq!(result.completion, HookCompletion::Verified);
             assert_eq!(result.completion_reason, None);
             assert_eq!(
-                require_verified_completion(result).unwrap().reason.as_deref(),
+                require_accepted_completion(result).unwrap().reason.as_deref(),
                 Some("r")
             );
         });
@@ -410,11 +444,12 @@ mod the_verdict_from_a_synthetic_supervisor {
             .await;
             assert_eq!(result.completion, HookCompletion::Unknown);
             assert!(!result.scratch_removed);
-            assert!(require_verified_completion(result).is_err());
+            assert!(require_accepted_completion(result).is_err());
         });
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_cgroup_route_in_a_cgroup_that_is_not_one_starts_nothing() {
     local(async {

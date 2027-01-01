@@ -347,7 +347,8 @@ struct Range {
     since: Option<i64>,
     limit: Option<i64>,
     types: Option<Vec<String>>,
-    cost_updates_only: Option<bool>,
+    usage_updates_only: Option<bool>,
+    record_holds: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -608,7 +609,8 @@ impl StepCall {
                     since: range.since,
                     limit: range.limit,
                     types: range.types,
-                    cost_updates_only: range.cost_updates_only.unwrap_or_default(),
+                    usage_updates_only: range.usage_updates_only.unwrap_or_default(),
+                    record_holds: range.record_holds,
                     matches: None,
                 };
                 Some(to_value(&events.read_range(id()?, range).await?))

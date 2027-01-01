@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -13,18 +14,22 @@ use orrery_core::template::{BlockItem as _, compose_agent_prompt};
 use orrery_core::util::frontmatter::{extract_structured_data, parse_front_matter};
 use orrery_core::util::hash::sha256;
 use orrery_core::workflow::evaluate_vars;
+use orrery_js::json::{parse, stringify_indent};
 use orrery_js::string;
+use orrery_model::artifact::{StepAnswer, check_step_output};
 use orrery_model::{
     AgentNode, ArtifactSpec, DecisionNode, DecisionResolved, DecisionSource, DryRunAgentFixture, DryRunFixtures,
-    DryRunFixturesAgents, DryRunFixturesChoices, GateNode, GateOption, NodeDef, StepResult,
+    DryRunFixturesAgents, DryRunFixturesChoices, GateNode, GateOption, NodeDef, StepCommand, StepResult, StepReview,
 };
 use orrery_run::binary_artifact::{binary_deliverable_type, text_rules_on_binary};
 use orrery_run::step::{
-    ArtifactProvenanceInput, NodeExecutor, NodeExecutorRegistry, StepContext, StepEffect, StepOutcome,
+    ArtifactProvenanceInput, NodeExecutor, NodeExecutorRegistry, RecordArtifact, StepContext, StepEffect, StepOutcome,
 };
+use orrery_schema::{Kind, Node, Object, Rest, Rule, Schema};
 
 use super::placeholder::{is_json, placeholder_artifact};
 use super::prompts::SimulatedPromptCollector;
+use super::step_output_placeholder::{placeholder_output, serialize_output};
 use crate::executors::agent_step::{plan_deliverables, validate_artifact};
 use crate::executors::basic::{DecisionExecutor, EndExecutor, SetExecutor, StartExecutor, option_ids};
 use crate::executors::containers::{LoopExecutor, ParallelExecutor, SubworkflowExecutor};
@@ -206,9 +211,159 @@ fn problem(spec: &ArtifactSpec, content: &str, media_type: &str) -> Option<Strin
     }
 }
 
+/// The refusal of a fixture, or a placeholder, that breaks the step's own rules.
+fn invalid_content(ctx: &dyn StepContext, name: &str, given: bool, reason: &str) -> StepOutcome {
+    let (which, node_id) = (if given { "fixture" } else { "placeholder" }, ctx.node_id());
+    refused(
+        ErrorCode::DryRunFixtureInvalid,
+        format!("the {which} for '{name}' of '{node_id}' is invalid: {reason}"),
+        json!({ "nodeId": node_id, "artifact": name }),
+    )
+}
+
+/// What a dry run says of an agent step it completed: what came from fixtures and what it made up.
+fn delivered_assumption(supplied: &[&str], placeholders: &[&str], missing: Option<&str>) -> (String, Json) {
+    let used = [("fixture", supplied), ("placeholder", placeholders)];
+    let used = used.iter().filter(|(_, names)| !names.is_empty());
+    let mut said: Vec<String> = used
+        .map(|(kind, names)| format!("{kind} {}", names.join(", ")))
+        .collect();
+    said.extend(missing.map(str::to_owned));
+    if said.is_empty() {
+        said.push("nothing to deliver".to_owned());
+    }
+    let made_up = !placeholders.is_empty() || missing.is_some();
+    let kind = if made_up { "default" } else { "fixture" };
+    assumption(kind, format!("no agent ran; {}", said.join("; ")))
+}
+
+/// What a command step's fixture may say its command did; what it leaves out is a clean, silent exit.
+static COMMAND_FIXTURE_SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
+    let or = |of: Node, value: Json| {
+        let of = Schema::build(of);
+        Schema::build(Node::new(Kind::Default { of, value }))
+    };
+    let whole = Node::new(Kind::Number).with_checks([Rule::Integer]);
+    let shape = vec![
+        ("exitCode".to_owned(), or(whole, json!(0))),
+        ("stdout".to_owned(), or(Node::new(Kind::String), json!(""))),
+        ("stderr".to_owned(), or(Node::new(Kind::String), json!(""))),
+    ];
+    Schema::build(Node::new(Kind::Object(Object::new(shape, Rest::Refused))))
+});
+
+/// The steps whose result the engine records without a prompt.
+enum Recorded<'a> {
+    Review(&'a StepReview),
+    Command(&'a StepCommand),
+}
+
+/// A code review or command step (#1809): no prompt is sent live, so none is simulated, and what the
+/// engine would record of the review or the command comes from the fixture or a placeholder.
+async fn simulate_recorded_step(
+    ctx: &dyn StepContext,
+    step: Recorded<'_>,
+    fixture: Option<&DryRunAgentFixture>,
+) -> Result<StepOutcome> {
+    let node_id = ctx.node_id();
+    let (kind, name, media_type) = match step {
+        Recorded::Review(review) => (review.kind(), review.name(), "text/markdown"),
+        Recorded::Command(command) => (&*command.kind, command.name.as_deref(), "application/json"),
+    };
+    let name = name.unwrap_or(node_id);
+    let given = fixture.and_then(|fixture| fixture.artifacts.as_ref()?.get(name));
+    let placeholder =
+        |what: &str, instead: &str| format!("Dry-run placeholder for the {what} of step '{node_id}': {instead}");
+    let mut exit_code = json!(0);
+    let content = match step {
+        Recorded::Review(_) => {
+            let content = given.cloned();
+            let content = content.unwrap_or_else(|| placeholder("review", "nothing was reviewed."));
+            if string::trim(&content).is_empty() {
+                return Ok(invalid_content(ctx, name, true, "a code review needs its findings"));
+            }
+            content
+        }
+        Recorded::Command(_) => {
+            let value = match given.map(|given| parse(given)) {
+                None => json!({ "stdout": placeholder("command", "no command ran.") }),
+                Some(Ok(value)) => value,
+                Some(Err(_)) => {
+                    let reason = "a command's result is JSON: { exitCode, stdout, stderr }";
+                    return Ok(invalid_content(ctx, name, true, reason));
+                }
+            };
+            let result = match COMMAND_FIXTURE_SCHEMA.safe_parse(&value) {
+                Ok(result) => result,
+                Err(error) => {
+                    let issues = error.issues.iter().map(|issue| {
+                        let path = issue.dotted();
+                        let path = if path.is_empty() { "(root)" } else { &path };
+                        format!("{path}: {}", issue.message)
+                    });
+                    let issues = issues.collect::<Vec<_>>().join("; ");
+                    return Ok(invalid_content(ctx, name, true, &issues));
+                }
+            };
+            exit_code = result["exitCode"].clone();
+            stringify_indent(&result, 2)
+        }
+    };
+    let artifact = ctx
+        .record_artifact(
+            &recorded_spec(kind, name, media_type),
+            &content,
+            RecordArtifact::default(),
+        )
+        .await?;
+    // As numbers: a fixture may say `-0`, which is no other code.
+    if exit_code.as_f64() != Some(0.0) {
+        return Ok(refused(
+            "COMMAND_FAILED",
+            format!("step {node_id}: the simulated command exited with {exit_code}"),
+            json!({ "exitCode": exit_code, "artifactId": artifact.id }),
+        ));
+    }
+    let (supplied, placeholders): (&[&str], &[&str]) = match given {
+        Some(_) => (&[name], &[]),
+        None => (&[], &[name]),
+    };
+    Ok(StepOutcome::completed(StepResult {
+        artifact_ids: vec![artifact.id],
+        data: IndexMap::from_iter([delivered_assumption(supplied, placeholders, None)]),
+        ..StepResult::default()
+    }))
+}
+
+/// An artifact the engine records for a step itself: there is no file of it.
+fn recorded_spec(kind: &str, name: &str, media_type: &str) -> ArtifactSpec {
+    ArtifactSpec {
+        kind: kind.to_owned(),
+        name: Some(name.to_owned()),
+        path: String::new(),
+        media_type: Some(media_type.to_owned()),
+        required: true,
+        validate: None,
+    }
+}
+
+/// The failure a fixture asks for, if it asks for one.
+fn simulated_failure(ctx: &dyn StepContext, fixture: Option<&DryRunAgentFixture>) -> Option<StepOutcome> {
+    let reason = fixture?.fail.as_ref().filter(|fail| !fail.is_empty())?;
+    let message = format!("simulated failure of '{}': {reason}", ctx.node_id());
+    Some(refused("DRY_RUN_AGENT_FAILED", message, json!({})))
+}
+
 async fn simulate_agent(ctx: &dyn StepContext, simulation: &Simulation, node: &AgentNode) -> Result<StepOutcome> {
     let fixture = simulation.agent(ctx);
     let node_id = ctx.node_id();
+    let review = node.review.as_ref().map(Recorded::Review);
+    if let Some(step) = review.or(node.command.as_ref().map(Recorded::Command)) {
+        return match simulated_failure(ctx, fixture) {
+            Some(failed) => Ok(failed),
+            None => simulate_recorded_step(ctx, step, fixture).await,
+        };
+    }
     // Inputs and the prompt as live, so a missing input or a template that does not render fails
     // here.
     let resolved = ctx.resolve_inputs(&node.inputs).await?;
@@ -250,12 +405,8 @@ async fn simulate_agent(ctx: &dyn StepContext, simulation: &Simulation, node: &A
     let prompt = compose_agent_prompt(string::trim(&task), &deliverables);
     // Kept only for the caller that started the dry run (#1380): the durable step keeps the hash.
     simulation.prompts.record(&ctx.run().id, node_id, &prompt);
-    if let Some(fail) = fixture
-        .and_then(|fixture| fixture.fail.as_ref())
-        .filter(|fail| !fail.is_empty())
-    {
-        let message = format!("simulated failure of '{node_id}': {fail}");
-        return Ok(refused("DRY_RUN_AGENT_FAILED", message, json!({})));
+    if let Some(failed) = simulated_failure(ctx, fixture) {
+        return Ok(failed);
     }
 
     let supplied_content = fixture.and_then(|fixture| fixture.artifacts.as_ref());
@@ -282,12 +433,7 @@ async fn simulate_agent(ctx: &dyn StepContext, simulation: &Simulation, node: &A
             None => problem(spec, &content, media_type),
         };
         if let Some(reason) = reason {
-            let which = if given.is_some() { "fixture" } else { "placeholder" };
-            return Ok(refused(
-                ErrorCode::DryRunFixtureInvalid,
-                format!("the {which} for '{name}' of '{node_id}' is invalid: {reason}"),
-                json!({ "nodeId": node_id, "artifact": name }),
-            ));
+            return Ok(invalid_content(ctx, name, given.is_some(), &reason));
         }
         let origin = ArtifactProvenanceInput {
             parents: Some(parents.clone()),
@@ -311,21 +457,48 @@ async fn simulate_agent(ctx: &dyn StepContext, simulation: &Simulation, node: &A
         };
         names.push(name.as_str());
     }
-    let used = [("fixture", &supplied), ("placeholder", &placeholders)];
-    let used = used.iter().filter(|(_, names)| !names.is_empty());
-    let mut detail = used
-        .map(|(kind, names)| format!("{kind} {}", names.join(", ")))
-        .collect::<Vec<_>>()
-        .join("; ");
-    if detail.is_empty() {
-        detail.push_str("nothing to deliver");
+    // The typed result (#1809), recorded after the deliverables as live, from an answer that passes the
+    // same check.
+    let mut missing = None;
+    if let Some(output) = &node.output {
+        let name = output.name.as_deref().unwrap_or(node_id);
+        // A deliverable of the same name takes the fixture: the name cannot tell the two apart.
+        let mut specs = node.produces.iter();
+        let taken = specs.any(|spec| spec.name.as_ref().unwrap_or(&spec.kind) == name);
+        let given = supplied_content.filter(|_| !taken).and_then(|given| given.get(name));
+        let value = match given {
+            None => placeholder_output(&output.schema)?,
+            Some(given) => match check_step_output(&output.schema, Some(given))? {
+                StepAnswer::Value(value) => Some(value),
+                StepAnswer::Problem(problem) => return Ok(invalid_content(ctx, name, true, &problem)),
+            },
+        };
+        if let Some(value) = value {
+            let origin = ArtifactProvenanceInput {
+                parents: Some(parents),
+                ..ArtifactProvenanceInput::default()
+            };
+            let spec = recorded_spec(&output.kind, name, "application/json");
+            let content = serialize_output(&value);
+            let artifact = ctx.record_artifact(&spec, &content, origin.into()).await?;
+            artifact_ids.push(artifact.id);
+            let names = if given.is_some() {
+                &mut supplied
+            } else {
+                &mut placeholders
+            };
+            names.push(name);
+        } else {
+            missing = Some(format!(
+                "no typed result '{name}': no placeholder fits its schema, so give it a fixture"
+            ));
+        }
     }
-    let kind = if placeholders.is_empty() { "fixture" } else { "default" };
     Ok(StepOutcome::completed(StepResult {
         artifact_ids,
         data: IndexMap::from_iter([
             ("promptHash".to_owned(), json!(sha256(&prompt))),
-            assumption(kind, format!("no agent ran; {detail}")),
+            delivered_assumption(&supplied, &placeholders, missing.as_deref()),
         ]),
         ..StepResult::default()
     }))

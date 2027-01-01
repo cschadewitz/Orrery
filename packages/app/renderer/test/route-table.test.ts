@@ -14,12 +14,14 @@ import {
   counterpartUrl,
   describeRoute,
   evalUrl,
+  evalsEditUrl,
   evalsUrl,
   resolveRoute,
   runUrl,
   stepUrl,
   urlForCrumb,
   viewUrl,
+  memoryUrl,
   workflowEditUrl,
   workflowNodeUrl,
   workflowUrl,
@@ -241,6 +243,24 @@ describe("describeRoute", () => {
   });
 });
 
+describe("a note's route (#1407)", () => {
+  const id = "mem_01M4M9J2Q7T3ZC5H8XN4W6KD2B";
+
+  it("resolves the surface, and the note a link names", () => {
+    expect(resolveRoute("orrery://memory")).toEqual({ kind: "memory", surface: "memory" });
+    expect(resolveRoute(memoryUrl())).toEqual({ kind: "memory", surface: "memory" });
+    expect(resolveRoute(memoryUrl(id))).toEqual({ kind: "memory", surface: "memory", entryId: id });
+    expect(resolveRoute(`orrery://memory/${id}/history`)).toBeUndefined();
+  });
+
+  it("is what a note's crumb copies, and names the note when it cannot be followed", () => {
+    const crumb: Crumb = { type: "memory", id, label: "Run lint before pushing." };
+    expect(urlForCrumb([crumb], crumb)).toBe(memoryUrl(id));
+    expect(describeRoute({ kind: "memory", surface: "memory", entryId: id })).toEqual({ type: "note", id });
+    expect(describeRoute({ kind: "memory", surface: "memory" })).toEqual({ type: "note", id: "memory" });
+  });
+});
+
 describe("a view's route (#1971)", () => {
   const id = "view_01M4M9J2Q7T3ZC5H8XN4W6KD2B";
 
@@ -286,6 +306,18 @@ describe("the Evals routes (#2475)", () => {
       suiteId: "refund-answers",
     });
     expect(resolveRoute(evalUrl(id))).toEqual({ kind: "eval", surface: "evals", experimentId: id });
+  });
+
+  it("opens the editor for a new suite, a file and a run, and leaves a suite called new alone (#2476)", () => {
+    for (const edit of [{ create: true }, { file: "a b&c.yaml" }, { fromRun: "run_1" }] as const) {
+      expect(resolveRoute(evalsEditUrl(edit))).toEqual({ kind: "evals", surface: "evals", edit });
+    }
+    expect(resolveRoute(evalsUrl("new"))).toEqual({ kind: "evals", surface: "evals", suiteId: "new" });
+    expect(resolveRoute("orrery://evals?edit=")).toEqual({ kind: "evals", surface: "evals" });
+    expect(describeRoute(resolveRoute(evalsEditUrl({ file: "a.yaml" }))!)).toEqual({
+      type: "eval suite",
+      id: "a.yaml",
+    });
   });
 
   it("opens nothing for an experiment with no id, or for a path under either", () => {

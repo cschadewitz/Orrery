@@ -5,6 +5,7 @@ import {
   chanceOfNoDifference,
   describeEvalComparison,
   EVAL_GIVEN_VAR,
+  evalCaseFromRun,
   evalCaseVars,
   EvalEventSchema,
   evalGivenKind,
@@ -16,6 +17,7 @@ import {
   ExperimentFold,
   experimentRefusal,
   gradeWithBuiltInChecks,
+  OrreryEventSchema,
   parseEvalSuite,
   parseWorkflow,
   parseWorkflowDocument,
@@ -86,6 +88,151 @@ const WORKSPACE = {
   hasTemplatePack: (pack) => pack === "strict",
   hasAgent: (agent) => ["claude", "planner"].includes(typeof agent === "string" ? agent : (agent.id ?? agent.role)),
 };
+
+// ------------------------------------------------------------------------------- a finished run
+
+const FROM_RUN = "run_01JABCDEFGHJKMNPQRST5M579G";
+const RAN = {
+  id: "quick-review",
+  name: "Quick review",
+  version: "3",
+  start: "start",
+  vars: { style: "brief" },
+  inputSchema: {
+    fields: {
+      diff: { type: "string", required: true },
+      depth: { type: "integer", default: 2 },
+      token: { type: "string", sensitive: true },
+      key: { type: "secret", sensitive: true },
+    },
+  },
+  nodes: {
+    start: { type: "start" },
+    Verdict_Check: {
+      type: "decision",
+      source: { kind: "artifact", artifact: "review", field: "verdict" },
+      options: ["approve", "changes-requested", "true", "2", "0.1"],
+    },
+    asks: {
+      type: "decision",
+      source: { kind: "agent", agent: "claude", prompt: "Which?" },
+      options: ["approve", "changes-requested"],
+    },
+    done: { type: "end" },
+  },
+  edges: [
+    { from: "start", to: "Verdict_Check" },
+    { from: "Verdict_Check", to: "asks" },
+    { from: "asks", to: "done" },
+  ],
+};
+
+/** A run that ended, most often one a case can be made from, the definition it ran, and the suite it is for. */
+function finishedRun({ pick, upTo, maybe }) {
+  const many = (most, make) => Array.from({ length: upTo(most + 1) }, make);
+  const prompt = upTo(8) === 0;
+  const definition = structuredClone(RAN);
+  if (prompt) definition.id = `orrery-eval-prompt-${"0a".repeat(16)}`;
+  const { fields } = definition.inputSchema;
+  maybe(() => (fields.token.required = true), 0.3);
+  maybe(() => (fields.token.default = "own"), 0.2);
+  maybe(() => delete definition.inputSchema, 0.1);
+  const { asks, Verdict_Check: check } = definition.nodes;
+  maybe(() => (asks.source.produces = { kind: "choice", path: "c.json", name: maybe(() => "picked") }));
+  maybe(() => (asks.source.field = "answers.which"), 0.3);
+  maybe(() => (check.source.field = pick(["verdict.of", "a.b", "é"])), 0.2);
+  const plain = ["d", 2, 1.5, null, true, "brief", ["x", { y: 1 }], { b: 1, 2: "two" }, "2026-01-01", "a\nb"];
+  const marked = ["[REDACTED]", "use [REDACTED] here", ["x", ["[REDACTED]"]], { "[REDACTED]": 1 }];
+  const value = () => (upTo(5) ? pick(plain) : pick(marked));
+  const vars = { diff: value(), depth: pick([2, 2, 3, "[REDACTED]"]), style: pick(["brief", "long"]) };
+  maybe(() => (vars.token = upTo(12) ? "[REDACTED]" : "hunter2"));
+  maybe(() => (vars.key = "[REDACTED]"));
+  for (const name of many(2, () => pick(["more", "7", "two\nlines", "x [REDACTED]"]))) vars[name] = value();
+  if (prompt)
+    vars[EVAL_GIVEN_VAR] = pick([{ spec: "one", plan: "a [REDACTED]" }, { spec: 1 }, "none", { "[REDACTED]": "x" }]);
+  const root = { runId: FROM_RUN, baseCommit: pick(["a".repeat(40), "b".repeat(64), "abc", "A".repeat(40)]) };
+  const ref = maybe(() => pick(["refs/heads/main", "refs/tags/v1", "refs/heads/[REDACTED]", ""]), 0.7);
+  const created = {
+    workflowId: upTo(25) ? definition.id : "other",
+    workflowVersion: upTo(25) ? "3" : "2",
+    workspace: { hostId: "local", cwd: "/w", rootProvisioning: maybe(() => ({ ...root, ref }), 0.8) },
+    vars,
+    requestId: maybe(() => pick(["req_1", ""]), 0.2),
+    workItemId: maybe(() => "wi_1", 0.1),
+    parentRunId: maybe(() => pick(["run_parent", ""]), 0.08),
+    dryRun: maybe(() => ({ definitionRevision: "r", fixtures: "f", capabilities: "c" }), 0.03),
+    origin: maybe(() => ({ workspaceId: "0b0e7a3c-1111-4222-8333-444455556666", runId: "run_01JABCDEFGHJKMNPQRSTVWXYZ0" }), 0.03),
+    overrides: maybe(() => ({ model: { claude: "m" } }), 0.15),
+    provenance: maybe(() => ({
+      configGeneration: "g",
+      workflow: { id: "quick-review", version: "3", revision: "r" },
+      inputs: Object.keys(vars).map((name) => ({ name, source: pick(["caller", "caller", "workflow"]), value: "[REDACTED]" })),
+      selections: [],
+    })),
+  }; // prettier-ignore
+  const chosen = () =>
+    pick([
+      "approve",
+      "approve",
+      "changes-requested",
+      true,
+      2,
+      0.1,
+      null,
+      "maybe",
+      "[REDACTED]",
+      ["approve"],
+      undefined,
+    ]);
+  const steps = many(4, () => {
+    const [nodeId, raw, stepRunId] = [
+      pick(["Verdict_Check", "asks", "asks", "start", "gone"]),
+      chosen(),
+      `step_${upTo(4)}`,
+    ];
+    const choice = upTo(5) ? String(raw) : "approve";
+    return [
+      { type: "step.scheduled", payload: { stepRunId, nodeId, nodeType: "decision", attempt: 1 } },
+      { type: "decision.resolved", payload: { stepRunId, choice, source: "x", raw } },
+    ];
+  });
+  const artifacts = many(4, () => {
+    const kind = pick(["review", "decision", "choice"]);
+    const seen = chosen();
+    const data = pick([
+      { verdict: seen },
+      { choice: seen },
+      { answers: { which: seen } },
+      { "a.b": seen, a: { b: 1 } },
+      {},
+    ]);
+    const [version, name] = [1 + upTo(3), pick([kind, kind, "review", "picked"])];
+    const createdAt = `2026-12-25T00:00:0${upTo(3)}.000Z`;
+    const artifact = { id: `art_${upTo(9)}`, kind, name, contentHash: "x", size: 1, version, producedBy: { runId: FROM_RUN }, data, createdAt }; // prettier-ignore
+    return [{ type: "artifact.recorded", payload: { stepRunId: "step_1", artifact } }];
+  });
+  const between = [...steps, ...artifacts].flatMap((part) => (upTo(2) ? part : [part, []])).flat();
+  maybe(() => between.push({ type: "vars.set", payload: { vars: { diff: "later" } } }), 0.2);
+  const ends = [
+    ["run.failed", { error: { code: "X", message: "boom" } }],
+    ["run.cancelled", {}],
+    ["run.paused", {}],
+  ];
+  const outcome = pick(["success", "success", "failure"]);
+  const [type, payload] = upTo(5) ? ["run.completed", { outcome }] : pick(ends);
+  const graders = [
+    { id: "o", type: "outcome", required: true },
+    { id: "decision-verdict-check", type: "text", artifact: "x", contains: "y", required: upTo(2) === 0 },
+    { id: "f", type: "field", artifact: pick(["review", "decision", "picked"]), field: pick(["verdict", "choice"]), equals: 1, required: false },
+    { id: "decision-asks", type: "outcome", required: false },
+  ].filter(() => upTo(3) === 0); // prettier-ignore
+  const suite = maybe(() => ({
+    cases: many(3, () => ({ id: pick(["run-5m579g", "run-5m579g-2", "a"]), vars: {}, graders: [], answers: {} })),
+    graders,
+    workspace: pick(["isolated", "isolated", "shared"]),
+  }));
+  return { definition, parts: [{ type: "run.created", payload: created }, ...between, { type, payload }], suite };
+}
 
 // ------------------------------------------------------------------------------- prompts
 
@@ -666,6 +813,26 @@ export default {
         };
         yield { input: JSON.parse(JSON.stringify({ graders, trial })) };
       }
+    },
+  },
+  // A case made from the public log of a run, which stands here as the parts that differ. The text of the case
+  // is the CLI's alone, and so is why an input is missing other than in words.
+  "from-run": {
+    run: ({ definition, parts, suite }) => {
+      const events = parts.map((part, seq) => ({ ...part, id: `evt_${seq}`, runId: FROM_RUN, seq, at: AT }));
+      const made = evalCaseFromRun({
+        events: events.map((event) => OrreryEventSchema.parse(event)),
+        definition: parseWorkflow(JSON.stringify(definition)),
+        ...(suite ? { suite } : {}),
+      });
+      return {
+        case: made.case,
+        missing: made.missing.map(({ name, message }) => ({ name, message })),
+        notes: made.notes,
+      };
+    },
+    *cases({ random }) {
+      for (let i = 0; i < times(120); i++) yield { input: JSON.parse(JSON.stringify(finishedRun(maker(random)))) };
     },
   },
   // What the graders above read, for the test to have the same.

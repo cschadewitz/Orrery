@@ -2,8 +2,11 @@
 //! packages/daemon/src/evals. The table of the methods is orrery-server's.
 
 pub mod access;
+pub mod document;
 pub mod service;
+pub mod suites;
 mod views;
 
 pub use access::EvalsCaller;
 pub use service::{EvalsHost, EvalsService, EvalsSource};
+pub use suites::EvalSuitesService;

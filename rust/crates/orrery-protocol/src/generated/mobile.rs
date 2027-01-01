@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::status::DisplayStatus;
 
-/// The workstream's incubating flag (packages/core/src/features.ts).
+/// The workstream's experimental flag (packages/core/src/features.ts).
 pub const MOBILE_COMPANION_FLAG: &str = "mobile-companion";
 
 /// The packet schema major this build reads and writes. A change of mandatory meaning bumps it.
@@ -142,6 +142,30 @@ pub const MOBILE_COMPLETENESS: &[&str] = &["complete", "truncated", "omitted"];
 
 /// The attention sources this build renders in full. Any other value renders generically.
 pub const MOBILE_ATTENTION_SOURCES: &[&str] = &["gate", "permission", "failure"];
+
+/// Phone gates (protocol 2.172, #476): the shapes a phone may answer. Open: a `shape` this build
+/// does not know decodes, and the phone treats the gate as answered on the desktop.
+pub const MOBILE_PHONE_GATE_SHAPES: &[&str] = &["continue-or-stop"];
+
+/// Unicode code points in a phone gate's step name: its gate node's id, as its author wrote it.
+pub const MOBILE_PHONE_GATE_STEP_NAME_LENGTH: i64 = 80;
+
+/// The type of [`MOBILE_PHONE_GATE_WORDS`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MobilePhoneGateWords {
+    pub question: &'static str,
+    pub r#continue: &'static str,
+    pub stop: &'static str,
+}
+
+/// The words a phone shows for a `continue-or-stop` gate, and nothing else: Orrery's, never the
+/// workflow author's. `{workflowId}` and `{stepName}` are filled from {@link MobilePhoneGate}; how
+/// long it has waited comes from the item's `openedAt`.
+pub const MOBILE_PHONE_GATE_WORDS: MobilePhoneGateWords = MobilePhoneGateWords {
+    question: "Let {workflowId} continue past {stepName}?",
+    r#continue: "Continue",
+    stop: "Stop the run",
+};
 
 pub const MOBILE_PACKET_KINDS: &[&str] = &["session", "runs", "attention", "artifact"];
 
@@ -390,6 +414,25 @@ orrery_schema::string_enum! {
     }
 }
 
+/// A gate a phone may answer (protocol 2.172): its workflow marked it `phone: continue-or-stop`,
+/// the daemon verified from the graph the run pinned that `continueOptionId` routes past the gate
+/// and `stopOptionId` to an `end` that stops the run, and this device may answer it (its policy is
+/// `commands`, it holds the command grant and a confirmation key, and the run is in its scope).
+/// Absent on every other gate, and on every gate for any other device: the phone then says to
+/// answer on the desktop. No question, label or prompt text is ever in it. A phone detects the
+/// feature by this member alone, never by the protocol minor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobilePhoneGate {
+    /// An open name: one this build does not know ({@link MOBILE_PHONE_GATE_SHAPES}) enables nothing.
+    pub shape: String,
+    /// The run's root workflow id.
+    pub workflow_id: String,
+    pub step_name: String,
+    pub continue_option_id: String,
+    pub stop_option_id: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MobileAttentionItem {
@@ -406,6 +449,9 @@ pub struct MobileAttentionItem {
     pub opened_at: String,
     pub owner: MobileAttentionItemOwner,
     pub evidence: MobileAttentionItemEvidence,
+    /// A `gate` this device may answer from the phone (protocol 2.172). Absent: answer on the desktop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_gate: Option<MobilePhoneGate>,
 }
 
 impl MobileAttentionItem {
@@ -432,6 +478,7 @@ impl MobileAttentionItem {
             opened_at,
             owner,
             evidence,
+            phone_gate: None,
         }
     }
 }
@@ -784,6 +831,10 @@ pub struct MobileCommandPresentation {
     /// The option ids an `answer`'s gate offers. Ids only: an option's label stays on the desktop.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<String>>,
+    /// The phone gate this `answer` confirms (protocol 2.172), with an actionable presentation
+    /// only. The confirmation repeats {@link mobilePhoneGateQuestion} for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_gate: Option<MobilePhoneGate>,
     pub actionable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked: Option<MobileCommandPresentationBlocked>,
@@ -817,6 +868,7 @@ impl MobileCommandPresentation {
             consequence,
             evidence,
             options: None,
+            phone_gate: None,
             actionable,
             blocked: None,
             presentation_revision,
@@ -1129,6 +1181,7 @@ impl<'de> Deserialize<'de> for MobileAttentionDataItems {
                 "openedAt",
                 "owner",
                 "evidence",
+                "phoneGate",
             ],
         ) && let Ok(inner) = types::attempt(&value)
         {
@@ -1480,106 +1533,109 @@ orrery_schema::string_enum! {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2120);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2158);
 /// `name`
-pub static NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2121);
+pub static NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2159);
 /// `count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2122);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2160);
 /// `instant`
-pub static INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2123);
+pub static INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2161);
 /// `cursor`
-pub static CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2124);
+pub static CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2162);
 /// `MobileContextSchema`
-pub static MOBILE_CONTEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2125);
+pub static MOBILE_CONTEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2163);
 /// `MobileCompletenessSchema`
-pub static MOBILE_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2126);
+pub static MOBILE_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2164);
 /// `MobileSessionDataSchema`
-pub static MOBILE_SESSION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2135);
+pub static MOBILE_SESSION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2173);
 /// `MobileRunSchema`
-pub static MOBILE_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2141);
+pub static MOBILE_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2179);
 /// `MobileRunsDataSchema`
-pub static MOBILE_RUNS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2144);
+pub static MOBILE_RUNS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2182);
 /// `attentionLifetime`
-pub static ATTENTION_LIFETIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2145);
+pub static ATTENTION_LIFETIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2183);
 /// `attentionState`
-pub static ATTENTION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2146);
+pub static ATTENTION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2184);
+/// `MobilePhoneGateSchema`
+pub static MOBILE_PHONE_GATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2186);
 /// `MobileAttentionItemSchema`
-pub static MOBILE_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2149);
+pub static MOBILE_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2190);
 /// `MobileGenericAttentionItemSchema`
-pub static MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2151);
+pub static MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2192);
 /// `MobileAttentionDataSchema`
-pub static MOBILE_ATTENTION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2154);
+pub static MOBILE_ATTENTION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2195);
 /// `MobileArtifactDataSchema`
-pub static MOBILE_ARTIFACT_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2156);
+pub static MOBILE_ARTIFACT_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2197);
 /// `MobileSessionPacketSchema`
-pub static MOBILE_SESSION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2158);
+pub static MOBILE_SESSION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2199);
 /// `MobileRunsPacketSchema`
-pub static MOBILE_RUNS_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2159);
+pub static MOBILE_RUNS_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2200);
 /// `MobileAttentionPacketSchema`
-pub static MOBILE_ATTENTION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2160);
+pub static MOBILE_ATTENTION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2201);
 /// `MobileArtifactPacketSchema`
-pub static MOBILE_ARTIFACT_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2161);
+pub static MOBILE_ARTIFACT_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2202);
 /// `MobileSessionParamsSchema`
-pub static MOBILE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2162);
+pub static MOBILE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2203);
 /// `MobileRunsParamsSchema`
-pub static MOBILE_RUNS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2165);
+pub static MOBILE_RUNS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2206);
 /// `MobileRunParamsSchema`
-pub static MOBILE_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2166);
+pub static MOBILE_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2207);
 /// `MobileAttentionParamsSchema`
-pub static MOBILE_ATTENTION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2167);
+pub static MOBILE_ATTENTION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2208);
 /// `MobileArtifactParamsSchema`
-pub static MOBILE_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2168);
+pub static MOBILE_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2209);
 /// `MobileInvalidatedParamsSchema`
-pub static MOBILE_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2171);
+pub static MOBILE_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2212);
 /// `MobileWatchParamsSchema`
-pub static MOBILE_WATCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2172);
+pub static MOBILE_WATCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2213);
 /// `MobileWatchResultSchema`
-pub static MOBILE_WATCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2173);
+pub static MOBILE_WATCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2214);
 /// `signature`
-pub static SIGNATURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2174);
+pub static SIGNATURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2215);
 /// `MobileRenewParamsSchema`
-pub static MOBILE_RENEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2176);
+pub static MOBILE_RENEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2217);
 /// `MobileRenewResultSchema`
-pub static MOBILE_RENEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2183);
+pub static MOBILE_RENEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2224);
 /// `commandField`
-pub static COMMAND_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2184);
+pub static COMMAND_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2225);
 /// `commandValue`
-pub static COMMAND_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2185);
+pub static COMMAND_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2226);
 /// `commandFields`
-pub static COMMAND_FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2186);
+pub static COMMAND_FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2227);
 /// `MobileCommandIdSchema`
-pub static MOBILE_COMMAND_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2187);
+pub static MOBILE_COMMAND_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2228);
 /// `commandSignature`
-pub static COMMAND_SIGNATURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2188);
+pub static COMMAND_SIGNATURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2229);
 /// `MobileCatalogParamsSchema`
-pub static MOBILE_CATALOG_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2195);
+pub static MOBILE_CATALOG_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2236);
 /// `MobileCatalogResultSchema`
-pub static MOBILE_CATALOG_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2200);
+pub static MOBILE_CATALOG_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2241);
 /// `MobileCommandPrepareParamsSchema`
-pub static MOBILE_COMMAND_PREPARE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2201);
+pub static MOBILE_COMMAND_PREPARE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2242);
 /// `MobileCommandPresentationSchema`
-pub static MOBILE_COMMAND_PRESENTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2209);
+pub static MOBILE_COMMAND_PRESENTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
 /// `MobileCommandSubmitParamsSchema`
-pub static MOBILE_COMMAND_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2210);
+pub static MOBILE_COMMAND_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
 /// `MobileCommandGetParamsSchema`
-pub static MOBILE_COMMAND_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2211);
+pub static MOBILE_COMMAND_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
 /// `MobileCommandAttributionSchema`
-pub static MOBILE_COMMAND_ATTRIBUTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2213);
+pub static MOBILE_COMMAND_ATTRIBUTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2254);
 /// `MobileCommandReceiptSchema`
-pub static MOBILE_COMMAND_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2219);
+pub static MOBILE_COMMAND_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2260);
 /// `MOBILE_COMMAND_SHAPES`
 pub static MOBILE_COMMAND_SHAPES: SchemaTable = SchemaTable::new(&[
-    ("answer/target", &super::GRAPH, 2189),
-    ("answer/payload", &super::GRAPH, 2190),
-    ("cancel/target", &super::GRAPH, 2191),
-    ("cancel/payload", &super::GRAPH, 2192),
-    ("launch/target", &super::GRAPH, 2193),
-    ("launch/payload", &super::GRAPH, 2194),
+    ("answer/target", &super::GRAPH, 2230),
+    ("answer/payload", &super::GRAPH, 2231),
+    ("cancel/target", &super::GRAPH, 2232),
+    ("cancel/payload", &super::GRAPH, 2233),
+    ("launch/target", &super::GRAPH, 2234),
+    ("launch/payload", &super::GRAPH, 2235),
 ]);
 orrery_schema::parsed!(MobileContext, MOBILE_CONTEXT_SCHEMA);
 orrery_schema::parsed!(MobileSessionData, MOBILE_SESSION_DATA_SCHEMA);
 orrery_schema::parsed!(MobileRun, MOBILE_RUN_SCHEMA);
 orrery_schema::parsed!(MobileRunsData, MOBILE_RUNS_DATA_SCHEMA);
+orrery_schema::parsed!(MobilePhoneGate, MOBILE_PHONE_GATE_SCHEMA);
 orrery_schema::parsed!(MobileAttentionItem, MOBILE_ATTENTION_ITEM_SCHEMA);
 orrery_schema::parsed!(MobileGenericAttentionItem, MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA);
 orrery_schema::parsed!(MobileAttentionData, MOBILE_ATTENTION_DATA_SCHEMA);

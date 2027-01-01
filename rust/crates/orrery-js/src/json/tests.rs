@@ -17,6 +17,11 @@ fn indents_like_json_stringify() {
         stringify_indent(&value, 2),
         "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    {\n      \"d\": 2\n    }\n  ]\n}"
     );
+    let tabbed = stringify_indent_with(&json!({ "a": [1] }), "\t");
+    assert_eq!(tabbed, "{\n\t\"a\": [\n\t\t1\n\t]\n}");
+    let cut = stringify_indent_with(&json!([1]), "123456789abc");
+    assert_eq!(cut, "[\n123456789a1\n]");
+    assert_eq!(stringify_indent_with(&value, ""), stringify(&value));
 }
 
 #[test]

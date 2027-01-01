@@ -4,10 +4,13 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use orrery_base::{OrreryError, Promise, describe_error, json};
-use orrery_contracts::agents::SessionUpdateEvent;
+use orrery_contracts::agents::{AgentMediaItem, SessionUpdateEvent};
 use orrery_js::string;
 use orrery_model::{AgentUpdate, AgentUpdateSummary};
 use orrery_run::step::StepContext;
+
+use crate::executors::seams::StepSeams;
+use crate::run_media::RunMediaKeeper;
 
 /// More buffered text than this, in UTF-16 units, is written out.
 const FLUSH_CHARS: usize = 4000;
@@ -29,11 +32,14 @@ pub(super) struct UpdateRecorder {
     /// Settles once every append so far has.
     tail: RefCell<Promise<()>>,
     failure: Rc<RefCell<Option<OrreryError>>>,
+    /// Keeps the pictures and audio an update held (#2536), where the run does.
+    keep_media: Option<Rc<RunMediaKeeper>>,
 }
 
 impl UpdateRecorder {
     pub fn new(ctx: Rc<dyn StepContext>, session_id: &str, agent_id: &str) -> Rc<Self> {
         Rc::new(UpdateRecorder {
+            keep_media: StepSeams::of(&*ctx).keep_media.clone(),
             ctx,
             session_id: session_id.to_owned(),
             agent_id: agent_id.to_owned(),
@@ -52,6 +58,12 @@ impl UpdateRecorder {
         // than per chunk, and it notifies nobody - see `AgentHealthTracker::touch`.
         self.ctx.agents().health.touch(&self.agent_id);
         let summary = &event.summary;
+        if !event.media.is_empty() && self.keep_media.is_some() {
+            // An event of its own, also within a message: it names what came at this point (#2536).
+            self.queue_buffer();
+            self.append(summary.clone(), Some(event.media.clone()));
+            return;
+        }
         if matches!(summary.kind.as_str(), "agent_message_chunk" | "agent_thought_chunk") {
             let another = {
                 let kind = self.buffer_kind.borrow();
@@ -70,7 +82,7 @@ impl UpdateRecorder {
             return;
         }
         self.queue_buffer();
-        self.append(summary.clone());
+        self.append(summary.clone(), None);
     }
 
     /// Queue the buffered text, if any, and wait until everything queued so far has settled.
@@ -90,17 +102,19 @@ impl UpdateRecorder {
         let text = self.buffer.take();
         self.buffered.set(0);
         if !string::trim(&text).is_empty() {
-            self.append(AgentUpdateSummary {
+            let update = AgentUpdateSummary {
                 text: Some(text),
                 ..AgentUpdateSummary::new(self.buffer_kind.borrow().clone())
-            });
+            };
+            self.append(update, None);
         }
     }
 
-    fn append(&self, update: AgentUpdateSummary) {
+    fn append(&self, update: AgentUpdateSummary, media: Option<Rc<[AgentMediaItem]>>) {
         let before = self.tail.borrow().clone();
         let (ctx, failure) = (self.ctx.clone(), self.failure.clone());
-        let update = AgentUpdate {
+        let keep = media.and_then(|media| Some((self.keep_media.clone()?, media)));
+        let mut update = AgentUpdate {
             step_run_id: ctx.step_id().to_owned(),
             session_id: self.session_id.clone(),
             update,
@@ -111,6 +125,12 @@ impl UpdateRecorder {
             // against a store that is already refusing them only multiplies the log lines.
             if failure.borrow().is_some() {
                 return;
+            }
+            // Stored first: an event never names bytes that are not there.
+            if let Some((keeper, media)) = keep {
+                let kept = keeper.keep(&media).await;
+                update.update.media = kept.media;
+                update.update.media_omitted = kept.media_omitted;
             }
             let (step_run_id, session_id) = (update.step_run_id.clone(), update.session_id.clone());
             if let Err(error) = ctx.emit(update.into()).await {

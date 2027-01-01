@@ -12,14 +12,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use orrery_base::{Json, Result, json};
 use orrery_core::hooks::{DeclaredHook, HookCommandVariables};
-use orrery_hooks::hook_runner::{HookCompletion, HookSecrets};
+use orrery_hooks::hook_runner::{HookSecrets, hook_completion_accepted};
 use orrery_hooks::hooks::{HookDispatcherOptions, HookHttpEffects, HookTrustReader};
-use orrery_js::json::{from_value, parse, parse_slice, stringify, to_value};
+use orrery_js::json::{from_value, parse, parse_slice, stringify};
 use orrery_model::HookEventName as Event;
 use orrery_store::{
     EffectState, HookDelivery, HookDeliveryState, HookTrustCheck, HookTrustInput, HookTrustStoreOptions,
@@ -39,8 +40,8 @@ use crate::support::*;
 
 /// What the daemon process is to do, as JSON: `base`, `mode`, `hook`, `trust` and `backoffMs`.
 const DAEMON: &str = "ORRERY_TEST_HOOK_DAEMON";
-// Synthetic: no real credential.
-const SIGNING: &str = "SYNTHETIC-SIGNING-1948-kill-q7uL2iO9lX4u";
+/// No real credential: a new one in each run. The daemon's process is given it in its environment.
+static SIGNING: LazyLock<String> = LazyLock::new(orrery_sys::crypto::random_uuid);
 
 /// The daemon process. In mode `deliver` it opens the delivery of the run's start and waits to be
 /// killed; in mode `recover` it recovers, waits until every delivery is final, and writes what it
@@ -153,7 +154,7 @@ impl Daemons<'_> {
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &test])
             .env(DAEMON, stringify(&asked))
-            .env("HOOK_SIGNING", SIGNING)
+            .env("HOOK_SIGNING", SIGNING.as_str())
             // A killed daemon leaves its hook's scratch directory: with the fixture, it goes.
             .env("TMPDIR", &self.fixture.base)
             .stdin(Stdio::null())
@@ -244,7 +245,7 @@ fn all_verify(sink: &Sink) -> bool {
     let received = sink.received.borrow();
     received
         .iter()
-        .all(|request| verifies(signature(request), &request.body, SIGNING))
+        .all(|request| verifies(signature(request), &request.body, &SIGNING))
 }
 
 fn http_hook(url: &str) -> Json {
@@ -282,9 +283,9 @@ mod an_http_delivery_survives_a_killed_daemon_signed_every_time {
                 let received = sink.received.borrow();
                 let (first, second) = (&received[0], &received[1]);
                 let changed = [second.body.as_slice(), b" "].concat();
-                assert!(!verifies(signature(second), &changed, SIGNING));
-                assert!(!verifies(signature(second), &second.body, &format!("{SIGNING}x")));
-                assert!(!verifies(signature(first), &second.body, SIGNING));
+                assert!(!verifies(signature(second), &changed, &SIGNING));
+                assert!(!verifies(signature(second), &second.body, &format!("{}x", *SIGNING)));
+                assert!(!verifies(signature(first), &second.body, &SIGNING));
             }
 
             let made = delivery(&fixture).await;
@@ -307,7 +308,7 @@ mod an_http_delivery_survives_a_killed_daemon_signed_every_time {
             assert_eq!(sink.count(), 2);
             // The signing secret is in no store file.
             let kept = files_text(Path::new(&fixture.store_dir));
-            assert!(kept.contains(&id) && !kept.contains(SIGNING));
+            assert!(kept.contains(&id) && !kept.contains(SIGNING.as_str()));
         });
     }
 
@@ -380,6 +381,7 @@ impl HookTrustReader for TrustsInPlace {
             program: Some(self.0.clone()),
             program_digest: Some(sha(&fs::read_to_string(&self.0).unwrap())),
             interpreter: Some(node().to_owned()),
+            server_definition: None,
         }))
     }
 }
@@ -425,9 +427,9 @@ fn a_command_hook_ends_with_its_killed_daemon_and_is_run_again_by_the_next() {
             hook: definition,
             trust: trusts,
         };
-        let (_, best) = real_runner().await;
+        let (_, route) = real_runner().await;
         let first = daemons.deliver(10);
-        let Some(best) = best else {
+        let Some(route) = route else {
             // Nothing to kill during a run: the runner refuses before anything starts.
             let store = Path::new(&fixture.store_dir);
             eventually(async || {
@@ -461,12 +463,14 @@ fn a_command_hook_ends_with_its_killed_daemon_and_is_run_again_by_the_next() {
         assert_eq!(made, [(id.clone(), json!(false)), (id.clone(), json!(true))]);
         let redelivered = delivery(&fixture).await;
         assert_eq!(json!(redelivered.delivery_id), id);
-        let state = if best == HookCompletion::Verified {
+        let state = if hook_completion_accepted(route.best(), route.assurance()) {
             assert_eq!(
                 (end(&redelivered), redelivered.redeliveries),
                 (("succeeded", None, 2), 1)
             );
-            assert_eq!(to_value(&redelivered.outcome)["completion"], "verified");
+            let outcome = redelivered.outcome.as_ref().unwrap();
+            assert_eq!(outcome.completion.unwrap().as_str(), route.best().as_str());
+            assert_eq!(outcome.assurance, route.assurance());
             "succeeded"
         } else {
             assert_eq!(end(&redelivered), ("failed", Some("completion-unverified"), 2));

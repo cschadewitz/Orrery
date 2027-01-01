@@ -1,5 +1,5 @@
 //! Feedback triggers under `orrery serve` as a program (#1852, #2152; experimental flag
-//! `feedback-triggers`): `triggers.list` and `triggers.get` answer from the workspace's own stores, the
+//! `feedback-triggers`): the five methods answer from the workspace's own stores (#454), the
 //! poller looks at what is enrolled, and the program gives its leases back when it is told to stop. The
 //! TypeScript has no test of `serve` with the flag on; what each part does alone is tested in
 //! orrery-triggers and orrery-server.
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use orrery_base::{Json, json};
 use orrery_js::json::{parse, stringify};
-use orrery_model::FeedbackBinding;
+use orrery_model::{FeedbackBinding, FeedbackBindingState};
 use orrery_schema::Parse as _;
 use orrery_store::FileFeedbackBindingStore;
 use orrery_testkit::{TempWorkspace, local, past_the_first_look};
@@ -26,6 +26,13 @@ const CONFIG: &str = "storeDir: .orrery\nworkflows: ['workflows/*.yaml']\n";
 const PROGRAM: &str = "id: program\nname: Program\nversion: '1'\nstart: s\n\
                        nodes: {s: {type: start}, e: {type: end}}\nedges: [{from: s, to: e}]\n";
 const BINDING_ID: &str = "fb-serve-0001";
+const METHODS: [&str; 5] = [
+    "triggers.list",
+    "triggers.get",
+    "triggers.setEnabled",
+    "intake.list",
+    "intake.get",
+];
 const LEASES: [&str; 2] = ["leases/feedback-dispatch.json", "leases/feedback-intake.json"];
 
 struct Daemon {
@@ -114,6 +121,14 @@ impl Daemon {
     }
 }
 
+/// A test that fails leaves no daemon behind.
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.program.kill();
+        let _ = self.program.wait();
+    }
+}
+
 /// Asks until the answer is there. Only a daemon that never gets there takes the whole time.
 fn eventually<T>(mut ask: impl FnMut() -> Result<T, String>) -> T {
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -134,7 +149,11 @@ fn workspace() -> TempWorkspace {
 
 /// Enrolled as `orrery triggers enroll` does it, but for the principal its runs would be admitted as.
 fn enroll(workspace: &TempWorkspace, workspace_id: &str) {
-    let binding = FeedbackBinding::parse(&json!({
+    enroll_as(workspace, workspace_id, "enrolling");
+}
+
+fn enroll_as(workspace: &TempWorkspace, workspace_id: &str, state: &str) {
+    let mut binding = json!({
         "v": 1,
         "bindingId": BINDING_ID,
         "revision": 1,
@@ -142,7 +161,7 @@ fn enroll(workspace: &TempWorkspace, workspace_id: &str) {
         "repositoryId": 7001,
         "repositoryName": "octo/widgets",
         "workspaceId": workspace_id,
-        "state": "enrolling",
+        "state": state,
         "reviewers": [{ "id": 42, "login": "cal" }],
         "tokenAccountId": 6001,
         "sourceSecret": "gh-read",
@@ -151,8 +170,12 @@ fn enroll(workspace: &TempWorkspace, workspace_id: &str) {
         "agentId": "codex",
         "verify": [["true"]],
         "profileDigest": format!("sha256:{}", "d".repeat(64)),
-    }))
-    .unwrap();
+    });
+    // It is there from the moment the enrollment is complete.
+    if state != "enrolling" {
+        binding["baseline"] = json!({ "maxPrNumber": 0, "completedAt": "1970-01-01T00:00:00.000Z" });
+    }
+    let binding = FeedbackBinding::parse(&binding).unwrap();
     let bindings = FileFeedbackBindingStore::for_config_dir(workspace.path().to_str().unwrap());
     local(async move { bindings.create(binding).await.unwrap() });
 }
@@ -232,6 +255,43 @@ fn polls_what_is_enrolled_and_gives_its_leases_back_when_it_stops() {
     assert!(!left.iter().any(|entry| entry.starts_with("leases/")), "{left:?}");
 }
 
+/// From packages/cli/test/feedback-serve-454.test.ts.
+#[test]
+fn offers_pause_and_inspect_and_pauses_and_resumes_a_binding_of_its_workspace() {
+    let workspace = workspace();
+    let daemon = Daemon::start(&workspace, "feedback-triggers", &[]);
+    let hello = daemon.hello();
+    let offered = hello["methods"].as_array().unwrap();
+    for method in METHODS {
+        assert!(offered.contains(&json!(method)), "{method}");
+    }
+    let workspace_id = hello["identity"]["workspaceId"].as_str().unwrap();
+    // Paused, so the poller asks GitHub nothing until the test ends.
+    enroll_as(&workspace, workspace_id, "disabled");
+    let set = |revision: i64, enabled: bool, cancel: Json| {
+        let mut params = json!({ "bindingId": BINDING_ID, "revision": revision, "enabled": enabled });
+        if cancel != Json::Null {
+            params["cancel"] = cancel;
+        }
+        daemon.call("triggers.setEnabled", params)
+    };
+    let paused = set(1, false, json!(true))["result"].clone();
+    let nothing = json!({
+        "bindingId": BINDING_ID, "revision": 1, "state": "disabled", "cancelled": [], "notCancelled": [],
+    });
+    assert_eq!(paused, nothing);
+    let listed = daemon.call("intake.list", json!({ "bindingId": BINDING_ID }));
+    assert_eq!(listed["result"]["events"], json!([]));
+    let missing = json!({ "bindingId": BINDING_ID, "eventId": "iev_none" });
+    assert_eq!(daemon.refusal("intake.get", missing), "TRIGGER_NOT_FOUND");
+    assert_eq!(set(7, true, Json::Null)["error"]["code"], json!("REVISION_STALE"));
+    assert_eq!(set(1, true, Json::Null)["result"]["state"], json!("enabled"));
+    let bindings = FileFeedbackBindingStore::for_config_dir(workspace.path().to_str().unwrap());
+    let stored = local(async move { bindings.get(BINDING_ID).await.unwrap().unwrap() });
+    assert_ne!(stored.state, FeedbackBindingState::Disabled);
+    daemon.stop();
+}
+
 #[test]
 fn knows_no_triggers_without_the_flag_or_where_it_may_not_run_them() {
     let workspace = workspace();
@@ -251,13 +311,19 @@ fn knows_no_triggers_without_the_flag_or_where_it_may_not_run_them() {
         for (method, params) in [
             ("triggers.list", json!({})),
             ("triggers.get", json!({ "bindingId": BINDING_ID })),
+            (
+                "triggers.setEnabled",
+                json!({ "bindingId": BINDING_ID, "revision": 1, "enabled": false }),
+            ),
+            ("intake.list", json!({ "bindingId": BINDING_ID })),
+            ("intake.get", json!({ "bindingId": BINDING_ID, "eventId": "iev_none" })),
         ] {
             assert_eq!(daemon.refusal(method, params), refusal, "{method} {flag:?} {options:?}");
         }
         let hello = daemon.hello();
         let methods = hello["methods"].as_array().unwrap().iter();
         let triggers: Vec<_> = methods
-            .filter(|name| name.as_str().unwrap().starts_with("triggers."))
+            .filter(|name| METHODS.contains(&name.as_str().unwrap()))
             .collect();
         assert!(triggers.is_empty(), "{triggers:?}");
         daemon.stop();

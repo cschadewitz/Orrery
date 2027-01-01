@@ -12,7 +12,7 @@ use orrery_base::{ErrorCode, FakeClock, Json, OrreryError, Result, Subscription,
 use orrery_core::util::hash::sha256_bytes;
 use orrery_model::{Artifact, OrreryEvent, OrreryEventInput};
 use orrery_protocol::errors::wire_error;
-use orrery_protocol::{FileOmitted, FileRef, FilesReadParams};
+use orrery_protocol::{ArtifactFileRef, FileOmitted, FileRef, FilesReadParams};
 use orrery_reads::ReadModel;
 use orrery_reads::files::prepared_bodies::{Body, Prepared, PreparedBodies};
 use orrery_store::*;
@@ -21,6 +21,12 @@ use orrery_vectors::Answer;
 use serde::Deserialize;
 
 use crate::support::{ReadOnly, stores_over};
+
+fn artifact_ref(id: &str) -> FileRef {
+    FileRef::Artifact(ArtifactFileRef {
+        artifact_id: id.to_owned(),
+    })
+}
 
 const RUN: &str = "run_files";
 const HIDDEN: &str = "run_hidden";
@@ -88,7 +94,7 @@ fn bodies_are_held_and_let_go_between_two_pieces() {
                                 bytes: vec![0; call.size].into(),
                                 content_hash: version,
                                 media_type: "text/plain".into(),
-                                redacted: false,
+                                ..Body::default()
                             }),
                         })
                     }
@@ -292,11 +298,7 @@ async fn walk(disk: bool, steps: Vec<Step>) -> Vec<Json> {
                 stores.put(artifact(id, &step, &body), body).await?;
                 Ok(Json::Null)
             } else if let Some(id) = &step.stat {
-                let found = files
-                    .stat(FileRef {
-                        artifact_id: id.clone(),
-                    })
-                    .await?;
+                let found = files.stat(artifact_ref(id)).await?;
                 if let Some(file) = &found.file {
                     described.insert(id.clone(), file.content_hash.clone());
                 }
@@ -304,9 +306,7 @@ async fn walk(disk: bool, steps: Vec<Step>) -> Vec<Json> {
             } else if let Some(id) = &step.read {
                 let hash = step.hash.clone().or_else(|| described.get(id).cloned());
                 let read = FilesReadParams {
-                    r#ref: FileRef {
-                        artifact_id: id.clone(),
-                    },
+                    r#ref: artifact_ref(id),
                     content_hash: hash.unwrap_or_else(|| "0".repeat(64)),
                     offset: step.offset.unwrap(),
                     length: step.length.unwrap(),

@@ -75,21 +75,27 @@ blob = "c448c920fdeae572343545d7cc8d001f83110323"
 rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
 
 [[source]]
+ts = "packages/daemon/src/delegation/cleanup.ts"
+state = "ported"
+blob = "3b066bad5568a2caa53888b89bcb21ffc5b7342d"
+rust = ["rust/crates/orrery-delegation/src/cleanup.rs"]
+
+[[source]]
 ts = "packages/daemon/src/delegation/daemon-session.ts"
 state = "ported"
-blob = "334f94c73b1b01644ed64eec4529b76265d445d7"
-rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs"]
+blob = "ba86dc1f81e55542fc3045f9c247afe680ad9dd4"
+rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs", "rust/crates/orrery-delegation/src/daemon_session/settle.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/enrollment.ts"
 state = "ported"
-blob = "084f4ea9cb71898fdf1c8fadd1eb5e2d14189569"
+blob = "1f0df6d822fe26509d69e02c460c2818aae02b9b"
 rust = ["rust/crates/orrery-delegation/src/enrollment.rs", "rust/crates/orrery-delegation/src/enrollment/enroll.rs", "rust/crates/orrery-delegation/src/enrollment/files.rs", "rust/crates/orrery-delegation/src/enrollment/journal.rs", "rust/crates/orrery-delegation/src/enrollment/lock.rs", "rust/crates/orrery-delegation/src/enrollment/remote_cli.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/index.ts"
 state = "ported"
-blob = "68e965b3bfc16d05ab5b997c60b4e78810436b07"
+blob = "6645c64adb7cd249718f5ecfa47940750f211d51"
 rust = ["rust/crates/orrery-delegation/src/remote.rs", "rust/crates/orrery-delegation/src/factory.rs"]
 
 [[source]]
@@ -107,7 +113,7 @@ rust = ["rust/crates/orrery-delegation/src/peer_bridge_remote.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/peer-bridge.ts"
 state = "ported"
-blob = "c217259a426736046d28d747e5af808746821970"
+blob = "7c0d7250b3661f4bc1fbaca155b3d691eebfa016"
 rust = ["rust/crates/orrery-delegation/src/peer_bridge.rs"]
 
 [[source]]
@@ -119,7 +125,7 @@ rust = ["rust/crates/orrery-delegation/src/purposes.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/receipts.ts"
 state = "ported"
-blob = "ab0e556076948b038d9fb0e1cef783b91af40b3d"
+blob = "b43d3b1e874b005095f0879a8f2dc26aff09a7fa"
 rust = ["rust/crates/orrery-delegation/src/receipts.rs"]
 
 [[source]]
@@ -131,7 +137,7 @@ rust = ["rust/crates/orrery-delegation/src/remote_client.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/remotes-model.ts"
 state = "ported"
-blob = "2cd507717ddaa198b66c44d67e0060e996e6ebdf"
+blob = "261b4714fd5954f17997a229e6cd59d6d8a31968"
 rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
 
 [[source]]
@@ -143,7 +149,7 @@ rust = ["rust/crates/orrery-protocol/src/linked_daemons.rs"]
 [[source]]
 ts = "packages/protocol/src/remote-access.ts"
 state = "ported"
-blob = "2e26c9e951d1ac50257cd6daec28ce678c43eaef"
+blob = "453552635207ba50c6c5025c6021233d62babc97"
 rust = ["rust/crates/orrery-protocol/src/remote_access.rs"]
 note = "in src/remote_access/. Only what a delegating daemon uses: the app's loopback listener, uploads, followed commands, standard input for a command, approval in a browser, credential slots and taking back the credential of a failed sign-in stay in the app"
 
@@ -286,7 +292,7 @@ rust = ["rust/crates/orrery-delegation/tests/it/remotes_model.rs", "rust/crates/
 [[test]]
 ts = "packages/protocol/test/remote-access.test.ts"
 state = "ported"
-blob = "a84428d6155afea41a351c744610277bef1e7add"
+blob = "67f216eef8af6ff01d8a838eb654e6a1d1f997a2"
 rust = ["rust/crates/orrery-protocol/src/remote_access/tests.rs", "rust/crates/orrery-protocol/tests/remote_access.rs", "rust/crates/orrery-protocol/tests/ssh_tunnel_live.rs"]
 note = "without the cases of what stays in the app"
 

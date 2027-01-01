@@ -269,7 +269,13 @@ async fn puts_no_credential(transport: Rc<dyn Transport>) {
             let words = ["ORRERY", "TOKEN", "CREDENTIAL", "SECRET"];
             words.iter().any(|word| name.contains(word))
         });
-        assert_eq!(named.collect::<Vec<_>>(), [""; 0]);
+        // Only the launch's marker (#1954), a random name on Linux that opens nothing.
+        let marker: &[&str] = if cfg!(target_os = "linux") {
+            &["ORRERY_CLAUDE_SDK_LAUNCH"]
+        } else {
+            &[]
+        };
+        assert_eq!(named.collect::<Vec<_>>(), marker);
         assert!(!stringify(&env).contains(secret), "{env}");
         assert!(!stringify(&argv).contains(secret), "{argv}");
     }
@@ -430,7 +436,7 @@ mod claude_sdk {
             let preflight = ClaudeSdkPreflight {
                 executable: crates.join("orrery-claude/tests/it/claude").display().to_string(),
                 probe: ClaudeProbe {
-                    version: "2.1.357".to_owned(),
+                    version: "2.1.358".to_owned(),
                     auth_method: "claude.ai".to_owned(),
                     api_provider: "firstParty".to_owned(),
                 },

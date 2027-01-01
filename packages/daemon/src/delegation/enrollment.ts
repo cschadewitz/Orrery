@@ -94,7 +94,7 @@ import {
 import { askLinkProof } from "../auth/link-proof.js";
 
 export { checkCoordinatorAuthority } from "./purposes.js";
-import { DelegationReceipts } from "./receipts.js";
+import { DelegationReceipts, type ParentActive } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault, type ConnectionCall } from "./remote-client.js";
 
 /**
@@ -454,6 +454,11 @@ export interface EnrollOptions {
    * current enrollment. Read only for the delegation purpose.
    */
   receiptsDir: string;
+  /**
+   * Whether a parent run is still going on. With it, only the delegations of such runs hold back an
+   * enrollment or a revocation (#2606); without it, every receipt that is not settled does.
+   */
+  parentActive?: ParentActive;
   /** A credential the person saved; or `issue`, to have the remote issue one. */
   token?: string;
   /**
@@ -826,7 +831,7 @@ async function enrollLocked(
     // Reservations were never sent under; backed out here, a session re-reserves them under
     // whatever this enrollment leaves active (it checks this lock before promoting one).
     receipts.unreserveAll(id);
-    const busy = receipts.unsettled(id);
+    const busy = await receipts.inUse(id, options.parentActive);
     if (busy)
       throw new OrreryError(
         "DELEGATION_REFUSED",
@@ -1368,7 +1373,7 @@ const RemoteCredentialsSchema = z.array(
  */
 async function settlePending(
   tunnel: SshTunnel,
-  options: Pick<EnrollOptions, "remote" | "file" | "warn" | "purpose">,
+  options: Pick<EnrollOptions, "remote" | "file" | "warn" | "purpose" | "parentActive">,
   receipts: DelegationReceipts | undefined,
   pending: readonly PendingRevoke[],
   here: {
@@ -1424,7 +1429,8 @@ async function settlePending(
       keep(entry, "this daemon's workspace could not be confirmed");
       continue;
     }
-    const busy = entry.credentialId && receipts ? receipts.unsettled(id, entry.credentialId) : 0;
+    const busy =
+      entry.credentialId && receipts ? await receipts.inUse(id, options.parentActive, entry.credentialId) : 0;
     if (busy) {
       keep(entry, `${busy} delegation${busy === 1 ? " still uses" : "s still use"} it`);
       continue;

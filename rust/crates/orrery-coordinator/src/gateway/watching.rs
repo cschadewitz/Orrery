@@ -137,6 +137,7 @@ fn ended(reason: LinkedWatchEnd, code: impl Into<String>, message: impl Into<Str
         reason,
         code: code.into(),
         message: message.into(),
+        changed_to: None,
     }
 }
 
@@ -406,10 +407,7 @@ impl CoordinatorGateway {
             let proposed = self
                 .propose_first_use(actor, COORDINATOR_WATCH_TOOL, daemon, asked, owner)
                 .await;
-            return match proposed {
-                GatewayCall::Answered(answer) => refused(answer),
-                GatewayCall::Gated(call) => LinkedWatchStart::Gated(call),
-            };
+            return proposed.into();
         };
         let approval: ApprovalNow = {
             let (scope, daemon) = (scope.clone(), daemon.to_owned());
@@ -422,7 +420,7 @@ impl CoordinatorGateway {
                 daemon: daemon.to_owned(),
                 run_id: run_id.to_owned(),
                 after: -1,
-                approved: Some(approved),
+                approved: Some(approved.clone()),
                 approval: Some(approval),
             })
             .await;
@@ -439,7 +437,18 @@ impl CoordinatorGateway {
                 sent: false,
                 last_heard_at,
             }),
-            LinkedWatchRead::Ended { reason, code, message } => {
+            // The daemon serves another store than the one approved (#2255): asked for again, as a routed
+            // call is.
+            LinkedWatchRead::Ended {
+                changed_to: Some(target),
+                ..
+            } if !scope.watch_turn => {
+                let (tool, replaces) = (COORDINATOR_WATCH_TOOL, Some(&approved.target));
+                return self.first_use_of(actor, tool, daemon, asked, &target, replaces).into();
+            }
+            LinkedWatchRead::Ended {
+                reason, code, message, ..
+            } => {
                 let outcome = if reason == LinkedWatchEnd::Authority {
                     GatewayOutcome::Denied
                 } else {
@@ -461,11 +470,12 @@ async fn read_events(
         daemon, run_id, after, ..
     } = &authority.ask;
     if session.target != authority.approved.target {
-        return Ok(ended(
-            LinkedWatchEnd::LinkChanged,
-            "TARGET_CHANGED",
-            format!("{daemon} now serves another store than the one approved"),
-        ));
+        return Ok(LinkedWatchRead::Ended {
+            reason: LinkedWatchEnd::LinkChanged,
+            code: "TARGET_CHANGED".to_owned(),
+            message: format!("{daemon} now serves another store than the one approved"),
+            changed_to: Some(session.target.clone()),
+        });
     }
     if !session.tools.iter().any(|offered| offered == tool.name) {
         return Ok(ended(

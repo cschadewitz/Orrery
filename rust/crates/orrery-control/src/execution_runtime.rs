@@ -36,6 +36,21 @@ fn resume_required() -> OrreryError {
         .with_details(json!({ "executionResumeRequired": true }))
 }
 
+/// Attached to a [`resume_required`] whose credential is still current, but no longer holds a grant or the
+/// workflow scope that the run needs (`ExecutionAuthorityNarrowed`). The error itself says no more than any
+/// other of an expired authority: a caller that is not the run's own principal must not learn it.
+/// `ControlModel::answer_input` tells that principal.
+struct Narrowed {
+    principal_id: String,
+}
+
+/// Whether execution was refused because the credential of `principal_id` was narrowed.
+pub(crate) fn narrowed_for(error: &OrreryError, principal_id: Option<&str>) -> bool {
+    error
+        .attached::<Narrowed>()
+        .is_some_and(|narrowed| Some(&*narrowed.principal_id) == principal_id)
+}
+
 fn same_actor(a: &MutationActor, principal_id: &str, credential_id: Option<&str>) -> bool {
     a.principal_id == principal_id && a.credential_id.as_deref() == credential_id
 }
@@ -52,6 +67,8 @@ struct Attached {
     credentials: Rc<CredentialStore>,
     ownership: OwnershipStore,
     origins: RefCell<IndexMap<String, Rc<ExecutionResumeOrigin>>>,
+    /// The runs whose authority is a renewed one, as decided when they attached.
+    renewals: RefCell<HashSet<String>>,
 }
 
 impl Attached {
@@ -59,24 +76,43 @@ impl Attached {
         self.origins.borrow().get(run_id).cloned()
     }
 
-    /// The actor's principal as it is now, while it may still execute what `origin` started.
-    fn current_principal(&self, origin: &ExecutionResumeOrigin, actor: &MutationActor) -> Result<Option<Principal>> {
+    /// The actor's principal as it is now, while it owns the run, whatever it is still granted.
+    fn owner_principal(&self, origin: &ExecutionResumeOrigin, actor: &MutationActor) -> Result<Option<Principal>> {
         let Some(credential_id) = actor.credential_id.as_deref().filter(|id| !id.is_empty()) else {
             return Ok(None);
         };
         if self.ownership.owner(&origin.root_id)?.as_deref() != Some(&*actor.principal_id) {
             return Ok(None);
         }
-        Ok(self.credentials.current(credential_id).ok().filter(|principal| {
-            principal.id == actor.principal_id
-                && holds(principal, Permission::RunsStart)
+        let current = self.credentials.current(credential_id).ok();
+        Ok(current.filter(|principal| principal.id == actor.principal_id))
+    }
+
+    /// The actor's principal as it is now, while it may still execute what `origin` started.
+    fn current_principal(&self, origin: &ExecutionResumeOrigin, actor: &MutationActor) -> Result<Option<Principal>> {
+        Ok(self.owner_principal(origin, actor)?.filter(|principal| {
+            holds(principal, Permission::RunsStart)
                 && (!origin.request || holds(principal, Permission::PlanWrite))
                 && workflow_allowed(&principal.scope, &origin.workflow_id)
         }))
     }
 
-    fn is_current(&self, origin: &ExecutionResumeOrigin, actor: &MutationActor) -> Result<bool> {
-        Ok(self.current_principal(origin, actor)?.is_some())
+    /// Whether `actor` may execute now. A renewed authority was granted by a credential that also held
+    /// `runs.control`, so it needs that for as long as it is used; an original launch never did.
+    fn executes(&self, origin: &ExecutionResumeOrigin, actor: &MutationActor, renewal: bool) -> Result<bool> {
+        let principal = self.current_principal(origin, actor)?;
+        Ok(principal.is_some_and(|principal| !renewal || holds(&principal, Permission::RunsControl)))
+    }
+
+    /// Why it may not: a credential that is missing, revoked or replaced, or a current one that was narrowed.
+    fn refusal(&self, origin: &ExecutionResumeOrigin, actor: &MutationActor) -> OrreryError {
+        match self.owner_principal(origin, actor) {
+            Err(error) => error,
+            Ok(None) => resume_required(),
+            Ok(Some(_)) => resume_required().attach(Narrowed {
+                principal_id: actor.principal_id.clone(),
+            }),
+        }
     }
 }
 
@@ -139,10 +175,13 @@ impl DaemonExecutionRuntime {
             credentials: options.credentials,
             ownership: options.ownership,
             origins: RefCell::default(),
+            renewals: RefCell::default(),
         });
         let bound = attached.clone();
+        // Asked at every use of an attached run and from time to time, so a renewed authority that loses
+        // `runs.control` ends here, and not only when the run attaches again.
         let is_current = move |actor: &MutationActor, run_id: &str| match bound.origin(run_id) {
-            Some(origin) => bound.is_current(&origin, actor),
+            Some(origin) => bound.executes(&origin, actor, bound.renewals.borrow().contains(run_id)),
             None => Ok(false),
         };
         Ok(DaemonExecutionRuntime {
@@ -255,17 +294,21 @@ impl DaemonExecutionRuntime {
         if prior.as_ref().is_some_and(|prior| !same_origin(&origin, &prior.origin)) {
             return Err(resume_required());
         }
-        let actor = prior.as_ref().map_or(&origin.actor, |prior| prior.authority.actor());
-        if self.attached.is_current(&origin, actor)? {
+        // A renewed authority that lost any grant it needs gives way to a credential that has them all.
+        let holder = prior.as_ref().map_or(&origin.actor, |prior| prior.authority.actor());
+        if self.attached.executes(&origin, holder, prior.is_some())? {
             return Ok(None);
         }
-        let authority = authority
-            .filter(|authority| authority.actor().principal_id == origin.actor.principal_id)
-            .ok_or_else(resume_required)?;
+        // Nobody offered to renew it (a recorded answer continues its run): say what became of the holder.
+        let Some(authority) = authority else {
+            return Err(self.attached.refusal(&origin, holder));
+        };
+        if authority.actor().principal_id != origin.actor.principal_id {
+            return Err(resume_required());
+        }
         self.refuse_if_attached(&origin.root_id)?;
         authority.authorize(&origin).await?;
-        let current = self.attached.current_principal(&origin, authority.actor())?;
-        if !current.is_some_and(|principal| holds(&principal, Permission::RunsControl)) {
+        if !self.attached.executes(&origin, authority.actor(), true)? {
             return Err(resume_required());
         }
         self.refuse_if_attached(&origin.root_id)?;
@@ -283,7 +326,8 @@ impl DaemonExecutionRuntime {
             && same_actor(&origin.actor, &actor.principal_id, actor.credential_id.as_deref());
         exact
             && self.authorities.allows_current(&binding.run_id, |bound| {
-                bound.principal_id == actor.principal_id && self.attached.is_current(origin, bound).unwrap_or(false)
+                let current = || self.attached.current_principal(origin, bound).ok().flatten();
+                bound.principal_id == actor.principal_id && current().is_some()
             })
     }
 
@@ -321,6 +365,7 @@ impl DaemonExecutionRuntime {
         self.port.close();
         self.attached.origins.borrow_mut().clear();
         self.renewed.borrow_mut().clear();
+        self.attached.renewals.borrow_mut().clear();
         self.renewing.borrow_mut().clear();
     }
 }
@@ -383,10 +428,11 @@ impl LiveExecution for DaemonExecutionRuntime {
             .as_ref()
             .map_or(&origin.actor, |renewal| renewal.authority.actor());
         // Revocation while awaiting the lease still means explicit execution recovery,
-        // including when a durable gate answer has already been recorded.
-        let check = || match self.attached.is_current(&origin, actor)? {
+        // including when a durable gate answer has already been recorded. So does narrowing,
+        // which the refusal keeps apart for the run's own principal (#409).
+        let check = || match self.attached.executes(&origin, actor, renewal.is_some())? {
             true => Ok(()),
-            false => Err(resume_required()),
+            false => Err(self.attached.refusal(&origin, actor)),
         };
         check()?;
         if let Some(renewal) = &renewal {
@@ -399,15 +445,19 @@ impl LiveExecution for DaemonExecutionRuntime {
             }
         }
         check()?;
-        let mut origins = self.attached.origins.borrow_mut();
-        origins.insert(run_id.to_owned(), origin.clone());
-        drop(origins);
+        let Attached { origins, renewals, .. } = &*self.attached;
+        origins.borrow_mut().insert(run_id.to_owned(), origin.clone());
+        match renewal {
+            Some(_) => renewals.borrow_mut().insert(run_id.to_owned()),
+            None => renewals.borrow_mut().remove(run_id),
+        };
         self.authorities.bind(run_id, actor)
     }
 
     fn release_execution(&self, run_id: &str) {
         self.authorities.forget(run_id);
         self.attached.origins.borrow_mut().shift_remove(run_id);
+        self.attached.renewals.borrow_mut().remove(run_id);
     }
 
     async fn with_resume_authority(

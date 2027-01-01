@@ -18,7 +18,7 @@ use crate::generated::delegation_enrollment::{
     ISSUED_SCHEMA, Issued, REMOTE_CREDENTIALS_SCHEMA, RemoteCredentialsItem,
 };
 use crate::purposes::{DEFAULT_PURPOSE, EnrollmentPurpose, IssuedGrants, purpose_spec, purpose_token_file_name};
-use crate::receipts::DelegationReceipts;
+use crate::receipts::{DelegationReceipts, ParentActive};
 
 /// Attached to the refusal of an issue that the remote's CLI itself gave: it ran to its end and exited
 /// non-zero. Only then can its credential list, read afterwards, show that nothing was issued.
@@ -250,6 +250,7 @@ pub struct Settling<'a> {
     pub file: &'a str,
     pub purpose: EnrollmentPurpose,
     pub receipts: Option<&'a DelegationReceipts>,
+    pub parent_active: Option<&'a ParentActive>,
     pub warn: &'a dyn Fn(&str),
 }
 
@@ -312,7 +313,7 @@ impl Settling<'_> {
             _ => {}
         }
         if let (Some(credential_id), Some(receipts)) = (&entry.credential_id, self.receipts) {
-            let busy = receipts.unsettled(id, Some(credential_id))?;
+            let busy = receipts.in_use(id, self.parent_active, Some(credential_id)).await?;
             if busy > 0 {
                 let uses = if busy == 1 { " still uses" } else { "s still use" };
                 return Ok(Some(format!("{busy} delegation{uses} it")));

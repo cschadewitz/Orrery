@@ -539,6 +539,7 @@ impl Hub {
                 vec![]
             },
             receipts_dir: self.work.join(".orrery/delegations").display().to_string(),
+            parent_active: None,
             credential: EnrollCredential::Issue(IssueRequest {
                 principal: principal_for(purpose),
                 ..Default::default()

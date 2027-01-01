@@ -25,7 +25,6 @@ use orrery_model::continuation_admission::{
     ContinuationBlock, ContinuationCommand, ContinuationReceipt, ContinuationService, ContinuationState,
 };
 use orrery_protocol::RuntimeActivityReason;
-use orrery_protocol::errors::ProtocolFault;
 use orrery_run::live_input::{Execute, LiveExecution};
 use orrery_run::model::RunState;
 use orrery_run::orchestrator::{ContinuationRuns, run_lease_resource};
@@ -33,6 +32,7 @@ use orrery_store::{ContinuationLocator, ContinuationLocatorStore, LeaseRequest, 
 use orrery_sys::crypto::random_uuid;
 
 use crate::execution_runtime::DaemonExecutionRuntime;
+use crate::faults::code_of;
 use crate::principals::LivePrincipal;
 use crate::request_submission::ResumeAuthority;
 use crate::runtime_activity::RuntimeActivity;
@@ -109,15 +109,6 @@ fn unavailable() -> OrreryError {
 
 fn stale() -> OrreryError {
     OrreryError::new(ErrorCode::ContinuationStale, "Continuation boundary has changed")
-}
-
-/// `error.code`, for the codes a continuation is blocked under.
-fn code_of(error: &OrreryError) -> &str {
-    match ProtocolFault::of(error) {
-        Some(fault) => fault.code.as_str(),
-        None if error.is_orrery() => error.code().as_str(),
-        None => "",
-    }
 }
 
 fn authority_unavailable(error: &OrreryError) -> bool {

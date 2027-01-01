@@ -17,12 +17,14 @@
  *   session fences the key (`admissions.fence`: afterwards no admission under it can admit a
  *   run) or, if a run was already admitted, cancels it and reads it until it is seen ended.
  *   Until one of those is authoritative the receipt stays `cancel-pending`, and each later
- *   session to the remote takes it a step further; nothing in that state submits.
+ *   session to the remote, and the daemon's own clean-up (`cleanup.ts`), takes it a step further;
+ *   nothing in that state submits.
  * - **Progress follows the remote log** by cursor (`runs.events`): remote step milestones and
  *   the remote agents' own updates become this session's updates, and so the parent step's
  *   `agent.update` events.
  * - **Gates are forwarded.** An open input on the remote run (or its children) is asked through
- *   the parent's `askPermission`, and the parent's answer is sent back with `inputs.answer`.
+ *   the parent's `askPermission`, and the parent's answer is sent back with `inputs.answer`, again
+ *   after a lost connection for as long as the remote still shows the question open (#2606).
  * - **Reattach, not resubmit.** A connection lost mid-run is retried until the turn's deadline;
  *   the session keeps the remote run id and its cursor, so it picks up where it was. A terminal
  *   event, once seen, stays latched until the run's authoritative result has been read.
@@ -41,7 +43,8 @@
  *   remote run's participants mirrored into this scope under the step's binding, this scope's into
  *   the remote run's, and what waits for a mirror forwarded. Nothing about it is kept in memory
  *   that the journals do not also hold, so a reconnect, or a new session that recovers the step
- *   from its receipt, picks it up again.
+ *   from its receipt, picks it up again. However the remote run ends (its own end, a cancel, the
+ *   turn's time limit), one last pass runs and every mirror closes on both daemons (#2368).
  * - **Refusals are typed.** What a retry cannot fix fails `DELEGATION_REFUSED` with
  *   `details.reason`; a lost connection that outlives the turn is `AGENT_TRANSPORT`; a remote
  *   run that ends without success is `DELEGATED_RUN_FAILED`.
@@ -92,7 +95,7 @@ import {
   type ArtifactView,
   type OpenInputView,
 } from "@orrery/protocol";
-import { RemoteDaemonClient, RemoteFault, RemoteUnreachable } from "./remote-client.js";
+import { RemoteDaemonClient, RemoteFault, RemoteUnreachable, type ConnectionCall } from "./remote-client.js";
 import {
   delegationKey,
   ReceiptConflict,
@@ -101,7 +104,14 @@ import {
   type DelegationReceipt,
   type DelegationReceipts,
 } from "./receipts.js";
-import { createPeerBridge, localPeerBridgeEnd, takesCollaboration, type PeerBridge } from "./peer-bridge.js";
+import {
+  boundedPeerBridgeEnd,
+  createPeerBridge,
+  localPeerBridgeEnd,
+  takesCollaboration,
+  type PeerBridge,
+  type PeerBridgeEnd,
+} from "./peer-bridge.js";
 import { remotePeerBridgeEnd } from "./peer-bridge-remote.js";
 
 /** ACP shapes, through `@orrery/agents`' own types: this package does not import the SDK. */
@@ -244,6 +254,8 @@ export interface OpenDaemonSessionOptions {
    * participants into the step's scope on every poll. Without it such a turn is refused.
    */
   peers?: PeerService;
+  /** How long the bridge of an ended run may hold back its turn's end. Default 10 s. */
+  bridgeFinishMs?: number;
 }
 
 /** The turn in flight: its remote run, and what its forwarded questions are bound to. */
@@ -260,11 +272,18 @@ interface Turn {
   abort: AbortController;
   /** A forwarded question the parent could not take (it parked or failed): ends the turn. */
   failure?: Error;
+  /** What the parent chose for each forwarded question, kept until the remote has taken it (#2606). */
+  answers: Map<string, ForwardedAnswer>;
   /** The delegation bridge (#376), for a step in a collaboration group: pumped on every poll. */
   bridge?: PeerBridge;
-  /** The bridge's home scope, and the delegated step its mirrors here are bound to. */
-  bridgeScope?: string;
-  bridgeDelegation?: string;
+}
+
+interface ForwardedAnswer {
+  /** The question as the parent was asked it, with the live target it named then. */
+  input: OpenInputView;
+  optionId: string;
+  /** A call that carries it is under way. */
+  sending: boolean;
 }
 
 type Terminal = { status: "succeeded" } | { status: "failed" | "cancelled"; error?: unknown };
@@ -293,6 +312,13 @@ function parentOf(path: string): string {
 const CANCEL_CONFIRM_MS = 30_000;
 /** Refusals of `runs.cancel` that say only that the run is busy right now: send it again. */
 const CANCEL_AGAIN = new Set(["RUN_LEASED_ELSEWHERE", "RUN_STATE", "STORE_LOCK_TIMEOUT"]);
+/** Refusals of `inputs.answer` that decide nothing: the answer is sent again while its question is open. */
+const ANSWER_AGAIN = new Set(["RUN_LEASED_ELSEWHERE", "STORE_LOCK_TIMEOUT"]);
+/** How long an ended run's bridge may take to drain and close, in all, before that is left to recovery. */
+const BRIDGE_FINISH_MS = 10_000;
+/** The part of it the last pass may use, so that closing the mirrors always has the rest. */
+const BRIDGE_DRAIN_SHARE = 0.6;
+const BRIDGE_FINISH_ATTEMPTS = 3;
 /** Event pages read per follow round, so a long log cannot hold the loop past its checks. */
 const MAX_PAGES_PER_ROUND = 50;
 /** How deep a remote input's run may sit below the delegated run. */
@@ -362,6 +388,72 @@ function artifactMismatch(
   return undefined;
 }
 
+/** Whatever carries calls to the remote: the client's pool, or one connection of its. */
+interface RemoteCaller {
+  call: ConnectionCall;
+}
+
+/** What names the enrolled daemon a connection must prove to be. */
+type EnrolledPeer = Pick<OpenDaemonSessionOptions, "profile" | "remoteName" | "transport"> & {
+  binding: Pick<DelegationBinding, "workspaceId" | "principalId">;
+};
+
+function scopeChanged(peer: EnrolledPeer, what: string): OrreryError {
+  return delegationRefusal(
+    peer.profile,
+    "scope-changed",
+    `The daemon on ${peer.remoteName} now names a different ${what} than when it was enrolled. Nothing was sent to run. If the change is intended, run \`orrery remote enroll ${peer.profile}\` again.`,
+  );
+}
+
+/** `hello`: the protocol must match, every delegation method be served, the workspace be the enrolled one. */
+async function greet(options: EnrolledPeer, client: RemoteCaller) {
+  const hello = HelloResultSchema.parse(
+    await client.call("hello", { client: "orrery-daemon/delegation", ...helloOffer() }).catch((e: unknown) => {
+      throw classify(options.profile, options.transport, e);
+    }),
+  );
+  if (!daemonRelation(hello.protocol))
+    throw delegationRefusal(
+      options.profile,
+      "protocol",
+      `The daemon on ${options.remoteName} speaks protocol ${formatProtocolVersion(hello.protocol)}, which this daemon cannot delegate to. Update Orrery on one of them so both speak the same major version.`,
+      { remoteProtocol: formatProtocolVersion(hello.protocol) },
+    );
+  const missing = DELEGATION_METHODS.filter((m) => !hello.methods?.includes(m));
+  if (missing.length)
+    throw delegationRefusal(
+      options.profile,
+      "admission-closed",
+      `The daemon on ${options.remoteName} does not take delegated runs (it does not answer ${missing.join(", ")}). It may be read-only, not in token mode, or an older Orrery.`,
+      { missing },
+    );
+  if (hello.identity && hello.identity.workspaceId !== options.binding.workspaceId)
+    throw scopeChanged(options, "workspace");
+  return hello;
+}
+
+/** `operator.discover`: the workspace and the credential's principal must be the enrolled ones. */
+async function discover(options: EnrolledPeer, client: RemoteCaller) {
+  const discovery = OperatorDiscoverySchema.parse(
+    await client.call("operator.discover", {}).catch((e: unknown) => {
+      throw classify(options.profile, options.transport, e);
+    }),
+  );
+  if (discovery.target.workspaceId !== options.binding.workspaceId) throw scopeChanged(options, "workspace");
+  if (discovery.principalId !== options.binding.principalId) throw scopeChanged(options, "principal");
+  return discovery;
+}
+
+/**
+ * A remote agent's update as the parent run logs it, without the media the remote run kept (#2536):
+ * those bytes are in the remote's store under the remote run's id. Bringing them over is #2543.
+ */
+export function relayedUpdate(update: AgentUpdateSummary): AgentUpdateSummary {
+  const { media: _media, mediaOmitted: _omitted, ...rest } = update;
+  return rest;
+}
+
 /**
  * Open a session on a remote daemon: `hello` (the protocol must match, every delegation
  * method must be served, and the workspace must be the enrolled one), then `operator.discover`
@@ -380,30 +472,7 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
     delegationRefusal(options.profile, reason, message, details);
   const fault = (error: unknown): OrreryError => classify(options.profile, options.transport, error);
   try {
-    const hello = HelloResultSchema.parse(
-      await client.call("hello", { client: "orrery-daemon/delegation", ...helloOffer() }).catch((e: unknown) => {
-        throw fault(e);
-      }),
-    );
-    if (!daemonRelation(hello.protocol))
-      throw refuse(
-        "protocol",
-        `The daemon on ${options.remoteName} speaks protocol ${formatProtocolVersion(hello.protocol)}, which this daemon cannot delegate to. Update Orrery on one of them so both speak the same major version.`,
-        { remoteProtocol: formatProtocolVersion(hello.protocol) },
-      );
-    const changed = (what: string) =>
-      refuse(
-        "scope-changed",
-        `The daemon on ${options.remoteName} now names a different ${what} than when it was enrolled. Nothing was sent to run. If the change is intended, run \`orrery remote enroll ${options.profile}\` again.`,
-      );
-    const missing = DELEGATION_METHODS.filter((m) => !hello.methods?.includes(m));
-    if (missing.length)
-      throw refuse(
-        "admission-closed",
-        `The daemon on ${options.remoteName} does not take delegated runs (it does not answer ${missing.join(", ")}). It may be read-only, not in token mode, or an older Orrery.`,
-        { missing },
-      );
-    if (hello.identity && hello.identity.workspaceId !== options.binding.workspaceId) throw changed("workspace");
+    const hello = await greet(options, client);
     // A named ref is never dropped: a daemon that cannot take one would run the wrong code.
     if (options.agent.gitRef !== undefined && !takesGitRef(hello))
       throw refuse(
@@ -411,13 +480,7 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
         `The daemon on ${options.remoteName} speaks protocol ${formatProtocolVersion(hello.protocol)}, and does not take the git ref this agent names (its hello does not list \`gitRef\` in admitFields). Update Orrery there, or remove gitRef.`,
         { remoteProtocol: formatProtocolVersion(hello.protocol) },
       );
-    const discovery = OperatorDiscoverySchema.parse(
-      await client.call("operator.discover", {}).catch((e: unknown) => {
-        throw fault(e);
-      }),
-    );
-    if (discovery.target.workspaceId !== options.binding.workspaceId) throw changed("workspace");
-    if (discovery.principalId !== options.binding.principalId) throw changed("principal");
+    const discovery = await discover(options, client);
     // Only the enrolled daemon, proven above, may set the cap its sessions are counted against.
     options.onCapacity?.(hello.sessionSlots?.maxAgentSessions);
     if (!discovery.operations.includes("runs.admit"))
@@ -449,6 +512,72 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
     client.close();
     await options.transport.close().catch(() => undefined);
     throw error instanceof OrreryError ? error : fault(error);
+  }
+}
+
+/**
+ * Settle delegations whose parent has moved on (#2606). Everything travels on one connection, on
+ * which the daemon first proves to be the enrolled one, as for a session: a cancel names only a run
+ * id, so it must never reach a daemon that did not. Once that connection is lost nothing more is
+ * sent or concluded, and what is left waits for another look, which proves the daemon anew. Each run
+ * is cancelled and seen ended, or its key fenced, and its receipt settled. Returns how many are
+ * still not settled. Throws when the remote cannot be reached or refuses. Closes the transport.
+ */
+export async function settleLeftDelegations(
+  options: EnrolledPeer &
+    Omit<SettleOptions, "ended"> & {
+      token: string;
+      logger?: Logger | undefined;
+      clock?: Clock | undefined;
+      /** Gives up what is under way (a daemon stopping): the receipts stay as they are. */
+      stop?: AbortSignal;
+    },
+  left: readonly DelegationReceipt[],
+): Promise<number> {
+  const logger = options.logger ?? silentLogger;
+  const { stop } = options;
+  const client = new RemoteDaemonClient({
+    connect: () => options.transport.connect(),
+    token: options.token,
+    ...(options.callTimeoutMs ? { timeoutMs: options.callTimeoutMs } : {}),
+  });
+  try {
+    return await client.onOneConnection(async (send) => {
+      const lost = new AbortController();
+      const call: ConnectionCall = async (method, params, within = {}) => {
+        if (lost.signal.aborted || stop?.aborted)
+          throw new RemoteUnreachable(method, new Error("the connection ended"));
+        try {
+          // A remote that does not answer never holds up a daemon that is stopping.
+          return await send(method, params, { ...within, signal: stop });
+        } catch (error) {
+          if (error instanceof RemoteUnreachable) lost.abort();
+          throw error;
+        }
+      };
+      await greet(options, { call });
+      await discover(options, { call });
+      const ended = stop ? AbortSignal.any([lost.signal, stop]) : lost.signal;
+      const settler = new DelegationSettler({ ...options, ended }, { call }, options.clock ?? systemClock, logger);
+      let open = left.length;
+      for (const receipt of left) {
+        if (ended.aborted) break;
+        try {
+          if (await settler.settleLeft(receipt)) open--;
+        } catch (error) {
+          // Another session moved the receipt on: what it left is looked at again.
+          if (!(error instanceof ReceiptConflict))
+            logger.warn("a delegation left on a remote could not be settled", {
+              profile: options.profile,
+              error: String(error),
+            });
+        }
+      }
+      return open;
+    });
+  } finally {
+    client.close();
+    await options.transport.close().catch(() => undefined);
   }
 }
 
@@ -506,7 +635,204 @@ function classify(profile: string, transport: DelegationTransport, error: unknow
   return new OrreryError("AGENT_TRANSPORT", `No answer from the remote daemon (${method}).`, { profile });
 }
 
-class DaemonSession implements AgentSession {
+/** What settling a delegation's receipt with its remote needs: no agent, step or parent session. */
+interface SettleOptions {
+  profile: string;
+  transport: DelegationTransport;
+  receipts: DelegationReceipts;
+  pollMs?: number;
+  callTimeoutMs?: number;
+  /** Aborts once nothing more can be sent: a cancel is then no longer waited for. */
+  ended?: AbortSignal;
+}
+
+/**
+ * Settling what a delegation left on its remote: fence a key, or cancel a run and see it ended.
+ * A session does it for its own turn; `settleLeftDelegations` does it for a parent that has ended.
+ */
+class DelegationSettler<O extends SettleOptions = SettleOptions> {
+  protected readonly pollMs: number;
+
+  constructor(
+    protected readonly options: O,
+    private readonly remote: RemoteCaller,
+    protected readonly clock: Clock,
+    protected readonly logger: Logger,
+  ) {
+    this.pollMs = options.pollMs ?? 1_000;
+  }
+
+  /**
+   * Settle a receipt whose parent has moved on: true once it is settled. Its intent to cancel is
+   * durable before anything is sent, so nothing can follow or submit under it any more.
+   */
+  async settleLeft(receipt: DelegationReceipt): Promise<boolean> {
+    if (receipt.state === "settled") return true;
+    if (receipt.state === "reserved") {
+      this.options.receipts.unreserve(receipt);
+      return true;
+    }
+    const pending = receipt.state === "cancel-pending" ? receipt : this.store({ ...receipt, state: "cancel-pending" });
+    return this.settleCancel(pending, this.clock.now() + 10_000, this.options.ended);
+  }
+
+  /**
+   * Replace this delegation's receipt (durable before it returns), if it is still the revision
+   * it was read at; `ReceiptConflict` otherwise. A receipt without a revision must be new.
+   */
+  protected store(
+    receipt: Omit<DelegationReceipt, "version" | "updatedAt" | "revision" | "instance"> & {
+      revision?: number;
+      instance?: string | undefined;
+    },
+  ): DelegationReceipt {
+    const { version: _v, updatedAt: _u, ...rest } = receipt as DelegationReceipt;
+    return this.options.receipts.write(rest);
+  }
+
+  /**
+   * One step towards settling a `cancel-pending` receipt; true once it is `settled`. Without a
+   * run, the key is fenced (`admissions.fence`): then no admission under it can ever make one,
+   * or the run it already made is named. With a run, the run is cancelled and read until it is
+   * seen ended. Anything less leaves the receipt as it is. `whenEnded` runs once the run is seen
+   * ended, before its receipt says so: a delegated step that runs again finishes the bridge there.
+   */
+  protected async settleCancel(
+    receipt: DelegationReceipt,
+    deadline: number,
+    signal?: AbortSignal,
+    whenEnded?: (receipt: DelegationReceipt) => Promise<void>,
+  ): Promise<boolean> {
+    let runId = receipt.remoteRunId;
+    if (runId === undefined) {
+      const fenced = await this.fence(receipt, deadline, signal);
+      if (fenced === "pending") return false;
+      if (fenced === "fenced") {
+        this.store({ ...receipt, state: "settled", outcome: "never-admitted" });
+        return true;
+      }
+      runId = fenced.runId;
+      receipt = this.store({ ...receipt, remoteRunId: runId });
+    }
+    const status = await this.cancelAndConfirm(runId, "cancelled by the delegating run");
+    if (!status) return false;
+    await whenEnded?.(receipt);
+    this.store({ ...receipt, state: "settled", outcome: status });
+    return true;
+  }
+
+  /**
+   * Claim the receipt's key so no admission under it can admit a run, in the receipt's own
+   * workspace and principal and for its own workflow: `fenced`, the run an admission under it
+   * is seen to have made, or `pending` (an admission still being prepared, a recoverable one
+   * whose reserved run does not exist, or no answer). Nothing here can admit a run.
+   */
+  private async fence(
+    receipt: DelegationReceipt,
+    deadline: number,
+    signal?: AbortSignal,
+  ): Promise<{ runId: string } | "fenced" | "pending"> {
+    let answer: unknown;
+    try {
+      answer = await this.remote.call(
+        "admissions.fence",
+        {
+          idempotencyKey: receipt.key,
+          workflowId: receipt.binding.workflowId,
+          expectedScope: scopeOf(receipt),
+        },
+        this.bounded(deadline, signal),
+      );
+    } catch (error) {
+      // A remote whose admission catalog is busy (`STORE_LOCK_TIMEOUT`) has not answered yet.
+      if (error instanceof RemoteFault && remoteBusy(error)) return "pending";
+      if (error instanceof RemoteFault || this.options.transport.failed())
+        throw classify(this.options.profile, this.options.transport, error);
+      return "pending";
+    }
+    const found = AdmissionsFindResultSchema.parse(answer);
+    if (found.state !== "resolved") return "pending";
+    // The retained result, without the wire receipt's operation id.
+    const result = (found.result ?? {}) as { state?: unknown; runId?: unknown; failure?: unknown };
+    if (result.state === "fenced") return "fenced";
+    // A final refusal (#956): the remote will never create the reserved run under this key.
+    if (result.state === "recoverable-failure" && refusedFinally(result)) return "fenced";
+    if (result.state === "recoverable-failure") {
+      // Never reconcile here: reconciling can admit the reserved run. Only a run that already
+      // exists under the reserved id is a cancel target; otherwise the outcome stays unknown
+      // and the receipt stays cancel-pending until a later look finds the run or none.
+      if (typeof result.runId !== "string") return "pending";
+      try {
+        const state = RunsGetResultSchema.parse(
+          await this.remote.call("runs.get", { runId: result.runId }, this.bounded(deadline, signal)),
+        );
+        return state.run.id === result.runId ? { runId: result.runId } : "pending";
+      } catch (error) {
+        if (!(error instanceof RemoteFault) && this.options.transport.failed())
+          throw classify(this.options.profile, this.options.transport, error);
+        return "pending";
+      }
+    }
+    if (result.state === "accepted" && typeof result.runId === "string") return { runId: result.runId };
+    return "pending";
+  }
+
+  /**
+   * Cancel a remote run and read it until it is seen ended: its terminal status, or undefined
+   * when that could not be seen (the cancel is then not taken as done).
+   */
+  protected async cancelAndConfirm(runId: string, reason: string): Promise<Terminal["status"] | undefined> {
+    const until = this.clock.now() + CANCEL_CONFIRM_MS;
+    /** What is left of the bound for one call or wait, capped at `cap`; 0 once it is spent. */
+    const left = (cap: number) => Math.max(0, Math.min(cap, until - this.clock.now()));
+    // Sent until the remote takes it or refuses it for good, between reads, within the bound:
+    // nothing is sent, read or waited for once it is spent, and each call gets only what is left.
+    let cancelled = false;
+    while (left(1) > 0 && !this.options.ended?.aborted) {
+      if (!cancelled) cancelled = await this.sendCancel(runId, reason, left(10_000));
+      if (left(1) === 0) break;
+      try {
+        const status = RunsGetResultSchema.parse(
+          await this.remote.call("runs.get", { runId }, { timeoutMs: left(10_000) }),
+        ).run.status;
+        if (status === "succeeded" || status === "failed" || status === "cancelled") return status;
+      } catch {
+        // Read again while the bound lasts.
+      }
+      if (left(1) === 0) break;
+      await sleep(left(this.pollMs), this.options.ended);
+    }
+    this.logger.warn("could not confirm the remote run's cancellation", { profile: this.options.profile, runId });
+    return undefined;
+  }
+
+  /**
+   * One `runs.cancel`: true once it needs no resending. A refusal that says the run is only busy
+   * now is sent again: its lease held by the remote's own interpreter while it starts the run
+   * (`RUN_LEASED_ELSEWHERE`, as when the cancel lands just after the admission), its log being
+   * written (`RUN_STATE`) or a store briefly locked (`STORE_LOCK_TIMEOUT`). Any other refusal (a
+   * run that already ended, say) is final, and what the run's state says decides.
+   */
+  private async sendCancel(runId: string, reason: string, timeoutMs: number): Promise<boolean> {
+    try {
+      await this.remote.call("runs.cancel", { runId, reason }, { timeoutMs });
+      return true;
+    } catch (error) {
+      return error instanceof RemoteFault && !CANCEL_AGAIN.has(error.code);
+    }
+  }
+
+  /** A call's limits: the turn's signal, and no longer than the turn has left (or `cap`). */
+  protected bounded(
+    deadline: number,
+    signal: AbortSignal | undefined,
+    cap = this.options.callTimeoutMs ?? 30_000,
+  ): { timeoutMs: number; signal: AbortSignal | undefined } {
+    return { timeoutMs: Math.max(1_000, Math.min(cap, deadline - this.clock.now())), signal };
+  }
+}
+
+class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implements AgentSession {
   readonly id: string;
   readonly agentId: string;
   readonly hostId: string;
@@ -522,13 +848,12 @@ class DaemonSession implements AgentSession {
   private rejectTerminated!: (error: unknown) => void;
   /** The remote run of the turn in flight, for `cancel()`. */
   private current: Turn | undefined;
-  private readonly pollMs: number;
 
   constructor(
-    private readonly options: OpenDaemonSessionOptions,
+    options: OpenDaemonSessionOptions,
     private readonly client: RemoteDaemonClient,
-    private readonly clock: Clock,
-    private readonly logger: Logger,
+    clock: Clock,
+    logger: Logger,
     private readonly scope: { principalId: string; workspaceId: string },
     /** The remote's `hello.admitFields` lists `origin`. */
     private readonly takesOrigin = false,
@@ -537,12 +862,12 @@ class DaemonSession implements AgentSession {
     /** The remote lists `collaboration` in `hello.admitFields` and serves every bridge method (#376). */
     private readonly bridges = false,
   ) {
+    super(options, { call: (...call) => client.call(...call) }, clock, logger);
     this.id = newId("sess", clock.now());
     this.agentId = options.agent.id;
     this.hostId = options.host.spec.id;
     this.cwd = options.cwd;
     this.acpSessionId = `orrery-daemon:${options.profile}:${this.id}`;
-    this.pollMs = options.pollMs ?? 1_000;
     this.closed = new Promise((resolve) => (this.resolveClosed = resolve));
     this.terminated = new Promise((resolve, reject) => {
       this.resolveTerminated = resolve;
@@ -570,7 +895,22 @@ class DaemonSession implements AgentSession {
     const current = this.current;
     if (!current || current.cancelled) return;
     current.cancelled = true;
-    await (current.cancelling ??= this.cancelAndConfirm(current.runId, "cancelled by the delegating run"));
+    await this.cancelRun(current, "cancelled by the delegating run");
+  }
+
+  /**
+   * Cancel the turn's run, once. From here on the turn answers nothing (#2606): an answer resumes the
+   * remote run, so its questions are withdrawn, and an answer still on its way is given up, before
+   * the remote is asked to cancel. What the remote already took cannot be recalled.
+   */
+  private cancelRun(turn: Turn, reason: string): Promise<Terminal["status"] | undefined> {
+    turn.abort.abort();
+    return (turn.cancelling ??= this.cancelAndConfirm(turn.runId, reason));
+  }
+
+  /** Whether the turn may still ask and answer the remote's questions. */
+  private mayAnswer(turn: Turn): boolean {
+    return !turn.cancelled && !turn.abort.signal.aborted && this.clock.now() <= turn.deadline;
   }
 
   close(): Promise<void> {
@@ -645,15 +985,18 @@ class DaemonSession implements AgentSession {
       abort: new AbortController(),
       deadline,
       owned: new Set([runId]),
+      answers: new Map(),
       ...(receipt.collaboration && turn.collaboration
         ? {
-            bridge: this.bridgeFor(turn, runId, deadline, signal),
-            bridgeScope: turn.collaboration.scope.scopeId,
-            bridgeDelegation: turn.delegationId,
+            bridge: this.bridgeFor(turn, runId, () => this.bounded(deadline, signal)),
           }
         : {}),
     };
     this.current = current;
+    // The parent's cancel withdraws its questions at once, not at the next poll.
+    const withdraw = () => current.abort.abort();
+    if (signal?.aborted) withdraw();
+    else signal?.addEventListener("abort", withdraw, { once: true });
     this.note(`Delegated to ${this.options.remoteName} as run ${runId}.`);
     /** Record a transition; one another session already made a newer decision on loses. */
     const record = (next: DelegationReceipt) => {
@@ -667,24 +1010,27 @@ class DaemonSession implements AgentSession {
     const settle = (outcome: NonNullable<DelegationReceipt["outcome"]>) =>
       record({ ...receipt, state: "settled", outcome });
     /** After a cancel: settled once the run is seen ended, else the intent is kept for later. */
-    const afterCancel = (status: Terminal["status"] | undefined) => {
+    const afterCancel = async (status: Terminal["status"] | undefined) => {
       if (receipt.state !== "admitted") return;
-      if (status) settle(status);
-      else record({ ...receipt, state: "cancel-pending" });
+      if (status) {
+        await this.finishBridge(turn, receipt);
+        settle(status);
+      } else record({ ...receipt, state: "cancel-pending" });
     };
     try {
       const outcome = await this.follow(runId, deadline, signal, current);
       if (outcome === "cancelled") {
-        afterCancel(await current.cancelling);
+        await afterCancel(await current.cancelling);
         return { stopReason: "cancelled", durationMs: this.clock.now() - started };
       }
       if (outcome === "timeout") {
-        afterCancel(await (current.cancelling ??= this.cancelAndConfirm(runId, "the delegating step timed out")));
+        await afterCancel(await this.cancelRun(current, "the delegating step timed out"));
         throw new OrreryError("STEP_TIMEOUT", `the remote run ${runId} did not finish within the turn timeout`, {
           profile: this.options.profile,
           remoteRunId: runId,
         });
       }
+      await this.finishBridge(turn, receipt);
       settle(outcome.status);
       if (outcome.status !== "succeeded")
         throw new OrreryError(
@@ -701,30 +1047,17 @@ class DaemonSession implements AgentSession {
       return { stopReason: "end_turn", durationMs: this.clock.now() - started };
     } catch (error) {
       // A turn that ended on its own cancel (a forwarded question the parent could not take).
-      if (current.cancelling) afterCancel(await current.cancelling);
+      if (current.cancelling) await afterCancel(await current.cancelling);
       throw error;
     } finally {
       // Questions still being asked belong to this turn only.
+      signal?.removeEventListener("abort", withdraw);
       current.abort.abort();
       if (this.current === current) this.current = undefined;
     }
   }
 
   // ------------------------------------------------------------------ receipts
-
-  /**
-   * Replace this delegation's receipt (durable before it returns), if it is still the revision
-   * it was read at; `ReceiptConflict` otherwise. A receipt without a revision must be new.
-   */
-  private store(
-    receipt: Omit<DelegationReceipt, "version" | "updatedAt" | "revision" | "instance"> & {
-      revision?: number;
-      instance?: string | undefined;
-    },
-  ): DelegationReceipt {
-    const { version: _v, updatedAt: _u, ...rest } = receipt as DelegationReceipt;
-    return this.options.receipts.write(rest);
-  }
 
   /**
    * The remote run this turn follows: an `admitted` receipt, or a `settled` one whose run
@@ -845,17 +1178,21 @@ class DaemonSession implements AgentSession {
           (answer) => RunsGetResultSchema.parse(answer).run.status,
         );
         if (ended !== "succeeded" && ended !== "failed" && ended !== "cancelled") return receipt;
+        // It ended while no session followed it: its last messages and its mirrors are still open.
+        await this.finishBridge(turn, receipt);
         this.store({ ...receipt, state: "settled", outcome: ended });
         return undefined;
       }
       case "submitting":
         // The answer was never learned. The same key replays the admission if it was made.
         return this.submit(receipt, task, deadline, signal);
-      case "cancel-pending":
+      case "cancel-pending": {
         // A cancellation still being settled. Nothing here submits: the key is fenced or its
         // run is cancelled, and only once that is authoritative may a new generation start.
-        if (!(await this.settleCancel(receipt, deadline, signal))) await wait("an earlier cancellation");
+        const finish = (ended: DelegationReceipt) => this.finishBridge(turn, ended);
+        if (!(await this.settleCancel(receipt, deadline, signal, finish))) await wait("an earlier cancellation");
         return undefined;
+      }
       case "settled": {
         if (receipt.outcome === "succeeded" && receipt.remoteRunId) return receipt;
         // The earlier run is verified ended without success, or verified never admitted.
@@ -927,86 +1264,6 @@ class DaemonSession implements AgentSession {
     const { previous: _p, version: _v, updatedAt: _u, ...rest } = reserved;
     const submitting = this.store({ ...rest, state: "submitting" });
     return this.submit(submitting, task, deadline, signal);
-  }
-
-  /**
-   * One step towards settling a `cancel-pending` receipt; true once it is `settled`. Without a
-   * run, the key is fenced (`admissions.fence`): then no admission under it can ever make one,
-   * or the run it already made is named. With a run, the run is cancelled and read until it is
-   * seen ended. Anything less leaves the receipt as it is.
-   */
-  private async settleCancel(receipt: DelegationReceipt, deadline: number, signal?: AbortSignal): Promise<boolean> {
-    let runId = receipt.remoteRunId;
-    if (runId === undefined) {
-      const fenced = await this.fence(receipt, deadline, signal);
-      if (fenced === "pending") return false;
-      if (fenced === "fenced") {
-        this.store({ ...receipt, state: "settled", outcome: "never-admitted" });
-        return true;
-      }
-      runId = fenced.runId;
-      receipt = this.store({ ...receipt, remoteRunId: runId });
-    }
-    const status = await this.cancelAndConfirm(runId, "cancelled by the delegating run");
-    if (!status) return false;
-    this.store({ ...receipt, state: "settled", outcome: status });
-    return true;
-  }
-
-  /**
-   * Claim the receipt's key so no admission under it can admit a run, in the receipt's own
-   * workspace and principal and for its own workflow: `fenced`, the run an admission under it
-   * is seen to have made, or `pending` (an admission still being prepared, a recoverable one
-   * whose reserved run does not exist, or no answer). Nothing here can admit a run.
-   */
-  private async fence(
-    receipt: DelegationReceipt,
-    deadline: number,
-    signal?: AbortSignal,
-  ): Promise<{ runId: string } | "fenced" | "pending"> {
-    let answer: unknown;
-    try {
-      answer = await this.client.call(
-        "admissions.fence",
-        {
-          idempotencyKey: receipt.key,
-          workflowId: receipt.binding.workflowId,
-          expectedScope: scopeOf(receipt),
-        },
-        this.bounded(deadline, signal),
-      );
-    } catch (error) {
-      // A remote whose admission catalog is busy (`STORE_LOCK_TIMEOUT`) has not answered yet.
-      if (error instanceof RemoteFault && remoteBusy(error)) return "pending";
-      if (error instanceof RemoteFault || this.options.transport.failed())
-        throw classify(this.options.profile, this.options.transport, error);
-      return "pending";
-    }
-    const found = AdmissionsFindResultSchema.parse(answer);
-    if (found.state !== "resolved") return "pending";
-    // The retained result, without the wire receipt's operation id.
-    const result = (found.result ?? {}) as { state?: unknown; runId?: unknown; failure?: unknown };
-    if (result.state === "fenced") return "fenced";
-    // A final refusal (#956): the remote will never create the reserved run under this key.
-    if (result.state === "recoverable-failure" && refusedFinally(result)) return "fenced";
-    if (result.state === "recoverable-failure") {
-      // Never reconcile here: reconciling can admit the reserved run. Only a run that already
-      // exists under the reserved id is a cancel target; otherwise the outcome stays unknown
-      // and the receipt stays cancel-pending until a later look finds the run or none.
-      if (typeof result.runId !== "string") return "pending";
-      try {
-        const state = RunsGetResultSchema.parse(
-          await this.client.call("runs.get", { runId: result.runId }, this.bounded(deadline, signal)),
-        );
-        return state.run.id === result.runId ? { runId: result.runId } : "pending";
-      } catch (error) {
-        if (!(error instanceof RemoteFault) && this.options.transport.failed())
-          throw classify(this.options.profile, this.options.transport, error);
-        return "pending";
-      }
-    }
-    if (result.state === "accepted" && typeof result.runId === "string") return { runId: result.runId };
-    return "pending";
   }
 
   /**
@@ -1285,8 +1542,7 @@ class DaemonSession implements AgentSession {
     for (;;) {
       if (signal?.aborted || current.cancelled) {
         current.cancelled = true;
-        const status = await (current.cancelling ??= this.cancelAndConfirm(runId, "cancelled by the delegating run"));
-        if (status) await this.pump(current, true);
+        await this.cancelRun(current, "cancelled by the delegating run");
         return "cancelled";
       }
       if (this.clock.now() > deadline) return "timeout";
@@ -1303,10 +1559,7 @@ class DaemonSession implements AgentSession {
         // The parent parked or failed on a forwarded question: the remote run must not go on
         // waiting for an answer nobody will send through this turn.
         current.cancelled = true;
-        await (current.cancelling ??= this.cancelAndConfirm(
-          runId,
-          "the delegating step stopped on a forwarded question",
-        ));
+        await this.cancelRun(current, "the delegating step stopped on a forwarded question");
         throw current.failure;
       }
       try {
@@ -1329,25 +1582,25 @@ class DaemonSession implements AgentSession {
         }
         if (terminal) {
           const result = await this.settled(runId, deadline, signal);
-          if (result) {
-            // The run ended: what its agents sent last still crosses, then their mirrors close.
-            await this.pump(current, true);
-            return result;
-          }
+          if (result) return result;
           // The log said it ended, and the run was taken up again since: follow it on.
           terminal = false;
         }
         const open = InputsListResultSchema.parse(
           await this.client.call("inputs.list", { runId }, this.bounded(deadline, signal)),
         );
-        for (const input of open.inputs)
-          if (!asked.has(input.id)) {
+        for (const input of open.inputs) {
+          const answer = current.answers.get(input.id);
+          // Answered here and still open there: the answer was lost on the way (#2606).
+          if (answer) this.sendAnswer(answer, current);
+          else if (!asked.has(input.id)) {
             asked.add(input.id);
-            void this.forward(input, current);
+            void this.forward(input, current, () => asked.delete(input.id));
           }
+        }
         // The delegation bridge (#376): one pass both ways on every poll. A pass that fails on the
         // way (a lost connection) is taken up again at the next one; it never fails the turn.
-        await this.pump(current);
+        await this.pump(current.bridge, runId);
         if (unreachableSince !== undefined) {
           this.note(`Reattached to run ${runId} on ${this.options.remoteName}.`);
           unreachableSince = undefined;
@@ -1385,7 +1638,7 @@ class DaemonSession implements AgentSession {
     const payload = (event.payload ?? {}) as Record<string, unknown>;
     switch (event.type) {
       case "agent.update":
-        this.emit(payload.update as AgentUpdateSummary);
+        this.emit(relayedUpdate(payload.update as AgentUpdateSummary));
         return;
       case "step.scheduled":
         this.note(`${this.options.remoteName}: step ${String(payload.nodeId)} started.`);
@@ -1423,14 +1676,25 @@ class DaemonSession implements AgentSession {
     return false;
   }
 
-  /** Ask the parent an open remote input, and answer it on the remote with what the parent chose. */
-  private async forward(input: OpenInputView, turn: Turn): Promise<void> {
-    let owned = false;
+  /**
+   * Ask the parent an open remote input, and answer it on the remote with what the parent chose.
+   * `later` lets the follow loop bring the input again: nobody was asked it yet.
+   */
+  private async forward(input: OpenInputView, turn: Turn, later: () => void): Promise<void> {
+    let owned: boolean;
     try {
       owned = await this.owns(turn, input.runId);
-    } catch {
-      // Not provable now; the follow loop has already moved on and will not ask it again.
+    } catch (error) {
+      // Not provable now (a lost connection, a busy log): the next poll that sees it open tries again.
+      this.logger.debug("remote input's run could not be read yet", {
+        profile: this.options.profile,
+        inputRunId: input.runId,
+        error: String(error),
+      });
+      later();
+      return;
     }
+    if (!this.mayAnswer(turn)) return;
     if (!owned) {
       this.logger.warn("remote input not on the delegated run", {
         profile: this.options.profile,
@@ -1472,8 +1736,23 @@ class DaemonSession implements AgentSession {
           error instanceof Error ? error : new OrreryError("INTERNAL", "forwarding a remote question failed");
       return;
     }
-    if (optionId === undefined || turn.abort.signal.aborted) return;
+    if (optionId === undefined) return;
     if (!input.options.some((o) => o.id === optionId)) return;
+    const answer: ForwardedAnswer = { input, optionId, sending: false };
+    turn.answers.set(input.id, answer);
+    this.sendAnswer(answer, turn);
+  }
+
+  /**
+   * Send the parent's answer, unless it is on its way already or the turn is being cancelled. An answer that got no reply, or met
+   * a remote that was only busy, stays in `turn.answers`: the follow loop sends it again once it
+   * reads the question as still open (#2606). It names the question exactly as the parent was
+   * asked it, so it can never answer another one.
+   */
+  private sendAnswer(answer: ForwardedAnswer, turn: Turn): void {
+    if (answer.sending || !this.mayAnswer(turn)) return;
+    answer.sending = true;
+    const { input, optionId } = answer;
     // The remote re-drives its run under the answer and replies once it parks again or ends;
     // the wait is bounded by this turn, and the follow loop sees the outcome either way.
     void this.client
@@ -1490,55 +1769,14 @@ class DaemonSession implements AgentSession {
       )
       .catch((error: unknown) => {
         if (error instanceof RemoteFault && error.code === "INPUT_ANSWERED") return;
-        if (error instanceof RemoteUnreachable) return;
+        if (error instanceof RemoteUnreachable || (error instanceof RemoteFault && ANSWER_AGAIN.has(error.code))) {
+          answer.sending = false;
+          return;
+        }
+        // Refused for good: it stays marked as sent, so it is not sent again.
         this.logger.warn("forwarded answer refused", { profile: this.options.profile, error: String(error) });
         this.note(`${this.options.remoteName} did not take the answer to "${input.question}".`);
       });
-  }
-
-  /**
-   * Cancel a remote run and read it until it is seen ended: its terminal status, or undefined
-   * when that could not be seen (the cancel is then not taken as done).
-   */
-  private async cancelAndConfirm(runId: string, reason: string): Promise<Terminal["status"] | undefined> {
-    const until = this.clock.now() + CANCEL_CONFIRM_MS;
-    /** What is left of the bound for one call or wait, capped at `cap`; 0 once it is spent. */
-    const left = (cap: number) => Math.max(0, Math.min(cap, until - this.clock.now()));
-    // Sent until the remote takes it or refuses it for good, between reads, within the bound:
-    // nothing is sent, read or waited for once it is spent, and each call gets only what is left.
-    let cancelled = false;
-    while (left(1) > 0) {
-      if (!cancelled) cancelled = await this.sendCancel(runId, reason, left(10_000));
-      if (left(1) === 0) break;
-      try {
-        const status = RunsGetResultSchema.parse(
-          await this.client.call("runs.get", { runId }, { timeoutMs: left(10_000) }),
-        ).run.status;
-        if (status === "succeeded" || status === "failed" || status === "cancelled") return status;
-      } catch {
-        // Read again while the bound lasts.
-      }
-      if (left(1) === 0) break;
-      await sleep(left(this.pollMs));
-    }
-    this.logger.warn("could not confirm the remote run's cancellation", { profile: this.options.profile, runId });
-    return undefined;
-  }
-
-  /**
-   * One `runs.cancel`: true once it needs no resending. A refusal that says the run is only busy
-   * now is sent again: its lease held by the remote's own interpreter while it starts the run
-   * (`RUN_LEASED_ELSEWHERE`, as when the cancel lands just after the admission), its log being
-   * written (`RUN_STATE`) or a store briefly locked (`STORE_LOCK_TIMEOUT`). Any other refusal (a
-   * run that already ended, say) is final, and what the run's state says decides.
-   */
-  private async sendCancel(runId: string, reason: string, timeoutMs: number): Promise<boolean> {
-    try {
-      await this.client.call("runs.cancel", { runId, reason }, { timeoutMs });
-      return true;
-    } catch (error) {
-      return error instanceof RemoteFault && !CANCEL_AGAIN.has(error.code);
-    }
   }
 
   // ------------------------------------------------------------------ collaboration
@@ -1547,42 +1785,46 @@ class DaemonSession implements AgentSession {
    * The delegation bridge of a turn whose step is in a collaboration group (#376): this daemon's
    * scope as home, the delegated run's on the remote over this session's connection. Mirrors of
    * the remote run's participants register here under the delegated step's binding, and act under
-   * the root run's owner; every remote call is bounded by the turn. Nothing it needs is held only
+   * the root run's owner; every remote call is bounded by `bound`, read at each call. Nothing it needs is held only
    * in memory: a new bridge (a reattached session, or one recovered from the receipt) reads the mirrors and forwarded
    * copies back from both journals.
    */
-  private bridgeFor(turn: TurnContext, runId: string, deadline: number, signal: AbortSignal | undefined): PeerBridge {
+  private bridgeFor(
+    turn: TurnContext,
+    runId: string,
+    bound: () => { timeoutMs: number; signal?: AbortSignal | undefined },
+    hold: (end: PeerBridgeEnd) => PeerBridgeEnd = (end) => end,
+  ): PeerBridge {
     const c = turn.collaboration!;
     return createPeerBridge({
-      home: localPeerBridgeEnd({
-        service: this.options.peers!,
-        scope: { kind: "run", scopeId: c.scope.scopeId, rootRunId: c.scope.rootRunId },
-        workspaceId: this.options.originWorkspaceId!,
-        group: c.group,
-        binding: { kind: "step", runId: turn.runId, delegationId: turn.delegationId, nodeId: turn.nodeId },
-        attempt: { stepRunId: turn.stepRunId },
-        ownerPrincipalId: c.ownerPrincipalId,
-      }),
-      remote: remotePeerBridgeEnd({
-        call: (method, params) => this.client.call(method, params, this.bounded(deadline, signal)),
-        runId,
-        group: c.group,
-        workspaceId: this.options.binding.workspaceId,
-      }),
+      home: hold(
+        localPeerBridgeEnd({
+          service: this.options.peers!,
+          scope: { kind: "run", scopeId: c.scope.scopeId, rootRunId: c.scope.rootRunId },
+          workspaceId: this.options.originWorkspaceId!,
+          group: c.group,
+          binding: { kind: "step", runId: turn.runId, delegationId: turn.delegationId, nodeId: turn.nodeId },
+          attempt: { stepRunId: turn.stepRunId },
+          ownerPrincipalId: c.ownerPrincipalId,
+        }),
+      ),
+      remote: hold(
+        remotePeerBridgeEnd({
+          call: (method, params) => this.client.call(method, params, bound()),
+          runId,
+          group: c.group,
+          workspaceId: this.options.binding.workspaceId,
+        }),
+      ),
       limits: c.limits,
     });
   }
 
-  /**
-   * One pass of the turn's bridge, if it has one. Never throws: a pass that stopped part way is
-   * logged and taken up again by the next. `final` (the remote run ended): after the pass, the
-   * mirrors this step holds of the remote run's participants are closed, as those participants
-   * are on the remote, so nothing more waits for them here.
-   */
-  private async pump(turn: Turn, final = false): Promise<void> {
-    if (!turn.bridge) return;
-    const pass = await turn.bridge.pump();
-    const fields = { profile: this.options.profile, remoteRunId: turn.runId };
+  /** One pass of the turn's bridge, if it has one. Never throws: a pass that stopped part way is logged and taken up again by the next. */
+  private async pump(bridge: PeerBridge | undefined, remoteRunId: string): Promise<boolean> {
+    if (!bridge) return true;
+    const pass = await bridge.pump();
+    const fields = { profile: this.options.profile, remoteRunId };
     if (pass.interrupted) this.logger.warn("delegation bridge pass stopped; the next poll goes on", fields);
     else if (pass.mirrored || pass.forwarded || pass.refused || pass.closed)
       this.logger.debug("delegation bridge pass", {
@@ -1593,21 +1835,59 @@ class DaemonSession implements AgentSession {
         refused: pass.refused,
         closed: pass.closed,
       });
-    if (!final || pass.interrupted) return;
-    const service = this.options.peers!;
+    return !pass.interrupted;
+  }
+
+  /**
+   * The remote run was seen ended: what its agents sent last still crosses, then every mirror the
+   * bridge holds closes, here and on the remote, where nothing else would close the ones of
+   * participants still open here. Runs before the receipt is settled, so a session that died before
+   * this did leaves an `admitted` receipt whose next reader does it. It has its own bound, not the
+   * turn's: a cancelled or timed-out turn cleans up too. The bound (`bridgeFinishMs`) is on the whole
+   * of it, local journal work and remote calls alike: once it passes, nothing more is started or
+   * waited for, so it cannot hold back the receipt. Never throws. What was not closed by then stays
+   * open until that daemon's next restart, whose recovery closes the participants of ended runs.
+   */
+  private async finishBridge(turn: TurnContext, receipt: DelegationReceipt): Promise<void> {
+    const remoteRunId = receipt.remoteRunId;
+    if (!receipt.collaboration || !turn.collaboration || !remoteRunId) return;
+    if (!this.options.peers || !this.options.originWorkspaceId || !this.bridges) return;
+    const total = this.options.bridgeFinishMs ?? BRIDGE_FINISH_MS;
+    const drain = new AbortController();
+    const finish = new AbortController();
+    const timers = [
+      setTimeout(() => drain.abort(), total * BRIDGE_DRAIN_SHARE),
+      setTimeout(() => finish.abort(), total),
+    ];
+    let signal = drain.signal;
+    const bridge = this.bridgeFor(
+      turn,
+      remoteRunId,
+      () => ({ timeoutMs: 5_000, signal }),
+      (end) => boundedPeerBridgeEnd(end, () => signal),
+    );
+    /** Waits before another attempt; false when there is none left, or no time for it. */
+    const again = async (attempt: number) => {
+      if (attempt >= BRIDGE_FINISH_ATTEMPTS || signal.aborted) return false;
+      await sleep(this.pollMs, signal);
+      return !signal.aborted;
+    };
     try {
-      const scopeId = turn.bridgeScope!;
-      for (const { participant } of await service.participants(scopeId))
-        if (
-          participant.state !== "closed" &&
-          participant.bridged?.workspaceId === this.options.binding.workspaceId &&
-          participant.binding.kind === "step" &&
-          participant.binding.delegationId === turn.bridgeDelegation
-        )
-          await service.close({ scopeId, participantId: participant.participantId, reason: "run-ended" });
-    } catch (error) {
-      // They stay open; the run's end or a later sweep closes them.
-      this.logger.warn("delegation bridge mirrors not closed", { ...fields, error: String(error) });
+      for (let attempt = 1; !(await this.pump(bridge, remoteRunId)) && (await again(attempt)); attempt++);
+      signal = finish.signal;
+      for (let attempt = 1; ; attempt++) {
+        const { failed } = await bridge.close();
+        if (failed.length === 0) return;
+        if (await again(attempt)) continue;
+        this.logger.warn("delegation bridge mirrors not closed", {
+          profile: this.options.profile,
+          remoteRunId,
+          failed: [...failed],
+        });
+        return;
+      }
+    } finally {
+      for (const timer of timers) clearTimeout(timer);
     }
   }
 
@@ -1681,15 +1961,6 @@ class DaemonSession implements AgentSession {
         await sleep(Math.min(this.pollMs * 2 ** Math.min(attempt, 5), 30_000), signal);
       }
     }
-  }
-
-  /** A call's limits: the turn's signal, and no longer than the turn has left (or `cap`). */
-  private bounded(
-    deadline: number,
-    signal: AbortSignal | undefined,
-    cap = this.options.callTimeoutMs ?? 30_000,
-  ): { timeoutMs: number; signal: AbortSignal | undefined } {
-    return { timeoutMs: Math.max(1_000, Math.min(cap, deadline - this.clock.now())), signal };
   }
 
   // ------------------------------------------------------------------ updates

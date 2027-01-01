@@ -9,7 +9,7 @@ import { writeScript } from "./stand-in-program.mjs";
 const STAND_IN = new URL("../../../packages/agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url).href;
 
 /** What it says of its version, and of who is signed in. */
-const VERSION = 'if (process.argv[2] === "--version") { console.log("2.1.357 (Claude Code)"); process.exit(0); }';
+const VERSION = 'if (process.argv[2] === "--version") { console.log("2.1.358 (Claude Code)"); process.exit(0); }';
 const SIGNED_IN = JSON.stringify({ loggedIn: true, authMethod: "oauth_token", apiProvider: "firstParty" });
 const AUTH = `if (process.argv[2] === "auth") { console.log(${JSON.stringify(SIGNED_IN)}); process.exit(0); }`;
 

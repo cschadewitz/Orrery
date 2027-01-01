@@ -45,12 +45,17 @@ pub fn parse_slice(bytes: &[u8]) -> Result<Value, SyntaxError> {
 /// When the type's own `Serialize` fails, or it has a map whose keys are not strings. Neither
 /// depends on data.
 pub fn stringify<T: Serialize + ?Sized>(value: &T) -> String {
-    write::write(value, None)
+    write::write(value, "")
 }
 
 /// `JSON.stringify(value, null, indent)`.
 pub fn stringify_indent<T: Serialize + ?Sized>(value: &T, indent: usize) -> String {
-    write::write(value, if indent == 0 { None } else { Some(indent.min(10)) })
+    write::write(value, &" ".repeat(indent.min(10)))
+}
+
+/// `JSON.stringify(value, null, indent)`, where `indent` is text: at most its first ten characters.
+pub fn stringify_indent_with<T: Serialize + ?Sized>(value: &T, indent: &str) -> String {
+    write::write(value, &crate::string::slice(indent, 0, Some(10)))
 }
 
 /// A string as `JSON.stringify` writes it, quotes included.

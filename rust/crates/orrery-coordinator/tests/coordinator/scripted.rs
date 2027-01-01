@@ -18,7 +18,7 @@ use orrery_contracts::acp::{SessionUpdate, StopReason, ToolCallUpdate};
 use orrery_contracts::agents::{
     AgentSession, ConfigOptionValue, LocalMcpCallContext, LocalMcpContent, LocalMcpServer, LocalMcpToolResult,
     OpenSessionOptions, PromptInput, PromptOptions, SessionConfigOption, SessionContinuity, SessionContinuityMode,
-    SessionContinuityReason, SessionUpdateEvent, TurnResult, UpdateListener, summarize_update,
+    SessionContinuityReason, SessionUpdateEvent, TurnResult, UpdateListener,
 };
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 
@@ -86,6 +86,8 @@ pub struct ScriptedCoordinator {
     pub keeps_own_tools: bool,
     /// Report a session as loaded when `resume_session_id` names one this factory opened.
     pub loads: bool,
+    /// The model each session says it runs, in its `model` option; `None`: it names none.
+    pub model: Option<&'static str>,
     /// How long the agent of a closed session takes to be gone.
     pub takes_to_end: Cell<Duration>,
     pub records: RefCell<Vec<Rc<Record>>>,
@@ -175,12 +177,8 @@ struct Scripted {
 
 impl Scripted {
     fn emit(&self, update: SessionUpdate) {
-        self.updates.emit(&SessionUpdateEvent {
-            session_id: self.acp_session_id.clone(),
-            summary: summarize_update(&update),
-            raw: update,
-            at: 0,
-        });
+        self.updates
+            .emit(&SessionUpdateEvent::new(self.acp_session_id.clone(), update, 0));
     }
 
     fn tool_update(&self, id: &str, fields: Json) -> ToolCallUpdate {
@@ -337,7 +335,18 @@ impl AgentSession for Scripted {
         self.updates.subscribe(listener)
     }
     fn config_options(&self) -> Vec<SessionConfigOption> {
-        Vec::new()
+        let option = self.script.model.map(|model| {
+            json!({
+                "type": "select",
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "currentValue": model,
+                "options": [{ "value": model, "name": model }],
+            })
+        });
+        let option = option.map(|option| orrery_js::json::from_value(option).expect("a config option"));
+        option.into_iter().collect()
     }
     async fn set_config_option(&self, _: &str, _: ConfigOptionValue) -> Result<Vec<SessionConfigOption>> {
         Ok(Vec::new())

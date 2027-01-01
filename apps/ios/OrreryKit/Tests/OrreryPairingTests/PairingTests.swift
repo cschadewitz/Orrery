@@ -52,6 +52,28 @@ final class PairingPayloadTests: XCTestCase {
         XCTAssertEqual(PairingPayload.parse("orrery://pair?token=x", now: now), .failure(.notAPairingCode))
         XCTAssertEqual(PairingPayload.parse(String(repeating: " ", count: 10) + "{", now: now), .failure(.notAPairingCode))
     }
+
+    /// The scanner hands over whatever QR code it read first, and it goes through the same reader
+    /// as pasted text: another app's code is refused with the same words, and nothing in it is
+    /// opened. The desktop's code, scanned with a trailing newline, reads like the pasted text.
+    func testScannedTextGoesThroughTheSameReader() throws {
+        let text = PairingVectors.string(PairingVectors.list("payloads")[0][member: "text"])
+        XCTAssertEqual(try PairingPayload.parse(text + "\n", now: now).get(), try PairingPayload.parse(text, now: now).get())
+        let foreign = [
+            "https://orrery-host.tail1234.ts.net",
+            "orrery://pair?payload=" + text,
+            "WIFI:T:WPA;S:synthetic;P:synthetic;;",
+            "BEGIN:VCARD\nVERSION:3.0\nFN:Synthetic\nEND:VCARD",
+            "[" + text + "]",
+            "\"" + text + "\"",
+            "",
+            String(repeating: "x", count: PairingPayload.maxBytes + 1),
+        ]
+        for scanned in foreign {
+            XCTAssertEqual(PairingPayload.parse(scanned, now: now), .failure(.notAPairingCode), scanned)
+        }
+        XCTAssertEqual(PairingPayloadError.notAPairingCode.message, "This is not an Orrery pairing code.")
+    }
 }
 
 final class PairingFlowTests: XCTestCase {
@@ -412,6 +434,23 @@ final class LifecycleTests: XCTestCase {
         XCTAssertNil(lifecycle.phase(after: .identityMismatch))
         XCTAssertNotNil(try vault.load())
         XCTAssertEqual(cache.quarantineMarker()?.reason, .identityMismatch)
+    }
+
+    /// The Watch can start the app while the phone is locked (#2480): the credential cannot be read
+    /// then, and must not be taken for a broken one.
+    func testALockedPhoneForgetsNothing() throws {
+        struct LockedVault: CredentialVault {
+            func load() throws -> StoredEnrollment? { throw VaultError.locked }
+            func save(_ enrollment: StoredEnrollment) throws { XCTFail("saved") }
+            func clear() throws { XCTFail("the credential was forgotten") }
+        }
+        let cache = InMemorySummaryCache()
+        let keys = VectorKeyStore(existing: true)
+        let lifecycle = CompanionLifecycle(vault: LockedVault(), keys: keys, cache: cache)
+        XCTAssertEqual(lifecycle.phase(now: 0), .locked)
+        XCTAssertEqual(keys.deleted, 0)
+        XCTAssertEqual(cache.log, [])
+        XCTAssertNil(cache.quarantineMarker())
     }
 
     func testAFailedPurgeStillLeavesTheMarker() throws {

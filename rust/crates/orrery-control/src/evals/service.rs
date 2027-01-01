@@ -1111,29 +1111,32 @@ impl EvalsService {
         Ok((prepared, shown))
     }
 
+    /// What the workspace has now, which a suite is checked against.
+    pub(super) fn material(&self) -> Rc<GenerationMaterial> {
+        self.0.source.generations.current()
+    }
+
     /// `validate_eval_suite` against what the workspace has now, for these suites.
-    async fn checker<'a>(&self, suites: impl IntoIterator<Item = &'a EvalSuite>) -> Result<Checker> {
-        let EvalsSource {
-            orchestrator,
-            generations,
-            ..
-        } = &self.0.source;
-        let material = generations.current();
+    pub(super) async fn checker<'a>(&self, suites: impl IntoIterator<Item = &'a EvalSuite>) -> Result<Checker> {
+        let named = suites.into_iter().flat_map(named_workflows);
+        Ok(Checker(self.definitions(named).await?))
+    }
+
+    /// The definitions a launch of these, by id and version, would run.
+    pub(super) async fn definitions<'a>(
+        &self,
+        named: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    ) -> Result<Definitions> {
+        let material = self.material();
+        let stored = &self.0.source.orchestrator.stores().workflows;
         let mut kept = HashMap::new();
-        for EvalSuite { target, variants, .. } in suites {
-            let own = match target {
-                EvalTarget::Workflow(target) => Some((&target.workflow, &target.version)),
-                EvalTarget::Template(_) => None,
-            };
-            let named = variants.iter().filter_map(|variant| variant.workflow.as_ref());
-            for (id, version) in own.into_iter().chain(named.map(|named| (&named.id, &named.version))) {
-                let Some(version) = version else { continue };
-                if let Some(definition) = orchestrator.stores().workflows.get(id, version).await? {
-                    kept.insert((id.clone(), version.clone()), Arc::new(definition));
-                }
+        for (id, version) in named {
+            let Some(version) = version else { continue };
+            if let Some(definition) = stored.get(id, version).await? {
+                kept.insert((id.to_owned(), version.to_owned()), Arc::new(definition));
             }
         }
-        Ok(Checker { material, kept })
+        Ok(Definitions { material, kept })
     }
 
     fn warn(&self, message: &str, details: Json, error: &OrreryError) {
@@ -1202,24 +1205,39 @@ impl ExperimentJournal for OwnJournal {
     }
 }
 
-struct Checker {
+fn named_workflows(suite: &EvalSuite) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let own = match &suite.target {
+        EvalTarget::Workflow(target) => Some((target.workflow.as_str(), target.version.as_deref())),
+        EvalTarget::Template(_) => None,
+    };
+    let variants = suite.variants.iter().filter_map(|variant| variant.workflow.as_ref());
+    own.into_iter()
+        .chain(variants.map(|own| (own.id.as_str(), own.version.as_deref())))
+}
+
+pub(super) struct Definitions {
     material: Rc<GenerationMaterial>,
-    /// Stored versions that suites pin.
+    /// Stored versions that were asked for.
     kept: HashMap<(String, String), Arc<WorkflowDefinition>>,
 }
 
+impl Definitions {
+    pub(super) fn find(&self, id: &str, version: Option<&str>) -> Option<Arc<WorkflowDefinition>> {
+        let live = self.material.workflows.get(id).ok().cloned();
+        let Some(version) = version else { return live };
+        let kept = self.kept.get(&(id.to_owned(), version.to_owned()));
+        kept.cloned().or(live.filter(|live| live.version == version))
+    }
+}
+
+pub(super) struct Checker(Definitions);
+
 impl Checker {
-    fn check(&self, suite: &EvalSuite) -> Result<ValidationResult> {
-        let GenerationMaterial { workflows, agents, .. } = &*self.material;
-        let workflow = |id: &str, version: Option<&str>| {
-            let live = workflows.get(id).ok().cloned();
-            let Some(version) = version else { return live };
-            let kept = self.kept.get(&(id.to_owned(), version.to_owned()));
-            kept.cloned().or(live.filter(|live| live.version == version))
-        };
+    pub(super) fn check(&self, suite: &EvalSuite) -> Result<ValidationResult> {
+        let GenerationMaterial { agents, templates, .. } = &*self.0.material;
         let context = EvalValidationContext {
-            workflow: Some(Rc::new(workflow)),
-            templates: Some(&self.material.templates),
+            workflow: Some(Rc::new(|id: &str, version: Option<&str>| self.0.find(id, version))),
+            templates: Some(templates),
             has_agent: Some(Rc::new(|selector: &AgentSelector| agents.can_resolve(selector))),
             ..EvalValidationContext::default()
         };

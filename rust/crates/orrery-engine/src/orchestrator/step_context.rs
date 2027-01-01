@@ -12,6 +12,7 @@ use orrery_core::expr::{EvalOptions, JsObject, JsValue, evaluate_expression};
 use orrery_core::template::{RenderOptions, TemplateRegistry, render_template};
 use orrery_js::json::to_value;
 use orrery_memory::AdmittedMemoryReader;
+use orrery_model::features::feature_enabled;
 use orrery_model::{
     AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, ChildFinished, ChildSpawned, NodeDef,
     OrreryEvent, RISK_MATRIX_CONFIG_SCHEMA, RunState, StepInputs, StepRun, WorkflowDefinition, WorkflowGraph,
@@ -35,6 +36,7 @@ use super::Orchestrator;
 use super::interpret::assert_running;
 use super::memory::admitted_memory;
 use crate::executors::seams::StepSeams;
+use crate::run_media::RunMediaKeeper;
 use crate::turn_limit::{StepTurns, counted_session};
 
 /// Whether `parent` stops where it stands, with every run below it: its tree was interrupted, or the process
@@ -115,6 +117,7 @@ impl Orchestrator {
             peers: peer.as_ref().map(|peer| peer.delivery()),
             peer_bridge,
             live: live.clone(),
+            keep_media: self.media_keeper(rc),
             turn_limit: turns.clone(),
         };
         let mut services = Services::default();
@@ -146,6 +149,12 @@ impl Orchestrator {
             live,
             turns,
         }))
+    }
+
+    /// What keeps the pictures and audio this run's agents return (#2536), while `remote-files` is on.
+    fn media_keeper(&self, rc: &Rc<RunContext>) -> Option<Rc<RunMediaKeeper>> {
+        let store = self.stores.media.clone().filter(|_| feature_enabled("remote-files"))?;
+        Some(Rc::new(RunMediaKeeper::new(rc.clone(), store, self.clock.clone())))
     }
 
     /// Find the child run that an earlier, interrupted attempt of this step spawned for `branch`.

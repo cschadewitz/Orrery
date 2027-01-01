@@ -28,7 +28,7 @@ use crate::purposes::{
     DEFAULT_PURPOSE, EnrollmentPurpose, PurposeProof, PurposeSpec, purpose_flag_off, purpose_record_name, purpose_spec,
     purpose_token_file_name,
 };
-use crate::receipts::DelegationReceipts;
+use crate::receipts::{DelegationReceipts, ParentActive};
 use crate::remote_client::{CallOptions, RemoteClientOptions, RemoteDaemonClient, RemoteFault};
 
 /// Issue the credential on the remote rather than read one the person saved (#883 part 4).
@@ -85,6 +85,9 @@ pub struct EnrollOptions {
     /// This daemon's delegation receipts (the store's `delegations/`): what still depends on the current
     /// enrollment. Read only for the delegation purpose.
     pub receipts_dir: String,
+    /// Whether a parent run is still going on. With it, only the delegations of such runs hold back an
+    /// enrollment or a revocation (#2606); without it, every receipt that is not settled does.
+    pub parent_active: Option<ParentActive>,
     pub credential: EnrollCredential,
     /// Told about anything left to tidy by hand (a stale credential that could not be revoked).
     pub warn: Rc<dyn Fn(&str)>,
@@ -357,7 +360,7 @@ async fn enroll_locked(options: &EnrollOptions) -> Result<Enrollment> {
         // Reservations were never sent under; backed out here, a session re-reserves them under whatever
         // this enrollment leaves active (it checks this lock before promoting one).
         receipts.unreserve_all(id);
-        let busy = receipts.unsettled(id, None)?;
+        let busy = receipts.in_use(id, options.parent_active.as_ref(), None).await?;
         if busy > 0 {
             let (are, them) = if busy == 1 { (" is", "it") } else { ("s are", "them") };
             let message = format!(
@@ -466,6 +469,7 @@ impl Enrolling<'_> {
             file: &self.options.file,
             purpose: self.options.purpose,
             receipts: self.receipts.as_ref(),
+            parent_active: self.options.parent_active.as_ref(),
             warn: &*self.options.warn,
         }
     }

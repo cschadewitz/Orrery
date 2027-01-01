@@ -111,6 +111,7 @@ fn source(dir: &Path, config: &Config, member: Option<&Rc<Member>>) -> (RemotesS
         config_dir: dir.display().to_string(),
         config: Rc::new(move || config.borrow().clone()),
         receipts_dir: dir.join(".orrery/delegations").display().to_string(),
+        parent_active: None,
         principal: Rc::new(move |purpose| {
             principals.principals.borrow_mut().push(purpose);
             Box::pin(async move { Ok(principal_for(purpose.unwrap_or(EnrollmentPurpose::Delegation))) })

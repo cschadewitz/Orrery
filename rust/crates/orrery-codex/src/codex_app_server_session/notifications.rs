@@ -149,8 +149,10 @@ impl Session {
             }
             "thread/tokenUsage/updated" => {
                 check(codex_token_usage_problem(params.get("tokenUsage")))?;
+                let usage = &params["tokenUsage"];
+                *self.token_usage.borrow_mut() = Some(usage.clone());
                 if let Some(told) = &self.opts().on_token_usage {
-                    told(&params["tokenUsage"]);
+                    told(usage);
                 }
                 Ok(())
             }

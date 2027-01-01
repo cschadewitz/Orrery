@@ -33,4 +33,5 @@ mod ssh;
 mod stdio;
 mod steering;
 mod subagents;
+mod token_usage;
 mod turns;

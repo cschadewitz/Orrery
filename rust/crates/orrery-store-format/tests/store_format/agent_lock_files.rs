@@ -23,6 +23,8 @@ use crate::support::*;
 /// A work item may be called like a lock file, and `Cargo.lock` is one that a program needs.
 const AGENTS_OWN: [&str; 2] = ["work/bump-yarn.lock/spec.md", "program/req_1/Cargo.lock"];
 
+const MEDIA: &str = "media/0f4a2c1b0f4a2c1b0f4a2c1b0f4a2c1b0f4a2c1b0f4a2c1b0f4a2c1b0f4a2c1b";
+
 /// The store of an earlier format, with a file where each feature keeps its own.
 fn store_with_everything() -> TempStore {
     let store = TempStore::made();
@@ -38,6 +40,8 @@ fn store_with_everything() -> TempStore {
         "hook-mcp-effects/run_1.jsonl",
         "memory/ws-1.jsonl",
         "delegations/run_1.jsonl",
+        // Media that a run's log names (#2536).
+        MEDIA,
     ]
     .into_iter()
     .chain(AGENTS_OWN)
@@ -67,6 +71,8 @@ fn keeps_what_every_feature_stored_and_agents_own_lock_files() {
     let before = durable(&store);
     // One of Orrery's own locks, which a backup leaves out.
     fs::mkdir(store.at("runs/run_old.jsonl.lock")).unwrap();
+    // And one on a picture that a crash left.
+    fs::mkdir(store.at(&format!("{MEDIA}.lock"))).unwrap();
     let (_, backup) = carried(local(carry_forward(&store.dir, Carry::default())));
     let mut kept = files_in(&backup);
     assert!(kept.remove(STORE_FORMAT_BACKUP_MANIFEST).is_some());
@@ -76,6 +82,8 @@ fn keeps_what_every_feature_stored_and_agents_own_lock_files() {
         fs::readdir(node_path::join(&[&backup, "runs"])).unwrap(),
         ["run_old.jsonl"]
     );
+    let media = fs::readdir(node_path::join(&[&backup, "media"])).unwrap();
+    assert_eq!(media, [MEDIA.strip_prefix("media/").unwrap()]);
 }
 
 /// A start on Windows in the session with this boot id.

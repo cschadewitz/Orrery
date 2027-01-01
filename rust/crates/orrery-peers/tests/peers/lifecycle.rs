@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Result};
+use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Result, json};
 use orrery_contracts::agents::{
     AgentSession, LocalMcpCallContext, LocalMcpServer, LocalMcpServerInfo, LocalMcpStdioFallback, LocalMcpTool,
     LocalMcpToolResult,
@@ -185,6 +185,51 @@ fn reads_the_delivery_mode_from_what_the_session_serves_and_refuses_a_sender_wit
         let registered = reader.opened(bare("sess_r"), "plain-acp").await.unwrap();
         assert_eq!(registered.delivery_mode, PeerDeliveryMode::Checkpoint);
         assert_eq!(t.participants().await.len(), 1);
+    });
+}
+
+#[test]
+fn a_node_that_may_send_and_not_receive_joins_on_a_session_that_serves_the_tools_and_only_there() {
+    local(async {
+        let t = Seam::new(|_| {});
+        let send_only = |step: &str| {
+            let mut input = step_input("run_ROOT", step, "reporter");
+            input.collaboration.can = vec![PeerAction::Send];
+            input.collaboration.inbox_turns = 0;
+            t.seam.for_step(input)
+        };
+        let reader = t.seam.for_step(step_input("run_ROOT", "step_r", "reader"));
+        let to = reader
+            .opened(session("sess_r"), "local-a")
+            .await
+            .unwrap()
+            .participant_id;
+        let reporter = send_only("step_s");
+        let registered = reporter.opened(session("sess_s"), "local-a").await.unwrap();
+        assert_eq!(
+            (registered.delivery_mode, registered.can),
+            (PeerDeliveryMode::None, vec![PeerAction::Send])
+        );
+        let done = PeerSendInput {
+            to: vec![to],
+            body: "done".into(),
+            idempotency_key: "send-only-1".into(),
+            ..Default::default()
+        };
+        let sent = t.peers.service.send(&reporter.caller().unwrap(), done).await.unwrap();
+        assert!(!sent.replayed);
+        // Nothing is claimed for its prompts; the service would refuse the claim.
+        assert!(!reporter.delivery().receives && reader.delivery().receives);
+        assert!(claim_checkpoint(&reporter.delivery()).await.unwrap().is_none());
+        assert!(claim_checkpoint(&reader.delivery()).await.unwrap().is_some());
+        let refused = PeerClaimOptions::via(PeerDeliveredVia::Checkpoint);
+        let refused = t.peers.service.claim(&reporter.caller().unwrap(), refused).await;
+        assert_eq!(code(refused), "PEER_FORBIDDEN");
+
+        let bare = Rc::new(session_with("sess_x", &[], None)) as Rc<dyn AgentSession>;
+        let refused = send_only("step_x").opened(bare, "plain-acp").await.unwrap_err();
+        assert_eq!(refused.code().as_str(), "PEER_UNSUPPORTED");
+        assert_eq!(refused.detail("needs"), Some(&json!(["send"])));
     });
 }
 
