@@ -361,6 +361,17 @@ jobs:
           SHADOW_NODE: ${{ matrix.node }}
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
+      - name: "Proof: another Vitest run on an opted-in runner gets no retry"
+        env:
+          VITEST_RETRY: "1"
+        run: |
+          mkdir -p packages/core/test
+          printf 'import { appendFileSync } from "node:fs";\nimport { it } from "vitest";\nit("fails", () => { appendFileSync(process.env.RUNNER_TEMP + "/other-attempts", "x"); throw new Error("expected"); });\n' > packages/core/test/other-proof.test.ts
+          if pnpm exec vitest run packages/core/test/other-proof.test.ts; then echo "::error::should fail"; exit 1; fi
+          rm packages/core/test/other-proof.test.ts
+          echo "attempts in the other run: $(cat "$RUNNER_TEMP/other-attempts")"
+          test "$(cat "$RUNNER_TEMP/other-attempts")" = x
+
       - name: Test with coverage
         if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
         id: full-suite
@@ -390,6 +401,7 @@ jobs:
         env:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
           DISPATCH_BAIL: ${{ inputs.bail }}
+          VITEST_RETRY: "1"
 
       # A green job alone would hide a test the retry rescued. Advisory; it cannot change the verdict.
       - name: Report tests rescued by a retry
@@ -402,6 +414,15 @@ jobs:
         if: ${{ failure() && steps.full-suite.outcome == 'failure' && steps.full-suite.outputs.bail > 0 }}
         continue-on-error: true
         run: node tools/partial-suite.js "$RUNNER_TEMP/full-suite.json"
+
+      - name: "Proof: what ran and what was left behind"
+        if: ${{ !cancelled() }}
+        run: |
+          echo "attempts of the lasting failure: $(cat "$RUNNER_TEMP/lasting-attempts")"
+          ls "$RUNNER_TEMP/ran-after" coverage/coverage-summary.json || true
+          test "$(cat "$RUNNER_TEMP/lasting-attempts")" = xx
+          test ! -e "$RUNNER_TEMP/ran-after"
+          test ! -e coverage/coverage-summary.json
 
       # Both still run when the thresholds fail: a red build is exactly when the numbers
       # are worth reading. `hashFiles` keeps them quiet when coverage never ran at all.
