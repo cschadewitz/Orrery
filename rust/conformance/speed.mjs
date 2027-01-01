@@ -13,9 +13,10 @@
  * `--summary <path>` adds the tables to a file as Markdown, for GitHub.
  *
  * Both daemons take longer for almost everything the more runs the store has (#408), so each measure ends after
- * `--patience <seconds>`, two minutes if you do not say. A read without an answer by then is shown as `>120000` ms,
- * and another daemon serves a fresh copy of the store for what follows. The runs count by the steps done by then.
- * A read is not asked 16 times at once if 16 in turn would take longer. A `-` was not measured.
+ * `--patience <seconds>`, two minutes if you do not say. What was cut short says so: `>120000` ms had no answer by
+ * then, and `0.85 (102 of 200)` is the rate at which 102 steps of 200 were done. Another daemon serves a fresh copy
+ * of the store for what follows. A `-` was not measured: many reads at once are not, if one after the other they
+ * would take longer. There is a ratio only where every round of both daemons completed.
  *
  * The client runs on the same machine and takes a processor of its own. Where it is slower than the
  * daemon, requests per second are its limit, not the daemon's: compare the processor time of a request.
@@ -32,18 +33,18 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { Agent, request } from "node:http";
-import { createRequire } from "node:module";
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { demoStore } from "./compare/workspace.mjs";
+import { clientOf } from "./speed/client.mjs";
 import { lengthen, newestRun, runsOf } from "./speed/history.mjs";
+import { measureReads } from "./speed/reads.mjs";
+import { markdown, plain, rowsOf } from "./speed/report.mjs";
 
 const CLI = fileURLToPath(new URL("../../packages/cli/dist/main.js", import.meta.url));
-const WebSocket = createRequire(new URL("../../packages/daemon/package.json", import.meta.url))("ws");
 const { values: flags } = parseArgs({
   options: {
     bin: { type: "string", default: fileURLToPath(new URL("../target/release/orrery-daemon", import.meta.url)) },
@@ -110,7 +111,6 @@ for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.e
 
 /** Serve the store, and give back what asks the daemon, with how long it took to answer first. */
 async function serve({ workspace, home }, impl) {
-  const agent = new Agent({ keepAlive: true, maxSockets: AT_ONCE });
   const began = performance.now();
   const child = spawn(process.execPath, [CLI, "serve", "--port", "0", "--cwd", workspace], {
     cwd: workspace,
@@ -129,10 +129,19 @@ async function serve({ workspace, home }, impl) {
   running.add(child);
   let output = "";
   const exited = new Promise((end) => child.once("close", end)).finally(() => running.delete(child));
+  const until = began + patience * 1000;
   await new Promise((ready, reject) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`the daemon did not start in ${patience} s:\n${output}`));
+    }, patience * 1000);
+    exited.finally(() => clearTimeout(timer));
     child.stdout.setEncoding("utf8").on("data", (text) => {
       output += text;
-      if (/listening on \S+/.test(output) && /local token file: .+\n/.test(output)) ready();
+      if (/listening on \S+/.test(output) && /local token file: .+\n/.test(output)) {
+        clearTimeout(timer);
+        ready();
+      }
     });
     child.stderr.setEncoding("utf8").on("data", (text) => (output += text));
     exited.then((code) => reject(new Error(`the daemon ended with ${code}:\n${output}`)));
@@ -141,70 +150,27 @@ async function serve({ workspace, home }, impl) {
   const token = readFileSync(/local token file: (.+)/.exec(output)[1].trim(), "utf8").trim();
   const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
 
-  /** Gives the answer's text, or nothing if there is none after `limit` ms. */
-  const call = (method, params, limit = 0) =>
-    new Promise((answered, reject) => {
-      const body = JSON.stringify({ kind: "request", id: "1", method, params });
-      let gaveUp = false;
-      const sent = request({ hostname, port, method: "POST", path: "/rpc", headers, agent }, (answer) => {
-        const chunks = [];
-        answer.on("data", (chunk) => chunks.push(chunk));
-        answer.once("error", reject);
-        answer.once("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          // Reading each answer would measure this client. A refusal is short.
-          if (text.length < 10_000 && !JSON.parse(text).ok) reject(new Error(`${method}: ${text}`));
-          else answered(text);
-        });
-      });
-      // A daemon closes a connection that was idle for some seconds, perhaps just as this request goes out on it.
-      sent.once("error", (error) =>
-        sent.reusedSocket && error.code === "ECONNRESET" && !gaveUp
-          ? call(method, params, limit).then(answered, reject)
-          : reject(error),
-      );
-      if (limit) {
-        const late = setTimeout(() => {
-          gaveUp = true;
-          answered(undefined);
-          sent.destroy();
-        }, limit);
-        sent.once("close", () => clearTimeout(late));
-      }
-      sent.end(body);
-    });
-  const must = async (method, params) => JSON.parse(await call(method, params)).result;
-  /** Call `seen` with each event of each run, as an app that shows the runs gets them. */
-  const events = (seen) =>
-    new Promise((open, reject) => {
-      const socket = new WebSocket(`ws://${hostname}:${port}/socket`, { headers });
-      socket.once("error", reject);
-      socket.on("message", (data) => {
-        const { kind, ok, error, params } = JSON.parse(data);
-        if (kind === "response") return ok ? open(() => socket.close()) : reject(new Error(error.message));
-        if (params?.event) seen(params.event);
-      });
-      const params = { methods: ["event.appended"] };
-      socket.once("open", () => socket.send(JSON.stringify({ kind: "request", id: "1", method: "subscribe", params })));
-    });
-  await must("hello", HELLO);
+  const client = clientOf({ hostname, port, headers, atOnce: AT_ONCE });
+  await client.must("hello", HELLO, until);
   const start = performance.now() - began;
   return {
+    ...client,
     start,
-    call,
-    must,
-    events,
     usage: () => usage(child.pid),
+    /** Gives how long it took to end, or nothing if it had to be killed. */
     async stop() {
-      agent.destroy();
+      client.close();
       const since = performance.now();
       child.kill("SIGTERM");
+      let killed = false;
+      const timer = setTimeout(() => (killed = child.kill("SIGKILL")), patience * 1000);
       await exited;
-      return performance.now() - since;
+      clearTimeout(timer);
+      return killed ? undefined : performance.now() - since;
     },
     /** End it in the middle of its work. Its store is not used again. */
     async kill() {
-      agent.destroy();
+      client.close();
       child.kill("SIGKILL");
       await exited;
     },
@@ -212,47 +178,49 @@ async function serve({ workspace, home }, impl) {
 }
 
 /**
- * Submit `count` runs one after the other, and wait until all have succeeded, or for `limit` ms. They run side by
- * side. Requests that come at the same time are refused with STORE_LOCK_TIMEOUT once one of them waits for more
- * than 100 ms. Gives back how many steps were done in which time, and whether that was all of them.
+ * Submit `count` runs one after the other, and wait until all have succeeded or time is up. They run side by side.
+ * Requests that come at the same time are refused with STORE_LOCK_TIMEOUT once one of them waits for more than
+ * 100 ms. Gives a reading (speed/reads.mjs) of the steps done.
  */
-async function submit(daemon, count, title, limit = Infinity) {
+async function submit(daemon, count, title) {
   const ended = new Map();
   const nodes = new Map();
-  let steps = 0;
-  let look = () => {};
-  const close = await daemon.events(({ type, runId, payload }) => {
-    if (type === "step.completed" && /^step\d+$/.test(nodes.get(payload.stepRunId))) steps++;
-    if (type === "step.scheduled") nodes.set(payload.stepRunId, payload.nodeId);
-    if (!["run.completed", "run.failed", "run.cancelled"].includes(type)) return;
-    ended.set(runId, type);
-    look();
-  });
-  const began = performance.now();
   const started = [];
+  let [done, look, close] = [0, () => {}, () => {}];
+  const began = performance.now();
+  const until = began + patience * 1000;
   const work = (async () => {
-    for (let next = 0; next < count && performance.now() - began < limit; next++) {
+    close = await daemon.events(({ type, runId, payload }) => {
+      if (type === "step.completed" && STEPS.includes(nodes.get(payload.stepRunId))) done++;
+      if (type === "step.scheduled") nodes.set(payload.stepRunId, payload.nodeId);
+      if (!["run.completed", "run.failed", "run.cancelled"].includes(type)) return;
+      ended.set(runId, type);
+      look();
+    });
+    for (let next = 0; next < count; next++) {
       const name = `${title} ${next}`;
-      started.push((await daemon.must("requests.submit", { title: name, body: name, workflowId: "speed" })).runId);
+      const params = { title: name, body: name, workflowId: "speed" };
+      const text = await daemon.call("requests.submit", params, until);
+      if (text === undefined) return false;
+      started.push(JSON.parse(text).result.runId);
     }
     await new Promise((all) => {
       look = () => started.every((runId) => ended.has(runId)) && all();
       look();
     });
+    return true;
   })();
-  // What is under way when the time is up fails when the daemon stops.
-  work.catch(() => {});
   let timer;
-  const late = new Promise((end) => {
-    if (limit < Infinity) timer = setTimeout(end, limit);
-  });
-  await Promise.race([work, late]);
+  const late = new Promise((end) => (timer = setTimeout(end, patience * 1000, false)));
+  const all = await Promise.race([work, late]);
+  // What is still under way fails when the daemon ends.
+  work.catch(() => {});
   clearTimeout(timer);
-  const elapsed = performance.now() - began;
+  const duration = performance.now() - began;
   close();
   const failed = started.find((runId) => ended.has(runId) && ended.get(runId) !== "run.completed");
   if (failed) throw new Error(`${ended.get(failed)} ${failed}`);
-  return { steps, elapsed, all: started.length === count && started.every((runId) => ended.has(runId)) };
+  return { status: all ? "completed" : "timeout", duration, done, expected: count * STEPS.length };
 }
 
 const storeOf = ({ workspace }) => join(workspace, ".orrery");
@@ -273,7 +241,8 @@ async function makeHistory(dir, store, history) {
   const originals = Math.max(0, Math.min(ORIGINALS, history) - present);
   if (originals > 0) {
     const daemon = await serve(store, "node");
-    await submit(daemon, originals, "History");
+    const { status, done, expected } = await submit(daemon, originals, "History");
+    if (status !== "completed") throw new Error(`only ${done} of ${expected} steps of the history were done in time`);
     await daemon.stop();
   }
   const copies = history - present - originals;
@@ -284,44 +253,11 @@ async function makeHistory(dir, store, history) {
   renameSync(parts, kept);
 }
 
-const percentile = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
-
-/**
- * Ask the same again and again for the time given, with `atOnce` requests under way. Gives nothing if one
- * request alone has no answer in time.
- */
-async function load(daemon, method, params, atOnce) {
-  // The first few compile the code of one daemon and fill the caches of both.
-  for (const end = performance.now() + 1_000; performance.now() < end;)
-    if ((await daemon.call(method, params, patience * 1000)) === undefined) return undefined;
-  const before = daemon.usage();
-  const [took, began] = [[], performance.now()];
-  await Promise.all(
-    Array.from({ length: atOnce }, async () => {
-      while (performance.now() - began < seconds * 1000) {
-        const since = performance.now();
-        await daemon.call(method, params);
-        took.push(performance.now() - since);
-      }
-    }),
-  );
-  const elapsed = performance.now() - began;
-  const after = daemon.usage();
-  took.sort((a, b) => a - b);
-  return {
-    "requests/s": (took.length * 1000) / elapsed,
-    "median ms": percentile(took, 0.5),
-    "99% ms": percentile(took, 0.99),
-    ...(before && { "processor ms/request": (after.processor - before.processor) / took.length }),
-  };
-}
-
+/** One round of one daemon: a reading (speed/reads.mjs) for each figure. */
 async function measure(store, impl) {
   store.restore();
   const figures = {};
-  const note = (what, values) => {
-    for (const [unit, value] of Object.entries(values)) figures[`${what}, ${unit}`] = value;
-  };
+  const note = (what, reading) => (figures[what] = reading);
   let daemon = await serve(store, impl);
   let [most, same] = [0, true];
   const look = () => {
@@ -331,67 +267,68 @@ async function measure(store, impl) {
   };
   const memory = (what) => {
     const used = look();
-    if (used && same) note(what, { MB: used.memory });
+    if (!used) return;
+    if (same) note(what, { status: "completed", values: { MB: used.memory } });
+    else note(what, { status: "not measured", why: "this daemon did not serve all that came before" });
   };
   /** A daemon that still works on a request nobody waits for would be slower in what follows. */
   const another = async () => {
     look();
     await daemon.kill();
     store.restore();
-    daemon = await serve(store, impl);
     same = false;
+    return (daemon = await serve(store, impl));
   };
-  note("start until the first answer", { ms: daemon.start });
+  note("start until the first answer", { status: "completed", values: { ms: daemon.start } });
   await sleep(2_000);
   memory("memory, idle after the start");
 
   // What a person waits for who opens the app.
   const since = performance.now();
-  const listed = (await daemon.call("runs.list", { limit: 50 }, patience * 1000)) !== undefined;
-  note("the newest 50 runs for the first time", { ms: listed ? performance.now() - since : Infinity });
+  const listed = (await daemon.call("runs.list", { limit: 50 }, since + patience * 1000)) !== undefined;
+  const duration = performance.now() - since;
+  note(
+    "the newest 50 runs for the first time",
+    listed
+      ? { status: "completed", duration, done: 1, values: { ms: duration } }
+      : { status: "timeout", duration, done: 0, atLeast: { ms: patience * 1000 } },
+  );
   if (!listed) await another();
 
   const runId = newestRun(storeOf(store), "speed");
-  for (const [name, method, params] of [
-    ["hello", "hello", HELLO],
-    ["the newest 50 runs", "runs.list", { limit: 50 }],
-    ["one run", "runs.get", { runId }],
-    ["a run's events", "runs.events", { runId }],
-    ["the configuration", "config.get", {}],
-  ]) {
-    if (method === "runs.list" && !listed) continue;
-    const alone = await load(daemon, method, params, 1);
-    note(name, alone ?? { "median ms": Infinity });
-    if (!alone) await another();
-    else if (alone["median ms"] * AT_ONCE <= patience * 1000)
-      note(`${name}, ${AT_ONCE} at once`, await load(daemon, method, params, AT_ONCE));
-  }
+  const skip = !listed && "the first time was not answered in time";
+  const reads = [
+    { name: "hello", method: "hello", params: HELLO },
+    { name: "the newest 50 runs", method: "runs.list", params: { limit: 50 }, skip },
+    { name: "one run", method: "runs.get", params: { runId } },
+    { name: "a run's events", method: "runs.events", params: { runId } },
+    { name: "the configuration", method: "config.get", params: {} },
+  ];
+  await measureReads(daemon, reads, { another, note, atOnce: AT_ONCE, seconds, patience });
   memory("memory after the reads");
 
   const before = look();
-  const { steps, elapsed, all } = await submit(daemon, RUNS, "Measured", patience * 1000);
+  const runs = await submit(daemon, RUNS, "Measured");
   const after = look();
+  const { done } = runs;
   note(`${RUNS} runs of ${STEPS.length} steps`, {
-    "steps/s": (steps * 1000) / elapsed,
-    ...(before && steps && { "processor ms/step": (after.processor - before.processor) / steps }),
+    ...runs,
+    values: {
+      "steps/s": (done * 1000) / runs.duration,
+      ...(before && done > 0 && { "processor ms/step": (after.processor - before.processor) / done }),
+    },
   });
+  const all = runs.status === "completed";
+  same &&= all;
   memory("memory after the runs");
-  if (before) note("memory, the most it took", { MB: most });
-  if (all) note("stop", { ms: await daemon.stop() });
-  else await daemon.kill();
+  // Daemons that did not do the same work did not need their memory for the same.
+  if (before) note("memory, the most it took", { status: same ? "completed" : "timeout", values: { MB: most } });
+  const stopped = all ? await daemon.stop() : await daemon.kill();
+  if (stopped !== undefined) note("stop", { status: "completed", values: { ms: stopped } });
+  else if (all) note("stop", { status: "timeout", done: 0, atLeast: { ms: patience * 1000 } });
+  else note("stop", { status: "not measured", why: "it was killed with runs under way" });
   return figures;
 }
-
-const median = (values) => {
-  const sorted = values.toSorted((a, b) => a - b);
-  const middle = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-};
-const shown = (value) => {
-  if (value === Infinity) return `>${patience * 1000}`;
-  if (!Number.isFinite(value)) return "-";
-  return value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2);
-};
 
 const [cpu] = cpus();
 const machine = `${availableParallelism()} processors (${cpu?.model ?? "unknown"}), Node ${process.versions.node}`;
@@ -400,26 +337,9 @@ const machine = `${availableParallelism()} processors (${cpu?.model ?? "unknown"
 function report(history, taken) {
   const of = rounds > 1 ? `medians of ${rounds} rounds` : "one round";
   const title = `${history} finished runs in the store, ${of}, ${machine}`;
-  const names = new Set(
-    [taken.Rust, taken.TypeScript].flatMap((all) => all.flatMap((figures) => Object.keys(figures))),
-  );
-  const rows = [...names].map((what) => {
-    const [typescript, rust] = Object.values(taken).map((all) => {
-      const values = all.map((figures) => figures[what]).filter((value) => value !== undefined);
-      return values.length ? median(values) : undefined;
-    });
-    const ratio = Number.isFinite(rust) && typescript > 0 && typescript < Infinity ? rust / typescript : undefined;
-    return [what, shown(typescript), shown(rust), shown(ratio)];
-  });
-  const table = [["", "TypeScript", "Rust", "Rust / TypeScript"], ...rows];
-  const widths = table[0].map((_, column) => Math.max(...table.map((row) => row[column].length)));
-  console.log(`${title}\n`);
-  for (const row of table)
-    console.log(row.map((cell, i) => (i ? cell.padStart(widths[i]) : cell.padEnd(widths[i]))).join("  "));
-  console.log();
-  if (!flags.summary) return;
-  const lines = [table[0], ["---", "--:", "--:", "--:"], ...rows].map((row) => `| ${row.join(" | ")} |`);
-  appendFileSync(flags.summary, `### ${title}\n\n${lines.join("\n")}\n\n`);
+  const rows = rowsOf(taken);
+  console.log(`${title}\n\n${plain(rows)}\n`);
+  if (flags.summary) appendFileSync(flags.summary, `### ${title}\n\n${markdown(rows)}\n\n`);
 }
 
 const work = flags.dir ? resolve(flags.dir) : mkdtempSync(join(tmpdir(), "orrery-speed-"));
@@ -437,7 +357,11 @@ try {
         const began = performance.now();
         taken[name].push(await measure(store, impl));
         // After each, so that what was measured is kept if something later fails or takes too long.
-        if (flags.json) writeFileSync(flags.json, `${JSON.stringify({ machine, patience, results }, undefined, 2)}\n`);
+        if (flags.json)
+          writeFileSync(
+            flags.json,
+            `${JSON.stringify({ machine, rounds, seconds, patience, results }, undefined, 2)}\n`,
+          );
         const took = ((performance.now() - began) / 1000).toFixed(0);
         console.error(`${history} runs, round ${round + 1} of ${rounds}, ${name}: ${took} s`);
       }

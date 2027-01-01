@@ -9,7 +9,7 @@
 #
 # It is no check: GitHub's machines differ, and so do their numbers from week to week. Both daemons take turns on
 # one machine, so the last column, Rust / TypeScript, is the one to follow. All sizes are measured on that machine
-# too, one after the other. The tables are in the run's summary, every number of every round in its artifact.
+# too, one after the other: about two hours with three rounds, as measured on 2027-01-01. The tables are in the run's summary, every number of every round in its artifact.
 name: Daemon speed
 
 on:
@@ -65,6 +65,8 @@ jobs:
           pnpm --filter @orrery/dashboard run build
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: The measurement ends in time and says what it cut short
+        run: node --test rust/conformance/speed/speed.test.mjs
       - name: Install the Rust toolchain
         working-directory: rust
         run: rustup toolchain install

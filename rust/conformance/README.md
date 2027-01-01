@@ -333,13 +333,19 @@ node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
 
 Both daemons take longer for each request and step the more runs a store has (#408). `--history 10,1000` measures
 on a store with 10 finished runs and then on one with 1,000. A daemon would need days to make thousands, so it makes
-ten and `speed/history.mjs` copies those, each copy with ids, times, encrypted records and proofs of its own. On such
-a store the daemons are as fast as on one whose runs they made themselves. Each measure ends after two
-minutes (`--patience`), since on a long history one listing of the runs can take longer than that.
+ten and `speed/history.mjs` copies those, each copy with ids, times, encrypted records and proofs of its own. At 100
+runs the daemons were as fast on copies as on runs they had made; longer histories were not compared. The copies have
+no record in the journal of retried commands, and are all runs of one small workflow.
+
+Each measure ends after two minutes (`--patience`), since on a long history one listing of the runs can take longer.
+The table says what was cut short, and has a ratio only where every round of both daemons completed. The file of
+`--json` has for each round whether a measure completed, how long it took and how much was done in it.
+`node --test rust/conformance/speed/speed.test.mjs` tries this on a daemon that stops answering.
 
 `.github/workflows/daemon-speed.yml` measures 10, 100, 1,000 and 5,000 runs every Thursday, for each release
-candidate and release, and when you start it by hand. Its tables are in the run's summary. The machines at GitHub
-differ from week to week, so follow the last column, Rust / TypeScript, and not the times.
+candidate and release, and when you start it by hand. It takes one machine for about two hours. Its tables are in
+the run's summary. The machines at GitHub differ from week to week, so follow the last column, Rust / TypeScript,
+and not the times.
 
 It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
 the daemon's. The start includes the `orrery` command, which is a Node program for both.
