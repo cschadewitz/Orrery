@@ -1583,6 +1583,14 @@ const workspace = new Workspace({
       throw error;
     }
   },
+  savedProfileView: (id) => remoteProfiles.describe(id),
+  abandonProfile: (id) => remoteProfiles.abandon(id),
+  background: (run) =>
+    appWriters.run(async () => {
+      assertOrdinaryStartup();
+      if (macUpdateWindows.active || firstRun.isBusy) return;
+      await run();
+    }),
   urlCredential: async (url) => (httpsConnectionsEnabled() ? httpsConnections.credentialFor(url) : undefined),
   savedUrlHasCredential: (() => {
     const url = preferences.read().daemonUrl;
@@ -1930,6 +1938,10 @@ const ProfileIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
 function profileInUse(id: string): boolean {
   return workspace.connectionTarget.profile?.id === id;
 }
+/** Change a saved profile while neither the fleet nor a retry of the current one is opening it. */
+function whileProfileIdle<T>(id: string, change: () => T | Promise<T>): Promise<T> {
+  return workspace.whileProfileIdle(id, () => fleet.whileReleased(id, change));
+}
 /* Updating the connected server (#879): its own updater, over the profile's own ssh. The
    daemon only said where the updater is; nothing installs through it. */
 const serverUpdater = new ServerUpdater({
@@ -2024,7 +2036,7 @@ ipcMain.handle("orrery:profiles.save", (_event, input: unknown) =>
       return saved;
     };
     // A watched profile lets go of its tunnel while it is edited, then reconnects.
-    return typeof id === "string" ? await fleet.whileReleased(id, save) : save();
+    return typeof id === "string" ? await whileProfileIdle(id, save) : save();
   }),
 );
 ipcMain.handle("orrery:profiles.remove", (_event, id: unknown) =>
@@ -2032,7 +2044,7 @@ ipcMain.handle("orrery:profiles.remove", (_event, id: unknown) =>
     const valid = ProfileIdSchema.parse(id);
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before removing this profile.");
     // Revokes the credential on the server first, when it can be reached (#875).
-    const revoke = await fleet.whileReleased(valid, async () => {
+    const revoke = await whileProfileIdle(valid, async () => {
       const outcome = await remoteProfiles.remove(valid);
       appFiles?.savedChanged();
       const watched = preferences.read().watchedProfiles ?? [];
@@ -2045,10 +2057,26 @@ ipcMain.handle("orrery:profiles.remove", (_event, id: unknown) =>
   }),
 );
 ipcMain.handle("orrery:profiles.forgetHostKey", (_event, id: unknown) =>
-  profileResult(() => {
+  profileResult(async () => {
     const valid = ProfileIdSchema.parse(id);
-    if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
-    return fleet.whileReleased(valid, () => {
+    if (profileInUse(valid)) {
+      // A server with a new key can only be lost. Without this there is no way on but a restart (#2680).
+      if (connection.current.state !== "disconnected")
+        throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
+      const release = await guardConnectionDrafts();
+      if (!release) throw new ConnectionRefusal("Save or discard pending edits before forgetting this key.");
+      try {
+        if (profileInUse(valid) && connection.current.state !== "disconnected")
+          throw new ConnectionRefusal("This profile connected again. Its key was not forgotten.");
+        await workspace.releaseLostProfile(
+          valid,
+          "Its host key was forgotten. Connect to it again to trust the key it presents now.",
+        );
+      } finally {
+        release();
+      }
+    }
+    return whileProfileIdle(valid, () => {
       remoteProfiles.forgetHostKey(valid);
       // Another key may be another server: what the last one gave is not kept for it.
       appFiles?.forgetProfile(valid);
@@ -2063,7 +2091,7 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
   profileResult(() => {
     const valid = ProfileIdSchema.parse(id);
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before changing its sign-in.");
-    return fleet.whileReleased(valid, () => {
+    return whileProfileIdle(valid, () => {
       const view = remoteProfiles.useAutomaticSignIn(valid);
       appFiles?.forgetProfile(valid);
       refreshFleet();
@@ -2549,7 +2577,7 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
     } catch {
       throw new ConnectionRefusal("That file could not be read as a daemon credential.");
     }
-    return fleet.whileReleased(valid, async () => {
+    return whileProfileIdle(valid, async () => {
       const view = await remoteProfiles.importCredential(valid, token, ticket);
       // It may be somebody else's: what the last one was given is not known to be theirs.
       appFiles?.forgetProfile(valid);
