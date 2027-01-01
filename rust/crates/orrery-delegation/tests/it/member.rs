@@ -84,6 +84,8 @@ pub struct Member {
     pub refuses_revoke: Cell<bool>,
     /// What the ssh user's shell prints before every command's output.
     pub shell_noise: Cell<&'static str>,
+    /// The connection is lost under `auth issue`, before the member has issued anything.
+    pub loses_issue: Cell<bool>,
     pub proof: Cell<Proof>,
     /// Permissions its daemon grants every credential beyond what the record holds: widened after issue.
     pub also_holds: RefCell<Vec<Permission>>,
@@ -111,6 +113,7 @@ impl Member {
             issues_as: Cell::default(),
             refuses_revoke: Cell::default(),
             shell_noise: Cell::default(),
+            loses_issue: Cell::default(),
             proof: Cell::new(Proof::Current),
             also_holds: RefCell::default(),
             also_answers: RefCell::default(),
@@ -324,6 +327,7 @@ impl Member {
             rest.get(at + 1).copied()
         };
         match *verb {
+            "issue" if self.loses_issue.get() => done(255, String::new(), ""),
             "issue" => {
                 let asked = PresetName::parse(after("--preset").unwrap()).unwrap();
                 match self.release.get() {

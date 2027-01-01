@@ -585,12 +585,17 @@ fn clears_what_a_killed_enrollment_wrote_aside_for_this_remote_only() {
             "member.AAAAAAAAAAAA.token",
             "member.dashboard.json",
             "member.json.pending-revoke",
+            // A credential id may begin like a purpose.
+            "member.dashboardABC.token",
+            "member.delegationAB.token",
+            "member.dashboard.delegationAB.token",
         ];
         let left = left.map(|name| format!("{name}.{ASIDE}"));
         // Another remote's, one that is no such file, and a lock that another enrollment is about to publish.
         let kept = [
             format!("member-2.AAAAAAAAAAAA.token.{ASIDE}"),
             "member.notes.tmp".to_owned(),
+            format!("member.dashboardABC.json.{ASIDE}"),
             format!("member.json.lock.{ASIDE}"),
         ];
         for name in left.iter().chain(&kept) {
@@ -859,6 +864,38 @@ fn reuses_the_credential_on_file_once_the_daemon_has_proved_it_is_the_enrolled_w
         hub.enroll_again(&member, Delegation, |_| {}).await.unwrap();
         hub.enroll_again(&member, Delegation, |_| {}).await.unwrap();
         assert!(member.received().iter().all(|(path, _)| path == "/rpc"));
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn keeps_looking_for_a_credential_whose_issue_was_lost_as_the_member_may_still_issue_it() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        let journal = || read_pending_revokes(&hub.file("member.dashboard.json"), Dashboard).unwrap();
+        member.loses_issue.set(true);
+        let (_, _, message) = refusal(hub.enroll(&member, Dashboard).await);
+        assert!(message.contains("exited 255"), "{message}");
+        let lost = journal();
+        assert_eq!(lost.len(), 1);
+        assert!(
+            hub.warned().contains("holds nothing under its label"),
+            "{}",
+            hub.warned()
+        );
+        // The command there goes on, and ends after the member's list was read.
+        let late = IssueOptions {
+            principal: lost[0].principal.clone(),
+            preset: Some(PresetName::Dashboard),
+            label: Some(lost[0].label.clone()),
+            ..Default::default()
+        };
+        let late = member.credentials.issue(late).await.unwrap();
+        member.loses_issue.set(false);
+        let enrolled = hub.enroll(&member, Dashboard).await.unwrap();
+        assert!(member.revoked(&late.credential.id));
+        assert!(!member.revoked(&enrolled.credential_id));
+        assert!(journal().is_empty());
     });
 }
 

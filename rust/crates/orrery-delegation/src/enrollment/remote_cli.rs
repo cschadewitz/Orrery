@@ -114,7 +114,13 @@ pub async fn issue_over(
     })?;
     if result.code != 0 {
         let why = issue_refusal(purpose, &command[0], &result);
-        return Err(fail(&why).attach(AnsweredRefusal));
+        let refusal = fail(&why);
+        // 255 is ssh's own: the connection may be lost, and the command still issue.
+        return Err(if result.code == 255 {
+            refusal
+        } else {
+            refusal.attach(AnsweredRefusal)
+        });
     }
     let answer = parse(&result.stdout)
         .ok()

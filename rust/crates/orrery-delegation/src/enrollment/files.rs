@@ -42,12 +42,15 @@ fn written_aside(name: &str, remote_id: &str) -> bool {
     let Some(rest) = name.strip_prefix(remote_id) else {
         return false;
     };
+    let written = |rest: &str| {
+        regexp!(
+            r"^(?:\.json(?:\.pending-revoke)?|\.[A-Za-z0-9_-]{12}\.token)\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$"
+        )
+        .test(rest)
+    };
     let of_purpose = |purpose: &&str| rest.strip_prefix('.')?.strip_prefix(*purpose);
-    let rest = REMOTE_ENROLLMENT_PURPOSES.iter().find_map(of_purpose).unwrap_or(rest);
-    regexp!(
-        r"^(?:\.json(?:\.pending-revoke)?|\.[A-Za-z0-9_-]{12}\.token)\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$"
-    )
-    .test(rest)
+    // Both ways: a credential id may begin like a purpose.
+    written(rest) || REMOTE_ENROLLMENT_PURPOSES.iter().filter_map(of_purpose).any(written)
 }
 
 /// A new file only this user reads, on disk before this returns. Removed again when it could not be written
