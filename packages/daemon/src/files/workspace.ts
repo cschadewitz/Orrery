@@ -277,13 +277,18 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
         throw failure;
       }
       await record({ outcome: "refused", path: ref.path, reason: error.reason });
-      await delay(REFUSAL_STEP_MS - ((performance.now() - began) % REFUSAL_STEP_MS));
+      await until(began + REFUSAL_STEP_MS * (Math.floor((performance.now() - began) / REFUSAL_STEP_MS) + 1));
       throw workspaceFileNotFound();
     }
   };
 }
 
 class CopyGone extends Error {}
+
+/** Not before `time`: a timer may come a millisecond or two early, and then it is waited on. */
+async function until(time: number): Promise<void> {
+  for (let left = time - performance.now(); left > 0; left = time - performance.now()) await delay(Math.ceil(left));
+}
 
 /** An error a caller may be told. One of the file system's own names paths of the host. */
 function told(error: unknown): OrreryError {
