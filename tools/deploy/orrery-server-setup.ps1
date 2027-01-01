@@ -150,6 +150,9 @@ $HealthSeconds = 60
 # How long an update waits for a daemon to become idle, and for a stopped one to be gone.
 $IdleSeconds = 15
 $StopSeconds = 30
+# How often the launcher starts a daemon again that crashed, within an hour, and after what wait.
+$CrashRestarts = 5
+$CrashWaitSeconds = 10
 $RuntimeMethod = "maintenance.runtime"
 $ScratchPrefix = ".setup-stage-"
 # The files this setup writes in its directory: journaled, so a failed run puts each back.
@@ -1028,7 +1031,13 @@ function Get-Launcher([string]$kind, $s) {
   $head = @(
     "@echo off",
     "rem ${SetupMarker}: the managed Orrery $kind launcher (#1238).",
-    "setlocal",
+    "setlocal"
+  )
+  # The launcher starts a daemon that crashed again (#2727). The task's own restart settings were not
+  # seen to: on Windows 11 a task whose launcher ended with an error stayed ended. That they do not
+  # add to this launcher's limit is checked in tests/windows-setup/crash.ps1.
+  if ($kind -eq "daemon") { $head += @('set "ORRERY_CRASHES="', 'set "ORRERY_CRASH_HOUR="', ":start") }
+  $head += @(
     'set "ORRERY_CURRENT="',
     'set /p ORRERY_CURRENT=<"%~dp0current.txt"',
     'if not defined ORRERY_CURRENT goto none',
@@ -1047,7 +1056,20 @@ function Get-Launcher([string]$kind, $s) {
     "acp" { "$run --config ""%~dp0orrery-kepler.config.yaml"" acp %*" }
     "daemon" { "$run --config ""%~dp0orrery.config.yaml"" --cwd ""%~dp0."" serve --host 127.0.0.1 --port $($s.Port)" }
   }
-  $tail = @($line, "exit /b %ERRORLEVEL%", ":none", "echo orrery: no release is selected here 1>&2", "exit /b 1",
+  $ended = if ($kind -ne "daemon") { @($line, "exit /b %ERRORLEVEL%") } else {
+    # Crashes are counted within one hour of the clock (date and hour, compared as text: their format
+    # is the machine's) and from 0 again in the next, so across a full hour there can be twice as many.
+    # One line up to the goto: cmd.exe reads this file as it goes, and an update may have rewritten it.
+    @("$line && exit /b 0 || goto crashed", ":crashed",
+      'set "ORRERY_CODE=%ERRORLEVEL%"',
+      'if not "%ORRERY_CRASH_HOUR%"=="%DATE% %TIME:~0,2%" set "ORRERY_CRASHES=0"',
+      'set "ORRERY_CRASH_HOUR=%DATE% %TIME:~0,2%"',
+      'set /a ORRERY_CRASHES+=1 >nul',
+      "if %ORRERY_CRASHES% gtr $CrashRestarts exit /b %ORRERY_CODE%",
+      """%SystemRoot%\System32\ping.exe"" -n $($CrashWaitSeconds + 1) 127.0.0.1 >nul",
+      "goto start")
+  }
+  $tail = $ended + @(":none", "echo orrery: no release is selected here 1>&2", "exit /b 1",
     ":updating", "echo orrery: this server is being updated; try again in a minute 1>&2", "exit /b 1")
   return (($head + $tail) -join "`r`n") + "`r`n"
 }
