@@ -181,7 +181,7 @@ rust = ["rust/crates/orrery-store/src/plan_store.rs", "rust/crates/orrery-store/
 [[source]]
 ts = "packages/store/src/run-memo.ts"
 state = "ported"
-blob = "69601764a020a860101a0a31033b5f7d7f1d2f30"
+blob = "bc43967de280af06d14b87bb66228ef82bf6e85e"
 rust = ["rust/crates/orrery-store/src/run_memo.rs"]
 
 [[source]]
@@ -645,7 +645,7 @@ rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 [[test]]
 ts = "packages/store/test/run-memo-2683.test.ts"
 state = "ported"
-blob = "20552d3ae01ef0e56858351792e077ea6adc877b"
+blob = "be810afab472c5ff8e30a294712d68f565cd59d9"
 rust = ["rust/crates/orrery-store/tests/store/run_memo.rs"]
 
 [[test]]
