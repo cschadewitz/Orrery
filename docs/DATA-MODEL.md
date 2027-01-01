@@ -218,6 +218,7 @@ Incubating behind the `planning-trackers` flag (#348); the design is
   `<store>/trackers/<id>.json` (`FileTrackerSourceStore`), replaced whole, so links and position are
   never apart. Only `orrery trackers` writes it. A save names the `creation` and `revision` it was
   read at. A slug is unique across sources.
+  `orrery trackers pick` makes a plan item from a link, under a Request with source `issue`.
 
 ## Artifact (`model/artifact.ts`)
 

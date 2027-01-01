@@ -355,7 +355,7 @@ rust = ["rust/crates/orrery-core/src/template/render.rs"]
 [[source]]
 ts = "packages/core/src/trackers/import.ts"
 state = "not-needed"
-blob = "1aebdc9e1306000a3468a7a2bfdb47f36ef4de36"
+blob = "4ac849dc567d1ff54ee71cee78f332fd44423505"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
@@ -493,7 +493,7 @@ rust = ["rust/crates/orrery-reads/src/plan_model/mod.rs", "rust/crates/orrery-re
 [[source]]
 ts = "packages/engine/src/plan/executors.ts"
 state = "ported"
-blob = "d4c6fa087e8142b0c6b058f6b29f2e9735dc4813"
+blob = "1a8a3cea0571de6e220e8afddb33672ae0d6175b"
 rust = ["rust/crates/orrery-plan/src/executors/mod.rs", "rust/crates/orrery-plan/src/executors/register.rs", "rust/crates/orrery-plan/src/executors/decision_matrix.rs", "rust/crates/orrery-plan/src/executors/schedule.rs", "rust/crates/orrery-plan/src/executors/dispatch.rs", "rust/crates/orrery-plan/src/executors/await_dependencies.rs"]
 
 [[source]]
@@ -511,8 +511,14 @@ rust = ["rust/crates/orrery-plan/src/generated/plan_nodes.rs", "rust/crates/orre
 [[source]]
 ts = "packages/engine/src/plan/service.ts"
 state = "ported"
-blob = "eb41c876f6ce046c159eb3f735b9ce5ca71304a4"
+blob = "22174f6767b34f747ed0dd80924a1b857da4d89e"
 rust = ["rust/crates/orrery-plan/src/service/mod.rs", "rust/crates/orrery-plan/src/service/items.rs", "rust/crates/orrery-plan/src/service/dependencies.rs", "rust/crates/orrery-plan/src/service/risks.rs", "rust/crates/orrery-plan/src/service/decisions.rs", "rust/crates/orrery-plan/src/service/schedule.rs", "rust/crates/orrery-plan/src/service/intake.rs"]
+
+[[source]]
+ts = "packages/engine/src/plan/tracker-items.ts"
+state = "not-needed"
+blob = "e916d50efc27f53a5ae5136066ebf55e84d3dd73"
+note = "Only `orrery trackers` uses it."
 
 [[source]]
 ts = "packages/engine/src/program/executors.ts"
@@ -787,7 +793,7 @@ rust = ["rust/crates/orrery-plan/src/service/intake_tests.rs"]
 [[test]]
 ts = "packages/engine/test/plan-dispatch.test.ts"
 state = "ported"
-blob = "e83ddfcd3a9085aabba6513bf1dc8931b4395709"
+blob = "901772ecd58d00578490bea45df71fa5f819f597"
 rust = ["rust/crates/orrery-engine/tests/engine/plan_dispatch.rs"]
 
 [[test]]
@@ -795,6 +801,12 @@ ts = "packages/engine/test/plan-service-multiprocess.test.ts"
 state = "ported"
 blob = "3354adc2284469f67f91f67096a1cde436040515"
 rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
+
+[[test]]
+ts = "packages/engine/test/plan-tracker-items-349.test.ts"
+state = "not-needed"
+blob = "8d3073ae52b542055f68ed11b182bb56db780d26"
+note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]
 ts = "packages/engine/test/plan.e2e.test.ts"

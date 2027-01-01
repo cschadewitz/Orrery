@@ -101,6 +101,14 @@ export class FileTrackerSourceStore {
     });
   }
 
+  /**
+   * Run `fn` while no other process changes a source or is in here. For work that follows from what a
+   * source holds; it must not save, create or remove one itself.
+   */
+  async exclusively<T>(fn: () => Promise<T>): Promise<T> {
+    return this.locked(fn);
+  }
+
   private file(id: string): string {
     return join(this.dir, `${id}.json`);
   }

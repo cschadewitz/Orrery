@@ -363,8 +363,10 @@ impl PlanService {
         self.0.probes.snapshot()?;
         let plan = self.require_plan(plan_id).await?;
         let stores = self.stores();
-        let (mut items, mut dependencies, mut risks, mut decisions) = futures_util::try_join!(
-            stores.work_items.list(),
+        // The items first: an item is written after what it waits for, so one that is seen here has all of it
+        // in the lists read next.
+        let mut items = stores.work_items.list().await?;
+        let (mut dependencies, mut risks, mut decisions) = futures_util::try_join!(
             stores.plan.dependencies.list(),
             stores.plan.risks.list(),
             stores.plan.decisions.list(),

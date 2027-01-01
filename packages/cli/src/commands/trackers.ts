@@ -7,14 +7,15 @@
  *   trackers preview <id> [--all]                      read everything and show what an import would do
  *   trackers on <id> | off <id>                        turn it on, after a preview, or off
  *   trackers sync <id> [--full] [--all]                read what changed and keep it
+ *   trackers pick <id> <issue>... [--plan <key>]       put the issues you name in a plan
  *   trackers remove <id>                               forget a repository that is off
  *
  * Each takes `--json`. Run on the store's own machine by its
  * owner. The token is read in this process from a secret pinned for `tracker-source`, and only
  * `GET` requests are made: nothing is ever written to the tracker.
  *
- * An import keeps links (`FileTrackerSourceStore`), each with the plan item it stands for. It does
- * not put work in a plan yet, so nothing it reads can start an agent.
+ * A sync keeps links (`FileTrackerSourceStore`), each with the plan item it stands for. Only `pick`
+ * puts one in a plan, where the next dispatch can hand it to an agent.
  */
 import { resolve } from "node:path";
 import {
@@ -26,21 +27,23 @@ import {
   trackerRecordId,
   TRACKERS_FLAG,
   type OrreryConfig,
+  type PlanOrigin,
   type TrackerAdapter,
   type TrackerImportChange,
   type TrackerSourceRecord,
   type TrackerSyncResult,
 } from "@orrery/core";
 import { FeedbackSecretRefused, trackerSourceToken } from "@orrery/daemon";
+import { addTrackerItems } from "@orrery/engine";
 import { GITHUB_API_URL, GitHubIssueTracker, GitHubReadClient, GitHubRequestError } from "@orrery/integrations/github";
 import { enterStoreFormat, FileTrackerSourceStore } from "@orrery/store";
-import { loadConfig } from "../bootstrap.js";
+import { bootstrap, loadConfig } from "../bootstrap.js";
 import { readOrreryVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 import { inertJson, inertLine } from "./ui.js";
 
 export const TRACKERS_HELP =
-  "trackers <add|list|preview|on|off|sync|remove> ...  Issue trackers (incubating, flag planning-trackers): read a GitHub repository's issues as plan items. Writes nothing to GitHub.";
+  "trackers <add|list|preview|on|off|sync|pick|remove> ...  Issue trackers (incubating, flag planning-trackers): read a GitHub repository's issues as plan items. Writes nothing to GitHub.";
 
 export const TRACKERS_USAGE = `Incubating: needs ORRERY_INCUBATING=planning-trackers.
 
@@ -50,6 +53,7 @@ export const TRACKERS_USAGE = `Incubating: needs ORRERY_INCUBATING=planning-trac
   trackers on <id>
   trackers off <id>
   trackers sync <id> [--full] [--all] [--json]
+  trackers pick <id> <issue>... [--plan <key>] [--json]
   trackers remove <id>
 
 --secret names a secret in the configuration that is pinned for this use:
@@ -58,11 +62,17 @@ export const TRACKERS_USAGE = `Incubating: needs ORRERY_INCUBATING=planning-trac
                  destination: "https://api.github.com", purpose: tracker-source }
 A token that can only read the repository's issues is enough.
 preview reads every issue and shows what an import would add or change. It keeps none of it, and
-only notes that you have seen one. on needs a preview first.
+only notes that you have seen one. on needs a preview first. That is not approval of exactly what
+it showed: a sync reads GitHub again, later edits included.
 sync reads what changed since the last one. Interrupted, it goes on from where it was. --full reads
 everything again and looks up issues that are no longer listed, because GitHub does not announce a
 deleted or transferred issue. A sync does this by itself when the last full read is a week old.
 What is read is kept in the workspace's store. It is not put in a plan, and starts no agent.
+pick puts the issues you name, by number, in a plan (the default one without --plan). It starts no
+agent, but the plan's next dispatch hands them to one, and a dispatch already running may too. So
+read an issue before you pick it: the agent is given its text. The plan keeps the text as last synced, and
+later edits on GitHub do not change it. An issue waits for the open ones that block it: pick those too, or
+mark them done with orrery plan satisfy.
 `;
 
 /** What the command reaches outside this process. Tests give another GitHub. */
@@ -75,6 +85,8 @@ export interface TrackersCommandDeps {
 
 /** How many changes are listed without `--all`. */
 const SHOWN = 20;
+
+const HUMAN: PlanOrigin = { kind: "human", actor: "cli" };
 
 const usage = (message: string) => new OrreryError("CONFIG_INVALID", `${message}; see orrery trackers --help`);
 
@@ -187,6 +199,74 @@ function printChanges(ctx: CommandContext, changes: readonly TrackerImportChange
     ctx.out(`  ${inertLine(line)} (${n === 1 ? first : `${n} times, first on ${first}`})`);
 }
 
+/** Put the named issues of a source in a plan. */
+async function pick(
+  ctx: CommandContext,
+  store: FileTrackerSourceStore,
+  id: string,
+  names: readonly string[],
+): Promise<number> {
+  if (!names.length) throw usage("trackers pick takes a tracker id and the issues to add, such as 12 or '#12'");
+  const app = await bootstrap({
+    cwd: ctx.cwd,
+    ...(ctx.configPath ? { configPath: ctx.configPath } : {}),
+    logLevel: "warn",
+  });
+  const key = ctx.flags.plan as string | undefined;
+  const { plan, picks } = await store.exclusively(async () => {
+    const record = await store.get(id);
+    if (!record) throw noTracker(id);
+    if (record.state !== "on") throw isOff(record);
+    const picked = names.map((name) => {
+      const found = record.mappings.find((mapping) => mapping.item.displayId === `#${name.replace(/^#/, "")}`);
+      if (!found)
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          `${record.name} has no issue '${inertLine(name, 40)}' here; if it is new: orrery trackers sync ${id}`,
+        );
+      return found.key;
+    });
+    // A plan that was named has to exist, so a typing mistake does not make one.
+    const plan = key === undefined ? await app.plan.ensurePlan({}, HUMAN) : await app.plan.requirePlan(key);
+    const { mappings } = record;
+    return {
+      plan,
+      picks: await addTrackerItems(
+        { plan: app.plan, stores: app.orchestrator.stores },
+        { plan, mappings, picked, origin: HUMAN },
+      ),
+    };
+  });
+  if (ctx.flags.json === true) {
+    ctx.out(
+      inertJson({
+        plan: plan.key,
+        items: picks.map(({ mapping, workItem, added, waitsOutside }) => ({
+          issue: mapping.item.displayId,
+          slug: workItem.slug,
+          workItemId: workItem.id,
+          status: workItem.status,
+          added,
+          waitsOutside,
+        })),
+      }),
+    );
+    return 0;
+  }
+  for (const { workItem, added, waitsOutside } of picks) {
+    const waits = waitsOutside.length ? `  waits for ${waitsOutside.join(", ")}, not in the plan` : "";
+    const verb = added ? "added" : "already there";
+    ctx.out(`  ${verb}  ${workItem.slug}  ${inertLine(workItem.title, 100)}${inertLine(waits, 300)}`);
+  }
+  ctx.out(`In plan ${plan.key}. To have agents work on it: orrery plan dispatch ${plan.key}`);
+  return 0;
+}
+
+const noTracker = (id: string) =>
+  new OrreryError("CONFIG_INVALID", `no tracker '${inertLine(id, 80)}'; see orrery trackers list`);
+const isOff = ({ id, name }: TrackerSourceRecord) =>
+  new OrreryError("CONFIG_INVALID", `${name} is off; turn it on with orrery trackers on ${id}`);
+
 export async function trackersCommand(ctx: CommandContext, deps: TrackersCommandDeps = {}): Promise<number> {
   if (!featureEnabled(TRACKERS_FLAG))
     throw new OrreryError(
@@ -194,7 +274,7 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
       `trackers are off: they are incubating; set ORRERY_INCUBATING=${TRACKERS_FLAG} to try them`,
     );
   const [sub = "list", ...args] = ctx.positionals;
-  if (!["add", "list", "preview", "on", "off", "sync", "remove"].includes(sub))
+  if (!["add", "list", "preview", "on", "off", "sync", "pick", "remove"].includes(sub))
     throw usage(`unknown trackers command '${inertLine(sub, 40)}'`);
 
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
@@ -255,9 +335,10 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
   }
 
   const [id, ...extra] = args;
+  if (id && sub === "pick") return pick(ctx, store, id, extra);
   if (!id || extra.length) throw usage(`trackers ${sub} takes one tracker id`);
   const record = await store.get(id);
-  if (!record) throw new OrreryError("CONFIG_INVALID", `no tracker '${inertLine(id, 80)}'; see orrery trackers list`);
+  if (!record) throw noTracker(id);
   await enterStore();
 
   const read = async (full: boolean, save: (next: TrackerSourceRecord) => Promise<TrackerSourceRecord>) => {
@@ -290,8 +371,7 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
       return 0;
     }
     case "sync": {
-      if (record.state !== "on")
-        throw new OrreryError("CONFIG_INVALID", `${record.name} is off; turn it on with orrery trackers on ${id}`);
+      if (record.state !== "on") throw isOff(record);
       print(await asking(record.name, record.secret, () => read(ctx.flags.full === true, (next) => store.save(next))));
       return 0;
     }

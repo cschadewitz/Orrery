@@ -9,14 +9,14 @@ use std::time::Duration;
 
 use orrery_js::json::{Value, json};
 use orrery_model::{DependencyStatus, Plan, WorkItemStatus};
-use orrery_plan::PlanDispatchExecutor;
+use orrery_plan::{PlanDispatchExecutor, RegisterInput};
 use orrery_store::WorkItemClaim;
 use orrery_testkit::local_paused;
 use pretty_assertions::assert_eq;
 use tokio::time::{Instant, sleep};
 
 use crate::bench::{Bench, Ending, Outcome, RunOf, Work, succeeds};
-use crate::support::{Fixture, TimerClock, assert_like, assert_matches, make, system};
+use crate::support::{Fixture, TimerClock, assert_like, assert_matches, human, make, system};
 
 async fn setup(items: Value) -> (Fixture, Plan) {
     let f = make();
@@ -285,6 +285,36 @@ fn on_waiting_wait_wakes_on_a_plan_change_rather_than_on_the_next_poll() {
         assert_eq!(outcome["data"]["outcome"], "complete");
         assert_eq!(dispatched(&step), ["blocked:done"]);
         assert_eq!(statuses(&f).await, ["blocked:done"]);
+    });
+}
+
+#[test]
+fn an_item_that_came_with_children_while_it_runs_is_not_taken_for_work_of_its_own() {
+    local_paused(async {
+        let (f, p) = setup(json!([{ "slug": "first", "title": "First" }])).await;
+        let plan = f.plan.clone();
+        let plan_id = p.id.clone();
+        let work: Work = Rc::new(move |slug, _| {
+            let (plan, plan_id) = (plan.clone(), plan_id.clone());
+            Box::pin(async move {
+                if slug == "first" {
+                    let input = RegisterInput {
+                        request_id: "req_1".to_owned(),
+                        items: vec![
+                            json!({ "slug": "epic", "title": "Epic", "kind": "epic" }),
+                            json!({ "slug": "part", "title": "Part", "parent": "epic" }),
+                        ],
+                        ..RegisterInput::default()
+                    };
+                    plan.register_work_items(&plan_id, input, &human()).await.unwrap();
+                }
+                Ending::Done
+            })
+        });
+        let step = bench(&f, json!({ "concurrency": 1 }), work).await;
+        run(&step).await.completed();
+        assert_eq!(dispatched(&step), ["first:done", "part:done"]);
+        assert_eq!(statuses(&f).await, ["first:done", "epic:pending", "part:done"]);
     });
 }
 
