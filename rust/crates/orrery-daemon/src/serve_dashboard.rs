@@ -12,7 +12,7 @@ use orrery_auth::bootstrap::AuthDirectory;
 use orrery_auth::devices::{DEVICE_PUSH_FILE, DEVICES_FILE, DeviceRegistry};
 use orrery_base::{Logger, Result, json};
 use orrery_core::features::{FeatureContext, feature_enabled};
-use orrery_dashboard::dashboard::hub::DashboardHubOptions;
+use orrery_dashboard::dashboard::hub::{ConfiguredMembers, DashboardHubOptions};
 use orrery_dashboard::dashboard::hub_links::EnrolledMembers;
 use orrery_dashboard::push::{PushProvider, configured_push_provider};
 use orrery_js::date;
@@ -22,7 +22,7 @@ use orrery_protocol::tailnet::TailscaleClient;
 use orrery_server::{DaemonHandle, DashboardLan, DevicePush, DevicesSource};
 
 use crate::bootstrap::App;
-use crate::config_file::LoadedConfig;
+use crate::config_file::{LoadedConfig, saved_dashboard_members};
 use crate::dashboard::{
     DASHBOARD_SIGN_IN_HINTS, DashboardAddress, DashboardServe, DashboardStatusFile, DashboardStatusRecord, LanSetup,
     dashboard_addresses, serve_dashboard_option, write_dashboard_status,
@@ -112,7 +112,17 @@ fn hub(loaded: &LoadedConfig, app: &App) -> Option<DashboardHubOptions> {
     let links = EnrolledMembers {
         config_dir: loaded.config_dir.clone(),
     };
-    Some(DashboardHubOptions::new(Rc::new(remotes), members, Rc::new(links)))
+    // The file as it is now, only to say that a restart is pending (#2331).
+    let configured = loaded.config_file.clone().map(|file| -> ConfiguredMembers {
+        Rc::new(move || {
+            let file = file.clone();
+            Box::pin(async move { saved_dashboard_members(&file).await })
+        })
+    });
+    Some(DashboardHubOptions {
+        configured,
+        ..DashboardHubOptions::new(Rc::new(remotes), members, Rc::new(links))
+    })
 }
 
 /// The push provider comes from `mobile.push`. One that cannot be built is reported and left out: phones

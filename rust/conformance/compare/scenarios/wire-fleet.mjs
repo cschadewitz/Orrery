@@ -50,6 +50,10 @@ async function watching({ start, attempt, workspace, near }) {
   await near.daemons.older.stop();
   await near.daemons.older.start({ env: { ORRERY_EXPERIMENTAL: "", ORRERY_INCUBATING: "" } });
   configured(workspace, { remotes: near.remotes, dashboard: { members: ["builder", "spare", "older"] } });
+  const saved = (members) => {
+    writeFileSync(config, plain);
+    configured(workspace, { remotes: near.remotes, dashboard: { members } });
+  };
   let daemon = await start({ args: ["--dashboard"] });
   const { record } = daemon;
   const { issue, revoke } = credentialsOf(daemon, env);
@@ -293,6 +297,25 @@ async function watching({ start, attempt, workspace, near }) {
   // A new start holds nothing yet; one that is no hub has none of it, and some hubs cannot be.
   daemon = await start({ args: ["--dashboard"] });
   await until("after a restart", "builder", being("current"));
+  // The saved list changes under it: what it reads stays, and who sees all of it is told of the other list. One read
+  // of the file answers for five seconds.
+  for (const [step, write] of [
+    ["one fewer", () => saved(["builder", "older"])],
+    ["another order", () => saved(["spare", "builder", "older"])],
+    ["none", () => saved([])],
+    ["no such section", () => writeFileSync(config, plain)],
+    ["one that nobody knows", () => saved(["builder", "none"])],
+    ["no configuration", () => writeFileSync(config, "version: [")],
+    ["what it reads", () => saved(["builder", "spare", "older"])],
+  ]) {
+    write();
+    await new Promise((next) => setTimeout(next, 5_100));
+    for (const name of ["viewer", "runs only", "alice"]) {
+      const { result, error } = await quiet(name, "dashboard.fleet");
+      const { members, ...rest } = result?.data ?? {};
+      daemon.record(`saved, ${step}: ${name}`, error ?? { members: members.map(({ id }) => id), ...rest });
+    }
+  }
   await daemon.stop();
   daemon = await start();
   await as("viewer", "dashboard.fleet");
@@ -302,8 +325,7 @@ async function watching({ start, attempt, workspace, near }) {
     ["named twice", ["builder", "builder"]],
     ["too many", Array.from({ length: 17 }, (_, index) => `one-${index}`)],
   ]) {
-    writeFileSync(config, plain);
-    configured(workspace, { remotes: near.remotes, dashboard: { members } });
+    saved(members);
     await attempt(`serve a dashboard with a member ${step}`, ["--port", "0", "--cwd", workspace, "--dashboard"]);
   }
   writeFileSync(config, plain);
