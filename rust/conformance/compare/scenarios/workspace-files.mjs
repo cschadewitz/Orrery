@@ -4,6 +4,9 @@
  * and Orrery's own files, who may read, what a protected value does, and what is answered once a file or its copy
  * changed between two pieces. Then the folder of a step, of another machine, and one that is not there.
  *
+ * Such files are sent on Linux only (#2539). On another system every one of these questions is refused, which is asked
+ * there of a few plain files: most of the names above are no names there.
+ *
  * A refusal is given a quarter of a second after the call at the earliest, so most of the time goes there.
  * `ORRERY_COMPARE_SEED=<n>` makes up other files, `FILES=<n>` more of them.
  */
@@ -112,6 +115,9 @@ const FILES = {
   [`${"n".repeat(251)}.txt`]: "a long name",
   "~": "home",
 };
+/** Whether files of a workspace are sent here at all. */
+const SENT = process.platform === "linux";
+const PLAIN = ["main.rs", "notes.md", "shot.png", "deep/er/and/deeper/file.yaml"];
 /** Links in the folder `src`, and what they say. */
 const LINKS = {
   "to-file": "main.rs",
@@ -162,10 +168,11 @@ const OWN = [
 
 function fill(folder) {
   for (const [path, body] of Object.entries(FILES)) {
+    if (!SENT && !PLAIN.includes(path)) continue;
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), body);
   }
-  writeFileSync(noText(folder), "no text");
+  if (SENT) writeFileSync(noText(folder), "no text");
 }
 /** A name that is no text. */
 const noText = (folder) => Buffer.concat([Buffer.from(`${folder}/`), latin("\xff.txt")]);
@@ -174,21 +181,23 @@ const agentStep = { type: "agent", agent: { id: "maker" }, completion: { maxFoll
 let hosts;
 
 export async function prepare(workspace, home) {
-  hosts = existsSync(SSHD) ? await startHosts(home) : undefined;
+  hosts = SENT && existsSync(SSHD) ? await startHosts(home) : undefined;
   const inside = (path) => join(workspace, path);
   mkdirSync(inside("src"));
   fill(inside("src"));
-  for (const [name, target] of Object.entries(LINKS)) symlinkSync(target, inside(`src/${name}`));
-  linkSync(inside("orrery.config.yaml"), inside("second-name.yaml"));
-  writeFileSync(join(workspace, "..", "outside.txt"), "outside");
-  for (const place of ["apart", "far"]) {
-    mkdirSync(join(home, place, "src"), { recursive: true });
-    fill(join(home, place, "src"));
-    writeFileSync(join(home, place, "where.txt"), `This is ${place}.\n`);
-    symlinkSync("../where.txt", join(home, place, "src/to-top"));
-    symlinkSync("/etc/passwd", join(home, place, "src/to-passwd"));
+  if (SENT) {
+    for (const [name, target] of Object.entries(LINKS)) symlinkSync(target, inside(`src/${name}`));
+    linkSync(inside("orrery.config.yaml"), inside("second-name.yaml"));
+    writeFileSync(join(workspace, "..", "outside.txt"), "outside");
+    for (const place of ["apart", "far"]) {
+      mkdirSync(join(home, place, "src"), { recursive: true });
+      fill(join(home, place, "src"));
+      writeFileSync(join(home, place, "where.txt"), `This is ${place}.\n`);
+      symlinkSync("../where.txt", join(home, place, "src/to-top"));
+      symlinkSync("/etc/passwd", join(home, place, "src/to-passwd"));
+    }
+    symlinkSync("apart", join(home, "linked"));
   }
-  symlinkSync("apart", join(home, "linked"));
 
   const definition = {
     ...workflowOf("works", {
@@ -233,19 +242,22 @@ export async function session(given) {
     await play(given);
   } finally {
     await hosts?.close();
-    // What the comparison could not read, or would for too long.
-    const { workspace, home } = given;
-    for (const name of ["pipe", "large"]) rmSync(join(workspace, "src", name), { force: true });
-    for (const folder of [workspace, join(home, "apart"), join(home, "far")])
-      rmSync(noText(join(folder, "src")), { force: true });
-    rmSync(join(workspace, "..", "outside.txt"), { force: true });
+    if (SENT) tidy(given);
   }
+}
+
+function tidy({ workspace, home }) {
+  // What the comparison could not read, or would for too long.
+  for (const name of ["pipe", "large"]) rmSync(join(workspace, "src", name), { force: true });
+  for (const folder of [workspace, join(home, "apart"), join(home, "far")])
+    rmSync(noText(join(folder, "src")), { force: true });
+  rmSync(join(workspace, "..", "outside.txt"), { force: true });
 }
 
 async function play({ start, cli, workspace, home, record }) {
   const { execution } = storesOf(workspace);
   const inside = (path) => join(workspace, path);
-  if (process.platform !== "win32") execFileSync("mkfifo", [inside("src/pipe")]);
+  if (SENT) execFileSync("mkfifo", [inside("src/pipe")]);
 
   const issue = async (name, principal, ...options) => {
     const { token, credential } = JSON.parse(await cli(["auth", "issue", principal, ...options, "--json"]));
@@ -312,6 +324,24 @@ async function play({ start, cli, workspace, home, record }) {
     return whole;
   };
 
+  // ---------------------------------------------------------------- where none is sent
+
+  async function refused() {
+    const { runId } = hers;
+    const contentHash = sha256(FILES["main.rs"]);
+    for (const someone of everyone) {
+      await ask(someone, "hello", HELLO, "");
+      for (const more of [{}, { stepRunId: hers.steps.one }, { runId: his.runId }, { runId: "run_none" }]) {
+        const ref = { kind: "workspace", runId, path: "src/main.rs", ...more };
+        const named = Object.keys(more)[0] ?? "";
+        await stat(ref, someone, named);
+        await piece({ ref, contentHash }, 0, 8, someone, named);
+      }
+    }
+    for (const path of [...PLAIN.map((name) => `src/${name}`), "src", "nothing", "../x", "orrery.config.yaml", "", 7])
+      await stat({ kind: "workspace", runId, path }, alice);
+  }
+
   // ---------------------------------------------------------------- the runs
 
   const begin = async (someone, vars = { phrase: PHRASE }) => {
@@ -326,6 +356,11 @@ async function play({ start, cli, workspace, home, record }) {
   };
   const hers = await begin(alice);
   const his = await begin(bob);
+  if (!SENT) {
+    await refused();
+    await daemon.stop();
+    return;
+  }
   const lost = await begin(alice);
   const linked = await begin(alice);
   const made = await begin(alice);

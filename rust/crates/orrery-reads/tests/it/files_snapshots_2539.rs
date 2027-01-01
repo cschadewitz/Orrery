@@ -319,7 +319,8 @@ fn go_when_nobody_has_read_them_for_a_while() {
         assert_eq!([&a, &b].map(|hash| copies.has(hash)), [true, false]);
         until(|| folder.names() == [a.as_str()]).await;
         assert_eq!([&a, &b].map(|hash| copies.has(hash)), [true, false]);
-        assert_eq!(copies.held_bytes(), 1);
+        // Its room is given back once the system said that it is gone, which is a moment later.
+        until(|| copies.held_bytes() == 1).await;
     });
 }
 
