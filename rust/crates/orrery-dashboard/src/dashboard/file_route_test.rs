@@ -87,6 +87,31 @@ fn sends_a_signed_in_session_the_bytes_on_every_listener() {
 }
 
 #[test]
+fn has_written_the_first_piece_by_the_time_it_answers_and_nothing_for_a_session_that_ended_before() {
+    local_paused(async {
+        let (site, token) = site().await;
+        for listener in DASHBOARD_LISTENERS {
+            let cookie = site.sign_in(listener, &token).await;
+            let mut body = pin!(
+                site.open(picture(listener, &cookie))
+                    .await
+                    .expect("a route")
+                    .into_body()
+            );
+            // Looked at before any other task has run: there is no turn in between in which the session could end
+            // and its piece still be written.
+            let frame = body.as_mut().poll_frame(&mut Context::from_waker(Waker::noop()));
+            let Poll::Ready(Some(Ok(frame))) = frame else {
+                panic!("{listener}: the first piece was left to a task");
+            };
+            assert_eq!(&**frame.data_ref().unwrap(), FILED_BYTES, "{listener}");
+            site.send(sign_out(listener, &cookie)).await;
+            assert_eq!(site.send(picture(listener, &cookie)).await.status, 401, "{listener}");
+        }
+    });
+}
+
+#[test]
 fn refuses_no_cookie_a_made_up_one_a_signed_out_one_and_a_credential_in_its_place() {
     local_paused(async {
         let (site, token) = site().await;

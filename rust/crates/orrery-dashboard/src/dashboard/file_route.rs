@@ -290,22 +290,18 @@ impl Sending {
         Ok(buffer::from_base64(&read.data))
     }
 
-    /// Write what follows the first piece, `next`. Whatever keeps it from its end ends it here, with
+    /// Write what follows the first piece, from `sent` on. Whatever keeps it from its end ends it here, with
     /// the connection: part of it is sent, so there is no status left to say it with.
-    async fn send(self, sink: PieceSink, start: i64, mut next: Vec<u8>) {
-        let mut sent = start;
-        loop {
-            // A file that ended before its size.
-            if next.is_empty() {
-                return;
-            }
-            sent += next.len() as i64;
-            sink.write(next);
-            if sent >= self.end || !sink.drained().await {
-                return;
-            }
+    async fn send(self, sink: PieceSink, mut sent: i64) {
+        while sent < self.end && sink.drained().await {
+            // A piece is written in the turn in which the caller was last looked at: nothing runs between.
             match self.piece(sent).await {
-                Ok(piece) => next = piece,
+                // A file that ended before its size.
+                Ok(piece) if piece.is_empty() => return,
+                Ok(piece) => {
+                    sent += piece.len() as i64;
+                    sink.write(piece);
+                }
                 Err(_) => return,
             }
         }
@@ -391,7 +387,12 @@ impl Request {
             };
             let (sink, body) = body_in_pieces();
             let answer = answer_of(&sending.file, end - start, status, Box::pin(body));
-            orrery_base::spawn(sending.send(sink, start, first));
+            // Written here and not by the task, before which the caller could lose the right to it.
+            let sent = start + first.len() as i64;
+            if sent > start {
+                sink.write(first);
+                orrery_base::spawn(sending.send(sink, sent));
+            }
             answer
         } else {
             answer_of(&sending.file, end - start, status, whole(""))
