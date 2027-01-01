@@ -50,8 +50,10 @@ the crates' tests on every system. The comparison, and the suites on Windows and
   not pass and which pull requests came since the last good round. A complete good round closes it, if it tested
   the commit that failed or a later one. The nightly run adds to the issue when there was no round for eight days.
 - when you start the workflow by hand, on any branch.
-- on a pull request whose newest commit has the line `Systems: all`. Do this when you change what a daemon
-  answers or writes: otherwise nobody sees a difference before Sunday.
+- on a pull request that changes `rust/` and whose newest commit has the line `Systems: all`.
+
+Ask for one when you change what a daemon answers or writes, in either language: otherwise nobody sees a
+difference before Sunday. `rust-round-reminder.yml` warns when a change looks like that.
 
 To find the pull request that made a difference, play the one scenario on both sides of it:
 `node rust/conformance/compare.mjs <scenario>`.

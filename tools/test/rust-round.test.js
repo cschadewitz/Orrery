@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FEATURES } from "../../packages/core/src/features.ts";
 import {
@@ -21,6 +21,9 @@ import {
 
 const { parse } = createRequire(new URL("../../packages/core/package.json", import.meta.url))("yaml");
 const workflow = parse(readFileSync(new URL("../../.github/workflows/rust-daemon.yml", import.meta.url), "utf8"));
+const reminder = parse(
+  readFileSync(new URL("../../.github/workflows/rust-round-reminder.yml", import.meta.url), "utf8"),
+);
 const WEEKLY = "11 6 * * 0";
 
 let dir;
@@ -29,31 +32,24 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe.skipIf(process.platform === "win32")("which jobs a run has", () => {
   /** What the workflow's own step gives, with a `gh` that answers with the newest commit's message. */
-  const choose = ({ message, schedule = "", files = [] }) => {
-    writeFileSync(
-      join(dir, "gh"),
-      `#!/bin/sh\ncase "$*" in *pulls/5/files*) cat "${dir}/files" ;; *) cat "${dir}/message" ;; esac\n`,
-    );
-    writeFileSync(join(dir, "files"), files.map((file) => `${file}\n`).join(""));
+  const choose = ({ message, schedule = "" }) => {
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat "${dir}/message"\n`);
     chmodSync(join(dir, "gh"), 0o755);
     writeFileSync(join(dir, "message"), message ?? "");
     writeFileSync(join(dir, "output"), "");
-    const said = execFileSync("bash", ["-c", workflow.jobs.systems.steps[0].run], {
-      encoding: "utf8",
+    execFileSync("bash", ["-c", workflow.jobs.systems.steps[0].run], {
       env: {
         PATH: `${dir}:${process.env.PATH}`,
         GITHUB_OUTPUT: join(dir, "output"),
         GITHUB_REPOSITORY: "o/r",
         HEAD: message === undefined ? "" : "abc",
-        NUMBER: "5",
         SCHEDULE: schedule,
       },
     });
     const lines = readFileSync(join(dir, "output"), "utf8").trim().split("\n");
-    const chosen = Object.fromEntries(
+    return Object.fromEntries(
       lines.map((line) => [line.slice(0, line.indexOf("=")), JSON.parse(line.slice(line.indexOf("=") + 1))]),
     );
-    return { ...chosen, warned: said.includes("::warning") };
   };
   const count = (shares) =>
     Object.fromEntries(Object.entries(Object.groupBy(shares, ({ os }) => os)).map(([os, of]) => [os, of.length]));
@@ -78,24 +74,16 @@ describe.skipIf(process.platform === "win32")("which jobs a run has", () => {
     expect(count(chosen.suites)).toEqual({ "ubuntu-24.04": 4, "windows-2025": 4, "macos-15": 2 });
   });
 
-  it("warns about a pull request that changes what the comparison is for, and does not compare", () => {
-    const warned = (files, message = "Change a thing") => choose({ message, files }).warned;
-    for (const file of [
-      "rust/crates/orrery-store/src/lib.rs",
-      "rust/crates/orrery-store-format/src/a.rs",
-      "packages/protocol/src/version.ts",
-      "packages/daemon/src/auth/a.ts",
-    ]) {
-      expect(warned(["docs/a.md", file]), file).toBe(true);
-      expect(warned([file], "Change a thing\n\nSystems: all"), file).toBe(false);
-    }
-    expect(choose({ message: "x", files: ["packages/store/src/a.ts"] }).full).toBe(false);
-    for (const file of [
-      "rust/port-map/engine.toml",
-      "rust/crates/orrery-store/README.md",
-      "packages/store/test/a.test.ts",
-    ])
-      expect(warned([file]), file).toBe(false);
+  it("has a warning on a pull request of its own that does not compare, and no failure", () => {
+    const say = (message) => {
+      writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat "${dir}/message"\n`);
+      chmodSync(join(dir, "gh"), 0o755);
+      writeFileSync(join(dir, "message"), message);
+      const env = { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", HEAD: "abc" };
+      return execFileSync("bash", ["-c", reminder.jobs.remind.steps[0].run], { encoding: "utf8", env });
+    };
+    expect(say("Change a thing")).toContain("::warning title=Not compared::");
+    expect(say("Change a thing\n\nSystems: all")).not.toContain("::warning");
   });
 
   it("is what the report expects of a full round, job for job", () => {
@@ -152,6 +140,28 @@ describe("the workflow", () => {
   it("names the weekly run and those started by hand as the report looks for them", () => {
     expect(workflow.on.schedule.map(({ cron }) => cron)).toEqual(["11 6 * * 1-6", WEEKLY]);
     expect(workflow["run-name"]).toContain(`github.event.schedule == '${WEEKLY}') && '${ROUND}'`);
+  });
+
+  it("reminds for storage, permissions, the protocol and how runs go on, in places that are there", () => {
+    const { paths } = reminder.on.pull_request;
+    for (const path of paths)
+      expect(existsSync(new URL(`../../${path.split("**")[0]}`, import.meta.url)), path).toBe(true);
+    const reminds = (file) => paths.some((path) => matchesGlob(file, path));
+    for (const file of [
+      "packages/store/src/a/b.ts",
+      "packages/protocol/src/version.ts",
+      "rust/crates/orrery-auth/src/lib.rs",
+    ])
+      expect(reminds(file), file).toBe(true);
+    for (const file of ["rust/port-map/engine.toml", "packages/store/test/a.test.ts", "rust/README.md", "docs/a.md"])
+      expect(reminds(file), file).toBe(false);
+  });
+
+  it("lets one job at a time read and write the issue, and keeps those that wait", () => {
+    const one = { group: "rust-round-issue", "cancel-in-progress": false, queue: "max" };
+    expect([jobs.report.concurrency, jobs.watch.concurrency]).toEqual([one, one]);
+    // Only the jobs that write wait for each other, not the rounds.
+    expect(Object.keys(jobs).filter((name) => jobs[name].concurrency)).toEqual(["report", "watch"]);
   });
 
   it("gives each full round a group of its own, so that none is dropped while it waits", () => {
@@ -211,7 +221,9 @@ const passed = () =>
     html_url: "https://x/job",
     steps: STEPS[name] ? [{ name: STEPS[name], conclusion: "success" }] : [],
   }));
+// What GitHub lists beside them: the report itself, and the nightly job that a full round skips.
 const own = { name: workflow.jobs.report.name, conclusion: null };
+const skipped = { name: workflow.jobs.watch.name, conclusion: "skipped" };
 const but = (name, change) => passed().map((job) => (job.name === name ? { ...job, ...change } : job));
 
 /** Stands in for GitHub, with issues that last from one round to the next. */
@@ -251,7 +263,10 @@ function github(issues = []) {
 
 describe("a full round", () => {
   it("is good only with every job there once and passed, and the comparison of the real agents", () => {
-    expect(missing([...passed(), own])).toEqual([]);
+    expect(missing([...passed(), own, skipped])).toEqual([]);
+    for (const conclusion of ["success", "failure", null])
+      expect(missing([...passed(), own, { ...skipped, conclusion }])).toHaveLength(1);
+    expect(missing([...passed(), own, skipped, { name: "another", conclusion: "skipped" }])).toHaveLength(1);
     for (const name of EXPECTED) {
       expect(missing(passed().filter((job) => job.name !== name))).toEqual([{ name, conclusion: "not in the run" }]);
       for (const conclusion of ["skipped", "cancelled", "failure", "timed_out", null])
@@ -316,7 +331,7 @@ describe("the report", () => {
     expect(play(2, B, passed(), 2).text).toContain("#7 stays open: this round did not test");
     expect(play(5, C, passed().slice(1)).good).toBe(false);
     expect(state.issues).toHaveLength(1);
-    expect(play(3, C, [...passed(), own], 2)).toMatchObject({ good: true });
+    expect(play(3, C, [...passed(), own, skipped], 2)).toMatchObject({ good: true });
     expect(state.issues).toEqual([]);
     expect(wrote.filter((what) => what === "issue create")).toHaveLength(1);
     expect(wrote.at(-1)).toBe("issue close");

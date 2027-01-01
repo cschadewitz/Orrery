@@ -403,7 +403,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-          NUMBER: ${{ github.event.pull_request.number }}
           SCHEDULE: ${{ github.event.schedule }}
         # Windows starts programs slowly, and macOS has the fewest machines: hence their numbers of shares.
         run: |
@@ -411,15 +410,7 @@ jobs:
           all=true
           if [ -n "$HEAD" ]; then
             message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD" --jq .commit.message)
-            if ! grep -qx 'Systems: all' <<< "$message"; then
-              all=false
-              # Where the two daemons would differ with the most harm: what is stored, who may do what, what goes
-              # over the wire, and runs that one daemon takes over from the other.
-              files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[].filename')
-              if grep -qE '^(rust/crates/orrery-(admission|auth|contracts|control|delegation|engine|guards|hooks|judge|peers|protocol|run|store|store-format|triggers)/src/.*\.rs|packages/(daemon|engine|protocol|store)/src/.*\.ts)$' <<< "$files"; then
-                echo "::warning title=Not compared::This changes storage, permissions, the protocol or how runs go on, and only the next weekly round compares both daemons. To compare them here, put 'Systems: all' on a line of its own in the newest commit's message."
-              fi
-            fi
+            grep -qx 'Systems: all' <<< "$message" || all=false
           elif [ -n "$SCHEDULE" ] && [ "$SCHEDULE" != '11 6 * * 0' ]; then
             all=false
           fi
@@ -828,6 +819,11 @@ jobs:
       && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11 6 * * 0') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # What the issue says is read, judged and written again: one job at a time, and every one that waits stays.
+    concurrency:
+      group: rust-round-issue
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read
@@ -850,6 +846,11 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' && github.event.schedule == '11 6 * * 1-6' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # What the issue says is read, judged and written again: one job at a time, and every one that waits stays.
+    concurrency:
+      group: rust-round-issue
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read

@@ -33,7 +33,9 @@ export const EXPECTED = [
 ];
 /** The steps without which a job passes but shows less than a full round. */
 export const STEPS = { "the real agents": "Both daemons side by side" };
+/** The job that reads the others, and so has not ended; and the nightly one, which a full round has to skip. */
 const OWN = "report the full round";
+const WATCH = "there was a full round";
 
 /** What keeps a round from being good: `{ name, conclusion, html_url? }`. Only a job that passed is evidence. */
 export function missing(jobs) {
@@ -46,7 +48,10 @@ export function missing(jobs) {
     else if (STEPS[name] && !found[0].steps?.some((step) => step.name === STEPS[name] && step.conclusion === "success"))
       wrong.push({ ...found[0], conclusion: `without “${STEPS[name]}”` });
   }
-  const others = jobs.filter(({ name, conclusion }) => ![...EXPECTED, OWN].includes(name) && conclusion !== "success");
+  const others = jobs.filter(
+    ({ name, conclusion }) =>
+      ![...EXPECTED, OWN].includes(name) && conclusion !== (name === WATCH ? "skipped" : "success"),
+  );
   return [...wrong, ...others.map((job) => ({ ...job, conclusion: job.conclusion ?? "not finished" }))];
 }
 
