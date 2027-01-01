@@ -36,6 +36,7 @@ import {
   isScalar,
   isSeq,
   parseDocument,
+  stringify,
   type Document,
   type Node,
   type Pair,
@@ -59,6 +60,7 @@ import {
   EndNodeSchema,
   GateNodeSchema,
   LoopNodeSchema,
+  NodeDefSchema,
   ParallelNodeSchema,
   SetNodeSchema,
   StartNodeSchema,
@@ -72,6 +74,7 @@ import {
   draftGraphKey,
   DraftLayoutSchema,
   ProtocolFault,
+  WORKFLOW_CREATE_SOURCES,
   type ConfigApplyResult,
   type ConfigGetResult,
   type DraftGraphPath,
@@ -272,7 +275,13 @@ export class WorkflowDraftService {
       await caller.read();
       return { draft: null, layout: emptyLayout(), editable: false, reason: located.reason };
     }
-    const layout = await this.publishedLayout(located.source.path, workflowId);
+    const linked = await this.linkedFolder(located.source);
+    // A new workflow's draft lives elsewhere, so it is still shown; its publish refuses the link.
+    if (linked !== undefined && !located.source.created) {
+      await caller.read();
+      return { draft: null, layout: emptyLayout(), editable: false, reason: linked };
+    }
+    const layout = linked === undefined ? await this.publishedLayout(located.source.path, workflowId) : emptyLayout();
     const record = await this.findDraft(located.source, workflowId);
     const draft = record ? this.view(record, located.source, caller.principalId) : null;
     await caller.read();
@@ -996,12 +1005,17 @@ export class WorkflowDraftService {
   /* ---------- new workflows (#1373) ---------- */
 
   /**
-   * A draft of a workflow that does not exist yet: blank (start, one agent step, end) or a copy
-   * of a registered workflow under the new id and name. Its base is empty, so it is dirty from
+   * A draft of a workflow that does not exist yet: blank (start, one agent step, end), or a copy
+   * of a registered workflow, a starter or a one-off run's graph (`recorded` reads it, #2446)
+   * under the new id and name. Its base is empty, so it is dirty from
    * the start; publish creates the file with an exclusive create. Refused when the id is taken
    * by a registered workflow, by another never-published draft, or by a file at the target.
    */
-  async create(params: WorkflowDraftCreateParams, caller: DraftCaller): Promise<WorkflowDraftView> {
+  async create(
+    params: WorkflowDraftCreateParams,
+    caller: DraftCaller,
+    recorded?: () => Promise<WorkflowDefinition>,
+  ): Promise<WorkflowDraftView> {
     await caller.write();
     const { workflowId } = params;
     const view = await this.options.readConfig();
@@ -1023,6 +1037,10 @@ export class WorkflowDraftService {
       if (!copied.source || copied.source.created) invalid(`There is no workflow '${from.workflowId}' to copy.`);
       text = copyWorkflow(copied.source.text, workflowId, params.name);
       layout = await this.publishedLayout(copied.source.path, from.workflowId);
+    } else if (from.kind === "run") {
+      if (!recorded) invalid("There is no recorded run to copy here.");
+      text = workflowText(await recorded(), workflowId, params.name);
+      layout = emptyLayout();
     } else {
       text = blankWorkflow(workflowId, params.name, config.agents[0]?.id);
       layout = emptyLayout();
@@ -1100,7 +1118,11 @@ export class WorkflowDraftService {
       });
     }
     await caller.read();
-    return { ...("reason" in target ? { reason: target.reason } : { target }), drafts };
+    return {
+      ...("reason" in target ? { reason: target.reason } : { target }),
+      drafts,
+      sources: [...WORKFLOW_CREATE_SOURCES],
+    };
   }
 
   /* ---------- the draft record ---------- */
@@ -1367,7 +1389,8 @@ export class WorkflowDraftService {
     } catch {
       return { source: found, reason: "This workflow lives outside the configuration directory." };
     }
-    return { source: found };
+    const linked = await this.linkedFolder(found);
+    return { source: found, ...(linked === undefined ? {} : { reason: linked }) };
   }
 
   /** Every registered workflow file that parses, in the registry's order. */
@@ -1543,6 +1566,19 @@ export class WorkflowDraftService {
     if (parent !== resolve(dirname(path))) invalid("The workflow directory traverses a symlink.");
   }
 
+  /**
+   * Why the folders beside a workflow file cannot be used: a draft or a layout kept through a
+   * link would be read from, or written to, wherever the link points.
+   */
+  private async linkedFolder(source: Pick<WorkflowSource, "path">): Promise<string | undefined> {
+    for (const name of [DRAFTS_DIR, LAYOUT_DIR]) {
+      const dir = join(dirname(source.path), name);
+      if ((await lstat(dir).catch(missingAsUndefined))?.isSymbolicLink())
+        return `The folder ${this.shown(dir)} is a symlink. Replace it with a real folder to edit this workflow.`;
+    }
+    return undefined;
+  }
+
   private draftsDir(source: WorkflowSource): string {
     return source.created ? join(this.options.baseDir, DRAFTS_DIR, NEW_DIR) : join(dirname(source.path), DRAFTS_DIR);
   }
@@ -1570,13 +1606,14 @@ export class WorkflowDraftService {
   }
 
   /**
-   * The drafts folder, verified first for a never-published workflow (#1373): `.drafts/new` is
-   * not beside a file publish already checked, so it is held to the same containment before
-   * it is read, made or written.
+   * The drafts folder, verified before it is read, made or written. For a never-published
+   * workflow (#1373), `.drafts/new` is not beside a file already checked, so it is held to the
+   * same containment as publish; beside a workflow file, the folder must not be a link.
    */
   private async verifiedDrafts(source: WorkflowSource): Promise<string> {
     const dir = this.draftsDir(source);
     if (source.created) await this.contained(dir, "The new-workflow drafts folder");
+    else await this.refuseLinked(source);
     return dir;
   }
 
@@ -1607,7 +1644,13 @@ export class WorkflowDraftService {
     await atomicSource(path, text, create);
   }
 
+  private async refuseLinked(source: Pick<WorkflowSource, "path">): Promise<void> {
+    const linked = await this.linkedFolder(source);
+    if (linked !== undefined) invalid(linked);
+  }
+
   private async publishedLayout(sourcePath: string, workflowId: string): Promise<DraftLayout> {
+    await this.refuseLinked({ path: sourcePath });
     const text = await readBounded(this.layoutPath(sourcePath, workflowId)).catch(missingAsUndefined);
     if (text === undefined) return emptyLayout();
     const parsed = LayoutFileSchema.safeParse(safeJson(text));
@@ -1628,7 +1671,7 @@ export function applyOperations(
 ): Snapshot {
   const document = parseDocument(text);
   if (document.errors.length) invalid("The draft's YAML does not parse.");
-  const graphs = structuredClone(layout.graphs);
+  const graphs = editableGraphs(layout.graphs);
   ops.forEach((op, index) => {
     try {
       applyOne(document, graphs, op);
@@ -1645,6 +1688,16 @@ export function applyOperations(
   if (reparsed.errors.length) invalid("That change would leave the YAML unreadable.");
   if (reparsed.get("id") !== workflowId) invalid("A draft cannot change the workflow's id.");
   return { text: next, layout: { graphs: pruneLayout(graphs) } };
+}
+
+/** A map with no prototype: graph and node names are the author's, and `__proto__` is just a name. */
+function record<T>(from: Record<string, T> = {}): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, from);
+}
+
+/** A copy of the pins to edit, where a name only ever reaches what was filed under it. */
+function editableGraphs(graphs: DraftLayout["graphs"]): DraftLayout["graphs"] {
+  return record(Object.fromEntries(Object.entries(graphs).map(([key, pins]) => [key, record(pins)])));
 }
 
 function applyOne(document: Document, graphs: DraftLayout["graphs"], op: DraftOperation): void {
@@ -1812,7 +1865,7 @@ function applyOne(document: Document, graphs: DraftLayout["graphs"], op: DraftOp
     }
     case "place": {
       requireNode(op.id);
-      (graphs[key] ??= {})[op.id] = { x: Math.round(op.x), y: Math.round(op.y) };
+      (graphs[key] ??= record())[op.id] = { x: Math.round(op.x), y: Math.round(op.y) };
       return;
     }
     case "unpin": {
@@ -2012,7 +2065,11 @@ function renameFromNode(value: unknown, from: string, to: string): void {
 }
 
 function pruneLayout(graphs: DraftLayout["graphs"]): DraftLayout["graphs"] {
-  return Object.fromEntries(Object.entries(graphs).filter(([, pins]) => Object.keys(pins).length > 0));
+  return Object.fromEntries(
+    Object.entries(graphs)
+      .filter(([, pins]) => Object.keys(pins).length > 0)
+      .map(([key, pins]) => [key, { ...pins }]),
+  );
 }
 
 function trimHistory(entries: Snapshot[]): Snapshot[] {
@@ -2468,6 +2525,84 @@ export function copyWorkflow(text: string, workflowId: string, name: string): st
   document.set("version", NEW_BASE_VERSION);
   return document.toString();
 }
+
+/**
+ * A recorded definition written out as a new workflow's file (#2446). A record holds every default
+ * filled in; the file leaves out what a load fills in the same way, so it reads as written by hand.
+ * What it loads as is checked against the record, so nothing the run had is lost on the way.
+ */
+export function workflowText(recorded: WorkflowDefinition, workflowId: string, name: string): string {
+  const { id: _id, name: _name, version: _version, start, nodes, edges, ...rest } = recorded;
+  const head = { id: workflowId, name, version: NEW_BASE_VERSION };
+  const text = stringify(
+    {
+      ...head,
+      ...Object.fromEntries(Object.entries(rest).filter(([, value]) => !isDeepStrictEqual(value, {}))),
+      start,
+      nodes: plainNodes(nodes),
+      edges,
+    },
+    { lineWidth: 0, aliasDuplicateObjects: false },
+  );
+  if (!isDeepStrictEqual(jsonOf(parseWorkflow(text)), jsonOf({ ...recorded, ...head })))
+    throw new OrreryError(
+      "INTERNAL",
+      "The recorded graph could not be written as a workflow file without changing it.",
+    );
+  return text;
+}
+
+const jsonOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+/** Nodes without the fields a load fills in by itself, nested graphs included. */
+function plainNodes(nodes: Record<string, NodeDef>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, plainNode(node)]));
+}
+
+function plainNode(node: NodeDef): Record<string, unknown> {
+  const nested = <T>(ref: T): T =>
+    ref && typeof ref === "object" && "graph" in ref
+      ? { ...ref, graph: { ...(ref.graph as WorkflowGraph), nodes: plainNodes((ref.graph as WorkflowGraph).nodes) } }
+      : ref;
+  const plain = structuredClone(node) as NodeDef & Record<string, unknown>;
+  if (plain.type === "loop") plain.body = nested(plain.body);
+  if (plain.type === "parallel") {
+    for (const [key, ref] of Object.entries(plain.branches ?? {})) plain.branches![key] = nested(ref);
+    if (plain.forEach?.body) plain.forEach.body = nested(plain.forEach.body);
+  }
+  const whole = jsonOf(NodeDefSchema.parse(plain));
+  const same = () => {
+    const read = NodeDefSchema.safeParse(plain);
+    return read.success && isDeepStrictEqual(jsonOf(read.data), whole);
+  };
+  const trim = (value: Record<string, unknown>) => {
+    for (const [key, was] of Object.entries(value)) {
+      if (!Array.isArray(value)) {
+        delete value[key];
+        if (same()) continue;
+        value[key] = was;
+      }
+      // A nested graph's own nodes were trimmed above.
+      if (key !== "graph" && was && typeof was === "object") trim(was as Record<string, unknown>);
+    }
+  };
+  trim(plain);
+  // Taking a key out and putting it back moved it last; the record's order is the readable one.
+  return inOrderOf(node, plain) as Record<string, unknown>;
+}
+
+/** `value` with each object's keys in the order `like` has them. */
+function inOrderOf(like: unknown, value: unknown): unknown {
+  if (!isRecord(like) || !isRecord(value)) return value;
+  if (Array.isArray(value)) return value.map((item, index) => inOrderOf(like[index], item));
+  return Object.fromEntries(
+    Object.keys(like)
+      .filter((key) => key in value)
+      .map((key) => [key, inOrderOf(like[key], value[key])]),
+  );
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 /**
  * The nodes of `workflow` that may run `target` (#1378): `uses` name it - a `subworkflow` step,

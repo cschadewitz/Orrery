@@ -156,6 +156,27 @@ describe("orrery eval", () => {
     expect(value.trials).toHaveLength(8);
   });
 
+  it("says when there are too few repeats to call a variant better", async () => {
+    const plan = async (cases: number, variants: number, repeats: number, extra = "") => {
+      const ids = (n: number) => Array.from({ length: n }, (_, i) => `{ id: x${i} }`).join(", ");
+      await put(
+        "evals/finds-bugs.yaml",
+        `id: finds-bugs\ntarget: { workflow: review }\ncases: [${ids(cases)}]\nvariants: [${ids(variants)}]
+repeats: ${repeats}\ngraders: [{ id: finished, type: outcome }]\n${extra}`,
+      );
+      return (await json("plan", "finds-bugs")).value.repeatsNeeded;
+    };
+    expect(await plan(1, 2, 3)).toBe(4);
+    expect((await run(["plan", "finds-bugs"])).text).toContain("at least 4 repeats with 1 case\n");
+    expect(await plan(1, 2, 4)).toBeUndefined();
+    expect((await run(["plan", "finds-bugs"])).text).not.toContain("too few trials");
+    expect(await plan(1, 3, 4)).toBe(5);
+    expect(await plan(10, 2, 1)).toBeUndefined();
+    // Nothing is compared: one variant, or a shared workspace.
+    expect(await plan(1, 1, 1)).toBeUndefined();
+    expect(await plan(1, 2, 1, "workspace: shared\n")).toBeUndefined();
+  });
+
   it("names each judge's agent and what it is sent, and says what a shared workspace costs", async () => {
     const quiet = (await run(["plan", "finds-bugs"])).text;
     expect(quiet).not.toMatch(/judge|counts and rates/);
@@ -246,7 +267,7 @@ export default { name: "adds-review", register(api) {
   });
 
   it("refuses what it does not know", async () => {
-    await expect(run(["run", "finds-bugs"])).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    await expect(run(["status", "finds-bugs"])).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     await expect(run(["plan"])).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     await expect(run(["list", "x"])).rejects.toMatchObject({ code: "CONFIG_INVALID" });
   });
@@ -260,5 +281,17 @@ export default { name: "adds-review", register(api) {
     expect(await table("evals")).toHaveProperty("eval");
     expect(await table("")).not.toHaveProperty("eval");
     await expect(run(["list"])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+  });
+
+  it("says what a case leaves out of the prompt template it tests", async () => {
+    const config = await readFile(join(dir, "orrery.config.yaml"), "utf8");
+    await put("orrery.config.yaml", config.replace("templates: []", "templates: [prompt.md]"));
+    await put("prompt.md", "---\nid: ask\nproduces: review\n---\nReview {{ vars.diff }}\n");
+    const s = SUITE.replace("target: { workflow: review }", "target: { template: ask, agent: { role: reviewer } }");
+    await put("evals/finds-bugs.yaml", s.replace("{ id: one }", "{ id: one, vars: { diff: x } }"));
+    const { code, text } = await run(["validate"]);
+    expect(code).toBe(1);
+    expect(text).toContain('cases.1.vars.diff: is missing, and the prompt template "ask" reads it');
+    expect(text).not.toContain("cases.0");
   });
 });

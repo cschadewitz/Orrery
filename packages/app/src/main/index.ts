@@ -46,7 +46,8 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
-import { uiBindingHandlers } from "./ui-binding.js";
+import { evalsBindingHandlers } from "./evals-binding.js";
+import { uiBindingHandlers, type UiConnectionFacts } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { HttpsConnections } from "./https-connections.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -108,6 +109,7 @@ import type {
 } from "../bridge.js";
 import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
 import { dashboardBindingHandlers } from "./dashboard-binding.js";
+import { assertExpectedConnection } from "./expected-connection.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -532,7 +534,7 @@ deepLinks.offer(urlFromArgv(process.argv));
  * runs, so "which daemon" has a new answer each time rather than a settled one.
  */
 function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
-  ipcMain.handle(channel, async (_event, params: P, epoch: number): Promise<BridgeResult<R>> => {
+  ipcMain.handle(channel, async (_event, params: P, epoch: number, expected?: unknown): Promise<BridgeResult<R>> => {
     try {
       assertDispatchAllowed(channel);
       if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
@@ -543,6 +545,7 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
             callInConnection(workspace, epoch, () => {
               assertDispatchAllowed(channel);
               if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
+              assertExpectedConnection(connectionFacts, expected);
               return run(params);
             }),
           ),
@@ -563,6 +566,12 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
     }
   });
 }
+
+/** What a call's `expected` connection is compared with (`expected-connection.ts`). */
+const connectionFacts = (): UiConnectionFacts => {
+  const { epoch, identity } = workspace.connectionTarget;
+  return { epoch, authority: connection.authority, ...(identity ? { identity } : {}) };
+};
 
 /** The client of the moment, read at call time and never captured. */
 const client = (): DaemonClient => workspace.client;
@@ -923,17 +932,8 @@ handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.se
 // for this client's principal. A read; offered only while `hello.methods` lists it. Bound to the
 // connection it ran under (`./ui-binding.ts`): an answer read across a switch to another daemon
 // or a new grant on the same one is refused, never handed to the window that is now elsewhere.
-const uiBound = uiBindingHandlers({
-  connection: () => {
-    const target = workspace.connectionTarget;
-    return {
-      epoch: target.epoch,
-      authority: connection.authority,
-      ...(target.identity ? { identity: target.identity } : {}),
-    };
-  },
-  client: () => client(),
-});
+const boundToConnection = { connection: connectionFacts, client: () => client() };
+const uiBound = uiBindingHandlers(boundToConnection);
 handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
 // The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
 // the focused daemon's to allow (`ui.read` for the reads, `ui.manage` for the choices) and
@@ -965,6 +965,20 @@ handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedback
 handle("orrery:ui.coordinator.send", (params: Parameters<typeof uiBound.coordinatorSend>[0]) =>
   uiBound.coordinatorSend(params),
 );
+// Evals (#2475, incubating flag `evals`): the reads, and a person's start and cancel, each offered
+// only while the focused daemon lists it and bound to the connection it was shown under.
+const evalsBound = evalsBindingHandlers(boundToConnection);
+handle("orrery:evals.suites", (params: Parameters<typeof evalsBound.suites>[0]) => evalsBound.suites(params));
+handle("orrery:evals.experiments", (params: Parameters<typeof evalsBound.experiments>[0]) =>
+  evalsBound.experiments(params),
+);
+handle("orrery:evals.experiment", (params: Parameters<typeof evalsBound.experiment>[0]) =>
+  evalsBound.experiment(params),
+);
+handle("orrery:evals.trials", (params: Parameters<typeof evalsBound.trials>[0]) => evalsBound.trials(params));
+handle("orrery:evals.plan", (params: Parameters<typeof evalsBound.plan>[0]) => evalsBound.plan(params));
+handle("orrery:evals.start", (params: Parameters<typeof evalsBound.start>[0]) => evalsBound.start(params));
+handle("orrery:evals.cancel", (params: Parameters<typeof evalsBound.cancel>[0]) => evalsBound.cancel(params));
 handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
 handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));
 handle("orrery:hooks.revoke", (params: Parameters<typeof hooksBound.revoke>[0]) => hooksBound.revoke(params));

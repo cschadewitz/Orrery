@@ -988,13 +988,17 @@ export class Orchestrator {
   private halted: OrreryError | undefined;
   /** Whoever waits for a run this process drives, to refuse when it halts. */
   private readonly awaitingRuns = new Set<(error: OrreryError) => void>();
+  /** Closes each agent session whose process may still run, for `halt`. */
+  private readonly openAgents = new Set<() => Promise<void>>();
 
   /**
    * Stop driving every run where it stands (#2597): the process is about to end. From here on no
    * interpreter writes to its run's log or starts a step, so a turn that ends only because the
    * process is closing is never recorded as finished work. The logs then read as after a kill, and
    * the runs are recovered the same way. Whoever waits for a run is refused, so none of them holds
-   * the shutdown up. For good: an orchestrator that halted drives nothing again.
+   * the shutdown up. The agents end too: one left running would go on changing the workspace with
+   * nobody to answer to, also beside the run's next attempt. For good: an orchestrator that halted
+   * drives nothing again.
    */
   halt(): void {
     if (this.halted) return;
@@ -1002,6 +1006,8 @@ export class Orchestrator {
     for (const rc of this.live.values()) rc.halted = true;
     for (const refuse of [...this.awaitingRuns]) refuse(this.halted);
     this.awaitingRuns.clear();
+    // Last: what a closing session still reports finds its run halted. A failed close is logged by the session.
+    for (const close of this.openAgents) void close().catch(() => undefined);
   }
 
   private untilHalted<T>(work: Promise<T>): Promise<T> {
@@ -1104,6 +1110,7 @@ export class Orchestrator {
     const registry = generation?.workflows ?? this.generations?.current.workflows ?? this.workflows;
     if (
       unlisted &&
+      !(unlisted === "eval-prompt" && opts.evalTrial) &&
       !(unlisted === "one-off" && opts.oneOff) &&
       !opts.unrecorded &&
       !(registry.has(def.id) && workflowRevision(registry.get(def.id)) === workflowRevision(def))
@@ -5146,6 +5153,11 @@ export class Orchestrator {
     // slot until the process does exit, rather than letting a queued open start beside it.
     let closing: Promise<void> | undefined;
     const closeOnce = () => (closing ??= session.close());
+    this.openAgents.add(closeOnce);
+    const ended = () => void this.openAgents.delete(closeOnce);
+    void (session.terminated ?? session.closed).then(ended, ended);
+    // It was still opening when the process began to stop.
+    if (this.halted) void closeOnce().catch(() => undefined);
     let returning: Promise<void> | undefined;
     const returnSlot = () =>
       (returning ??= (async () => {

@@ -53,3 +53,5 @@ export * from "./events/run-usage.js";
 export type * from "./model/tool-execution-guards.js";
 export type * from "./model/strict-permission.js";
 export * from "./strict-permission.js";
+
+export * from "./credential-text.js";
