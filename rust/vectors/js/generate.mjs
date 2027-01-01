@@ -2,6 +2,8 @@
 //
 //   node rust/vectors/js/generate.mjs [cases per function] [seed] [output directory]
 //
+// With Node 24, as Orrery itself: Node 22 answers otherwise, among others for base64 beyond ASCII.
+//
 // `cargo test -p orrery-js` checks the committed files. To fuzz, write many cases elsewhere and
 // point ORRERY_JS_VECTORS at them:
 //
@@ -52,7 +54,8 @@ const ascii = (max = 8) => many(max, () => pick([..."abcdefgXYZ0189 -_.,/"])).jo
 const double = () =>
   pick([
     () => int(2000) - 1000,
-    () => random() * 10 ** (int(40) - 20),
+    // Not `10 **`: Node 22 and 24 differ in the last digit of some powers.
+    () => random() * Number(`1e${int(40) - 20}`),
     () => (int(20001) - 10000) / 10 ** int(6),
     () => (int(2001) - 1000) / 8,
     () =>
@@ -64,7 +67,10 @@ function json(depth = 0) {
   const kind = int(depth > 3 ? 5 : 7);
   if (kind === 0) return null;
   if (kind === 1) return random() < 0.5;
-  if (kind === 2) return Number.isFinite((state, double())) ? double() : 0;
+  if (kind === 2) {
+    const value = double();
+    return Number.isFinite(value) ? value : 0;
+  }
   if (kind <= 4) return text();
   if (kind === 5) return many(4, () => json(depth + 1));
   return Object.fromEntries(many(4, () => [pick([text(4), String(int(20)), "a", "01"]), json(depth + 1)]));
