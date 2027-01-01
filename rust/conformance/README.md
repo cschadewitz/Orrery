@@ -331,6 +331,16 @@ makes most (one at a time and 16 at once), runs of twenty steps, and the memory 
 node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
 ```
 
+Both daemons take longer for each request and step the more runs a store has (#408). `--history 10,1000` measures
+on a store with 10 finished runs and then on one with 1,000. A daemon would need days to make thousands, so it makes
+ten and `speed/history.mjs` copies those, each copy with ids, times, encrypted records and proofs of its own. On such
+a store the daemons are as fast as on one whose runs they made themselves. Each measure ends after two
+minutes (`--patience`), since on a long history one listing of the runs can take longer than that.
+
+`.github/workflows/daemon-speed.yml` measures 10, 100, 1,000 and 5,000 runs every Thursday, for each release
+candidate and release, and when you start it by hand. Its tables are in the run's summary. The machines at GitHub
+differ from week to week, so follow the last column, Rust / TypeScript, and not the times.
+
 It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
 the daemon's. The start includes the `orrery` command, which is a Node program for both.
 

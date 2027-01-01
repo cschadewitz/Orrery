@@ -1,0 +1,100 @@
+# How fast the TypeScript and the Rust daemon are beside each other, and how both slow down as a store gets more
+# runs (#408): rust/conformance/speed.mjs, on stores with 10, 100, 1,000 and 5,000 finished runs. It asks no model,
+# so it costs nothing but the machine.
+#
+#   weekly     on main.
+#   release    when the version changes on a release line, which each candidate and each final does.
+#   by hand    on any branch, with the numbers you ask for.
+#   pull       a pull request that changes the measurement itself tries it, on short histories.
+#
+# It is no check: GitHub's machines differ, and so do their numbers from week to week. Both daemons take turns on
+# one machine, so the last column, Rust / TypeScript, is the one to follow. All sizes are measured on that machine
+# too, one after the other. The tables are in the run's summary, every number of every round in its artifact.
+name: Daemon speed
+
+on:
+  # Away from the nightly and weekly rounds of rust-daemon.yml, which take many machines.
+  schedule:
+    - cron: "37 10 * * 4"
+  push:
+    branches: ["release/[0-9]*"]
+    paths: [package.json]
+  pull_request:
+    branches: [main]
+    paths:
+      - rust/conformance/speed.mjs
+      - rust/conformance/speed/**
+      - .github/workflows/daemon-speed.yml
+  workflow_dispatch:
+    inputs:
+      history:
+        description: Finished runs in the store, the smallest first
+        default: "10,100,1000,5000"
+      rounds:
+        description: Rounds of each daemon
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daemon-speed-${{ github.event_name }}-${{ github.ref }}
+  # A newer commit of a pull request ends the run of the one before. The others finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  speed:
+    name: both daemons in turn
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The dashboard's page is compiled into the daemon.
+      - name: Install and build the TypeScript
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @orrery/dashboard run build
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      # As a release would build it: no `faults`.
+      - name: Build the Rust daemon
+        working-directory: rust
+        run: cargo build --locked --release -p orrery-daemon
+        env:
+          CARGO_TERM_COLOR: always
+          CARGO_INCREMENTAL: "0"
+      - name: Measure
+        env:
+          HISTORY: ${{ inputs.history || (github.event_name == 'pull_request' && '10,100' || '10,100,1000,5000') }}
+          ROUNDS: ${{ inputs.rounds || (github.event_name == 'pull_request' && '1' || '3') }}
+        run: |
+          set -euo pipefail
+          node rust/conformance/speed.mjs --history "$HISTORY" --rounds "$ROUNDS" \
+            --dir "$RUNNER_TEMP/speed" --json daemon-speed.json --summary "$GITHUB_STEP_SUMMARY"
+      # Also what was measured before it failed or ran out of time.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: daemon-speed
+          path: daemon-speed.json
+          if-no-files-found: ignore
+          retention-days: 90
