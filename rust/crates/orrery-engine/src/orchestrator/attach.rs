@@ -230,14 +230,6 @@ impl Orchestrator {
         }
         rc.halted.set(self.halted.get().is_some());
         self.live.borrow_mut().insert(run_id.to_owned(), rc.clone());
-        // A cancel that stands is heard before the run goes on (#2665), however short the run is.
-        if self.halted.get().is_none() {
-            self.begin_standing_cancels(run_id);
-        }
-        let waiting = self.awaiting_context.borrow().get(run_id).cloned();
-        for told in waiting.unwrap_or_default() {
-            told.resolve(());
-        }
         Ok(rc)
     }
 
@@ -305,6 +297,7 @@ impl Orchestrator {
             prepare_admission_execution(&self.stores, &rc, runtime.as_deref(), recovery).await
         })
         .await?;
+        self.hear_cancels(&rc);
         self.execute(&rc).await
     }
 

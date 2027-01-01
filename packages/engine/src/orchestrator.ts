@@ -1693,7 +1693,7 @@ export class Orchestrator {
 
   /**
    * Have a cancel of `runId` stand for as long as `work` takes: a context the run gets in that time is
-   * aborted by `loadContext` before the run goes on, whatever `work` is waiting for just then.
+   * aborted by `hearCancels` before the run goes on, whatever `work` is waiting for just then.
    */
   private async cancelStanding(runId: string, now: () => Promise<void>, work: () => Promise<void>): Promise<void> {
     const standing: StandingCancel = { now };
@@ -1702,13 +1702,19 @@ export class Orchestrator {
     try {
       await work();
     } catch (error) {
-      // Refused too late to matter: the run has been told.
-      if (!standing.begun) throw error;
+      // Refused too late to matter if the run has been told, unless it is no longer ours to end.
+      if (!standing.begun || standing.told?.leaseLost) throw error;
     } finally {
       all.delete(standing);
       if (!all.size && this.standingCancels.get(runId) === all) this.standingCancels.delete(runId);
     }
     await standing.begun;
+  }
+
+  /** The context of a run that is driven here, and whose lease was not taken away. */
+  private drivenHere(runId: string): RunContext | undefined {
+    const rc = this.live.get(runId);
+    return rc?.leaseLost ? undefined : rc;
   }
 
   private async cancelOnceFree(runId: string, now: () => Promise<void>): Promise<void> {
@@ -1717,7 +1723,7 @@ export class Orchestrator {
         return await now();
       } catch (error) {
         if (!isOrreryError(error, "RUN_LEASED") || error.details?.runId !== runId) throw error;
-        if (!this.live.has(runId) && !(await this.heldForNow(runId, error))) throw error;
+        if (!this.drivenHere(runId) && !(await this.heldForNow(runId, error))) throw error;
         if (this.halted) throw error;
       }
     }
@@ -1730,7 +1736,8 @@ export class Orchestrator {
    */
   private async heldForNow(runId: string, refused: OrreryError): Promise<boolean> {
     const attachment = this.running.get(runId);
-    if (attachment) {
+    // One that has a context here lost its lease: it is whoever holds that now.
+    if (attachment && !this.live.has(runId)) {
       const waiting = this.awaitingContext.get(runId) ?? new Set();
       this.awaitingContext.set(runId, waiting);
       let told = () => {};
@@ -1754,7 +1761,7 @@ export class Orchestrator {
     actor: MutationActor | undefined,
     guard: CancelGuard | undefined,
   ): Promise<void> {
-    const rc = this.live.get(runId);
+    const rc = this.drivenHere(runId);
     if (rc) {
       // AbortController keeps the first reason; retain the same winning actor as well.
       if (rc.abort.signal.aborted) return;
@@ -2398,6 +2405,7 @@ export class Orchestrator {
         await beforeExecute(context);
       });
       acknowledge();
+      this.hearCancels(context);
       return await this.execute(context);
     } finally {
       try {
@@ -2838,15 +2846,23 @@ export class Orchestrator {
     }
     if (this.halted) rc.halted = true;
     this.live.set(runId, rc);
-    // A cancel that stands is heard before the run goes on (#2665), however short the run is.
-    if (!this.halted)
-      for (const standing of this.standingCancels.get(runId) ?? []) {
-        standing.begun = standing.now();
-        // Whoever cancels awaits it; that may be later than it fails.
-        standing.begun.catch(() => undefined);
-      }
-    for (const told of this.awaitingContext.get(runId) ?? []) told();
     return rc;
+  }
+
+  /**
+   * Abort a run that is about to be driven for every cancel of it that stands (#2665), however short
+   * the run is. Only here, with nothing awaited before the run goes on: an attachment that is refused
+   * or has lost its lease before it gets this far writes no `run.cancelled`, so its cancel must go on.
+   */
+  private hearCancels(rc: RunContext): void {
+    if (this.halted) return;
+    for (const standing of this.standingCancels.get(rc.id) ?? []) {
+      standing.told = rc;
+      standing.begun = standing.now();
+      // Whoever cancels awaits it; that may be later than it fails.
+      standing.begun.catch(() => undefined);
+    }
+    for (const told of this.awaitingContext.get(rc.id) ?? []) told();
   }
 
   /**
@@ -2897,6 +2913,7 @@ export class Orchestrator {
         await this.validateOwnedWorkspace(context);
         await prepareAdmissionExecution(this.stores, context, this.admissionExecution, recovery);
       });
+      this.hearCancels(rc);
       return await this.execute(rc);
     } finally {
       this.liveInput?.releaseExecution?.(runId);
@@ -5979,10 +5996,11 @@ const PARKING_PARENT_DELAY_MS = 100;
 /** How long a cancel waits for a run that this process holds only for now (#2665). */
 const HELD_FOR_NOW_MS = 10_000;
 
-/** A cancel that has not ended. `begun` once the run got a context and was told. */
+/** A cancel that has not ended. `begun` once the run that it is for, `told`, was about to be driven. */
 interface StandingCancel {
   now: () => Promise<void>;
   begun?: Promise<void>;
+  told?: RunContext;
 }
 
 /** Whether `work` settled, either way, before a cancel has waited for too long. */

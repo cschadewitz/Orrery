@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost } from "@orrery/agents";
-import { parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { OrreryError, parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import { LocalWorkspaceProvider, Orchestrator, builtinExecutors, completed, runLeaseResource } from "@orrery/engine";
 import { memoryStores, type EventStore, type LeaseStore, type Stores } from "@orrery/store";
 
@@ -85,9 +85,10 @@ interface AppOptions {
   stores?: Stores;
   /** What the child's own step does. */
   work?: () => Promise<void>;
+  leaseRenewMs?: number;
 }
 
-function app(hooks: Hooks, { signal, stores: inner = memoryStores(), work }: AppOptions = {}) {
+function app(hooks: Hooks, { signal, stores: inner = memoryStores(), work, leaseRenewMs }: AppOptions = {}) {
   const stores = hooked(inner, hooks);
   const worked = vi.fn();
   const orchestrator = new Orchestrator({
@@ -109,6 +110,7 @@ function app(hooks: Hooks, { signal, stores: inner = memoryStores(), work }: App
       .register({ type: "custom:work", execute: async () => (worked(), await work?.(), completed()) }),
     workspaceProvider: new LocalWorkspaceProvider("/tmp"),
     logger: silentLogger,
+    ...(leaseRenewMs === undefined ? {} : { lease: { renewMs: leaseRenewMs } }),
   });
   const childOf = async (parent: string) => {
     for (const id of await stores.events.listRuns())
@@ -198,6 +200,84 @@ describe("cancelling a run with a child in between (#2665)", () => {
     expect((await shared.leases.get(runLeaseResource(runId)))?.holder).toBe(lease?.holder);
     working.release();
     expect((await running).run.status).toBe("completed");
+  });
+
+  /** Take a run away from whoever drives it, for an interpreter that is not here. */
+  async function takeOver(stores: Stores, runId: string) {
+    const resource = runLeaseResource(runId);
+    await stores.leases.forceRelease(resource);
+    const lease = await stores.leases.acquire({ resource, holder: "elsewhere", ttlMs: 60_000, note: "child" });
+    expect(lease.holder).toBe("elsewhere");
+    // Long enough for the interpreter here to have found out.
+    await new Promise((r) => setTimeout(r, 40));
+  }
+
+  it("does not say a run was cancelled that was taken over while it was loaded here", async () => {
+    const shared = memoryStores();
+    const loading = stop();
+    const looking = stop();
+    const holds: (typeof loading)[] = [];
+    const { orchestrator, worked } = app(
+      { acquired: () => void holds.push(loading, looking), read: async () => holds.shift()?.here() },
+      { stores: shared, leaseRenewMs: 5 },
+    );
+    const runId = await orchestrator.startRun({ workflowId: "child" });
+    const running = expect(orchestrator.run(runId)).rejects.toMatchObject({ code: "RUN_LEASED" });
+    await loading.reached;
+    const cancelled = expect(orchestrator.cancel(runId, "enough")).rejects.toMatchObject({
+      code: "RUN_LEASED",
+      details: { runId, holder: "elsewhere" },
+    });
+    await looking.reached;
+    await takeOver(shared, runId);
+    const log = await shared.events.read(runId);
+    loading.release();
+    await running;
+    looking.release();
+    await cancelled;
+    expect(await shared.events.read(runId)).toEqual(log);
+    expect((await shared.leases.get(runLeaseResource(runId)))?.holder).toBe("elsewhere");
+    expect(worked).not.toHaveBeenCalled();
+  });
+
+  it("does not say a run was cancelled that was taken over while its step still ends here", async () => {
+    const shared = memoryStores();
+    const working = stop();
+    const { orchestrator } = app({}, { stores: shared, work: working.here, leaseRenewMs: 5 });
+    const runId = await orchestrator.startRun({ workflowId: "child" });
+    const running = orchestrator.run(runId).catch(() => undefined);
+    await working.reached;
+    await takeOver(shared, runId);
+    const log = await shared.events.read(runId);
+    await expect(orchestrator.cancel(runId, "enough")).rejects.toMatchObject({
+      code: "RUN_LEASED",
+      details: { runId, holder: "elsewhere" },
+    });
+    working.release();
+    await running;
+    expect(await shared.events.read(runId)).toEqual(log);
+  });
+
+  it("ends a run whose attachment was refused after the run was loaded", async () => {
+    const loading = stop();
+    const looking = stop();
+    const holds: (typeof loading)[] = [];
+    const { orchestrator, worked } = app({
+      acquired: (_runId, note) => void (note !== "cancel" && holds.push(loading, looking)),
+      read: async () => holds.shift()?.here(),
+    });
+    const runId = await orchestrator.startRun({ workflowId: "child" });
+    orchestrator.refuseRun = () => new OrreryError("RUN_STATE", "not this one");
+    const running = expect(orchestrator.run(runId)).rejects.toThrow("not this one");
+    await loading.reached;
+    const cancelled = orchestrator.cancel(runId, "enough");
+    await looking.reached;
+    loading.release();
+    await running;
+    looking.release();
+    await cancelled;
+    expect((await orchestrator.getState(runId)).run.status).toBe("cancelled");
+    expect(worked).not.toHaveBeenCalled();
   });
 
   /** A run that has its lease and hangs there, with a cancel that waits for it. */

@@ -3,6 +3,7 @@
 //! child left to run on. From packages/engine/test/cancel-child-2665.test.ts.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -230,6 +231,8 @@ impl App {
                 options.clock = stores.leases.clock();
                 options.stores = stores.clone();
                 options.executors = Some(executors([container, work]));
+                // An interpreter whose run was taken over finds out soon.
+                options.lease.renew_ms = Some(5);
             },
         );
         let parent = engine.open("parent").await;
@@ -278,6 +281,47 @@ impl App {
     async fn assert_child_cancelled(&self) {
         assert_eq!(self.child().await.run.status, RunStatus::Cancelled);
         assert_eq!(self.worked.get(), 0);
+    }
+
+    /// Stop the first two reads of a run's log once it has its lease: the first is of its attachment.
+    fn stop_reads_once_leased(&self, first: &Rc<Stop>, second: &Rc<Stop>) {
+        let holds = Rc::<RefCell<VecDeque<Rc<Stop>>>>::default();
+        let (first, second) = (first.clone(), second.clone());
+        self.when(move |at| {
+            let mut queue = holds.borrow_mut();
+            let stop = match &at {
+                At::Leased(_, note) if note.as_deref() != Some("cancel") => {
+                    queue.extend([first.clone(), second.clone()]);
+                    None
+                }
+                At::Read(_) => queue.pop_front(),
+                _ => None,
+            };
+            Box::pin(async move {
+                if let Some(stop) = stop {
+                    stop.here().await;
+                }
+            })
+        });
+    }
+
+    /// Take a run away from whoever drives it, for an interpreter that is not here.
+    async fn take_over(&self, run_id: &str) {
+        let resource = run_lease_resource(run_id);
+        self.stores.leases.force_release(&resource).await.unwrap();
+        let request = LeaseRequest {
+            resource,
+            holder: "elsewhere".to_owned(),
+            ttl_ms: Some(60_000),
+            note: Some("child".to_owned()),
+        };
+        assert_eq!(self.stores.leases.acquire(request).await.unwrap().holder, "elsewhere");
+        a_moment().await;
+    }
+
+    fn cancelling_run(&self, run_id: &str) -> Promise<Result<()>> {
+        let (orchestrator, run_id) = (self.engine.orchestrator.clone(), run_id.to_owned());
+        Promise::start(async move { orchestrator.cancel(&run_id, None, None, None).await })
     }
 
     /// Stop the child at `stop` once it has its lease, before it has a context.
@@ -393,6 +437,77 @@ fn refuses_at_once_to_cancel_a_run_of_a_workflow_named_cancel_that_another_inter
         assert_eq!(now.holder, lease.holder);
         working.release.resolve(());
         assert_eq!(running.await.unwrap().run.status, RunStatus::Completed);
+    });
+}
+
+fn assert_driven_elsewhere(cancelled: Result<()>) {
+    let refused = cancelled.unwrap_err();
+    assert!(refused.is(ErrorCode::RunLeased));
+    assert_eq!(refused.details().unwrap()["holder"], "elsewhere");
+}
+
+#[test]
+fn does_not_say_a_run_was_cancelled_that_was_taken_over_while_it_was_loaded_here() {
+    local(async {
+        let app = App::new(None).await;
+        let (loading, looking) = (Stop::new(), Stop::new());
+        let run_id = app.engine.open("child").await;
+        app.stop_reads_once_leased(&loading, &looking);
+        let running = app.driving_run(&run_id);
+        loading.reached.clone().await;
+        let cancelled = app.cancelling_run(&run_id);
+        looking.reached.clone().await;
+        app.take_over(&run_id).await;
+        let log = app.stores.events.read(&run_id).await.unwrap();
+        loading.release.resolve(());
+        assert!(running.await.unwrap_err().is(ErrorCode::RunLeased));
+        looking.release.resolve(());
+        assert_driven_elsewhere(cancelled.await);
+        assert_eq!(app.stores.events.read(&run_id).await.unwrap(), log);
+        let lease = app.stores.leases.get(&run_lease_resource(&run_id)).await.unwrap();
+        assert_eq!(lease.unwrap().holder, "elsewhere");
+        assert_eq!(app.worked.get(), 0);
+    });
+}
+
+#[test]
+fn does_not_say_a_run_was_cancelled_that_was_taken_over_while_its_step_still_ends_here() {
+    local(async {
+        let app = App::new(None).await;
+        let working = Stop::new();
+        app.work.replace(Some(working.clone()));
+        let run_id = app.engine.open("child").await;
+        let running = app.driving_run(&run_id);
+        working.reached.clone().await;
+        app.take_over(&run_id).await;
+        let log = app.stores.events.read(&run_id).await.unwrap();
+        assert_driven_elsewhere(app.cancelling_run(&run_id).await);
+        working.release.resolve(());
+        let _ = running.await;
+        assert_eq!(app.stores.events.read(&run_id).await.unwrap(), log);
+    });
+}
+
+#[test]
+fn ends_a_run_whose_attachment_was_refused_after_the_run_was_loaded() {
+    local(async {
+        let app = App::new(None).await;
+        let (loading, looking) = (Stop::new(), Stop::new());
+        let run_id = app.engine.open("child").await;
+        let refuse = |_: &_, _: Option<&_>| Some(OrreryError::new(ErrorCode::RunState, "not this one"));
+        app.engine.orchestrator.refuse_run.set(Some(Rc::new(refuse)));
+        app.stop_reads_once_leased(&loading, &looking);
+        let running = app.driving_run(&run_id);
+        loading.reached.clone().await;
+        let cancelled = app.cancelling_run(&run_id);
+        looking.reached.clone().await;
+        loading.release.resolve(());
+        assert_eq!(running.await.unwrap_err().message(), "not this one");
+        looking.release.resolve(());
+        cancelled.await.unwrap();
+        let state = app.engine.orchestrator.get_state(&run_id).await.unwrap();
+        assert_eq!(state.run.status, RunStatus::Cancelled);
+        assert_eq!(app.worked.get(), 0);
     });
 }
 

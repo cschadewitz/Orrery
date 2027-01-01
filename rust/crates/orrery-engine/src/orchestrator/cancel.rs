@@ -26,8 +26,8 @@ pub(super) struct StandingCancel {
     reason: Option<String>,
     actor: Option<MutationActor>,
     command_id: Option<String>,
-    /// Once the run got a context and was told.
-    begun: RefCell<Option<Promise<Result<()>>>>,
+    /// The run that was told, once it was about to be driven, and the cancel of it.
+    begun: RefCell<Option<(Rc<RunContext>, Promise<Result<()>>)>>,
 }
 
 /// An entry under a key of a list in a map, for as long as this lives.
@@ -184,7 +184,7 @@ impl Orchestrator {
     }
 
     /// Have a cancel of a run stand for as long as `work` takes: a context the run gets in that time is
-    /// aborted by `load_context` before the run goes on, whatever `work` is waiting for just then.
+    /// aborted by `hear_cancels` before the run goes on, whatever `work` is waiting for just then.
     async fn cancel_standing(
         &self,
         run_id: &str,
@@ -204,17 +204,22 @@ impl Orchestrator {
         let begun = listed.entry.begun.take();
         drop(listed);
         match begun {
-            // Even if it was refused: too late to matter, the run has been told.
-            Some(begun) => begun.await,
-            None => worked,
+            // Refused too late to matter if the run has been told, unless it is no longer ours to end.
+            Some((rc, begun)) if worked.is_ok() || !rc.lease_lost.get() => begun.await,
+            _ => worked,
         }
     }
 
-    /// Tell a run that just got its context of every cancel that stands.
-    pub(super) fn begin_standing_cancels(&self, run_id: &str) {
-        let all = self.standing_cancels.borrow().get(run_id).cloned();
+    /// Abort a run that is about to be driven for every cancel of it that stands (#2665), however short
+    /// the run is. Only here, with nothing awaited before the run goes on: an attachment that is refused
+    /// or has lost its lease before it gets this far writes no `run.cancelled`, so its cancel must go on.
+    pub(super) fn hear_cancels(&self, rc: &Rc<RunContext>) {
+        if self.halted.get().is_some() {
+            return;
+        }
+        let all = self.standing_cancels.borrow().get(&rc.id).cloned();
         for standing in all.unwrap_or_default() {
-            let (own, run_id, cancel) = (self.own(), run_id.to_owned(), standing.clone());
+            let (own, run_id, cancel) = (self.own(), rc.id.clone(), standing.clone());
             let begun = Promise::start(async move {
                 let guard = CancelGuard {
                     command_id: cancel.command_id.clone(),
@@ -223,8 +228,17 @@ impl Orchestrator {
                 own.cancel_now(&run_id, cancel.reason.as_deref(), cancel.actor.as_ref(), Some(&guard))
                     .await
             });
-            standing.begun.replace(Some(begun));
+            standing.begun.replace(Some((rc.clone(), begun)));
         }
+        let waiting = self.awaiting_context.borrow().get(&rc.id).cloned();
+        for told in waiting.unwrap_or_default() {
+            told.resolve(());
+        }
+    }
+
+    /// The context of a run that is driven here, and whose lease was not taken away.
+    fn driven_here(&self, run_id: &str) -> Option<Rc<RunContext>> {
+        self.live_run(run_id).filter(|rc| !rc.lease_lost.get())
     }
 
     async fn cancel_once_free(
@@ -243,7 +257,7 @@ impl Orchestrator {
             if !refused.is(ErrorCode::RunLeased) || detail("runId") != Some(run_id) {
                 return Err(refused);
             }
-            if self.live_run(run_id).is_none() && !self.held_for_now(run_id, detail("holder")).await? {
+            if self.driven_here(run_id).is_none() && !self.held_for_now(run_id, detail("holder")).await? {
                 return Err(refused);
             }
             if self.halted.get().is_some() {
@@ -257,7 +271,8 @@ impl Orchestrator {
     /// when it is held elsewhere and was not given back since.
     async fn held_for_now(&self, run_id: &str, holder: Option<&str>) -> Result<bool> {
         let attachment = self.running.borrow().get(run_id).cloned();
-        if let Some(attachment) = attachment {
+        // One that has a context here lost its lease: it is whoever holds that now.
+        if let Some(attachment) = attachment.filter(|_| self.live_run(run_id).is_none()) {
             let (loaded, told) = Promise::with_resolver();
             let _listed = Listed::new(&self.awaiting_context, run_id, told);
             let settled = async {
@@ -285,7 +300,7 @@ impl Orchestrator {
         guard: Option<&'a CancelGuard>,
     ) -> LocalBoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let Some(rc) = self.live_run(run_id) else {
+            let Some(rc) = self.driven_here(run_id) else {
                 return self.cancel_parked(run_id, reason, actor, guard).await;
             };
             // The abort controller keeps the first reason; retain the same winning actor as well.
