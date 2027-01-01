@@ -180,7 +180,9 @@ async function beforeTheUpdate(profile: Partial<ConnectionProfileInput> = {}): P
   await app.quit();
   // Whom the server never told of the feature, it is never asked about it.
   expect(ran()).toHaveLength(1);
-  expect(server.credentials()).toMatchObject([{ label: "orrery-app-lab" }]);
+  expect(server.credentials()).toMatchObject([
+    { label: expect.stringMatching(/^orrery-app-lab-[0-9a-f]{16}$/) as string },
+  ]);
   expect(server.credentials()[0]).not.toHaveProperty("filePermissions");
   return runId;
 }
@@ -209,7 +211,7 @@ describe.skipIf(process.platform === "win32")("workspace files after an update",
       expect.stringMatching(
         new RegExp(
           `^orrery auth issue ${old!.principal} --preset client --expires-at [0-9T:.-]+Z` +
-            ` --label orrery-app-lab\\.[a-z0-9]{20} --config ${server.config} --json$`,
+            ` --label orrery-app-lab-[0-9a-f]{16} --config ${server.config} --json$`,
         ),
       ),
       `orrery auth revoke --config ${server.config} --json -- ${old!.id}`,
@@ -262,7 +264,7 @@ describe.skipIf(process.platform === "win32")("workspace files after an update",
       await app.connect();
       await expect(app.files.files.open(1, { ref })).resolves.toMatchObject({ state: "not-permitted" });
       expect(ran().map((line) => line.split(" ")[2])).toEqual(["issue", "issue", "revoke"]);
-      expect(live()).toMatchObject([{ label: "orrery-app-lab" }]);
+      expect(live()).toMatchObject([{ label: expect.stringMatching(/^orrery-app-lab-[0-9a-f]{16}$/) as string }]);
       expect(app.grants).toHaveLength(1);
       await app.quit();
     }

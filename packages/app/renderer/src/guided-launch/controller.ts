@@ -110,6 +110,7 @@ export class GuidedLaunchController {
     // A storage refusal describes one refused submit; any other phase change retires it.
     if (patch.phase !== undefined && !Object.hasOwn(patch, "storageRefusal"))
       patch = { ...patch, storageRefusal: undefined };
+    if (patch.phase !== undefined && !Object.hasOwn(patch, "held")) patch = { ...patch, held: undefined };
     this.state = freeze({ ...this.state, ...patch });
     this.listeners.forEach((listener) => listener());
   }
@@ -335,6 +336,7 @@ export class GuidedLaunchController {
           },
           fence,
           review,
+          true,
         );
       } finally {
         this.pending = false;
@@ -454,7 +456,13 @@ export class GuidedLaunchController {
       this.pending = false;
     }
   }
-  private async receive(call: () => Promise<LaunchResult>, fence: number, review?: LaunchReview): Promise<void> {
+  /** `first` is this review's first send: only then does a refusal to send it mean that no launch of it exists. */
+  private async receive(
+    call: () => Promise<LaunchResult>,
+    fence: number,
+    review?: LaunchReview,
+    first = false,
+  ): Promise<void> {
     try {
       const result = await call();
       if (fence !== this.fence) return;
@@ -479,6 +487,12 @@ export class GuidedLaunchController {
           message: "Admission is unresolved. Recover the retained intent to inspect or reconcile it.",
         });
     } catch (error) {
+      if (first && error instanceof LaunchPortFailure && error.refusal !== undefined) {
+        // Whatever moved meanwhile, there is nothing to recover: the draft is never left locked (#2595).
+        this.update({ unresolvedReview: undefined });
+        if (fence === this.fence) this.refuseUnsent(review!, error.refusal);
+        return;
+      }
       // Only a confirmed before-send refusal means nothing was sent, so only then does the exact
       // review stay ready for a fresh Retry. After a send, or when retained intents could not be
       // read, block instead: the intent and unresolved review stay, and Recover is the way on.
@@ -523,6 +537,38 @@ export class GuidedLaunchController {
     });
     this.ports.announce(message);
   }
+  /** Held back by an earlier start, the review stays ready to launch; any other refusal needs a new one. */
+  private refuseUnsent(review: LaunchReview, refusal: NonNullable<LaunchPortFailure["refusal"]>): void {
+    const message = `${refusal.message} Your draft is retained.`;
+    if (refusal.held === undefined) {
+      this.block(message);
+      return;
+    }
+    this.update({ phase: "review", review, held: refusal.held, message });
+    this.ports.announce(message);
+  }
+  /** Main confirms it with the person. The earlier work is not cancelled, and nothing is launched here. */
+  async abandonHeld(): Promise<void> {
+    const { held } = this.state;
+    const abandon = this.ports.abandonHeld;
+    if (this.pending || held === undefined || abandon === undefined) return;
+    const fence = this.fence;
+    this.pending = true;
+    try {
+      const abandoned = await abandon(held);
+      if (fence !== this.fence || !abandoned) return;
+      const message = "The earlier start was abandoned; its work was not cancelled. Choose Launch to send this one.";
+      this.update({ held: undefined, message });
+      this.ports.announce(message);
+    } catch {
+      if (fence !== this.fence) return;
+      const message = "The earlier start could not be abandoned. Nothing was sent, and your draft is retained.";
+      this.update({ message });
+      this.ports.announce(message);
+    } finally {
+      this.pending = false;
+    }
+  }
   /** Retry after a protected-storage refusal: the same reviewed command, checked again by main. */
   async retryProtectedStorage(): Promise<void> {
     if (this.state.storageRefusal === undefined) return;
@@ -531,12 +577,14 @@ export class GuidedLaunchController {
   private failureMessage(error: LaunchPortFailure): string {
     if (error.storage !== undefined)
       return `${error.storage.message} Your draft and any retained intent are preserved; choose Recover original launch once storage is available.`;
+    if (error.refusal !== undefined) return error.refusal.message;
     const messages = {
       unauthorized:
         "Current authorization refused the launch operation. Your draft and any retained intent are preserved.",
       stale: "The target, workflow or active configuration is stale. Your draft and any retained intent are preserved.",
       validation: "The runtime refused input validation. Your draft and any retained intent are preserved.",
       unavailable: "The launch operation is unavailable. Your draft and any retained intent are preserved.",
+      "not-sent": "Nothing was sent. Your draft is retained.",
       "protected-storage":
         "Secure run-intent storage is unavailable. Restore the OS keychain, then retry. Your draft and any retained intent are preserved.",
     };

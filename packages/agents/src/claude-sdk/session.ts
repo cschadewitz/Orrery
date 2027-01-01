@@ -5,12 +5,12 @@
  * person's own `claude` (already resolved and checked by `claudeSdkPreflight`, #1118) with
  * `--input-format stream-json`. Orrery owns that process: it is spawned here, in its own process
  * group. Closing the session ends Claude Code itself and leaves what it started (#1951); a stuck
- * or failed session, or a revoked host grant, ends the whole group.
+ * or failed session, or a revoked host grant, ends what Claude Code started too (`process.ts` says what that reaches).
  *
  * - **Turns.** `prompt` sends one user message and settles on the turn's `result` message.
  *   `cancel` (or the prompt's signal or timeout) asks the SDK to `interrupt()`; a turn that
- *   still has not ended `cancelGraceMs` later is failed and Claude Code's whole process group
- *   stopped.
+ *   still has not ended `cancelGraceMs` later is failed, and Claude Code stopped with
+ *   what it started.
  * - **Updates.** Assistant text and thinking blocks, tool uses, tool results and `TodoWrite`
  *   plans are mapped to the ACP session updates every other Orrery session reports.
  * - **Model and effort.** The models Claude Code lists at `initialize` become a `model` option
@@ -212,6 +212,11 @@ export interface ClaudeSdkSessionOptions {
    * takes a prewarmed spare, and one with role subagents, or a tool-only one, goes without them.
    */
   memoryTools?: LocalMcpServer | undefined;
+  /**
+   * Where this machine's running Claude Codes are recorded, spares included, so that a daemon starting
+   * after a crash can stop the ones left (#1953, `stopLeftClaudeCode`). Absent: none is recorded.
+   */
+  launchesDir?: string | undefined;
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
   hostId: string;
   cwd: string;
@@ -375,7 +380,7 @@ export interface ClaudeSdkSessionOptions {
   cancelGraceMs?: number | undefined;
   /**
    * How long `claude` has to exit after its input ends before it is stopped: SIGTERM, then
-   * SIGKILL, or its whole process group SIGKILLed when the stop takes the group.
+   * SIGKILL, or it and what it started SIGKILLed when the stop takes everything.
    */
   exitGraceMs?: number | undefined;
 }
@@ -475,6 +480,8 @@ interface ActiveTurn {
   resolve: (r: TurnResult) => void;
   reject: (e: Error) => void;
   cancelReason?: string;
+  /** The cancel was for the turn's own time limit. */
+  timedOut?: true;
   grace?: ReturnType<typeof setTimeout>;
   /** A main-loop call in this turn failed on a rate limit (#1127). */
   rateLimitedCall?: boolean;
@@ -871,13 +878,15 @@ async function openClaudeSdkProcess(
       executable,
       cwd,
       remote,
+      launchesDir: options.launchesDir,
+      logger,
       onSdkAbort: () => void stopRemote(),
     });
   const exited = proc.exited;
-  const killGroup = (signal: NodeJS.Signals) => proc.killGroup(signal);
+  const killTree = () => proc.killTree();
   /**
-   * Whether stopping this session stops Claude Code's whole process group, not only Claude Code
-   * (#1951). A normal close does not: what Claude started (a dev server, a watcher) keeps running.
+   * Whether stopping this session stops everything Claude Code started, not only Claude Code
+   * (#1951, `killTree`). A normal close does not: what Claude started (a dev server, a watcher) keeps running.
    * A stuck or failed session and a revoked host grant do (`terminate({ tree: true })`). On
    * another machine the local process is ssh, whose group always goes, as before (#1952). On
    * Windows every stop ends Claude Code's own process only (`process.ts`).
@@ -904,10 +913,10 @@ async function openClaudeSdkProcess(
           (e: unknown) => claudeSdkRemoteCleanupUnconfirmed(options.agent.id, remote.hostId, errorName(e)),
         )
       : Promise.resolve(undefined));
-  // Once the process is gone, so is what this launch started on another machine, and its group
-  // when this stop is one that takes the group.
+  // Once the process is gone, so is what this launch started on another machine, and what it started
+  // here when this stop is one that takes everything.
   const terminated: Promise<void> = exited.then(async () => {
-    if (stopTree) killGroup("SIGKILL");
+    if (stopTree) killTree();
     const unconfirmed = proc.spawned ? await stopRemote() : undefined;
     if (unconfirmed) throw unconfirmed;
   });
@@ -1347,7 +1356,7 @@ async function openClaudeSdkProcess(
       });
 
   let terminating: Promise<void> | undefined;
-  /** Set once teardown is past its kills: a later ask for the group kills it there and then. */
+  /** Set once teardown is past its kills: a later ask for everything kills it there and then. */
   let killsDone = false;
   /** While a judged host grant exists (#1150), checked again on a timer too: a command may use it between calls. */
   let hostGrantCheck: ReturnType<typeof setInterval> | undefined;
@@ -1356,13 +1365,13 @@ async function openClaudeSdkProcess(
   /**
    * End the input and give claude `exitGraceMs` to exit; then SIGTERM it, and SIGKILL it after
    * `TERM_SETTLE_MS` more. Settles either way. With `tree` (a stuck or failed session, a revoked
-   * host grant) its whole process group is SIGKILLed instead of SIGTERM, and again once it has
+   * host grant) it and what it started are SIGKILLed instead of SIGTERM, and again once it has
    * exited; a `tree` ask that comes while a normal close runs turns it into one.
    */
   const terminate = (o: { tree?: boolean } = {}): Promise<void> => {
     if (o.tree && !stopTree) {
       stopTree = true;
-      if (killsDone && proc.spawned) killGroup("SIGKILL");
+      if (killsDone && proc.spawned) killTree();
     }
     return (terminating ??= (async () => {
       // Retired first: nothing new is admitted or started once teardown begins.
@@ -1379,15 +1388,15 @@ async function openClaudeSdkProcess(
           await within(exited, TERM_SETTLE_MS);
         }
         if (!proc.exitObserved) {
-          logger.warn("claude did not exit; killing it", { agentId: options.agent.id, group: stopTree });
-          if (stopTree) killGroup("SIGKILL");
+          logger.warn("claude did not exit; killing it", { agentId: options.agent.id, everything: stopTree });
+          if (stopTree) killTree();
           else proc.kill("SIGKILL");
           abort.abort();
           await within(exited, KILL_SETTLE_MS);
         }
       }
-      // What Claude started in its group goes too only when this stop takes the group.
-      if (proc.spawned && stopTree) killGroup("SIGKILL");
+      // What Claude started goes too only when this stop takes everything.
+      if (proc.spawned && stopTree) killTree();
       killsDone = true;
       abort.abort();
       try {
@@ -1530,7 +1539,7 @@ async function openClaudeSdkProcess(
     else {
       const error =
         e instanceof OrreryError ? e : startupFailure("refused to start a session", { sdkError: errorName(e) });
-      // The child, its group and the relay (nothing admitted, nothing queued served) go first.
+      // The child, what it started and the relay (nothing admitted, nothing queued served) go first.
       await terminate({ tree: true });
       throw withStartupTermination(error, proc.spawned && !proc.exitObserved ? terminated : Promise.resolve());
     }
@@ -1750,7 +1759,7 @@ async function openClaudeSdkProcess(
     });
     ended ??= error;
     if (activeTurn) settle(activeTurn, error);
-    // A breach is a failed session (#1951): its whole process group goes, as for any other.
+    // A breach is a failed session (#1951): what it started goes too, as for any other.
     void terminate({ tree: true });
   };
 
@@ -1904,10 +1913,11 @@ async function openClaudeSdkProcess(
     await terminate({ tree: failed });
   })();
 
-  const requestCancel = (reason: string) => {
+  const requestCancel = (reason: string, timedOut = false) => {
     const turn = activeTurn;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     turn.abort.abort(reason);
     logger.debug("interrupting claude turn", { reason, graceMs: cancelGraceMs });
     void sdk.interrupt().catch(() => undefined /* the process may already be gone */);
@@ -2251,13 +2261,13 @@ async function openClaudeSdkProcess(
       { agentId: options.agent.id, hostGrantRevoked: true },
     );
     ended ??= error;
-    if (proc.spawned && !remote) killGroup("SIGKILL");
+    if (proc.spawned && !remote) killTree();
     if (activeTurn) settle(activeTurn, error);
     void terminate({ tree: true });
     // Host grants are only ever on for a local Claude Code; a remote one is never confirmed.
     const stopped =
       proc.spawned && !remote
-        ? confirmClaudeSdkStopped({ pid: proc.pid, exited, kill: () => killGroup("SIGKILL") })
+        ? confirmClaudeSdkStopped({ pid: proc.pid, exited, kill: killTree, probe: () => proc.probeTree() })
         : Promise.resolve(false);
     try {
       hooks.onHostGrantRevoked?.(stopped);
@@ -2440,7 +2450,10 @@ async function openClaudeSdkProcess(
       const onAbort = () => requestCancel(`aborted: ${String(promptOptions.signal?.reason ?? "cancelled")}`);
       promptOptions.signal?.addEventListener("abort", onAbort, { once: true });
       const timer = promptOptions.timeoutMs
-        ? setTimeout(() => requestCancel(`turn timed out after ${promptOptions.timeoutMs}ms`), promptOptions.timeoutMs)
+        ? setTimeout(
+            () => requestCancel(`turn timed out after ${promptOptions.timeoutMs}ms`, true),
+            promptOptions.timeoutMs,
+          )
         : undefined;
       // The caller's id for this message, which Claude Code keeps its file checkpoint by (#1139).
       const checkpoint =
@@ -2773,7 +2786,7 @@ function turnOutcome(
   typed: boolean,
 ): TurnResult | Error {
   const durationMs = now - turn.started;
-  if (turn.cancelReason) return { stopReason: "cancelled", durationMs };
+  if (turn.cancelReason) return { stopReason: "cancelled", durationMs, ...(turn.timedOut ? { timedOut: true } : {}) };
   if (m.subtype === "success" && !m.is_error) {
     const stopReason: acp.StopReason =
       m.stop_reason === "max_tokens" ? "max_tokens" : m.stop_reason === "refusal" ? "refusal" : "end_turn";

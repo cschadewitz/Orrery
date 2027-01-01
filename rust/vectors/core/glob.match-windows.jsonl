@@ -1,0 +1,6 @@
+{"case":"1","input":{"path":"C:\\w\\templates\\a.md","pattern":"C:\\w\\templates\\*.md"},"output":true}
+{"case":"2","input":{"path":"c:\\w\\templates\\a.md","pattern":"C:\\w\\templates\\*.md"},"output":true}
+{"case":"3","input":{"path":"C:\\w\\templates\\a\\b.md","pattern":"C:/w/templates/**/*.md"},"output":true}
+{"case":"4","input":{"path":"C:\\..\\a.md","pattern":"C:\\*.md"},"output":false}
+{"case":"5","input":{"path":"\\\\host\\share\\a.md","pattern":"\\\\host\\share\\*.md"},"output":true}
+{"case":"6","input":{"path":"D:\\a.md","pattern":"C:\\*.md"},"output":false}

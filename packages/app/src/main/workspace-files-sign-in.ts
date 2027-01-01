@@ -6,13 +6,10 @@
  * `orrery auth rotate` keeps it that way on purpose. So the app has the server issue another one
  * with the same preset, for the same principal, and revokes the old one.
  *
- * - **A credential whose id never arrived is still found.** The server can issue one and the
- *   connection can end before the app hears of it. So each try is written down before the server is
- *   asked, with a label of its own: random, used once, and known to nobody but this app and the
- *   server it asked. The next try looks that label up in the server's own list and revokes what
- *   carries it. A credential is never picked by its principal, its age or a label that people read.
+ * - **A credential whose answer never arrived is still found.** Each try is on record as a sign-in
+ *   attempt like any other (`SignInAttempts`), which the next connect or try settles.
  * - **A server that cannot is asked once.** What came back without the permission is remembered
- *   for that server, that command line and that daemon version.
+ *   here, for that server, that command line and that daemon version.
  *
  * Kept in a file of its own (`workspace-files.json`): the credential records are read with a strict
  * schema by every earlier app, which would take one with a field it does not know for none at all.
@@ -27,15 +24,7 @@ import {
   TunnelRefusal,
 } from "@orrery/protocol/remote-access";
 import { z } from "zod";
-import {
-  CREDENTIAL_ID,
-  type CredentialTarget,
-  credentialLabel,
-  newSlotId,
-  signInPreset,
-  TargetSchema,
-  WORKSPACE_FILES_PERMISSION,
-} from "./remote-credentials.js";
+import { type CredentialTarget, signInPreset, TargetSchema, WORKSPACE_FILES_PERMISSION } from "./remote-credentials.js";
 
 /** The sign-in choices whose preset holds it today. `viewer`, for a read-only profile, never does. */
 export function presetReadsWorkspaceFiles(profile: Pick<ConnectionProfile, "readOnly" | "owner">): boolean {
@@ -60,22 +49,8 @@ export function replaces(next: Grants, held: Grants): boolean {
   );
 }
 
-const AttemptSchema = z
-  .object({
-    /** The label it asked the server to issue under: this try's alone. */
-    label: z.string().max(200),
-    principal: z.string().max(64),
-    target: TargetSchema,
-    startedAt: z.string().datetime({ offset: true }),
-    /** Once the app has it: the credential the server issued. */
-    credentialId: z.string().regex(CREDENTIAL_ID).optional(),
-  })
-  .strict();
-export type Attempt = z.infer<typeof AttemptSchema>;
-
 const ProfileSchema = z
   .object({
-    attempts: z.array(AttemptSchema).max(64).optional(),
     /** This server's command line gave no such permission while the daemon ran this version. */
     cannot: z
       .object({ target: TargetSchema, daemonVersion: z.string().max(200) })
@@ -86,30 +61,6 @@ const ProfileSchema = z
 type ProfileNotes = z.infer<typeof ProfileSchema>;
 const NotesSchema = z.object({ version: z.literal(1), profiles: z.record(z.string(), ProfileSchema) }).strict();
 
-/** Tries that nobody could follow up on. With this many, nothing more is issued. */
-const MAX_ATTEMPTS = 8;
-/** How long a request that the app lost may still reach the server's credentials. */
-const STILL_ARRIVING_MS = 10 * 60_000;
-
-export function newAttempt(
-  profile: ConnectionProfile,
-  principal: string,
-  target: CredentialTarget,
-  now: number,
-): Attempt {
-  return {
-    label: `${credentialLabel(profile)}.${newSlotId()}`,
-    principal,
-    target,
-    startedAt: new Date(now).toISOString(),
-  };
-}
-
-/** The label is not in the server's list: whether the request may still be on its way there. */
-export function mayStillArrive(attempt: Attempt, now: number): boolean {
-  return now - Date.parse(attempt.startedAt) < STILL_ARRIVING_MS;
-}
-
 const sameTarget = (a: CredentialTarget, b: CredentialTarget): boolean =>
   a.server === b.server &&
   a.hostKeys === b.hostKeys &&
@@ -117,37 +68,7 @@ const sameTarget = (a: CredentialTarget, b: CredentialTarget): boolean =>
   a.serverConfig === b.serverConfig;
 
 export class WorkspaceFilesNotes {
-  constructor(
-    private readonly file: string,
-    /** How long an issued credential lives: a try older than that has left nothing behind. */
-    private readonly ttlMs: () => number,
-    private readonly now: () => number,
-  ) {}
-
-  attempts(id: string): Attempt[] {
-    const oldest = this.now() - this.ttlMs();
-    return (this.read()[id]?.attempts ?? []).filter(({ startedAt }) => Date.parse(startedAt) > oldest);
-  }
-
-  /** Writes the try down. `false`: there are too many that nobody could follow up on. Throws when it is not kept. */
-  begin(id: string, attempt: Attempt): boolean {
-    const attempts = this.attempts(id);
-    if (attempts.length >= MAX_ATTEMPTS) return false;
-    this.write(id, { attempts: [...attempts, attempt] });
-    return true;
-  }
-
-  /** The credential of a try is the one with this id. */
-  issued(id: string, label: string, credentialId: string): void {
-    this.write(id, {
-      attempts: this.attempts(id).map((attempt) => (attempt.label === label ? { ...attempt, credentialId } : attempt)),
-    });
-  }
-
-  /** Nothing is left to find of this try. */
-  end(id: string, label: string): void {
-    this.write(id, { attempts: this.attempts(id).filter((attempt) => attempt.label !== label) });
-  }
+  constructor(private readonly file: string) {}
 
   cannot(id: string, target: CredentialTarget, daemonVersion: string): boolean {
     const known = this.read()[id]?.cannot;
@@ -155,7 +76,7 @@ export class WorkspaceFilesNotes {
   }
 
   setCannot(id: string, target: CredentialTarget, daemonVersion: string): void {
-    this.write(id, { cannot: { target, daemonVersion } });
+    this.publish({ ...this.read(), [id]: { cannot: { target, daemonVersion } } });
   }
 
   /** The profile was removed. */
@@ -164,7 +85,7 @@ export class WorkspaceFilesNotes {
     if (gone) this.publish(rest);
   }
 
-  /** One that is missing or cannot be read remembers nothing: a lost try's credential ends when it expires. */
+  /** One that is missing or cannot be read remembers nothing: the server is then asked once more. */
   private read(): Record<string, ProfileNotes> {
     try {
       const parsed = NotesSchema.safeParse(JSON.parse(readFileSync(this.file, "utf8")));
@@ -173,14 +94,6 @@ export class WorkspaceFilesNotes {
       // As above.
     }
     return {};
-  }
-
-  private write(id: string, change: ProfileNotes): void {
-    const profiles = this.read();
-    const { attempts, cannot } = { ...profiles[id], ...change };
-    const { [id]: _before, ...rest } = profiles;
-    const notes = { ...(attempts?.length ? { attempts } : {}), ...(cannot ? { cannot } : {}) };
-    this.publish(Object.keys(notes).length ? { ...rest, [id]: notes } : rest);
   }
 
   private publish(profiles: Record<string, ProfileNotes>): void {
@@ -203,22 +116,22 @@ export class WorkspaceFilesNotes {
   }
 }
 
-const ListedSchema = z.array(
-  z.object({ id: z.string(), principal: z.string(), label: z.string().optional(), revokedAt: z.string().optional() }),
-);
-
-/** The live credentials in `orrery auth list --json` that carry exactly this label, for this principal. Throws when it is no list. */
-export function issuedUnder(listed: RemoteResult, { label, principal }: Attempt): string[] {
-  if (listed.code !== 0) throw new Error("The server did not list its credentials");
-  return ListedSchema.parse(JSON.parse(listed.stdout))
-    .filter((credential) => credential.label === label && credential.principal === principal && !credential.revokedAt)
-    .map(({ id }) => id)
-    .filter((id) => CREDENTIAL_ID.test(id));
-}
-
 /** The list holds every credential the workspace ever had, more than `SshTunnel.exec` keeps of an answer. */
 const LIST_MAX_CHARS = 16 * 1024 * 1024;
 const LIST_TIMEOUT_MS = 60_000;
+
+/** Whether it is `listCommand`'s. */
+export function isList(command: readonly string[]): boolean {
+  return command[1] === "auth" && command[2] === "list";
+}
+
+/** A command about credentials on an open tunnel. */
+export function execCredentials(
+  tunnel: Pick<SshTunnel, "exec" | "execStreaming">,
+  command: readonly string[],
+): Promise<RemoteResult> {
+  return isList(command) ? runForList(tunnel, command) : tunnel.exec(command);
+}
 
 /** `SshTunnel.exec`, for a command that may print a long answer. */
 export async function runForList(

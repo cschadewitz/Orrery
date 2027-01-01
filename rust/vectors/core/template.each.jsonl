@@ -1,0 +1,322 @@
+{"case":"#each items as item","input":"#each items as item","output":["items","item",null]}
+{"case":"#each items as item, i","input":"#each items as item, i","output":["items","item","i"]}
+{"case":"#each items as item,i","input":"#each items as item,i","output":["items","item","i"]}
+{"case":"#each items as item ,\n i","input":"#each items as item ,\n i","output":["items","item","i"]}
+{"case":"#each  a as b  as c","input":"#each  a as b  as c","output":["a as b","c",null]}
+{"case":"#each a as b, c, d","input":"#each a as b, c, d","output":{"$":"undefined"}}
+{"case":"#each as as as","input":"#each as as as","output":["as","as",null]}
+{"case":"#each as as","input":"#each as as","output":{"$":"undefined"}}
+{"case":"#each  as x","input":"#each  as x","output":{"$":"undefined"}}
+{"case":"#each   \t  as x","input":"#each   \t  as x","output":[" ","x",null]}
+{"case":"#each a\nb as x","input":"#each a\nb as x","output":{"$":"undefined"}}
+{"case":"#each items as 1x","input":"#each items as 1x","output":{"$":"undefined"}}
+{"case":"#each items as x y","input":"#each items as x y","output":{"$":"undefined"}}
+{"case":"#eachitems as x","input":"#eachitems as x","output":{"$":"undefined"}}
+{"case":"#each items asx","input":"#each items asx","output":{"$":"undefined"}}
+{"case":"#each items  as  $_1","input":"#each items  as  $_1","output":["items","$_1",null]}
+{"case":"#each [1, 2] as a, b","input":"#each [1, 2] as a, b","output":["[1, 2]","a","b"]}
+{"case":"#each f(a, b) as a, 2b","input":"#each f(a, b) as a, 2b","output":{"$":"undefined"}}
+{"case":"#each é as é","input":"#each é as é","output":{"$":"undefined"}}
+{"case":"#each items as item,","input":"#each items as item,","output":{"$":"undefined"}}
+{"case":"#each","input":"#each","output":{"$":"undefined"}}
+{"case":"each items as item","input":"each items as item","output":{"$":"undefined"}}
+{"case":"23","input":"#each,    as \n.","output":{"$":"undefined"}}
+{"case":"24","input":"#eacha","output":{"$":"undefined"}}
+{"case":"25","input":"#each  . a1\n","output":{"$":"undefined"}}
+{"case":"26","input":"#eachx1$b","output":{"$":"undefined"}}
+{"case":"27","input":"#each\n, 1\n","output":{"$":"undefined"}}
+{"case":"28","input":"#eachas\n .x1 as  ,","output":{"$":"undefined"}}
+{"case":"29","input":"#eachas    $b1aasas","output":{"$":"undefined"}}
+{"case":"30","input":"#each,   as a ","output":{"$":"undefined"}}
+{"case":"31","input":"#each1 as  as   $b.1","output":{"$":"undefined"}}
+{"case":"32","input":"#each  a,  1  a1","output":{"$":"undefined"}}
+{"case":"33","input":"#each,  ","output":{"$":"undefined"}}
+{"case":"34","input":"#each    1 as as","output":["1","as",null]}
+{"case":"35","input":"#each  .","output":{"$":"undefined"}}
+{"case":"36","input":"#each as  a  $b as.","output":{"$":"undefined"}}
+{"case":"37","input":"#eachas  ","output":{"$":"undefined"}}
+{"case":"38","input":"#eachx1.,","output":{"$":"undefined"}}
+{"case":"39","input":"#eachx1","output":{"$":"undefined"}}
+{"case":"40","input":"#each1  as ","output":{"$":"undefined"}}
+{"case":"41","input":"#each as ","output":{"$":"undefined"}}
+{"case":"42","input":"#each1","output":{"$":"undefined"}}
+{"case":"43","input":"#each.1,   as  ","output":{"$":"undefined"}}
+{"case":"44","input":"#eachas1$b as  asa","output":{"$":"undefined"}}
+{"case":"45","input":"#each$ba\nx1 as  as  as  as a","output":{"$":"undefined"}}
+{"case":"46","input":"#eacha..$ba 1","output":{"$":"undefined"}}
+{"case":"47","input":"#each as   ","output":{"$":"undefined"}}
+{"case":"48","input":"#each.\n asx1","output":{"$":"undefined"}}
+{"case":"49","input":"#each1.aas","output":{"$":"undefined"}}
+{"case":"50","input":"#eachx1\n,","output":{"$":"undefined"}}
+{"case":"51","input":"#each\nx1   \n,,1","output":{"$":"undefined"}}
+{"case":"52","input":"#eachx1.\n$baa .","output":{"$":"undefined"}}
+{"case":"53","input":"#each,","output":{"$":"undefined"}}
+{"case":"54","input":"#each,  ","output":{"$":"undefined"}}
+{"case":"55","input":"#eachax1$bx1a\n\n","output":{"$":"undefined"}}
+{"case":"56","input":"#each1a.  as , ","output":{"$":"undefined"}}
+{"case":"57","input":"#eachasx11.   x1\n","output":{"$":"undefined"}}
+{"case":"58","input":"#each., a.\n,","output":{"$":"undefined"}}
+{"case":"59","input":"#eachx1","output":{"$":"undefined"}}
+{"case":"60","input":"#eacha $b   ","output":{"$":"undefined"}}
+{"case":"61","input":"#each\n   , a\n ","output":{"$":"undefined"}}
+{"case":"62","input":"#each1 , ","output":{"$":"undefined"}}
+{"case":"63","input":"#each ,","output":{"$":"undefined"}}
+{"case":"64","input":"#each  ","output":{"$":"undefined"}}
+{"case":"65","input":"#each.   .","output":{"$":"undefined"}}
+{"case":"66","input":"#each \n.as$b $b$b","output":{"$":"undefined"}}
+{"case":"67","input":"#each1 \na  .. as   ","output":{"$":"undefined"}}
+{"case":"68","input":"#eachx1,","output":{"$":"undefined"}}
+{"case":"69","input":"#each$ba1,","output":{"$":"undefined"}}
+{"case":"70","input":"#each1 asas  ","output":{"$":"undefined"}}
+{"case":"71","input":"#eachas .,  1.\n","output":{"$":"undefined"}}
+{"case":"72","input":"#each.a x1as  .,","output":{"$":"undefined"}}
+{"case":"73","input":"#each,as","output":{"$":"undefined"}}
+{"case":"74","input":"#eachx1as, \n as  as \n  ","output":{"$":"undefined"}}
+{"case":"75","input":"#eacha\n1 as x11$b1\n","output":{"$":"undefined"}}
+{"case":"76","input":"#each$bas   ","output":{"$":"undefined"}}
+{"case":"77","input":"#eacha1$b\n,\n1","output":{"$":"undefined"}}
+{"case":"78","input":"#each as ","output":{"$":"undefined"}}
+{"case":"79","input":"#each,$b1","output":{"$":"undefined"}}
+{"case":"80","input":"#each  1","output":{"$":"undefined"}}
+{"case":"81","input":"#each$b,,as as . as ","output":{"$":"undefined"}}
+{"case":"82","input":"#eachx1\n,1$b.,","output":{"$":"undefined"}}
+{"case":"83","input":"#each$basas","output":{"$":"undefined"}}
+{"case":"84","input":"#eachx1 as x1 as1a \n","output":{"$":"undefined"}}
+{"case":"85","input":"#each11x11  a,$b$b","output":{"$":"undefined"}}
+{"case":"86","input":"#each$b.x1$b","output":{"$":"undefined"}}
+{"case":"87","input":"#each\n.. as as  a","output":[".. as","a",null]}
+{"case":"88","input":"#eachx1,a $b.  ","output":{"$":"undefined"}}
+{"case":"89","input":"#each\n","output":{"$":"undefined"}}
+{"case":"90","input":"#each11\n .$b as  .","output":{"$":"undefined"}}
+{"case":"91","input":"#each , ,.x1  a","output":{"$":"undefined"}}
+{"case":"92","input":"#eachas, .x1","output":{"$":"undefined"}}
+{"case":"93","input":"#each    as a $b\n   ","output":{"$":"undefined"}}
+{"case":"94","input":"#each.","output":{"$":"undefined"}}
+{"case":"95","input":"#each as asx1as $b","output":{"$":"undefined"}}
+{"case":"96","input":"#eachx1,x1a  $b","output":{"$":"undefined"}}
+{"case":"97","input":"#each\n as  as .., as ","output":{"$":"undefined"}}
+{"case":"98","input":"#each1  a.x1ax1 ","output":{"$":"undefined"}}
+{"case":"99","input":"#each.,  . as .","output":{"$":"undefined"}}
+{"case":"100","input":"#each1$bas","output":{"$":"undefined"}}
+{"case":"101","input":"#each as 1$b","output":{"$":"undefined"}}
+{"case":"102","input":"#each as a a $b.x1","output":{"$":"undefined"}}
+{"case":"103","input":"#each as  as $b   \n$b","output":{"$":"undefined"}}
+{"case":"104","input":"#each .,x1. . as","output":{"$":"undefined"}}
+{"case":"105","input":"#each.a as x1","output":{"$":"undefined"}}
+{"case":"106","input":"#each \n   1  as .","output":{"$":"undefined"}}
+{"case":"107","input":"#each,x1  $b asa1","output":{"$":"undefined"}}
+{"case":"108","input":"#each as \n x1","output":{"$":"undefined"}}
+{"case":"109","input":"#eachasas\na$b","output":{"$":"undefined"}}
+{"case":"110","input":"#eachx1$b$ba 1 ","output":{"$":"undefined"}}
+{"case":"111","input":"#each\n.x1x1x11x1$b","output":{"$":"undefined"}}
+{"case":"112","input":"#each11 as  ","output":{"$":"undefined"}}
+{"case":"113","input":"#each$b  as 11as ","output":{"$":"undefined"}}
+{"case":"114","input":"#eacha as ","output":{"$":"undefined"}}
+{"case":"115","input":"#each1 x1asa","output":{"$":"undefined"}}
+{"case":"116","input":"#each    as \n as$b","output":[" ","as$b",null]}
+{"case":"117","input":"#each.\n, as 1","output":{"$":"undefined"}}
+{"case":"118","input":"#each\n. as   ","output":{"$":"undefined"}}
+{"case":"119","input":"#each,    a,a1","output":{"$":"undefined"}}
+{"case":"120","input":"#each .,x1as.  as ","output":{"$":"undefined"}}
+{"case":"121","input":"#each .. .as","output":{"$":"undefined"}}
+{"case":"122","input":"#each$b$b,$b11 , ","output":{"$":"undefined"}}
+{"case":"123","input":"#eacha","output":{"$":"undefined"}}
+{"case":"124","input":"#each1a111as $bas","output":{"$":"undefined"}}
+{"case":"125","input":"#each1ax1.$b.,asas","output":{"$":"undefined"}}
+{"case":"126","input":"#each\n","output":{"$":"undefined"}}
+{"case":"127","input":"#each  as  1","output":{"$":"undefined"}}
+{"case":"128","input":"#eacha, ,$b","output":{"$":"undefined"}}
+{"case":"129","input":"#each,, as   $b.as as  as ","output":{"$":"undefined"}}
+{"case":"130","input":"#each$b .. \n  $b","output":{"$":"undefined"}}
+{"case":"131","input":"#eachasa,1, as. ","output":{"$":"undefined"}}
+{"case":"132","input":"#each  as  ","output":{"$":"undefined"}}
+{"case":"133","input":"#each$b as $b  x1 ","output":{"$":"undefined"}}
+{"case":"134","input":"#each\n$b1  \nx1x1a","output":{"$":"undefined"}}
+{"case":"135","input":"#each\n   \nas","output":{"$":"undefined"}}
+{"case":"136","input":"#each $b$ba","output":{"$":"undefined"}}
+{"case":"137","input":"#each\nx1$bx1","output":{"$":"undefined"}}
+{"case":"138","input":"#each\n,1.as.,","output":{"$":"undefined"}}
+{"case":"139","input":"#eachas as $b as  as $b  x1","output":{"$":"undefined"}}
+{"case":"140","input":"#eachas","output":{"$":"undefined"}}
+{"case":"141","input":"#each $bas","output":{"$":"undefined"}}
+{"case":"142","input":"#each.\n","output":{"$":"undefined"}}
+{"case":"143","input":"#each $b$b .,.","output":{"$":"undefined"}}
+{"case":"144","input":"#eachas..,","output":{"$":"undefined"}}
+{"case":"145","input":"#each x1 1 1","output":{"$":"undefined"}}
+{"case":"146","input":"#each,\naa","output":{"$":"undefined"}}
+{"case":"147","input":"#each1$b","output":{"$":"undefined"}}
+{"case":"148","input":"#each\n,a as  as  as \n,","output":{"$":"undefined"}}
+{"case":"149","input":"#each   as    ","output":{"$":"undefined"}}
+{"case":"150","input":"#each $b.","output":{"$":"undefined"}}
+{"case":"151","input":"#eachas$b","output":{"$":"undefined"}}
+{"case":"152","input":"#each.1\n","output":{"$":"undefined"}}
+{"case":"153","input":"#each    1\nx1x1","output":{"$":"undefined"}}
+{"case":"154","input":"#each as  $b1 \n$b.","output":{"$":"undefined"}}
+{"case":"155","input":"#each as x1","output":{"$":"undefined"}}
+{"case":"156","input":"#each,a\n1","output":{"$":"undefined"}}
+{"case":"157","input":"#each\n ,,as  .,,","output":{"$":"undefined"}}
+{"case":"158","input":"#each1,as \n$b as   ","output":{"$":"undefined"}}
+{"case":"159","input":"#each as x11,a as   ,","output":{"$":"undefined"}}
+{"case":"160","input":"#each as","output":{"$":"undefined"}}
+{"case":"161","input":"#each\n as 1x1a","output":{"$":"undefined"}}
+{"case":"162","input":"#each  as asas \n","output":{"$":"undefined"}}
+{"case":"163","input":"#each.x1 $baa\n  ","output":{"$":"undefined"}}
+{"case":"164","input":"#eachasa","output":{"$":"undefined"}}
+{"case":"165","input":"#eachas1aas1","output":{"$":"undefined"}}
+{"case":"166","input":"#eachas   ,1 as    ","output":{"$":"undefined"}}
+{"case":"167","input":"#each\nx1  ,$b.$b  ","output":{"$":"undefined"}}
+{"case":"168","input":"#each   \n as as1. ","output":{"$":"undefined"}}
+{"case":"169","input":"#each as as  x1 as .","output":{"$":"undefined"}}
+{"case":"170","input":"#eachx1a,x1    $b","output":{"$":"undefined"}}
+{"case":"171","input":"#each as $b ","output":{"$":"undefined"}}
+{"case":"172","input":"#each \n","output":{"$":"undefined"}}
+{"case":"173","input":"#each  .","output":{"$":"undefined"}}
+{"case":"174","input":"#eachx1\n$b 1 aa  ","output":{"$":"undefined"}}
+{"case":"175","input":"#each .x1","output":{"$":"undefined"}}
+{"case":"176","input":"#eacha$b$ba as  ,x1","output":{"$":"undefined"}}
+{"case":"177","input":"#each   ","output":{"$":"undefined"}}
+{"case":"178","input":"#each1a.","output":{"$":"undefined"}}
+{"case":"179","input":"#each  as","output":{"$":"undefined"}}
+{"case":"180","input":"#each ,  ","output":{"$":"undefined"}}
+{"case":"181","input":"#each as ","output":{"$":"undefined"}}
+{"case":"182","input":"#each  x1 as  x1","output":["x1","x1",null]}
+{"case":"183","input":"#eachasas\n.","output":{"$":"undefined"}}
+{"case":"184","input":"#each$bx1","output":{"$":"undefined"}}
+{"case":"185","input":"#eachx1a \n as  ","output":{"$":"undefined"}}
+{"case":"186","input":"#eachas","output":{"$":"undefined"}}
+{"case":"187","input":"#each$b,  x1","output":{"$":"undefined"}}
+{"case":"188","input":"#each as as","output":{"$":"undefined"}}
+{"case":"189","input":"#each   ,1asasax1\n","output":{"$":"undefined"}}
+{"case":"190","input":"#each\n","output":{"$":"undefined"}}
+{"case":"191","input":"#each  as, ","output":{"$":"undefined"}}
+{"case":"192","input":"#each. as  ","output":{"$":"undefined"}}
+{"case":"193","input":"#each as  \na$b ","output":{"$":"undefined"}}
+{"case":"194","input":"#each$b   a   $b","output":{"$":"undefined"}}
+{"case":"195","input":"#each1as","output":{"$":"undefined"}}
+{"case":"196","input":"#each\n,x1   \n","output":{"$":"undefined"}}
+{"case":"197","input":"#each ,.as.x1 1  ","output":{"$":"undefined"}}
+{"case":"198","input":"#eacha.","output":{"$":"undefined"}}
+{"case":"199","input":"#each   as$b   as a as ","output":{"$":"undefined"}}
+{"case":"200","input":"#eacha","output":{"$":"undefined"}}
+{"case":"201","input":"#each.","output":{"$":"undefined"}}
+{"case":"202","input":"#each$b.  a","output":{"$":"undefined"}}
+{"case":"203","input":"#each    x1\n. 1\nx1","output":{"$":"undefined"}}
+{"case":"204","input":"#each$b\n","output":{"$":"undefined"}}
+{"case":"205","input":"#each  11","output":{"$":"undefined"}}
+{"case":"206","input":"#eachx1 .1    as a","output":{"$":"undefined"}}
+{"case":"207","input":"#each as","output":{"$":"undefined"}}
+{"case":"208","input":"#each,\nas","output":{"$":"undefined"}}
+{"case":"209","input":"#each . $ba1 ","output":{"$":"undefined"}}
+{"case":"210","input":"#each1$b., as \n","output":{"$":"undefined"}}
+{"case":"211","input":"#eachx1\n..$b","output":{"$":"undefined"}}
+{"case":"212","input":"#each as as$b","output":{"$":"undefined"}}
+{"case":"213","input":"#each\n$b aasas","output":{"$":"undefined"}}
+{"case":"214","input":"#each.","output":{"$":"undefined"}}
+{"case":"215","input":"#each1,as.","output":{"$":"undefined"}}
+{"case":"216","input":"#eachax1   as    as ","output":{"$":"undefined"}}
+{"case":"217","input":"#eacha","output":{"$":"undefined"}}
+{"case":"218","input":"#eacha","output":{"$":"undefined"}}
+{"case":"219","input":"#each  ","output":{"$":"undefined"}}
+{"case":"220","input":"#each   1 a","output":{"$":"undefined"}}
+{"case":"221","input":"#eachas.x1$b,as\n   as ","output":{"$":"undefined"}}
+{"case":"222","input":"#each as ,.","output":{"$":"undefined"}}
+{"case":"223","input":"#each\n\nx111 a\n\n","output":{"$":"undefined"}}
+{"case":"224","input":"#each,x1 as  as      $b,","output":{"$":"undefined"}}
+{"case":"225","input":"#each$basasx1  ","output":{"$":"undefined"}}
+{"case":"226","input":"#each  as asx1$b ","output":{"$":"undefined"}}
+{"case":"227","input":"#each as ","output":{"$":"undefined"}}
+{"case":"228","input":"#each1as","output":{"$":"undefined"}}
+{"case":"229","input":"#each  \n","output":{"$":"undefined"}}
+{"case":"230","input":"#each,a\n  ,.as","output":{"$":"undefined"}}
+{"case":"231","input":"#eachx1.. ","output":{"$":"undefined"}}
+{"case":"232","input":"#each$b,","output":{"$":"undefined"}}
+{"case":"233","input":"#each$b,.1 $b","output":{"$":"undefined"}}
+{"case":"234","input":"#eacha$b","output":{"$":"undefined"}}
+{"case":"235","input":"#eachaa\n","output":{"$":"undefined"}}
+{"case":"236","input":"#each.","output":{"$":"undefined"}}
+{"case":"237","input":"#each  as \naasasas  ","output":{"$":"undefined"}}
+{"case":"238","input":"#eachas,. . ","output":{"$":"undefined"}}
+{"case":"239","input":"#each as 1\n  . ","output":{"$":"undefined"}}
+{"case":"240","input":"#each,  1 ","output":{"$":"undefined"}}
+{"case":"241","input":"#each1a","output":{"$":"undefined"}}
+{"case":"242","input":"#eacha, $b","output":{"$":"undefined"}}
+{"case":"243","input":"#each   ","output":{"$":"undefined"}}
+{"case":"244","input":"#each\n. as . as   \n","output":{"$":"undefined"}}
+{"case":"245","input":"#each,.aas$b.","output":{"$":"undefined"}}
+{"case":"246","input":"#each. as $baasas","output":{"$":"undefined"}}
+{"case":"247","input":"#each as 1x11. ","output":{"$":"undefined"}}
+{"case":"248","input":"#each, ,aasas","output":{"$":"undefined"}}
+{"case":"249","input":"#each.1 as1","output":{"$":"undefined"}}
+{"case":"250","input":"#each  as x1","output":{"$":"undefined"}}
+{"case":"251","input":"#eachas.a.","output":{"$":"undefined"}}
+{"case":"252","input":"#each$b","output":{"$":"undefined"}}
+{"case":"253","input":"#eachas$baa1  as ","output":{"$":"undefined"}}
+{"case":"254","input":"#each \n  x1$b\n  ","output":{"$":"undefined"}}
+{"case":"255","input":"#eachx1  x1as    ","output":{"$":"undefined"}}
+{"case":"256","input":"#each$b  ","output":{"$":"undefined"}}
+{"case":"257","input":"#each\n","output":{"$":"undefined"}}
+{"case":"258","input":"#each. as $b1  asx1  ","output":{"$":"undefined"}}
+{"case":"259","input":"#each. as   $b","output":{"$":"undefined"}}
+{"case":"260","input":"#each as ","output":{"$":"undefined"}}
+{"case":"261","input":"#eacha$b,x1a.1","output":{"$":"undefined"}}
+{"case":"262","input":"#each as \n as1  ","output":{"$":"undefined"}}
+{"case":"263","input":"#each as ","output":{"$":"undefined"}}
+{"case":"264","input":"#each,  $b  ","output":{"$":"undefined"}}
+{"case":"265","input":"#each, .  as ,","output":{"$":"undefined"}}
+{"case":"266","input":"#eachas","output":{"$":"undefined"}}
+{"case":"267","input":"#each1  \n.","output":{"$":"undefined"}}
+{"case":"268","input":"#eacha  ","output":{"$":"undefined"}}
+{"case":"269","input":"#each  1","output":{"$":"undefined"}}
+{"case":"270","input":"#each11","output":{"$":"undefined"}}
+{"case":"271","input":"#each $b,ax1","output":{"$":"undefined"}}
+{"case":"272","input":"#each,\n\n1.","output":{"$":"undefined"}}
+{"case":"273","input":"#each$b  a","output":{"$":"undefined"}}
+{"case":"274","input":"#eachx1a \n.$b  ","output":{"$":"undefined"}}
+{"case":"275","input":"#each..as1a","output":{"$":"undefined"}}
+{"case":"276","input":"#each 11\n, ","output":{"$":"undefined"}}
+{"case":"277","input":"#eachasa  asx1\n  a","output":{"$":"undefined"}}
+{"case":"278","input":"#each  1  x1.","output":{"$":"undefined"}}
+{"case":"279","input":"#each1a1","output":{"$":"undefined"}}
+{"case":"280","input":"#each as asas","output":{"$":"undefined"}}
+{"case":"281","input":"#each.\nx1  \n.11","output":{"$":"undefined"}}
+{"case":"282","input":"#each  a..ax1","output":{"$":"undefined"}}
+{"case":"283","input":"#each as  as  as  1x1 . ","output":{"$":"undefined"}}
+{"case":"284","input":"#each x1\nx1   ,","output":{"$":"undefined"}}
+{"case":"285","input":"#each   .   asx1x1","output":{"$":"undefined"}}
+{"case":"286","input":"#eachx1.  as  as x1","output":{"$":"undefined"}}
+{"case":"287","input":"#eachas   $ba1","output":{"$":"undefined"}}
+{"case":"288","input":"#each\n ","output":{"$":"undefined"}}
+{"case":"289","input":"#eacha    ","output":{"$":"undefined"}}
+{"case":"290","input":"#each   as as","output":[" ","as",null]}
+{"case":"291","input":"#eachx1$b$b","output":{"$":"undefined"}}
+{"case":"292","input":"#each ,\n.a\n  ","output":{"$":"undefined"}}
+{"case":"293","input":"#eachx1","output":{"$":"undefined"}}
+{"case":"294","input":"#eachx1\n,.as\naas","output":{"$":"undefined"}}
+{"case":"295","input":"#each$b  $b\n ","output":{"$":"undefined"}}
+{"case":"296","input":"#each as 1","output":{"$":"undefined"}}
+{"case":"297","input":"#eachx1     as asa","output":{"$":"undefined"}}
+{"case":"298","input":"#eachas1,","output":{"$":"undefined"}}
+{"case":"299","input":"#each x11,","output":{"$":"undefined"}}
+{"case":"300","input":"#each$b,,  1","output":{"$":"undefined"}}
+{"case":"301","input":"#each.","output":{"$":"undefined"}}
+{"case":"302","input":"#each\nas$b\na \n","output":{"$":"undefined"}}
+{"case":"303","input":"#each,","output":{"$":"undefined"}}
+{"case":"304","input":"#each  .","output":{"$":"undefined"}}
+{"case":"305","input":"#each.1.a,","output":{"$":"undefined"}}
+{"case":"306","input":"#eacha$b,asx1a","output":{"$":"undefined"}}
+{"case":"307","input":"#eachx1","output":{"$":"undefined"}}
+{"case":"308","input":"#each,,.,","output":{"$":"undefined"}}
+{"case":"309","input":"#each  a,as ","output":{"$":"undefined"}}
+{"case":"310","input":"#each as ","output":{"$":"undefined"}}
+{"case":"311","input":"#each$b","output":{"$":"undefined"}}
+{"case":"312","input":"#each  ,.$ba1x1 as","output":{"$":"undefined"}}
+{"case":"313","input":"#eacha,","output":{"$":"undefined"}}
+{"case":"314","input":"#each as    ","output":{"$":"undefined"}}
+{"case":"315","input":"#each $basaaa","output":{"$":"undefined"}}
+{"case":"316","input":"#eachx1a  \n$b.,","output":{"$":"undefined"}}
+{"case":"317","input":"#eachx1","output":{"$":"undefined"}}
+{"case":"318","input":"#each\n1$ba\n$b,a","output":{"$":"undefined"}}
+{"case":"319","input":"#eachas, as    ","output":{"$":"undefined"}}
+{"case":"320","input":"#each\n,.","output":{"$":"undefined"}}
+{"case":"321","input":"#each$bas as \n ,x1a","output":{"$":"undefined"}}
+{"case":"322","input":"#each\n x1 .$bas","output":{"$":"undefined"}}

@@ -53,6 +53,21 @@ it("strips Electron events from onShow and preserves explicit epoch fencing", as
   expect(notification).not.toHaveBeenCalled();
   events.emit("orrery:notification", {}, { method: "current" }, 1);
   expect(notification).toHaveBeenCalledExactlyOnceWith({ method: "current" });
+  // The connection a sheet was opened on goes beside the params, never in them (#2446).
+  await bridge.config.set({ document: "config", expectedRevision: "r", edits: [] }, "opened-on");
+  expect(invoke).toHaveBeenLastCalledWith(
+    "orrery:config.set",
+    { document: "config", expectedRevision: "r", edits: [] },
+    1,
+    "opened-on",
+  );
+  await bridge.workflowDrafts!.call("workflowDrafts.listNew", {}, "opened-on");
+  expect(invoke).toHaveBeenLastCalledWith(
+    "orrery:workflowDrafts",
+    { method: "workflowDrafts.listNew", params: {} },
+    1,
+    "opened-on",
+  );
   // A push informs the boundary, but cannot activate old drafts on the new daemon.
   events.emit("orrery:daemon.target", {}, { epoch: 2 });
   await bridge.runs.list();

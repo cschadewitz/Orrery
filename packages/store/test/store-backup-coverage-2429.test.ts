@@ -18,6 +18,8 @@ import {
   peerRunScopeId,
   sealUiSpec,
   sha256,
+  trackerRecordId,
+  TRACKERS_FLAG,
   type FeatureContext,
 } from "@orrery/core";
 import {
@@ -27,6 +29,7 @@ import {
   EffectOutbox,
   FileMediaStore,
   fileStores,
+  FileTrackerSourceStore,
   HOOK_EFFECT_OUTBOX_DIR,
   HOOK_MCP_EFFECT_OUTBOX_DIR,
   HookHttpEffectRecordSchema,
@@ -111,6 +114,17 @@ async function storeWithEverything(): Promise<string> {
   const experiments = new JsonlExperimentJournal(dir, { features: EVALS_ON });
   await experiments.append(EXPERIMENT, created);
   await experiments.append(EXPERIMENT, started(TRIALS[0], "run_BACKUP"));
+  const source = { provider: "github", instance: "https://api.github.com", namespace: "repository:1" };
+  await new FileTrackerSourceStore(dir, { features: { env: { ORRERY_INCUBATING: TRACKERS_FLAG } } }).create({
+    version: 1,
+    id: trackerRecordId(source),
+    source,
+    name: "acme/widgets",
+    secret: "gh-issues",
+    state: "off",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    mappings: [],
+  });
   await openHookJournal(dir).open(JOURNAL, opening(1));
   const attempt = {
     v: 1 as const,
@@ -311,6 +325,7 @@ describe("the recovery inventory of a store (#2429)", () => {
       "coordinator",
       "ui-views",
       "evals",
+      "trackers",
       "peers",
       "hook-journal",
       "hook-effects",

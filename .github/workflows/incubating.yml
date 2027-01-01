@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 
-# A run that has started finishes: it takes about half an hour, and on a busy day merges to main come
+# A run that has started finishes: it takes about 45 minutes, and on a busy day merges to main come
 # faster than that, so cancelling it for the newer push left main untested until night. GitHub keeps
 # one waiting run per group, the newest, so the pushes in between are tested as part of it.
 concurrency:
@@ -31,7 +31,7 @@ jobs:
   incubating:
     name: tests with every incubating flag on
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

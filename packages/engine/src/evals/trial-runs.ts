@@ -14,6 +14,7 @@ import { AGENT_UNAVAILABLE_REASONS } from "@orrery/agents/ask-agent";
 import {
   describeError,
   evalAnswersFor,
+  evalCaseVars,
   isOrreryError,
   latestStepForNode,
   OrreryError,
@@ -170,7 +171,7 @@ export class EvalTrialRuns implements TrialRuns {
       await launch.startRun({
         admissionRunId: runId,
         actor: this.o.actor,
-        vars: c.vars,
+        vars: evalCaseVars(c),
         ...(variant.overrides ? { overrides: variant.overrides } : {}),
         ...(c.gitRef && refObject
           ? { gitRef: c.gitRef, gitRefObject: refObject }

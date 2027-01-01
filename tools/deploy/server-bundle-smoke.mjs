@@ -5,9 +5,11 @@
  * workflows, `validate` of a configuration that reads them, and a temporary daemon whose hello
  * must carry the bundle's version, protocol, capabilities and admission barrier.
  *
- *   node tools/deploy/server-bundle-smoke.mjs DIR
+ *   node tools/deploy/server-bundle-smoke.mjs [--rust-daemon] DIR
  *
- * DIR is the bundle's top-level directory (orrery-server-X.Y.Z-PLATFORM/). Only the bundle's own
+ * DIR is the bundle's top-level directory (orrery-server-X.Y.Z-PLATFORM/). With `--rust-daemon`
+ * the temporary daemon is the Rust one a bundle can carry (incubating flag `rust-daemon`, #2519);
+ * in a bundle without it the check fails. Only the bundle's own
  * runtime (`node` in its orrery-server.json) runs Orrery; the Node running this script only drives
  * it. The same checks as orrery-release.py's validate_stage on Linux, for a platform that has no
  * Python setup adapter yet. Exits 0 when every check passes, 1 otherwise.
@@ -57,7 +59,7 @@ function freePort() {
  * Run the checks on the bundle in `dir`. Resolves when they pass, rejects with what failed.
  * `tmp` is where the scratch directory goes; `helloMs` and `requestMs` bound the hello, `stopMs`
  * and `killMs` the waits for the daemon to stop after SIGTERM and after SIGKILL. `start` spawns
- * the daemon (a stand-in in tests).
+ * the daemon (a stand-in in tests). `rustDaemon` asks the bundle for its Rust daemon.
  */
 export async function smokeBundle(
   dir,
@@ -67,6 +69,7 @@ export async function smokeBundle(
     requestMs = 5_000,
     stopMs = 10_000,
     killMs = 5_000,
+    rustDaemon = false,
     start = spawn,
     say = (line) => process.stdout.write(`${line}\n`),
   } = {},
@@ -126,7 +129,7 @@ export async function smokeBundle(
     const workspace = join(scratch, "serve");
     mkdirSync(workspace);
     const child = start(node, [entry, "--cwd", workspace, "serve", "--port", String(port)], {
-      env,
+      env: rustDaemon ? { ...env, ORRERY_DAEMON_IMPL: "rust", ORRERY_INCUBATING: "rust-daemon" } : env,
       stdio: ["ignore", "ignore", "pipe"],
     });
     let stderr = "";
@@ -232,13 +235,15 @@ async function waitForHello({ port, workspace, contract, helloMs, requestMs, gon
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const dir = process.argv[2];
+  const args = process.argv.slice(2);
+  const rustDaemon = args[0] === "--rust-daemon";
+  const dir = args[rustDaemon ? 1 : 0];
   if (!dir) {
-    console.error("usage: server-bundle-smoke.mjs DIR");
+    console.error("usage: server-bundle-smoke.mjs [--rust-daemon] DIR");
     process.exitCode = 1;
   } else {
     try {
-      await smokeBundle(resolve(dir));
+      await smokeBundle(resolve(dir), { rustDaemon });
     } catch (error) {
       console.error(`server-bundle-smoke: ${error instanceof Error ? error.message : error}`);
       process.exitCode = 1;

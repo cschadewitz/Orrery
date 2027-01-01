@@ -45,6 +45,7 @@ const ANSWERS = ["memory.digest", "memory.accept", "memory.reject", "memory.undo
 const PINS = [...ANSWERS, "memory.pin", "memory.declinePin"];
 const connection = (methods: readonly string[]): ConnectionSnapshot => ({
   state: "live",
+  authority: 1,
   since: AT,
   orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,

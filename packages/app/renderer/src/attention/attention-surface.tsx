@@ -63,6 +63,7 @@ import { PermissionCard } from "./permission-card.js";
 import { QuestionCard } from "./question-card.js";
 import { tierOf } from "./items.js";
 import type { AttentionFeed } from "./use-attention.js";
+import { AnsweredRunRow } from "./answered-runs.js";
 import { useControls, type Controls } from "./use-controls.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import { MemorySection } from "./memory-section.js";
@@ -114,7 +115,12 @@ export function AttentionSurface({
   onOpenThread,
 }: AttentionSurfaceProps): JSX.Element {
   const { state, reload, answered } = feed;
-  const controls = useControls({ onAnswered: answered, withAnswer: feed.revisions?.withAnswer });
+  const controls = useControls({
+    onAnswered: answered,
+    onAnsweredWaiting: feed.onAnsweredWaiting,
+    withAnswer: feed.revisions?.withAnswer,
+  });
+  const answeredWaiting = feed.answeredWaiting ?? [];
   const writability = useWritability();
   const memory = useMemoryReview();
   const triggers = useTriggerAttention();
@@ -238,6 +244,20 @@ export function AttentionSurface({
         </p>
       )}
 
+      {answeredWaiting.length > 0 && (
+        <section className="orrery-attn__section" aria-label="Answered, waiting to resume">
+          {answeredWaiting.map((run) => (
+            <AnsweredRunRow
+              key={run.runId}
+              run={run}
+              pending={controls.pending.has(run.runId)}
+              cannotWrite={cannotWrite}
+              onResume={() => controls.resume(run.runId)}
+            />
+          ))}
+        </section>
+      )}
+
       {waits.length === 0 ? (
         /* Nothing is waiting and nothing has failed: the landing screen says what is in
            flight rather than that there is nothing (#256). With failures below, the screen
@@ -249,7 +269,10 @@ export function AttentionSurface({
           <StateView
             kind="empty"
             title={
-              feed.revisions?.notice || feed.revisions?.items.length || coordinatorActions?.pending.length
+              answeredWaiting.length ||
+              feed.revisions?.notice ||
+              feed.revisions?.items.length ||
+              coordinatorActions?.pending.length
                 ? "No unanswered gates or permission asks"
                 : "Nothing needs you"
             }

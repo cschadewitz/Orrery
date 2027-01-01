@@ -45,6 +45,12 @@ export interface FakeFiles {
   strayReleases: string[];
 }
 
+/** What a file is known by here: an artifact's id, a media id or a path in a workspace. */
+const idOf = (ref: FileRef): string => {
+  if (ref.kind === "artifact") return ref.artifactId;
+  return ref.kind === "media" ? ref.mediaId : ref.path;
+};
+
 /** `address` turns an artifact id and a counter into what goes in a `src`. */
 export function fakeFiles(address = (id: string, n: number): string => `orrery-file:${id}-${n}`): FakeFiles {
   const answers = new Map<string, FileAnswer>();

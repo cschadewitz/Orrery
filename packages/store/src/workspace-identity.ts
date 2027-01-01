@@ -1,14 +1,14 @@
 /** Owner-controlled identity metadata. Backups include this directory as a unit. */
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { withFileLock } from "./file-lock.js";
-import { replaceFile } from "./durable-file.js";
+import { createDurable, replaceFile, syncDirectory } from "./durable-file.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const repair = () =>
   new Error(
-    "Workspace identity metadata is damaged; restore a complete backup or explicitly repair it while the daemon is stopped",
+    'Workspace identity metadata is damaged; restore a complete backup or explicitly repair it while the daemon is stopped (docs/daemon-connection.md, "Backup, independent clone and repair")',
   );
 async function ownerPath(path: string, directory: boolean): Promise<void> {
   const info = await lstat(path);
@@ -19,9 +19,15 @@ async function ownerPath(path: string, directory: boolean): Promise<void> {
     throw repair();
 }
 
+/** What an interrupted initialization can leave: a directory or marker not yet renamed into place. */
+const STAGED = /^\.workspace-identi(?:ty|fied)\.[0-9a-f-]{36}\.tmp$/;
+
 /**
- * The marker is published first: interrupted initialization fails closed. Losing the ID
- * after initialization is distinguishable from a first upgrade. Never remove the marker.
+ * The identity directory is published whole, by one rename, and the marker after it (#2491). So an
+ * ended first start leaves either nothing, which the next one starts over, or a complete identity
+ * without its marker, which the next one keeps and marks. A marker without an identity therefore
+ * still means the ID was lost (or an older release was ended while creating it), and is refused.
+ * Never remove the marker.
  */
 export async function workspaceIdentity(storeDir: string): Promise<string> {
   return identityOperation(storeDir);
@@ -50,23 +56,43 @@ async function identityOperation(storeDir: string, renew = false): Promise<strin
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    let id: string | undefined;
     if (!renew && (identified || exists)) {
-      if (!identified || !exists) throw repair();
+      if (!exists) throw repair();
       try {
         await ownerPath(join(dir, "id"), false);
-        const id = (await readFile(join(dir, "id"), "utf8")).trim();
-        if (!UUID.test(id)) throw repair();
-        return id;
+        id = (await readFile(join(dir, "id"), "utf8")).trim();
       } catch {
         throw repair();
       }
+      if (!UUID.test(id)) throw repair();
+      if (identified) return id;
     }
-    if (!identified) await writeFile(marker, "1\n", { flag: "wx", mode: 0o600 });
-    if (!exists) await mkdir(dir, { mode: 0o700 });
-    const id = randomUUID();
-    const tmp = join(dir, `${id}.tmp`);
-    await writeFile(tmp, `${id}\n`, { flag: "wx", mode: 0o600 });
-    await replaceFile(tmp, join(dir, "id"));
+    // Under the lock, so whatever is still staged was left by an ended process.
+    for (const name of await readdir(storeDir))
+      if (STAGED.test(name)) await rm(join(storeDir, name), { recursive: true, force: true });
+    if (id === undefined) {
+      id = randomUUID();
+      if (exists) {
+        const tmp = join(dir, `${id}.tmp`);
+        await createDurable(tmp, `${id}\n`);
+        await replaceFile(tmp, join(dir, "id"));
+        await syncDirectory(dir);
+      } else {
+        const staged = join(storeDir, `.workspace-identity.${id}.tmp`);
+        await mkdir(staged, { mode: 0o700 });
+        await createDurable(join(staged, "id"), `${id}\n`);
+        await syncDirectory(staged);
+        await replaceFile(staged, dir);
+      }
+    }
+    if (!identified) {
+      await syncDirectory(storeDir);
+      const staged = join(storeDir, `.workspace-identified.${randomUUID()}.tmp`);
+      await createDurable(staged, "1\n");
+      await replaceFile(staged, marker);
+      await syncDirectory(storeDir);
+    }
     return id;
   });
 }

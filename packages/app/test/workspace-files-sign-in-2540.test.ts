@@ -18,7 +18,7 @@ import {
   type TunnelState,
 } from "@orrery/protocol/remote-access";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CredentialRecord } from "../src/main/remote-credentials.js";
+import { type CredentialRecord, MAX_UNSETTLED_ATTEMPTS, SignInAttempts } from "../src/main/remote-credentials.js";
 import {
   type FilesRenewalContext,
   type GrantsAnswer,
@@ -254,13 +254,15 @@ async function signedInBefore(
   const notes = () => {
     try {
       return JSON.parse(readFileSync(join(dir, "workspace-files.json"), "utf8")) as {
-        profiles: Record<string, { attempts?: { label: string; credentialId?: string }[]; cannot?: object }>;
+        profiles: Record<string, { cannot?: object }>;
       };
     } catch {
       return { profiles: {} };
     }
   };
-  return { dir, host, clock, app, start, context, record, slots, notes };
+  /** The sign-ins whose outcome is not settled. */
+  const unsettled = () => new SignInAttempts(dir).of("lab");
+  return { dir, host, clock, app, start, context, record, slots, notes, unsettled };
 }
 
 describe("signing in again for workspace files", () => {
@@ -270,7 +272,7 @@ describe("signing in again for workspace files", () => {
   ])(
     "has the server issue the same sign-in with the permission, then revokes the old one (%o)",
     async (save, preset) => {
-      const { app, host, context, record, slots, notes, clock } = await signedInBefore(save);
+      const { app, host, context, record, slots, unsettled, clock } = await signedInBefore(save);
       const lease = await app.open("lab");
       const before = lease.auth.read();
       const [old] = host.credentials;
@@ -302,7 +304,7 @@ describe("signing in again for workspace files", () => {
           "--expires-at",
           new Date(clock.now + 90 * DAY).toISOString(),
           "--label",
-          expect.stringMatching(/^orrery-app-lab\.[a-z0-9]{20}$/),
+          expect.stringMatching(/^orrery-app-lab-[0-9a-f]{16}$/),
           "--json",
         ],
         ["orrery", "auth", "revoke", "--json", "--", old!.id],
@@ -320,7 +322,7 @@ describe("signing in again for workspace files", () => {
         },
       });
       expect(slots()).toHaveLength(1);
-      expect(notes().profiles).toEqual({});
+      expect(unsettled()).toEqual([]);
       await lease.release();
     },
   );
@@ -435,7 +437,7 @@ function stop({ nth, step, dies = false, watch }: { nth?: number; step?: string;
 describe("a sign-in that is stopped", () => {
   /** What must have been stopped at for the two tests below to have tested anything. */
   const CROSSED = [
-    "before writing workspace-files.json",
+    "before writing sign-in-attempts.json",
     "before auth issue",
     "after auth issue",
     "before writing lab.json",
@@ -448,7 +450,7 @@ describe("a sign-in that is stopped", () => {
   it("by the end of the app, at any step, leaves one that works and nothing the next try does not revoke", async () => {
     const crossed = new Set<string>();
     for (let nth = 1; ; nth += 1) {
-      const { app, start, host, context, clock, slots, notes } = await signedInBefore();
+      const { app, start, host, context, clock, slots, unsettled } = await signedInBefore();
       const lease = await app.open("lab");
       const state = stop({
         nth,
@@ -474,7 +476,7 @@ describe("a sign-in that is stopped", () => {
       // Once no lost request can still arrive, nothing is left to look for.
       clock.now += 11 * 60_000;
       await again.renewForFiles("lab", context());
-      expect(notes().profiles, where).toEqual({});
+      expect(unsettled(), where).toEqual([]);
       expect(slots(), where).toHaveLength(1);
       await next.release();
     }
@@ -484,7 +486,7 @@ describe("a sign-in that is stopped", () => {
   it("by one failure, at any step, goes on with one that works, and the next try finishes", async () => {
     const crossed = new Set<string>();
     for (let nth = 1; ; nth += 1) {
-      const { app, host, context, clock, notes } = await signedInBefore();
+      const { app, host, context, clock, unsettled } = await signedInBefore();
       const lease = await app.open("lab");
       const watch = () => expect(host.answer(lease.auth.read()).verdict).toBe("accepted");
       const state = stop({ nth, watch });
@@ -500,7 +502,7 @@ describe("a sign-in that is stopped", () => {
       expect(host.live(), where).toEqual([host.credentials.find(({ token }) => token === now)!.id]);
       clock.now += 11 * 60_000;
       await app.renewForFiles("lab", context());
-      expect(notes().profiles, where).toEqual({});
+      expect(unsettled(), where).toEqual([]);
       await lease.release();
     }
     expect([...crossed]).toEqual(expect.arrayContaining(CROSSED));
@@ -529,14 +531,13 @@ describe("a sign-in that is stopped", () => {
     await app.renewForFiles("lab", context());
     steps.at = () => undefined;
     // The person's own, for the same principal and with the readable part of the label.
-    const { principal, label } = host.credentials[1]!;
+    const { label } = host.credentials[1]!;
     host.credentials.push(
       { ...host.credentials[1]!, id: "personsown01", token: "orca1.personsown01.x", label: "orrery-app-lab" },
       { ...host.credentials[1]!, id: "personsown02", token: "orca1.personsown02.x", label: `${label}x` },
-      { ...host.credentials[1]!, id: "personsown03", token: "orca1.personsown03.x", principal: `${principal}x` },
     );
     await expect(app.renewForFiles("lab", context())).resolves.toBe("renewed");
-    expect(host.live()).toEqual(["personsown01", "personsown02", "personsown03", host.credentials.at(-1)!.id]);
+    expect(host.live()).toEqual(["personsown01", "personsown02", host.credentials.at(-1)!.id]);
     await lease.release();
   });
 
@@ -600,6 +601,22 @@ describe("a sign-in that is stopped", () => {
     await lease.release();
   });
 
+  it("takes back what was staged before and does not read workspace files, and asks for another", async () => {
+    const { app, host, context } = await signedInBefore();
+    const lease = await app.open("lab");
+    host.says = ({ id }) => (id === host.credentials[1]?.id ? { verdict: "unknown" } : undefined);
+    await expect(app.renewForFiles("lab", context())).resolves.toBe("not-now");
+    // As one that an ordinary renewal staged when the server did not know the permission yet.
+    const staged = host.credentials[1]!;
+    staged.permissions = staged.permissions.filter((permission) => permission !== "files.read");
+    host.says = () => undefined;
+    await expect(app.renewForFiles("lab", context())).resolves.toBe("not-now");
+    expect(host.live()).toEqual([host.credentials[0]!.id]);
+    await expect(app.renewForFiles("lab", context())).resolves.toBe("renewed");
+    expect(host.live()).toEqual([host.credentials[2]!.id]);
+    await lease.release();
+  });
+
   it("is still revoked when the profile is removed", async () => {
     const { app, host, context, notes } = await signedInBefore();
     const lease = await app.open("lab");
@@ -624,10 +641,10 @@ describe("a sign-in that is stopped", () => {
     expect(host.live()).toHaveLength(1);
   });
 
-  it("gives up after eight tries whose credentials nobody could find out about", async () => {
+  it("gives up after many tries whose credentials nobody could find out about", async () => {
     const { app, host, context } = await signedInBefore();
     const lease = await app.open("lab");
-    for (let n = 0; n < 12; n += 1) {
+    for (let n = 0; n < MAX_UNSETTLED_ATTEMPTS + 1; n += 1) {
       stop({ step: "before auth issue" });
       await expect(app.renewForFiles("lab", context())).resolves.toBe("not-now");
     }
@@ -777,10 +794,7 @@ describe("a server that does not give the permission", () => {
 
 describe("what the app remembers of it", () => {
   const target = { server: "lab", hostKeys: "keys" };
-  const attempt = { label: "orrery-app-lab.x", principal: "p", target, startedAt: new Date().toISOString() };
-  function notesIn(dir: string) {
-    return new WorkspaceFilesNotes(join(dir, "workspace-files.json"), () => 90 * DAY, Date.now);
-  }
+  const notesIn = (dir: string) => new WorkspaceFilesNotes(join(dir, "workspace-files.json"));
   const folder = () => {
     const dir = mkdtempSync(join(tmpdir(), "orrery-files-notes-"));
     dirs.push(dir);
@@ -792,8 +806,8 @@ describe("what the app remembers of it", () => {
     for (const name of ["workspace-files.json.tmp", "workspace-files.json.0123.tmp"])
       writeFileSync(join(dir, name), "someone else's");
     const notes = notesIn(dir);
-    expect(notes.begin("lab", attempt)).toBe(true);
-    expect(notesIn(dir).attempts("lab")).toEqual([attempt]);
+    notes.setCannot("lab", target, VERSION);
+    expect(notesIn(dir).cannot("lab", target, VERSION)).toBe(true);
     expect(readdirSync(dir).sort()).toEqual([
       "workspace-files.json",
       "workspace-files.json.0123.tmp",
@@ -805,19 +819,19 @@ describe("what the app remembers of it", () => {
   it("removes its own staging file when the write fails, and keeps what was there", () => {
     const dir = folder();
     const notes = notesIn(dir);
-    notes.begin("lab", attempt);
+    notes.setCannot("lab", target, VERSION);
     stop({ step: "before writing workspace-files.json" });
-    expect(() => notes.end("lab", attempt.label)).toThrow();
+    expect(() => notes.forget("lab")).toThrow();
     steps.at = () => undefined;
     expect(readdirSync(dir)).toEqual(["workspace-files.json"]);
-    expect(notes.attempts("lab")).toEqual([attempt]);
+    expect(notes.cannot("lab", target, VERSION)).toBe(true);
   });
 
   it("is nothing when the file cannot be read, and is written again", () => {
     const dir = folder();
     writeFileSync(join(dir, "workspace-files.json"), "{not json");
     const notes = notesIn(dir);
-    expect(notes.attempts("lab")).toEqual([]);
+    expect(notes.cannot("lab", target, VERSION)).toBe(false);
     notes.setCannot("lab", target, VERSION);
     expect(notes.cannot("lab", target, VERSION)).toBe(true);
     expect(notes.cannot("lab", { ...target, hostKeys: "others" }, VERSION)).toBe(false);

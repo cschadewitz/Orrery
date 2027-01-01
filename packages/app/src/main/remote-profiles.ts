@@ -125,19 +125,23 @@ import {
   type CourierPackage,
 } from "@orrery/protocol/server-courier";
 import {
+  ATTEMPT_MAY_STILL_ISSUE_MS,
   CredentialRecords,
   CredentialSetupRefusal,
   DEFAULT_CREDENTIAL_POLICY,
+  newCredentialLabel,
   credentialRefusal,
   dueForRenewal,
   issueCommand,
   issuedFrom,
+  leftBy,
   listCommand,
   principalFor,
   revokeCommand,
   installationId,
   serverKey,
-  StrayCredential,
+  SignInAttempts,
+  classifyFailure,
   tokenCredentialId,
   targetOf,
   newSlotId,
@@ -145,18 +149,16 @@ import {
   type CredentialEntry,
   type CredentialRecord,
   type CredentialPolicy,
+  type SignInAttempt,
   type IssuedEntry,
   type Issued,
 } from "./remote-credentials.js";
 import {
-  issuedUnder,
-  mayStillArrive,
-  newAttempt,
   presetReadsWorkspaceFiles,
   replaces,
-  runForList,
+  execCredentials,
+  isList,
   WorkspaceFilesNotes,
-  type Attempt,
   type Grants,
 } from "./workspace-files-sign-in.js";
 
@@ -407,10 +409,7 @@ export type FilesRenewal = "renewed" | "held" | "not-ours" | "not-in-preset" | "
 
 /** The server issued a credential without the permission it was asked for. It is not kept. */
 class FilesNotGranted extends Error {
-  constructor(
-    /** It is gone from the server too, not only from here. */
-    readonly revoked: boolean,
-  ) {
+  constructor() {
     super("The server issued a credential that does not read workspace files");
   }
 }
@@ -515,7 +514,10 @@ export class RemoteProfiles {
   private readonly unread = new Set<string>();
   private closed = false;
 
+  private readonly attempts: SignInAttempts;
+
   constructor(private readonly deps: RemoteProfilesDeps) {
+    this.attempts = new SignInAttempts(deps.dir);
     this.vault = new CredentialSlots(join(deps.dir, "credentials", "vault"), deps.cipher, deps.platform);
     this.legacy = new CredentialSlots(join(deps.dir, "credentials"), deps.cipher, deps.platform);
     const store = new CredentialRecords(join(deps.dir, "credentials"), deps.beforeRecordWrite);
@@ -526,11 +528,7 @@ export class RemoteProfiles {
       remove: (id) => store.remove(this.recordKey(id)),
       referencedSlots: () => store.referencedSlots(),
     };
-    this.filesNotes = new WorkspaceFilesNotes(
-      join(deps.dir, "workspace-files.json"),
-      () => this.policy.ttlMs,
-      () => this.now(),
-    );
+    this.filesNotes = new WorkspaceFilesNotes(join(deps.dir, "workspace-files.json"));
     this.sweep();
   }
 
@@ -1107,20 +1105,28 @@ export class RemoteProfiles {
       const keys = this.hostKeys(profile);
       // Through the CLI each credential records; one recorded under today's name on a server
       // installed before the rename (which has only the old one) falls back to that.
-      const run = withLegacyServerCommand((command) => this.newTunnel(profile, true, keys).runOnce(command));
-      const known = await this.findLostCredentials(profile, keys, async (command) => {
+      const run = withLegacyServerCommand(async (command) => {
         const tunnel = this.newTunnel(profile, true, keys);
+        if (!isList(command)) return tunnel.runOnce(command);
         try {
           await tunnel.open();
-          return await runForList(tunnel, command);
+          return await execCredentials(tunnel, command);
         } finally {
           await tunnel.close();
         }
       });
+      // What a sign-in that broke off may have left there joins the list to revoke.
+      const { unsettled } = await this.settleAttempts(profile, run, keys);
       const left = await this.revokeRetired(profile, run, keys);
-      const outcome: RevokeOutcome = left?.length || !known ? "not-reached" : left === undefined ? "none" : "revoked";
+      const outcome: RevokeOutcome =
+        left?.length || unsettled ? "not-reached" : left === undefined ? "none" : "revoked";
       const profiles = this.read();
       this.commit(id, undefined);
+      try {
+        this.attempts.forget(id);
+      } catch {
+        // What stays on record names no profile any more.
+      }
       this.legacy.remove(id);
       this.forgetPins(id);
       this.forgetServerUpdater(id);
@@ -1961,15 +1967,12 @@ export class RemoteProfiles {
     return setup;
   }
 
-  /** The server's CLI for one profile, as it is now, run by `exec`. */
-  private commandsOn(
-    id: string,
-    exec: (command: string[]) => Promise<RemoteResult>,
-  ): (command: string[]) => Promise<RemoteResult> {
+  /** The server's CLI for one profile, as it is now, over `tunnel`. */
+  private commandsOn(id: string, tunnel: SshTunnel): (command: string[]) => Promise<RemoteResult> {
     const revision = this.revision(id);
     // A server set up before the rename has its CLI only under the old name.
     return withLegacyServerCommand(async (command) => {
-      const result = await exec(command);
+      const result = await execCredentials(tunnel, command);
       // Nothing that started before an edit, removal or pin reset may write after it.
       if (this.revision(id) !== revision)
         throw new ConnectionRefusal("The profile changed while connecting. Connect again.");
@@ -1988,7 +1991,7 @@ export class RemoteProfiles {
   private async setUpCredential(id: string, shared: SharedTunnel, url: string, signInAgain: boolean): Promise<void> {
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
-    const run = this.commandsOn(id, (command) => shared.tunnel.exec(command));
+    const run = this.commandsOn(id, shared.tunnel);
     const ask = (token: string, principal?: string) =>
       (this.deps.verify ?? helloVerdict)(() => shared.tunnel.connect(), url, token, principal);
 
@@ -2006,6 +2009,12 @@ export class RemoteProfiles {
       (bound?.next && bound.next.target.hostKeys !== keys)
     )
       this.retireCredentials(id, "keep");
+
+    // An earlier sign-in whose answer was lost: revoke what it left on the server.
+    if (this.unsettled(id)?.length) {
+      await this.settleAttempts(profile, run, keys);
+      await this.revokeRetired(profile, run, keys);
+    }
 
     // A replacement staged by an earlier connect: switch to it, or take it back.
     let nextUnreadable = false;
@@ -2114,21 +2123,51 @@ export class RemoteProfiles {
     run: (command: string[]) => Promise<RemoteResult>,
     keys: string,
     /** Signing in again for workspace files (#2540): the same principal, and only a credential that reads them. */
-    attempt?: Attempt,
+    files?: { principal: string },
   ): Promise<void> {
-    const principal = attempt?.principal ?? principalFor(this.deps.hostname ?? osHostname(), this.installation);
+    const principal = files?.principal ?? principalFor(this.deps.hostname ?? osHostname(), this.installation);
     const expiresAt = new Date(this.now() + this.policy.ttlMs);
-    const result = await run(issueCommand(profile, principal, expiresAt, attempt?.label));
+    // On record before the server is asked: until the answer is dealt with, it may hold a
+    // credential nobody has. A lost answer leaves this for the next connect to settle.
+    const attempt: SignInAttempt = {
+      profile: profile.id,
+      principal,
+      label: newCredentialLabel(profile),
+      expiresAt: expiresAt.toISOString(),
+      startedAt: new Date(this.now()).toISOString(),
+      target: targetOf(profile, keys),
+    };
+    let full: boolean;
+    try {
+      full = this.attempts.full(profile.id);
+      if (!full) this.attempts.start(attempt);
+    } catch {
+      throw credentialRefusal("store-failed", profile);
+    }
+    // Too many the server's list has not settled: no more until it can be read. Say why it cannot.
+    if (full) {
+      const list = await run(listCommand(attempt.target));
+      throw credentialRefusal(list.code === 0 ? "cli-failed" : classifyFailure(list), profile);
+    }
+    const result = await run(issueCommand(profile, principal, expiresAt, attempt.label));
     // Where it was issued: through the CLI that actually ran (a server installed before the
     // rename has only the old name), so it is revoked through that one.
     const target = { ...targetOf(profile, keys), ...(result.ranAs ? { serverCommand: result.ranAs } : {}) };
     let issued: Issued;
     try {
-      issued = issuedFrom(result, profile, principal);
+      const record = this.record(profile.id);
+      issued = issuedFrom(result, profile, attempt, [record?.current?.credentialId, record?.next?.credentialId]);
     } catch (error) {
-      if (error instanceof StrayCredential) {
-        await run(revokeCommand(target, error.credentialId)).catch(() => undefined);
-        throw credentialRefusal("cli-failed", profile);
+      // 255 is ssh's own: the connection was lost, and with it the answer. Any other answer
+      // means the command ended, and no exit code tells what it did before: also a "command not
+      // found" may be a wrapper's, after issuing. The server's list says what it issued.
+      if (result.code !== 255) {
+        try {
+          this.attempts.ended(attempt);
+        } catch {
+          // Then it counts as one that may still be running.
+        }
+        await this.settleAttempts(profile, run, keys, attempt);
       }
       throw error;
     }
@@ -2136,10 +2175,13 @@ export class RemoteProfiles {
       credentialId: issued.credentialId,
       target,
       principal,
-      ...(issued.expiresAt ? { expiresAt: issued.expiresAt } : {}),
+      expiresAt: issued.expiresAt,
       issuedAt: new Date(this.now()).toISOString(),
     };
-    if (attempt && !issued.readsWorkspaceFiles) throw new FilesNotGranted(await this.takeBack(profile.id, run, entry));
+    if (files && !issued.readsWorkspaceFiles) {
+      if (await this.takeBack(profile, run, entry)) this.settledAttempt(attempt);
+      throw new FilesNotGranted();
+    }
     const revision = this.revision(profile.id);
     try {
       const slot = await this.put(issued.token);
@@ -2152,14 +2194,16 @@ export class RemoteProfiles {
       const record = this.record(profile.id) ?? { version: 1 as const };
       this.commit(profile.id, { ...record, next: { ...entry, slot } }, [slot]);
     } catch {
-      await this.takeBack(profile.id, run, entry);
+      // Not kept: take it back now, or remember to.
+      if (await this.takeBack(profile, run, entry)) this.settledAttempt(attempt);
       throw credentialRefusal("store-failed", profile);
     }
+    this.settledAttempt(attempt);
   }
 
-  /** Revoke a credential that is not kept now, or remember to. Whether it is revoked. */
+  /** Revoke a credential that will not be used, or put it on the list still to revoke. */
   private async takeBack(
-    id: string,
+    profile: ConnectionProfile,
     run: (command: string[]) => Promise<RemoteResult>,
     entry: CredentialEntry,
   ): Promise<boolean> {
@@ -2167,28 +2211,109 @@ export class RemoteProfiles {
       (r) => r.code === 0 || alreadyGone(r),
       () => false,
     );
-    if (!revoked) this.remember(id, entry);
-    return revoked;
+    return revoked || this.handOver(profile.id, entry);
   }
 
-  /** Move a credential (and the staged one, if it is that) to the list still to revoke. */
-  private retire(id: string, entry: CredentialEntry): void {
-    const record = this.record(id) ?? { version: 1 as const };
-    const staged = record.next?.credentialId === entry.credentialId;
-    const { next, ...rest } = record;
-    this.commit(id, {
-      ...rest,
-      ...(next && !staged ? { next } : {}),
-      retired: [...(record.retired ?? []), { credentialId: entry.credentialId, target: entry.target }].slice(-64),
-    });
+  /**
+   * Put what an attempt issued on the list still to revoke. True only once that is committed.
+   * Not when the list is long: it drops its oldest at 64, and the attempt itself still holds this one.
+   */
+  private handOver(id: string, entry: CredentialEntry): boolean {
+    const retired = this.record(id)?.retired ?? [];
+    if (retired.some((r) => r.credentialId === entry.credentialId)) return true;
+    return retired.length < 32 && this.remember(id, entry);
   }
 
-  /** `retire`, best effort. */
-  private remember(id: string, entry: CredentialEntry): void {
+  /** The profile's attempts on record; `undefined` when the file cannot be read. */
+  private unsettled(id: string): SignInAttempt[] | undefined {
     try {
-      this.retire(id, entry);
+      return this.attempts.of(id);
     } catch {
-      // Nothing more can be kept: it expires on the server.
+      return undefined;
+    }
+  }
+
+  private settledAttempt(attempt: SignInAttempt): void {
+    try {
+      this.attempts.settled(attempt);
+    } catch {
+      // Still on record: the next connect looks for it again, and finds nothing unknown.
+    }
+  }
+
+  /**
+   * Find what sign-ins with no usable answer left on the server, in its own credential list, and
+   * put it on the list still to revoke. Only over the server and host keys each ran through.
+   * Returns how many are still unsettled, and whether that is so because nothing could tell what
+   * they left; never fails the connect. `ended`: only this one, whose command is known to have ended.
+   */
+  private async settleAttempts(
+    profile: ConnectionProfile,
+    run: (command: string[]) => Promise<RemoteResult>,
+    keys: string,
+    ended?: SignInAttempt,
+  ): Promise<{ unsettled: number; unread: boolean }> {
+    const attempts = ended ? [ended] : this.unsettled(profile.id);
+    // The file cannot be read: what is unsettled is not known.
+    if (!attempts) return { unsettled: 1, unread: true };
+    let left = 0;
+    let unread = false;
+    const lists = new Map<string, RemoteResult | undefined>();
+    for (const attempt of attempts) {
+      const { target } = attempt;
+      if (Date.parse(attempt.expiresAt) <= this.now()) {
+        // Whatever it issued has expired.
+        this.settledAttempt(attempt);
+        continue;
+      }
+      if (target.server !== serverKey(profile) || target.hostKeys !== keys) {
+        left += 1;
+        continue;
+      }
+      const command = listCommand(target);
+      const key = command.join(" ");
+      if (!lists.has(key)) lists.set(key, await run(command).catch(() => undefined));
+      const result = lists.get(key);
+      const found = result && leftBy(attempt, result);
+      // Nothing yet, and the command may still be running there: look again later.
+      const age = this.now() - Date.parse(attempt.startedAt);
+      if (!result || !found || (!found.length && !ended && !attempt.ended && age < ATTEMPT_MAY_STILL_ISSUE_MS)) {
+        left += 1;
+        unread ||= !found;
+        continue;
+      }
+      const record = this.record(profile.id);
+      const known = [record?.current?.credentialId, record?.next?.credentialId];
+      const from = { ...target, ...(result.ranAs ? { serverCommand: result.ranAs } : {}) };
+      let secured = true;
+      for (const credentialId of found) {
+        if (known.includes(credentialId)) continue;
+        const entry = { credentialId, target: from };
+        const done = ended ? await this.takeBack(profile, run, entry) : this.handOver(profile.id, entry);
+        if (!done) secured = false;
+      }
+      // Kept while anything it issued is neither revoked nor on the list still to revoke.
+      if (secured) this.settledAttempt(attempt);
+      else left += 1;
+    }
+    return { unsettled: left, unread };
+  }
+
+  /** Move a credential (and the staged one, if it is that) to the list still to revoke. Best effort. */
+  private remember(id: string, entry: CredentialEntry): boolean {
+    try {
+      const record = this.record(id) ?? { version: 1 as const };
+      const staged = record.next?.credentialId === entry.credentialId;
+      const { next, ...rest } = record;
+      this.commit(id, {
+        ...rest,
+        ...(next && !staged ? { next } : {}),
+        retired: [...(record.retired ?? []), { credentialId: entry.credentialId, target: entry.target }].slice(-64),
+      });
+      return true;
+    } catch {
+      // Not kept there: it expires on the server, unless its sign-in attempt still finds it.
+      return false;
     }
   }
 
@@ -2200,7 +2325,7 @@ export class RemoteProfiles {
    * The new credential is staged first and proven by the daemon, then becomes the profile's in one
    * record write, then the connection moves to it, and only then is the old one revoked. Stopped
    * anywhere, the record names a sign-in that works, and what is left over is on record too: staged,
-   * still to revoke, or a try whose credential the next one finds by its label.
+   * still to revoke, or an attempt that a later connect or try settles (`settleAttempts`).
    */
   renewForFiles(id: string, connected: FilesRenewalContext): Promise<FilesRenewal> {
     const running = this.renewals.get(id);
@@ -2246,12 +2371,12 @@ export class RemoteProfiles {
   ): Promise<FilesRenewal> {
     const { id } = profile;
     const url = await shared.url;
-    const run = this.commandsOn(id, (command) => shared.tunnel.exec(command));
-    const list = this.commandsOn(id, (command) => runForList(shared.tunnel, command));
+    const run = this.commandsOn(id, shared.tunnel);
     const ask = (token: string, principal: string) =>
       (this.deps.verifyGrants ?? grantsVerdict)(() => shared.tunnel.connect(), url, token, principal);
 
-    const known = await this.findLostCredentials(profile, keys, list);
+    // What an earlier sign-in with no answer left on the server, also an ordinary one.
+    const { unread } = await this.settleAttempts(profile, run, keys);
     const slot = this.activeSlot(this.record(id));
     // Recorded as issued by this app, and nothing else: an import, or no record, is not its to replace.
     if (!this.record(id)?.current || !slot) return "not-ours";
@@ -2267,30 +2392,27 @@ export class RemoteProfiles {
     if (held.grants.permissions.includes(WORKSPACE_FILES_PERMISSION)) return "held";
 
     const target = targetOf(profile, keys);
-    let label = next && this.filesNotes.attempts(id).find((a) => a.credentialId === next.credentialId)?.label;
-    // Staged by an ordinary renewal, which the next connect ends.
-    if (next && !label) return "not-now";
-    if (!next) {
+    if (next) {
+      // Staged by an earlier try or by an ordinary renewal: the daemon says whether it will do. One
+      // for another principal is the next connect's to settle.
+      if (next.principal !== current.principal) return "not-now";
+    } else {
       if (this.filesNotes.cannot(id, target, connected.daemonVersion)) return "not-offered";
-      // Nothing new while it is not known what an earlier try left there.
-      if (!known || !connected.mayGoOn()) return "not-now";
-      const attempt = newAttempt(profile, current.principal, target, this.now());
-      if (!this.filesNotes.begin(id, attempt)) return "not-now";
-      label = attempt.label;
+      // Nothing new while the server cannot say what an earlier try left there.
+      if (unread || !connected.mayGoOn()) return "not-now";
       try {
-        await this.stage(profile, run, keys, attempt);
+        await this.stage(profile, run, keys, { principal: current.principal });
       } catch (error) {
         if (!(error instanceof FilesNotGranted)) throw error;
         this.filesNotes.setCannot(id, target, connected.daemonVersion);
-        if (error.revoked) this.filesNotes.end(id, label);
         return "not-offered";
       }
-      const staged = this.record(id)?.next;
-      if (staged) this.filesNotes.issued(id, label, staged.credentialId);
     }
     const outcome = await this.switchForFiles(profile, run, ask, keys, held.grants, connected);
-    if (outcome === "not-offered") this.filesNotes.setCannot(id, target, connected.daemonVersion);
-    if (outcome !== "not-now") this.filesNotes.end(id, label!);
+    if (outcome !== "not-offered") return outcome;
+    // What was staged before says nothing about what the server would issue now.
+    if (next) return "not-now";
+    this.filesNotes.setCannot(id, target, connected.daemonVersion);
     return outcome;
   }
 
@@ -2308,7 +2430,7 @@ export class RemoteProfiles {
     if (!current || !next || next.target.hostKeys !== keys) return "not-now";
     const token = this.vault.has(next.slot) ? await this.readable(next.slot) : undefined;
     if (!token || token === UNREADABLE) {
-      this.retire(id, next);
+      if (!this.remember(id, next)) return "not-now";
       await this.revokeRetired(profile, run, keys);
       return "not-now";
     }
@@ -2322,7 +2444,7 @@ export class RemoteProfiles {
       answer.grants !== undefined &&
       replaces(answer.grants, held);
     if (!fits) {
-      this.retire(id, next);
+      if (!this.remember(id, next)) return "not-now";
       await this.revokeRetired(profile, run, keys);
       return "not-offered";
     }
@@ -2339,39 +2461,6 @@ export class RemoteProfiles {
     await Promise.all([...(this.credentialWatchers.get(id) ?? [])].map((load) => load()));
     if (await connected.handOver()) await this.revokeRetired(profile, run, keys).catch(() => undefined);
     return "renewed";
-  }
-
-  /**
-   * Put what an earlier `renewForFiles` left on the server on the list still to revoke. `false`: the
-   * server could not be asked, so there may be something.
-   */
-  private async findLostCredentials(
-    profile: ConnectionProfile,
-    keys: string,
-    list: (command: string[]) => Promise<RemoteResult>,
-  ): Promise<boolean> {
-    const { id } = profile;
-    let known = true;
-    for (const attempt of this.filesNotes.attempts(id)) {
-      const { target, label } = attempt;
-      // Only on the server it was asked of, behind the same host keys.
-      if (target.server !== serverKey(profile) || target.hostKeys !== keys) continue;
-      try {
-        const issued = attempt.credentialId
-          ? [attempt.credentialId]
-          : issuedUnder(await list(listCommand(target)), attempt);
-        if (issued.length === 0 && mayStillArrive(attempt, this.now())) continue;
-        const { current, next } = this.record(id) ?? {};
-        for (const credentialId of issued)
-          if (credentialId !== current?.credentialId && credentialId !== next?.credentialId)
-            this.retire(id, { credentialId, target });
-        if (next && issued.includes(next.credentialId)) this.filesNotes.issued(id, label, next.credentialId);
-        else this.filesNotes.end(id, label);
-      } catch {
-        known = false;
-      }
-    }
-    return known;
   }
 
   /**

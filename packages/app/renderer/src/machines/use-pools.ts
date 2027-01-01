@@ -1,8 +1,8 @@
 /**
  * Reading the focused daemon's remote pools for the Machines surface (#1237).
  *
- * - **Dark behind `tailnet-hosts`, on both sides.** The surface's bridge carries
- *   `tailnetPresence` only when main has the flag on, and nothing is read without it. The
+ * - **Dark behind `tailnet-hosts`, on both sides.** The surface's bridge says `tailnetHosts`
+ *   only when main has the flag on, and nothing is read without it. The
  *   daemon sends `pools` only with its own flag on and from protocol 2.19; a reply without
  *   them shows nothing, never an empty list of pools.
  * - **One `agents.list`, on an event.** Read when the surface opens, when the connection moves
@@ -16,7 +16,7 @@
  *   is still current when it arrives, so a late answer under the old credential never lands.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DaemonConnectionBridge, FleetBridge } from "../../../src/daemon-connection.js";
+import type { DaemonConnectionBridge } from "../../../src/daemon-connection.js";
 import { useAuthority, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import type { PoolsReport } from "./pool-model.js";
 
@@ -36,8 +36,8 @@ function currentKey(bridge: DaemonConnectionBridge): string {
   return authorityKey(bridge.read().epoch, connection.generation ?? 0, connection.authority);
 }
 
-export function usePools(bridge: DaemonConnectionBridge, fleet: FleetBridge): PoolsRead | undefined {
-  const on = fleet.tailnetPresence !== undefined;
+export function usePools(bridge: DaemonConnectionBridge): PoolsRead | undefined {
+  const on = bridge.tailnetHosts === true;
   const generation = useSubscriptionGeneration();
   const authority = useAuthority();
   const [epoch, setEpoch] = useState(() => bridge.read().epoch);

@@ -55,7 +55,8 @@ agent's configured rules.
 what it refuses. The kind is always carried, never dropped. An `execute` call is scoped to
 its exact command — its locations are the directory it ran in, and a path‑scoped `execute`
 rule would grant every command in that tree. Any other kind with locations is scoped to
-those exact paths, one rule per location. A kind with no locations is scoped to its title,
+those exact paths, one rule per location, and a call that names several files is allowed only
+when each of them is. A kind with no locations is scoped to its title,
 anchored `^…$` with the metacharacters escaped.
 
 It refuses, rather than generalise, a parent directory; anything outside the workspace

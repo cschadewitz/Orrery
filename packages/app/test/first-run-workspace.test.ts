@@ -256,12 +256,14 @@ it.each([
 ])(
   "a first-run start that returns no daemon after %s keeps the hold and claims no exit (#1840)",
   async (_, failure) => {
-    const f = rig();
+    const onError = vi.fn();
+    const f = rig({ onError });
     f.start.mockRejectedValueOnce(failure);
     const first = refusalMessage(
       await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error),
     );
     expect(first).toMatch(/^This workspace's local daemon did not finish starting\. Quit and reopen Orrery\./);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("did not start"), failure);
     expect(first).not.toMatch(/stopped|exited/);
     expect(first).toContain("if it does not, preserve the workspace");
     expect(first).toContain("Retrying or checking a PID cannot clear it.");

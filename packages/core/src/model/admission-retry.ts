@@ -1,6 +1,7 @@
 /** Server-internal retry contracts. Keys identify intent, never authority or execution. */
 import type { MutationActor } from "../events/events.js";
 import type { OrreryError, OrreryErrorCode } from "../errors.js";
+import type { RunOneOff, RunTurnLimit } from "./one-off.js";
 import type { SubmissionAuthority, SubmissionCommand, SubmissionResult } from "./request.js";
 
 export interface RetryOptions {
@@ -71,6 +72,13 @@ export interface DirectAdmissionCommand {
    * run for the delegation bridge, never authority.
    */
   collaboration?: { group: string; workspaceId: string; scopeId: string } | undefined;
+  /**
+   * The one-off graph this run is (#2444). Never set by `runs.admit`: it needs an authority that
+   * grants exactly it (`DirectAdmissionAuthority.oneOff`).
+   */
+  oneOff?: RunOneOff | undefined;
+  /** The most agent turns the run and the runs below it may take (#2443). Never set by `runs.admit`. */
+  turnLimit?: RunTurnLimit | undefined;
   /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
   gitRef?: string | undefined;
   /**
@@ -123,6 +131,13 @@ export interface DirectAdmissionAuthority {
    * records it, and creation, replay and recovery need the same allowance.
    */
   readonly gitRefAllowance?: GitRefAllowance | undefined;
+  /**
+   * The one-off graph this one admission may create a run of (#2444): set only by the start path of
+   * an approved coordinator action, never from the wire. It must equal the command's own `oneOff`.
+   * Creating the run needs it. Finding, inspecting or finishing the admission of a run that already
+   * exists does not, so a receipt stays readable and no receipt can start the graph.
+   */
+  readonly oneOff?: RunOneOff | undefined;
   authorize(command: DirectAdmissionCommand): Promise<void>;
   onRunAdmitted(runId: string): Promise<void>;
   /** Verify existing exact durable ownership without attributing or repairing it. */

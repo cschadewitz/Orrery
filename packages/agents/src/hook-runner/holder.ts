@@ -3,8 +3,8 @@
  * of Orrery's that starts a command hook's program from inside its containment, and Orrery's end
  * of the channel to it.
  *
- * Both routes start the holder first, put it inside the containment (a cgroup leaf, or as process
- * 1 of a pid namespace), check from outside that it is there, and only then tell it to start the
+ * Every route starts the holder first, puts it inside the containment (a cgroup leaf, process 1 of
+ * a pid namespace, or a Windows Job Object with `HOOK_HOLDER_WINDOWS`), checks from outside that it is there, and only then tells it to start the
  * program. So nothing of the hook's runs outside, and everything it starts is born inside. The
  * holder is run with `-e` (this text, no file), in an empty environment (no `NODE_OPTIONS`), with
  * the hook's stdin, stdout and stderr as its own 0, 1 and 2, which the program inherits as they
@@ -61,6 +61,46 @@ control.on("data", (chunk) => {
     if (m.op !== "start" || child !== undefined) continue;
     if (typeof m.killOnLeave === "string") killOnLeave = m.killOnLeave;
     child = spawn(m.file, m.args, { cwd: m.cwd, env: m.env, stdio: "inherit" });
+    child.on("error", (error) => { if (child.pid === undefined) say({ error: String((error && error.code) || "an error") }); });
+    child.on("spawn", () => say({ started: child.pid }));
+    child.on("exit", (code, signal) => say({ exited: { code, signal } }));
+  }
+});
+control.on("end", leave);
+control.on("error", leave);
+control.on("close", leave);
+say({ ready: process.pid });
+`;
+
+/**
+ * The holder of the `job-object` route (Windows, `job-object.ts`): the same program and channel. It
+ * is given the path of Orrery's addon, through which it checks that no program it starts would get
+ * its channel (exit 75). It ends nothing itself: Orrery ends the job, and Windows does when the
+ * daemon is gone.
+ */
+export const HOOK_HOLDER_WINDOWS = String.raw`"use strict";
+const net = require("node:net");
+const { spawn } = require("node:child_process");
+let kept = false;
+try { kept = require(process.argv[1]).inheritable(3) === false; } catch {}
+if (!kept) process.exit(75);
+const control = new net.Socket({ fd: 3, readable: true, writable: true });
+const leave = () => process.exit(0);
+const say = (message) => control.write(JSON.stringify(message) + "\n");
+let child;
+let waiting = "";
+control.setEncoding("utf8");
+control.on("data", (chunk) => {
+  waiting += chunk;
+  for (let end = waiting.indexOf("\n"); end >= 0; end = waiting.indexOf("\n")) {
+    const line = waiting.slice(0, end);
+    waiting = waiting.slice(end + 1);
+    let m;
+    try { m = JSON.parse(line); } catch { leave(); }
+    if (m.op !== "start" || child !== undefined) continue;
+    child = spawn(m.file, m.args, {
+      cwd: m.cwd, env: m.env, stdio: "inherit", windowsHide: true, windowsVerbatimArguments: m.verbatim === true,
+    });
     child.on("error", (error) => { if (child.pid === undefined) say({ error: String((error && error.code) || "an error") }); });
     child.on("spawn", () => say({ started: child.pid }));
     child.on("exit", (code, signal) => say({ exited: { code, signal } }));
@@ -139,6 +179,7 @@ export function hookHolderChannel(
         cwd: o.cwd,
         env: o.env,
         killOnLeave: o.killOnLeave,
+        ...(line.windowsVerbatimArguments ? { verbatim: true } : {}),
       };
       control.write(JSON.stringify(start) + "\n");
     },

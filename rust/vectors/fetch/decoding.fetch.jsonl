@@ -1,0 +1,46 @@
+{"case":"gzip","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"its old name","input":{"encoding":"x-gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"in capitals","input":{"encoding":"GZIP","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"with a file's name and comment","input":{"encoding":"gzip","body":"1f8b081c00000000000302006162612e747874006200cb48cdc9c95728cf2fca49010085114a0d0b000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"not compressed inside","input":{"encoding":"gzip","body":"1f8b0800000000000003010b00f4ff68656c6c6f20776f726c6485114a0d0b000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"more than one piece","input":{"encoding":"gzip","body":"1f8b0800000000000003edc13101000000c2a0aceb5fc2cb164001000000000000000000000000000000000000000000000000000000000000000000000000000037f7b8ddf3409c0000"},"output":{"length":40000,"start":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+{"case":"two files","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b0000001f8b080000000000000353484c4fcccc03007408ede306000000"},"output":{"length":17,"start":"hello world again"}}
+{"case":"the second cut short","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b0000001f8b080000000000000353484c4fcccc030074"},"output":{"length":17,"start":"hello world again"}}
+{"case":"the second only begun","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b0000001f8b"},"output":{"length":11,"start":"hello world"}}
+{"case":"zeros after it","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b0000000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"zeros, then text","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000006a756e6b"},"output":{"length":11,"start":"hello world"}}
+{"case":"text after it","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b0000006a756e6b"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"half a magic after it","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b0000001f6a756e6b"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"less than a header","input":{"encoding":"gzip","body":"6a756e6b"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"a zero","input":{"encoding":"gzip","body":"00"},"output":{"length":0,"start":""}}
+{"case":"another byte","input":{"encoding":"gzip","body":"6a"},"output":{"length":0,"start":""}}
+{"case":"another byte after it","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b0000006a"},"output":{"length":11,"start":"hello world"}}
+{"case":"one byte of it","input":{"encoding":"gzip","body":"1f"},"output":{"length":0,"start":""}}
+{"case":"one byte of it, then others","input":{"encoding":"gzip","body":"1f1f8b"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"cut in the header","input":{"encoding":"gzip","body":"1f8b080000"},"output":{"length":0,"start":""}}
+{"case":"cut in the data","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728"},"output":{"length":6,"start":"hello "}}
+{"case":"without the check","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca490100"},"output":{"length":11,"start":"hello world"}}
+{"case":"cut in the check","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d"},"output":{"length":11,"start":"hello world"}}
+{"case":"a wrong check","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010084114a0d0b000000"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"a wrong length","input":{"encoding":"gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0c000000"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"not gzip","input":{"encoding":"gzip","body":"74686973206973206e6f7420677a697020617420616c6c"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"corrupt data","input":{"encoding":"gzip","body":"1f8b0800000000000003ffcb48cdc9c95728cf2fca49010085114a0d0b000000"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"nothing","input":{"encoding":"gzip","body":""},"output":{"length":0,"start":""}}
+{"case":"deflate","input":{"encoding":"deflate","body":"789ccb48cdc9c95728cf2fca4901001a0b045d"},"output":{"length":11,"start":"hello world"}}
+{"case":"deflate without zlib's header","input":{"encoding":"deflate","body":"cb48cdc9c95728cf2fca490100"},"output":{"length":11,"start":"hello world"}}
+{"case":"deflate, cut short","input":{"encoding":"deflate","body":"789ccb48cdc9c95728cf2fca"},"output":{"length":9,"start":"hello wor"}}
+{"case":"deflate without a header, cut short","input":{"encoding":"deflate","body":"cb48cdc9c95728cf"},"output":{"length":7,"start":"hello w"}}
+{"case":"deflate, a wrong check","input":{"encoding":"deflate","body":"789ccb48cdc9c95728cf2fca4901001a0b045e"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"deflate, text after it","input":{"encoding":"deflate","body":"789ccb48cdc9c95728cf2fca4901001a0b045d6a756e6b"},"output":{"length":11,"start":"hello world"}}
+{"case":"deflate without a header, text after it","input":{"encoding":"deflate","body":"cb48cdc9c95728cf2fca4901006a756e6b"},"output":{"length":11,"start":"hello world"}}
+{"case":"not deflate","input":{"encoding":"deflate","body":"6e6f74206465666c617465"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"a wrong zlib header","input":{"encoding":"deflate","body":"789dcb48cdc9c95728cf2fca4901001a0b045d"},"error":{"name":"TypeError","message":"terminated"}}
+{"case":"nothing deflated","input":{"encoding":"deflate","body":""},"output":{"length":0,"start":""}}
+{"case":"one in the other","input":{"encoding":"gzip, gzip","body":"1f8b080000000000000393efe6600003e6d31e674f9e0cd738af7fca9391a155d08b971b280c00e995f1691f000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"as many as there may be","input":{"encoding":"gzip,gzip , gzip,\tgzip,gzip","body":"1f8b080000000000000393efe6600003e6c9ef9f2530303f3bf97ebeaa8181bdf5cfba7dab1a1bffe6cd7df9fecdeff9efad7ebd0eff90526a3b6faf784ef2e259b7e5edf65eb2ff3cd959abb9c8f2b255ed023b868cef526f1c802601003068d78752000000"},"output":{"length":11,"start":"hello world"}}
+{"case":"one more","input":{"encoding":"gzip,gzip,gzip,gzip,gzip,gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000"},"error":{"name":"TypeError","message":"fetch failed"}}
+{"case":"one that nobody knows","input":{"encoding":"compress","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000"},"output":{"length":31,"start":"\u001f\b\u0000\u0000\u0000\u0000\u0000\u0000\u0003ËHÍÉÉW(Ï/ÊI\u0001\u0000\u0011J\r\u000b\u0000\u0000\u0000"}}
+{"case":"one of two that nobody knows","input":{"encoding":"foo, gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000"},"output":{"length":31,"start":"\u001f\b\u0000\u0000\u0000\u0000\u0000\u0000\u0003ËHÍÉÉW(Ï/ÊI\u0001\u0000\u0011J\r\u000b\u0000\u0000\u0000"}}
+{"case":"one of two that is none","input":{"encoding":"identity, gzip","body":"1f8b0800000000000003cb48cdc9c95728cf2fca49010085114a0d0b000000"},"output":{"length":31,"start":"\u001f\b\u0000\u0000\u0000\u0000\u0000\u0000\u0003ËHÍÉÉW(Ï/ÊI\u0001\u0000\u0011J\r\u000b\u0000\u0000\u0000"}}
+{"case":"none","input":{"encoding":"identity","body":"706c61696e"},"output":{"length":5,"start":"plain"}}
+{"case":"no name","input":{"encoding":"","body":"706c61696e"},"output":{"length":5,"start":"plain"}}

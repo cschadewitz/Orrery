@@ -92,9 +92,18 @@ async function deadline<T>(action: Promise<T>, milliseconds: number, phase: stri
   }
 }
 
+/** Windows may take a moment longer to let go of the folder of a process that has ended. */
+async function removeWorkspace(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+}
+
+/**
+ * It has ended once its output has: a daemon in a process of its own has the same output, and on Windows ends just
+ * after the `orrery serve` that was killed.
+ */
 async function terminate(child: ChildProcess): Promise<void> {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, "exit");
+  const exited = once(child, "close");
   child.kill("SIGTERM");
   try {
     await deadline(exited, 5_000, "shutdown");
@@ -208,7 +217,7 @@ export async function startAdmissionDaemon(
         try {
           await terminate(serve);
         } finally {
-          await rm(dir, { recursive: true, force: true });
+          await removeWorkspace(dir);
         }
       },
     };
@@ -216,7 +225,7 @@ export async function startAdmissionDaemon(
     try {
       if (child) await terminate(child);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeWorkspace(dir);
     }
     throw error;
   }

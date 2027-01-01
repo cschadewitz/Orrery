@@ -148,6 +148,11 @@ export class HttpsConnections {
     return this.revisions.get(id) ?? 0;
   }
 
+  /** Moves on every edit, credential change or removal: a watched connection reopens on it (#1811). */
+  revisionOf(id: string): number {
+    return this.revision(id);
+  }
+
   private bump(id: string, credential = true): void {
     this.revisions.set(id, this.revision(id) + 1);
     if (credential) this.generations.set(id, this.generation(id) + 1);
