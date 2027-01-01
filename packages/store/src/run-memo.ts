@@ -12,25 +12,19 @@
 import type { EventStore } from "./event-store.js";
 
 /** How many runs are looked at at once. Most of the wait is for small files. */
-const READERS = 16;
+const AT_ONCE = 16;
 
-/** What `look` answers for each run, in the order of `runIds`. */
+/**
+ * What `look` answers for each run, in the order of `runIds`. It fails as a look at one run after
+ * another would, with the first run that cannot be looked at, once those begun with it are done.
+ */
 export async function ofEachRun<T>(runIds: readonly string[], look: (runId: string) => Promise<T>): Promise<T[]> {
   const answers: T[] = [];
-  let next = 0;
-  let failed = false;
-  const reader = async () => {
-    try {
-      while (next < runIds.length && !failed) {
-        const at = next++;
-        answers[at] = await look(runIds[at]!);
-      }
-    } catch (error) {
-      failed = true;
-      throw error;
+  for (let at = 0; at < runIds.length; at += AT_ONCE)
+    for (const looked of await Promise.allSettled(runIds.slice(at, at + AT_ONCE).map(look))) {
+      if (looked.status === "rejected") throw looked.reason;
+      answers.push(looked.value);
     }
-  };
-  await Promise.all(Array.from({ length: READERS }, reader));
   return answers;
 }
 

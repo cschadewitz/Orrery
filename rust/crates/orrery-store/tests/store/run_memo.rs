@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, FakeClock, OrreryError, Result};
-use orrery_store::{EventStore, InMemoryEventStore, JsonlEventStore, RunMemo};
+use orrery_store::{EventStore, InMemoryEventStore, JsonlEventStore, RunMemo, of_each_run};
 use pretty_assertions::assert_eq;
 
 use crate::support::{TempDir, run_started};
@@ -77,4 +77,32 @@ async fn keeps_no_failure_and_holds_no_more_than_its_bound() {
         assert_eq!(memo.get(&store, run, read).await.unwrap(), "read");
     }
     assert_eq!(reads.get(), 3);
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_look_at_each_run_answers_in_order_and_fails_with_the_first_that_cannot_be_read() {
+    let ids: Vec<String> = (0..40).map(|at| format!("run-{at}")).collect();
+    let slower = async |id: &str| {
+        if id.ends_with('3') {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    let seen = of_each_run(ids.clone(), async |id: String| {
+        slower(&id).await;
+        Ok((id != "run-7").then_some(id))
+    });
+    let others: Vec<_> = ids.iter().filter(|id| *id != "run-7").cloned().collect();
+    assert_eq!(seen.await.unwrap(), others);
+
+    let begun = Cell::new(0);
+    let refused = of_each_run(ids, async |id: String| -> Result<Option<()>> {
+        begun.set(begun.get() + 1);
+        slower(&id).await;
+        match id.as_str() {
+            "run-3" | "run-9" => Err(OrreryError::new(ErrorCode::RunState, id)),
+            _ => Ok(None),
+        }
+    });
+    assert_eq!(refused.await.unwrap_err().message(), "run-3");
+    assert_eq!(begun.get(), 16, "the sixteen begun together, and no more");
 }

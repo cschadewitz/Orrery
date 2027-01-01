@@ -154,12 +154,15 @@ impl Orchestrator {
             }
             return Ok(out);
         }
-        let asking = of_each_run(self.stores.events.list_runs().await?, async |id: String| {
-            if let Some(include) = &include
-                && !include(id.clone()).await?
-            {
-                return Ok(None);
+        let mut included = self.stores.events.list_runs().await?;
+        if let Some(include) = &include {
+            for id in std::mem::take(&mut included) {
+                if include(id.clone()).await? {
+                    included.push(id);
+                }
             }
+        }
+        let asking = of_each_run(included, async |id: String| {
             // By the log alone: the state of a run that is going follows its log a moment later.
             let asks = async || {
                 let events = self.stores.events.read(&id).await?;

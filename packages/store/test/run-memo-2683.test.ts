@@ -11,6 +11,7 @@ import {
   JsonlEventStore,
   ProtectedEventStore,
   RunMemo,
+  ofEachRun,
   type EventStore,
 } from "../src/index.js";
 
@@ -138,4 +139,30 @@ it("keeps no failure, holds no more than its bound, and asks a store that cannot
   await blind.get("run_a", read);
   await blind.get("run_a", read);
   expect(read).toHaveBeenCalledTimes(5);
+});
+
+describe("a look at each run", () => {
+  const ids = Array.from({ length: 40 }, (_, i) => `run-${i}`);
+  it("answers in the order of the runs, with at most sixteen looked at at once", async () => {
+    let now = 0;
+    let most = 0;
+    const answers = await ofEachRun(ids, async (id) => {
+      most = Math.max(most, ++now);
+      await new Promise((done) => setTimeout(done, id.endsWith("0") ? 5 : 0));
+      now--;
+      return id;
+    });
+    expect(answers).toEqual(ids);
+    expect(most).toBe(16);
+  });
+  it("fails with the first run that cannot be read, not the quickest to fail, and begins no more", async () => {
+    const begun: string[] = [];
+    const looked = ofEachRun(ids, async (id) => {
+      begun.push(id);
+      if (id === "run-3") await new Promise((done) => setTimeout(done, 5));
+      if (id === "run-3" || id === "run-9") throw new Error(id);
+    });
+    await expect(looked).rejects.toThrow("run-3");
+    expect(begun).toEqual(ids.slice(0, 16));
+  });
 });

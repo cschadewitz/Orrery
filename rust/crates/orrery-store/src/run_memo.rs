@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
 
-use futures_util::{StreamExt as _, TryStreamExt as _, stream};
+use futures_util::future::join_all;
 use indexmap::IndexMap;
 use orrery_base::Result;
 use tokio::sync::OnceCell;
@@ -20,12 +20,19 @@ use tokio::sync::OnceCell;
 use crate::event_store::EventStore;
 
 /// How many runs are looked at at once. Most of the wait is for small files.
-const READERS: usize = 16;
+const AT_ONCE: usize = 16;
 
-/// What `look` answers for each run, in the order of `run_ids`, but for the runs it has nothing for.
+/// What `look` answers for each run, in the order of `run_ids`, but for the runs it has nothing for. It
+/// fails as a look at one run after another would, with the first run that cannot be looked at, once those
+/// begun with it are done.
 pub async fn of_each_run<T>(run_ids: Vec<String>, look: impl AsyncFn(String) -> Result<Option<T>>) -> Result<Vec<T>> {
-    let looks = stream::iter(run_ids).map(|run_id| look(run_id)).buffered(READERS);
-    looks.try_filter_map(async |answer| Ok(answer)).try_collect().await
+    let mut answers = Vec::new();
+    for run_ids in run_ids.chunks(AT_ONCE) {
+        for looked in join_all(run_ids.iter().map(|run_id| look(run_id.clone()))).await {
+            answers.extend(looked?);
+        }
+    }
+    Ok(answers)
 }
 
 /// Well above a large store: past it the oldest entries go first, and are worked out again.

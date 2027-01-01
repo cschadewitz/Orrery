@@ -1858,8 +1858,9 @@ export class Orchestrator {
     };
     if (runId) await visit(runId, true);
     else {
-      const asking = await ofEachRun(await this.listRuns(), async (id) => {
-        if (include && !(await include(id))) return [];
+      const included: string[] = [];
+      for (const id of await this.listRuns()) if (!include || (await include(id))) included.push(id);
+      const asking = await ofEachRun(included, async (id) => {
         // By the log alone: the state of a run that is going follows its log a moment later.
         const asks = await this.asking.get(id, async () => {
           const events = await this.stores.events.read(id);
