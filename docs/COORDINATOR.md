@@ -232,7 +232,8 @@ What it records:
   after the restart. It lapses at its deadline with nothing done, because your credential is not in
   the journal and the daemon does not act without it (#1885). Ask again for it.
   A start you had not decided yet can still be approved after a restart while the configuration is the
-  same. If it changed, the start is refused (`CONFIG_STALE`) and the app says to ask again.
+  same. Only the coordinator's own starts are: any other client reads the daemon's state again after a
+  restart. If it changed, the start is refused (`CONFIG_STALE`) and the app says to ask again.
 - **Failure.** When an approved call fails, Attention and the thread say so, never only "approved".
 - **Denial.** The agent gets your note as the tool's result, at the start of its next turn.
 
@@ -260,7 +261,8 @@ that names a linked daemon. End one with **End** on its row at the top of the th
 names the same targets still covers them. `coordinator.stop` (`orrery coordinator stop`) and
 closing the thread end them too. Revoking the credential you granted it with leaves it covering
 nothing. A daemon restart does not: a mandate you granted in the app or the CLI on the daemon's own
-machine carries on, although that credential is a new one at each start
+machine carries on, although that credential is a new one at each start; revoking the one you granted it with
+(`orrery auth list` shows it as revoked) still ends it
 ([Local bootstrap](daemon-security.md#local-bootstrap)).
 
 ## Inputs and permission asks

@@ -1108,8 +1108,16 @@ fn tells_a_local_owners_news_and_makes_their_mandates_call_as_their_credential_a
     });
 }
 
-/// The person revokes the local owner's credential themselves, before the restart or after it.
-fn ends_what_a_revoked_local_owner_set(before_the_restart: bool) {
+/// Which of the local owner's credentials the person revokes themselves, and when.
+#[derive(PartialEq)]
+enum Revoked {
+    BeforeTheRestart,
+    TheOneInUse,
+    /// The one they were set under, by name, once the restart replaced it.
+    TheReplacedOne,
+}
+
+fn ends_what_a_revoked_local_owner_set(revoked: &Revoked) {
     let _coordinator = coordinator_on();
     local(async {
         let shared = Shared::local().await;
@@ -1117,13 +1125,18 @@ fn ends_what_a_revoked_local_owner_set(before_the_restart: bool) {
         before.turn(vec![watch("finished")]).await;
         before.grant_cancel().await;
         before.close().await;
-        if before_the_restart {
-            let first = &shared.owner.credential.id;
-            assert!(shared.credentials.revoke(first).await.unwrap());
+        let first = shared.owner.credential.id.clone();
+        if *revoked == Revoked::BeforeTheRestart {
+            assert!(shared.credentials.revoke(&first).await.unwrap());
         }
-        let second = shared.starts().await;
-        if !before_the_restart {
-            assert!(shared.credentials.revoke(&second.credential.id).await.unwrap());
+        let second = shared.starts().await.credential.id;
+        match revoked {
+            Revoked::BeforeTheRestart => {}
+            Revoked::TheOneInUse => assert!(shared.credentials.revoke(&second).await.unwrap()),
+            Revoked::TheReplacedOne => {
+                assert!(shared.credentials.revoke(&first).await.unwrap());
+                assert!(shared.credentials.current(&second).is_ok());
+            }
         }
         let other = shared.issue("local-owner").await;
         let after = Talk::over(&shared, Given::default()).await;
@@ -1140,12 +1153,17 @@ fn ends_what_a_revoked_local_owner_set(before_the_restart: bool) {
 
 #[test]
 fn ends_what_the_local_owner_set_under_a_credential_they_revoked_before_the_restart() {
-    ends_what_a_revoked_local_owner_set(true);
+    ends_what_a_revoked_local_owner_set(&Revoked::BeforeTheRestart);
 }
 
 #[test]
 fn ends_what_the_local_owner_set_when_they_revoke_the_credential_that_took_its_place() {
-    ends_what_a_revoked_local_owner_set(false);
+    ends_what_a_revoked_local_owner_set(&Revoked::TheOneInUse);
+}
+
+#[test]
+fn ends_what_the_local_owner_set_when_they_revoke_the_replaced_credential_by_name() {
+    ends_what_a_revoked_local_owner_set(&Revoked::TheReplacedOne);
 }
 
 // ------------------------------------------------------- a fire's authority is carried to the prompt

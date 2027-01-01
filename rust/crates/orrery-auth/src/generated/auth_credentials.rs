@@ -108,7 +108,7 @@ pub struct CredentialRecord {
     pub bootstrap: bool,
     /// The bootstrap credential that took this one's place when the daemon started again (#2675). Written
     /// with `revokedAt`, by `bootstrap` alone and only on a record nobody had revoked: a credential a
-    /// person revoked or rotated names none. It gives this record no authority back; what was granted
+    /// person revoked or rotated names none, and one revoked by name later stops naming it. It gives this record no authority back; what was granted
     /// under it may carry on as its successor (`carriedOn`). A reader from before it drops the key, and
     /// nothing carries on.
     #[serde(skip_serializing_if = "Option::is_none")]

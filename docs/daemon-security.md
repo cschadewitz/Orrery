@@ -96,7 +96,8 @@ The replaced credential's record names the one that took its place (`succeededBy
 token nothing back: it is refused like any revoked one. It lets a coordinator watch or mandate that the
 local owner set before a restart carry on under the credential they hold now, checked as that one
 stands at each use. A bootstrap credential that somebody revoked or rotated names no successor, so what
-was set under it ends with it.
+was set under it ends with it. `orrery auth revoke <id>` on one that a restart already replaced takes its
+successor's name off: what was set under it ends, and the credential in use stays as it is.
 
 A client that gets `AUTH_INVALID` after the daemon restarts should re-read the token file
 once before reporting an error. The rotation is working as intended.

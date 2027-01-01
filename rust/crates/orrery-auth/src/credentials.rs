@@ -776,7 +776,15 @@ impl CredentialStore {
 
     /// Mark a credential revoked. False when there was no such live credential.
     pub async fn revoke(&self, id: &str) -> Result<bool> {
-        self.mutate(|| Ok(self.mark_revoked(id)), |_| Ok(())).await
+        self.mutate(|| Ok(self.mark_revoked(id) || self.end_line(id)), |_| Ok(()))
+            .await
+    }
+
+    /// Nothing granted under `id` carries on from here. False when nothing did.
+    fn end_line(&self, id: &str) -> bool {
+        let mut records = self.records.borrow_mut();
+        let record = records.iter_mut().find(|r| r.id == id);
+        record.is_some_and(|record| record.succeeded_by.take().is_some())
     }
 
     fn mark_revoked(&self, id: &str) -> bool {

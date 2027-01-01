@@ -819,7 +819,7 @@ describe("a local owner's watches and mandates outlive a restart (#2675)", () =>
   });
 
   it("ends them when the person revoked the credential, before the restart or after it", async () => {
-    for (const when of ["before", "after"] as const) {
+    for (const when of ["before", "after", "replaced"] as const) {
       const { base, tokenFile, first } = await local();
       const before = await setup(base);
       await before.turn([{ call: "watch_run", arguments: WATCH }]);
@@ -828,6 +828,11 @@ describe("a local owner's watches and mandates outlive a restart (#2675)", () =>
       if (when === "before") expect(await base.credentials.revoke(first)).toBe(true);
       const second = await starts(base, tokenFile);
       if (when === "after") expect(await base.credentials.revoke(second)).toBe(true);
+      // The one they were set under, by name: the owner's credential now stays as it is.
+      if (when === "replaced") {
+        expect(await base.credentials.revoke(first)).toBe(true);
+        expect(base.credentials.current(second).ok).toBe(true);
+      }
       const other = await base.credentials.issue({ principal: "local-owner", preset: "owner" });
       const after = await setup(base);
       after.useToken(other.token);

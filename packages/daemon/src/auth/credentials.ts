@@ -171,7 +171,7 @@ export const CredentialRecordSchema = z.object({
   /**
    * The bootstrap credential that took this one's place when the daemon started again (#2675). Written
    * with `revokedAt`, by `bootstrap` alone and only on a record nobody had revoked: a credential a
-   * person revoked or rotated names none. It gives this record no authority back; what was granted
+   * person revoked or rotated names none, and one revoked by name later stops naming it. It gives this record no authority back; what was granted
    * under it may carry on as its successor (`carriedOn`). A reader from before it drops the key, and
    * nothing carries on.
    */
@@ -494,9 +494,22 @@ export class CredentialStore {
     return { token: `${TOKEN_PREFIX}.${id}.${secret}`, credential: info(record) };
   }
 
-  /** Mark a credential revoked. False when there was no such live credential. */
+  /**
+   * Mark a credential revoked. One that a start of the daemon already replaced is revoked, but what was
+   * granted under it carries on as its successor: revoking it by name ends that (#2675), and leaves the
+   * successor as it is. False when there was neither a live credential nor a line to end.
+   */
   async revoke(id: string): Promise<boolean> {
-    return this.mutate(() => this.markRevoked(id));
+    return this.mutate(() => this.markRevoked(id) || this.endLine(id));
+  }
+
+  /** Nothing granted under `id` carries on from here. False when nothing did. */
+  private endLine(id: string): boolean {
+    const replaced = this.records.find((r) => r.id === id && r.succeededBy !== undefined);
+    if (!replaced) return false;
+    const { succeededBy: _ended, ...record } = replaced;
+    this.records = this.records.map((r) => (r === replaced ? record : r));
+    return true;
   }
 
   private markRevoked(id: string): boolean {

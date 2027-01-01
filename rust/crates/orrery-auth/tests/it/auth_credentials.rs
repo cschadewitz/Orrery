@@ -640,6 +640,33 @@ fn names_the_credential_that_took_a_replaced_ones_place_never_one_somebody_revok
 }
 
 #[test]
+fn carries_nothing_on_from_a_replaced_credential_that_somebody_revokes_by_name() {
+    run(async {
+        let dir = dir();
+        let auth = dir.path().join("auth");
+        let opened = open_auth_directory(&auth).unwrap();
+        let held = &opened.credentials;
+        let start = async || bootstrap_local_owner(&opened).await.unwrap();
+        let [first, second, third] = [start().await, start().await, start().await];
+        let revoked_at = || held.list().into_iter().find(|c| c.id == first).unwrap().revoked_at;
+        let before = revoked_at();
+        assert!(held.revoke(&first).await.unwrap());
+        assert_eq!(held.carried_on(&first), first);
+        assert_eq!(revoked_at(), before);
+        // What was granted under the ones after it, and the one in use, are as they were.
+        assert_eq!(held.carried_on(&second), third);
+        assert!(held.current(&third).is_ok());
+        // There is nothing left to revoke, and another process reads the same.
+        assert!(!held.revoke(&first).await.unwrap());
+        let other = open_auth_directory(&auth).unwrap();
+        assert_eq!(other.credentials.carried_on(&first), first);
+        let fourth = start().await;
+        let now = [&first, &second, &third].map(|id| held.carried_on(id));
+        assert_eq!(now, [&*first, &*fourth, &*fourth]);
+    });
+}
+
+#[test]
 fn reads_nothing_from_a_file_that_does_not_hold_a_token() {
     let dir = dir();
     let file = dir.path().join("token");

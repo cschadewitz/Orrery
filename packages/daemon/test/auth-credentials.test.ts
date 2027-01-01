@@ -302,6 +302,25 @@ describe("the local bootstrap", () => {
     expect(opened.credentials.carriedOn(fourth)).toBe(fourth);
   });
 
+  it("carries nothing on from a replaced credential that somebody revokes by name (#2675)", async () => {
+    const { credentials, ...opened } = openAuthDirectory(join(dir, "auth"));
+    const start = async () => (await bootstrapLocalOwner({ credentials, ...opened })).credentialId;
+    const [first, second, third] = [await start(), await start(), await start()];
+    const revokedAt = () => credentials.list().find((c) => c.id === first)?.revokedAt;
+    const before = revokedAt();
+    expect(await credentials.revoke(first)).toBe(true);
+    expect(credentials.carriedOn(first)).toBe(first);
+    expect(revokedAt()).toBe(before);
+    // What was granted under the ones after it, and the one in use, are as they were.
+    expect(credentials.carriedOn(second)).toBe(third);
+    expect(credentials.current(third).ok).toBe(true);
+    // There is nothing left to revoke, and another process reads the same.
+    expect(await credentials.revoke(first)).toBe(false);
+    expect(openAuthDirectory(join(dir, "auth")).credentials.carriedOn(first)).toBe(first);
+    const fourth = await start();
+    expect([first, second, third].map((id) => credentials.carriedOn(id))).toEqual([first, fourth, fourth]);
+  });
+
   it("reads nothing from a file that does not hold a token", async () => {
     const file = join(dir, "token");
     expect(readLocalToken(file)).toBeUndefined();
