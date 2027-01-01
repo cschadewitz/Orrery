@@ -365,7 +365,7 @@ jobs:
       # The shadow tests clone HEAD, which lacks them.
       - name: "Proof: put 2317's workflow files back for the tests that read them"
         run: |
-          git checkout 195f6833002d5fe0ad31b419484a9e0bfa3fd5f1 -- .github/workflows || { git fetch origin ci/vitest-bail-on-prs && git checkout FETCH_HEAD -- .github/workflows; }
+          git checkout 7fe31b692bfcd07aef010725c66674f67d0f7226 -- .github/workflows || { git fetch origin ci/vitest-bail-on-prs && git checkout FETCH_HEAD -- .github/workflows; }
           rm tools/test/ci-shadow-*.test.js
 
       - name: "Proof: another Vitest run on an opted-in runner gets no retry"
