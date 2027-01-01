@@ -7,6 +7,7 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkout, configure, runs, step, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
+import { seeded } from "../random.mjs";
 import { writeScript } from "../stand-in-program.mjs";
 
 export const about = "a Claude Code that says what a seed makes up: odd tool calls, results and notices";
@@ -105,6 +106,81 @@ const AGENTS = {
   },
 };
 
+/** With `MADE_UP_RULES=<n>` the agents keep the rest of what they are, and `n` makes up their rules. */
+const RULES = process.env.MADE_UP_RULES;
+const KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"];
+const TITLES = [
+  "^Read ",
+  "^Read README\\.md",
+  "\\.txt$",
+  "^`?echo ",
+  "sudo|curl",
+  "^notes: ",
+  "look_up",
+  "^$",
+  "example",
+  ".",
+].concat([
+  "^Search",
+  "^Fetch https://example\\.com",
+  "[\\u0080-\\uffff]",
+  "^\\S+$",
+  "\\n",
+  "^mcp__",
+  "(?:Write|Edit) ",
+]);
+const PLACES = [
+  "README.md",
+  "./README.md",
+  "sub",
+  "sub/",
+  "/etc",
+  "/etc/passwd",
+  ".",
+  "",
+  "..",
+  "~",
+  "link",
+  ".git",
+  "é",
+  "C:\\Users",
+];
+const WORDS = [
+  "echo",
+  "echo *",
+  "echo hi",
+  "git push",
+  "git push *",
+  "rm",
+  "ls *",
+  "sudo *",
+  "curl *",
+  "true",
+  "cat README.md",
+];
+
+/** Rules as a configuration takes them: none may allow a command, nor any other beside one that names a command. */
+function madeUp({ chance, pick, upTo }) {
+  const rules = Array.from({ length: upTo(6) }, () => {
+    const command = chance(0.2) && { kind: "execute", command: pick(WORDS) };
+    return rule(pick(command ? ["deny", "ask"] : ["allow", "allow", "deny", "ask"]), {
+      ...(chance(0.7) && { kind: pick(KINDS) }),
+      ...(chance(0.3) && { titlePattern: pick(TITLES) }),
+      ...(chance(0.2) && { path: pick(PLACES) }),
+      ...(chance(0.2) && { pathPrefix: pick(PLACES) }),
+      ...(chance(0.25) && { scope: pick(["workspace", "outside-workspace"]) }),
+      ...command,
+    });
+  });
+  const strict = rules.some(({ match }) => match.command);
+  return {
+    default: pick(strict ? ["deny", "ask"] : ["allow", "deny", "ask"]),
+    rules: rules.filter(
+      ({ match, decision }) => !strict || decision !== "allow" || ![undefined, "execute"].includes(match.kind),
+    ),
+  };
+}
+
 /** What `leading` may hand work to. A role's own rules hold as well for what it does. */
 const ROLES = {
   helper: { default: "allow", rules: [rule("deny", { kind: "fetch" }), rule("deny", { kind: "edit" })] },
@@ -164,6 +240,8 @@ process.stdin.setEncoding("utf8").on("data", (chunk) => {
 `;
 
 export function prepare(workspace, home) {
+  // Made here, so that both daemons are given the same.
+  const random = RULES && seeded(Number(RULES));
   const notes = join(home, "notes.cjs");
   writeFileSync(notes, NOTES);
   const sent = join(home, "notes.jsonl");
@@ -181,6 +259,7 @@ export function prepare(workspace, home) {
     ...{ id, name: `Claude ${id}`, type: "acp", driver: "claude-agent-sdk", command },
     ...(id.startsWith("serving") && { mcpServers }),
     ...more,
+    ...(random && { permissions: madeUp(random) }),
   }));
   const works = agents.map(({ id }) => {
     const subagents = Object.keys(ROLES).map((role) => ({ role, description: `A ${role}`, prompt: `Be a ${role}.` }));
@@ -188,7 +267,8 @@ export function prepare(workspace, home) {
     return workflowOf(id, { work: step(id, { prompt, ...(id === "leading" && { subagents }) }) });
   });
   const roles = Object.entries(ROLES).map(([id, permissions]) => ({
-    ...{ id, name: id, type: "acp", driver: "claude-agent-sdk", command, roles: [id], permissions },
+    ...{ id, name: id, type: "acp", driver: "claude-agent-sdk", command, roles: [id] },
+    permissions: random ? madeUp(random) : permissions,
   }));
   configure(workspace, [...agents, ...roles], works);
   // No agent has these tools unless the workspace's owner says so.

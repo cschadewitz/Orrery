@@ -26,7 +26,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { LEGACY_SERVER_COMMAND, type ConnectionProfile, type RemoteResult } from "@orrery/protocol/remote-access";
+import {
+  LEGACY_SERVER_COMMAND,
+  listedJson,
+  type ConnectionProfile,
+  type RemoteResult,
+} from "@orrery/protocol/remote-access";
 import { ConnectionRefusal } from "./connection-target.js";
 
 /** How long issued credentials live, and when they are renewed. */
@@ -208,7 +213,15 @@ export function signInPreset(profile: Pick<ConnectionProfile, "readOnly" | "owne
   return profile.owner ? "owner" : "client";
 }
 
-export function issueCommand(profile: ConnectionProfile, principal: string, expiresAt: Date): string[] {
+/**
+ * A label of its own for every `auth issue`: what tells the credential it issued from any other
+ * in the server's list, also one asked for in the same millisecond or by a copy of these settings.
+ */
+export function newCredentialLabel(profile: ConnectionProfile): string {
+  return `orrery-app-${profile.id}-${randomBytes(8).toString("hex")}`;
+}
+
+export function issueCommand(profile: ConnectionProfile, principal: string, expiresAt: Date, label: string): string[] {
   return [
     serverCommand(profile),
     "auth",
@@ -219,10 +232,15 @@ export function issueCommand(profile: ConnectionProfile, principal: string, expi
     "--expires-at",
     expiresAt.toISOString(),
     "--label",
-    `orrery-app-${profile.id}`,
+    label,
     ...configArgs(profile),
     "--json",
   ];
+}
+
+/** The server's own list of credentials, from where one was issued: that CLI, that workspace config. */
+export function listCommand(target: CredentialTarget): string[] {
+  return [target.serverCommand ?? LEGACY_SERVER_COMMAND, "auth", "list", ...configArgs(target), "--json"];
 }
 
 /** Revoke where it was issued: that CLI, that workspace config. */
@@ -246,22 +264,31 @@ const IssuedSchema = z.object({
   credential: z.object({
     id: z.string().regex(CREDENTIAL_ID),
     principal: z.string(),
-    expiresAt: z.string().datetime({ offset: true }).optional(),
+    label: z.string(),
+    expiresAt: z.string().datetime({ offset: true }),
   }),
 });
 
 export interface Issued {
   token: string;
   credentialId: string;
-  expiresAt: string | undefined;
+  expiresAt: string;
 }
 
 /**
  * What a command run by the server's Orrery CLI came to. A failure is classified from the exit
  * code and the server's error lines; neither is ever shown or logged, since a confused shell
- * could print anything.
+ * could print anything. A refusal does not say that nothing was issued, and an id in an answer
+ * that cannot be used is no proof of whose it is: the caller asks the server's own list.
+ * Accepted only as the answer to this very attempt: its principal, its label, its expiry, and
+ * none of the credentials the profile already has (`known`).
  */
-export function issuedFrom(result: RemoteResult, profile: ConnectionProfile, principal: string): Issued {
+export function issuedFrom(
+  result: RemoteResult,
+  profile: ConnectionProfile,
+  attempt: SignInAttempt,
+  known: readonly (string | undefined)[],
+): Issued {
   if (result.code !== 0) throw credentialRefusal(classifyFailure(result), profile);
   let parsed: z.infer<typeof IssuedSchema>;
   try {
@@ -270,24 +297,21 @@ export function issuedFrom(result: RemoteResult, profile: ConnectionProfile, pri
     throw credentialRefusal("cli-failed", profile);
   }
   const issued = { token: parsed.token, credentialId: parsed.credential.id, expiresAt: parsed.credential.expiresAt };
-  // Not the credential that was asked for (another principal, or a token that is not this
-  // credential's): never stored, and the caller takes it back.
-  if (parsed.credential.principal !== principal || tokenCredentialId(parsed.token) !== issued.credentialId)
-    throw new StrayCredential(issued.credentialId);
+  // Not the credential that was asked for, or a token that is not this credential's: never
+  // stored, and never revoked by the id it names.
+  if (
+    !askedFor(attempt, parsed.credential) ||
+    parsed.credential.label !== attempt.label ||
+    tokenCredentialId(parsed.token) !== issued.credentialId ||
+    known.includes(issued.credentialId)
+  )
+    throw credentialRefusal("cli-failed", profile);
   return issued;
 }
 
 /** The credential id a daemon token carries (`orca1.<id>.<secret>`). */
 export function tokenCredentialId(token: string): string | undefined {
   return /^orca1\.([A-Za-z0-9_-]{12})\.[A-Za-z0-9_-]+$/.exec(token)?.[1];
-}
-
-/** The server issued a credential that is not the one asked for. Revoke it; never store it. */
-export class StrayCredential extends Error {
-  override readonly name = "StrayCredential";
-  constructor(readonly credentialId: string) {
-    super("The server issued a credential for another principal");
-  }
 }
 
 export function classifyFailure(result: RemoteResult): CredentialSetupCode {
@@ -448,6 +472,127 @@ export class CredentialRecords {
     }
     return slots;
   }
+}
+
+const AttemptSchema = z
+  .object({
+    profile: z.string().regex(PROFILE_ID),
+    principal: z.string().max(64),
+    /** Of this attempt alone (`newCredentialLabel`). */
+    label: z.string().max(200),
+    /** The expiry asked for. */
+    expiresAt: z.string().datetime({ offset: true }),
+    startedAt: z.string().datetime({ offset: true }),
+    /** The command is known to have ended: what the server's list does not have, it did not issue. */
+    ended: z.literal(true).optional(),
+    target: TargetSchema,
+  })
+  .strict();
+/** One `auth issue` whose outcome is not settled: the server may hold a credential nobody has. */
+export type SignInAttempt = z.infer<typeof AttemptSchema>;
+
+/**
+ * How long an `auth issue` whose answer was lost is looked for before "not in the server's list"
+ * settles it. A heuristic, not proof: nothing tells whether a command cut off from the app is
+ * still running there. One that issues even later leaves a credential that only its expiry ends.
+ */
+export const ATTEMPT_MAY_STILL_ISSUE_MS = 10 * 60_000;
+/** Unsettled attempts one profile may have. At the limit it asks for no more; none is dropped for a new one. */
+export const MAX_UNSETTLED_ATTEMPTS = 32;
+
+/**
+ * `sign-in-attempts.json`: each `auth issue` from just before it is run until its credential is
+ * on record or known not to exist. When the connection is lost in between, the next connect
+ * finds the credential in the server's own list by what was asked for, and revokes it. A file
+ * of its own: an older app refuses a credential record with a field it does not know. No secrets.
+ */
+export class SignInAttempts {
+  private readonly file: string;
+  constructor(private readonly dir: string) {
+    this.file = join(dir, "sign-in-attempts.json");
+  }
+
+  /** Throws when there is a file that cannot be read, so no write replaces what it may hold. */
+  private read(): SignInAttempt[] {
+    let text: string;
+    try {
+      text = readFileSync(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+    return z.object({ version: z.literal(1), attempts: z.array(AttemptSchema) }).parse(JSON.parse(text)).attempts;
+  }
+
+  private write(attempts: SignInAttempt[]): void {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    const fd = openSync(tmp, "w", 0o600);
+    try {
+      writeFileSync(fd, `${JSON.stringify({ version: 1, attempts })}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, this.file);
+  }
+
+  of(profile: string): SignInAttempt[] {
+    return this.read().filter((attempt) => attempt.profile === profile);
+  }
+
+  full(profile: string): boolean {
+    return this.of(profile).length >= MAX_UNSETTLED_ATTEMPTS;
+  }
+
+  /** Before the command runs, so a crash right after it still leaves the attempt on record. */
+  start(attempt: SignInAttempt): void {
+    this.write([...this.read(), AttemptSchema.parse(attempt)]);
+  }
+
+  ended(attempt: SignInAttempt): void {
+    this.write(this.read().map((a) => (a.label === attempt.label ? { ...a, ended: true as const } : a)));
+  }
+
+  settled(attempt: SignInAttempt): void {
+    const left = this.read().filter((a) => a.label !== attempt.label);
+    this.write(left);
+  }
+
+  forget(profile: string): void {
+    const all = this.read();
+    const left = all.filter((attempt) => attempt.profile !== profile);
+    if (left.length !== all.length) this.write(left);
+  }
+}
+
+const ListedSchema = z.object({
+  id: z.string().regex(CREDENTIAL_ID),
+  principal: z.string(),
+  label: z.string().optional(),
+  expiresAt: z.string().optional(),
+  revokedAt: z.string().optional(),
+});
+
+/** Its principal and expiry are the ones this attempt asked for. */
+function askedFor(attempt: SignInAttempt, c: { principal: string; expiresAt?: string | undefined }): boolean {
+  return (
+    c.principal === attempt.principal &&
+    c.expiresAt !== undefined &&
+    Date.parse(c.expiresAt) === Date.parse(attempt.expiresAt)
+  );
+}
+
+/**
+ * The live credentials an attempt left on the server, from the server's own list: exactly its
+ * principal, label and expiry. `undefined` when that cannot be told: the list could not be read,
+ * or it has the attempt's label on a live credential that is otherwise not what was asked for.
+ */
+export function leftBy(attempt: SignInAttempt, result: RemoteResult): string[] | undefined {
+  const parsed = result.code === 0 ? z.array(ListedSchema).safeParse(listedJson(result.stdout)) : undefined;
+  if (!parsed?.success) return undefined;
+  const labelled = parsed.data.filter((c) => !c.revokedAt && c.label === attempt.label);
+  return labelled.every((c) => askedFor(attempt, c)) ? labelled.map((c) => c.id) : undefined;
 }
 
 /** Due for renewal under the policy, at `now`. A credential with no expiry never is. */

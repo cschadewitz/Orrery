@@ -474,7 +474,7 @@ const TURNS = {
     await pause(5_000);
     return { result: { stopReason: "end_turn" } };
   },
-  /** Works until it is told to stop, and then ends in one of three ways. */
+  /** Works until it is told to stop, and then ends in one of four ways. */
   async "stops-when-told"() {
     await say("Until you say stop.");
     await new Promise((resolve) => (cancelled = resolve));
@@ -490,6 +490,11 @@ const TURNS = {
     await say("Until you say stop.");
     await new Promise((resolve) => (cancelled = resolve));
     return { error: { code: -32800, message: "Request cancelled" } };
+  },
+  async "answers-nothing-when-told"() {
+    await say("Until you say stop.");
+    await new Promise((resolve) => (cancelled = resolve));
+    return { result: null };
   },
   /** Works until somebody says go. The one that stops waits for that once it is told to, and the last does not stop. */
   async "ends-on-go"() {

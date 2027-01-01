@@ -55,3 +55,4 @@ export * from "./hooks/index.js";
 
 export { OrreryConfigSchema } from "./config.js";
 export * from "./features.js";
+export * from "./start-problem.js";

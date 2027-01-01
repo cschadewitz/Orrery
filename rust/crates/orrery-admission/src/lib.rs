@@ -10,6 +10,7 @@ pub mod checkpoint_attempt;
 pub mod checkpoint_attempts;
 pub mod configuration_generation;
 pub mod configuration_provenance;
+pub mod configuration_start;
 pub mod continuation_admission;
 pub mod direct_admission;
 pub mod launch;

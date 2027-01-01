@@ -11,7 +11,10 @@ use indexmap::IndexSet;
 use orrery_admission::admission_retry::RegisteredRetryClaims;
 use orrery_admission::capabilities::preflight::capability_checker;
 use orrery_admission::checkpoint_admission::CheckpointAdmissionService;
-use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
+use orrery_admission::configuration_generation::{
+    ConfigurationGenerations, GenerationAssets, GenerationOptions, StartProblemCheck,
+};
+use orrery_admission::configuration_start::{StartInputs, configuration_start_problem};
 use orrery_admission::direct_admission::DirectAdmissionService;
 use orrery_admission::program::{ProgramOptions, ProgramService, ProgramSubmission};
 use orrery_auth::bootstrap::{CREDENTIALS_FILE, OWNERSHIP_FILE};
@@ -604,7 +607,25 @@ async fn boot_generations(
             .collect(),
         templates: orchestrator.templates.list().cloned().collect(),
     };
-    ConfigurationGenerations::boot(options, &loaded.config, &saved.unwrap_or_default(), Some(assets)).await
+    let generations =
+        ConfigurationGenerations::boot(options, &loaded.config, &saved.unwrap_or_default(), Some(assets)).await?;
+    Ok(generations.with_start_problem(start_problem(loaded.config_dir.clone())))
+}
+
+/// What a start with another configuration would refuse it for (#2603).
+fn start_problem(config_dir: String) -> StartProblemCheck {
+    // What such a start would run a workflow with: no plugin's executor.
+    let executors = Rc::new(built_in_executors());
+    Rc::new(move |candidate: OrreryConfig| {
+        let executors = executors.clone();
+        let inputs = StartInputs {
+            kepler_task_dir: workspace_inputs(&candidate, &config_dir).kepler_task_dir,
+            config_dir: config_dir.clone(),
+            validate_remotes: Some(validate_remotes),
+            validate_custom_node: Some(Rc::new(move |node| executors.validate_node(node))),
+        };
+        Box::pin(async move { configuration_start_problem(&candidate, &inputs).await })
+    })
 }
 
 /// What an edited configuration names, when it is applied.

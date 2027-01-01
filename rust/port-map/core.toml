@@ -162,7 +162,7 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 [[source]]
 ts = "packages/core/src/features.ts"
 state = "ported"
-blob = "3f553f62acb0cd2dbc1d9f353a3bced4e7b7df7c"
+blob = "70be70824b4b246962eb2d0f6a9014ba35353987"
 rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]
@@ -186,7 +186,7 @@ rust = ["rust/crates/orrery-core/src/ids.rs"]
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "ported"
-blob = "175ef24e615ee7a619912975353ab9a34135e151"
+blob = "4baeeda559e7e9576459fb8c50c7defdc3e89cad"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
@@ -308,6 +308,12 @@ ts = "packages/core/src/release-assets.ts"
 state = "ported"
 blob = "4ea7bf1323a83eb2594a454587eba9a26e858bc9"
 rust = ["rust/crates/orrery-core/src/release_assets.rs"]
+
+[[source]]
+ts = "packages/core/src/start-problem.ts"
+state = "ported"
+blob = "5e1eecb651650923184a8d4b40cc90938543e693"
+rust = ["rust/crates/orrery-model/src/generated/start_problem.rs"]
 
 [[source]]
 ts = "packages/core/src/template/deliverables.ts"

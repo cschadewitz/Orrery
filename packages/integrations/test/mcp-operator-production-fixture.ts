@@ -739,7 +739,10 @@ export class ProductionFixture {
 
   async pending(peer: Peer, runId: string) {
     const requested = await this.readyInput(peer, runId);
-    const page = await this.page(peer, "inputs", { runId });
+    // A live run may append events while this page is read, which the daemon refuses. Only this
+    // readiness read waits that out: every assertion below is made on the page that answered.
+    const page = await stableApprovals(() => this.page(peer, "inputs", { runId }));
+    expect(page.target).toEqual(peer.target);
     const input = page.items.find((row) => row.requestId === requested.payload.requestId);
     expect(input).toMatchObject({ runId, stepRunId: requested.payload.stepRunId });
     if (requested.payload.liveDecision)
@@ -1148,9 +1151,52 @@ export function tool(client: Client, name: string, args: object): Promise<unknow
 async function callTool(client: Client, name: string, args: object): Promise<unknown> {
   const result = await client.callTool({ name, arguments: { ...args } });
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(OPERATOR_MAX_RESULT_BYTES);
-  if (result.isError) throw new Error(`MCP refused ${name}: ${JSON.stringify(result.content)}`);
+  if (result.isError) throw new ToolRefusal(name, result.content);
   expect(result.structuredContent).toBeDefined();
   return result.structuredContent;
+}
+
+export class ToolRefusal extends Error {
+  constructor(
+    readonly tool: string,
+    readonly content: unknown,
+  ) {
+    super(`MCP refused ${tool}: ${JSON.stringify(content)}`);
+  }
+}
+
+/** The one refusal a changed snapshot gives over MCP, which carries the code but not the daemon's message. */
+const changedApprovals = [
+  {
+    type: "text",
+    text: JSON.stringify({
+      error: {
+        code: "RUN_STATE",
+        message: "Orrery refused the operation; refresh authority, target and current state before retrying",
+      },
+    }),
+  },
+];
+
+/**
+ * Read `list_approvals` until its snapshot holds still. Only that tool's exact `RUN_STATE` refusal is
+ * read again, and one that outlasts the limit is thrown as it came. Never for a mutation, or for a
+ * test that expects a refusal.
+ */
+export async function stableApprovals<T>(read: () => Promise<T>, limitMs = 15_000): Promise<T> {
+  const deadline = Date.now() + limitMs;
+  for (;;) {
+    try {
+      return await read();
+    } catch (error) {
+      const changed =
+        error instanceof ToolRefusal &&
+        error.tool === "list_approvals" &&
+        JSON.stringify(error.content) === JSON.stringify(changedApprovals);
+      if (!changed || Date.now() >= deadline) throw error;
+      await delay(25);
+    }
+  }
 }
 
 export async function refused(peer: Peer, name: string, args: object, code?: string) {

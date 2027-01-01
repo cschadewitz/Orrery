@@ -217,12 +217,19 @@ pub(super) struct RunningMcpCall {
     pub asked: Cell<bool>,
 }
 
+/// A turn as Codex reported its end, and whether its time limit had already passed by then.
+#[derive(Clone)]
+pub(super) struct FinishedTurn {
+    pub turn: Value,
+    pub timed_out: bool,
+}
+
 /// The turn running on the session's thread.
 pub(super) struct ActiveTurn {
     /// Codex's turn id, once `turn/start` answers.
     pub turn_id: RefCell<Option<String>>,
     /// Turns Codex finished while `turn/start` had not answered yet; dropped with the turn.
-    pub finished_early: RefCell<HashMap<String, Value>>,
+    pub finished_early: RefCell<HashMap<String, FinishedTurn>>,
     /// Agent message items that streamed deltas, so their completion does not repeat the text.
     pub streamed: RefCell<HashSet<String>>,
     /// The text of the turn's last completed agent message that is not commentary (#1172).
@@ -236,6 +243,8 @@ pub(super) struct ActiveTurn {
     /// names.
     pub reviews: RefCell<HashMap<String, String>>,
     pub cancel_reason: RefCell<Option<String>>,
+    /// The cancel was for the turn's own time limit.
+    pub timed_out: Cell<bool>,
     /// Aborted when the turn is cancelled or ends: an ask still open then is no longer answered by
     /// anyone.
     pub asks: AbortController,
@@ -266,8 +275,8 @@ pub(super) struct ActiveTurn {
     /// The turn already failed (the cancel grace ran out, or the connection ended).
     pub failed: Cell<bool>,
     /// Codex's finished turn, or why there is none.
-    pub ended: Promise<Result<Value>>,
-    end: Resolver<Result<Value>>,
+    pub ended: Promise<Result<FinishedTurn>>,
+    end: Resolver<Result<FinishedTurn>>,
 }
 
 impl ActiveTurn {
@@ -283,6 +292,7 @@ impl ActiveTurn {
             review,
             reviews: RefCell::default(),
             cancel_reason: RefCell::default(),
+            timed_out: Cell::default(),
             asks: AbortController::new(),
             turn_id_known,
             know_turn_id,
@@ -324,7 +334,7 @@ impl ActiveTurn {
         self.cancel_reason.borrow().is_some()
     }
 
-    pub fn done(&self, turn: Value) {
+    pub fn done(&self, turn: FinishedTurn) {
         self.end.resolve(Ok(turn));
     }
 
