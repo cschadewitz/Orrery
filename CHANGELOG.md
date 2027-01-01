@@ -29,6 +29,248 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
+## 0.11.0-rc.5 - 2026-12-31
+
+### Store format
+
+No change.
+
+### Added
+
+#### agents
+
+- Claude through the Claude Agent SDK (experimental) now runs on a Windows daemon, on its own computer (#1803).
+  It takes `claude.exe` from PATH, or the one behind npm's `claude.cmd`. The command sandbox, the
+  verified-image check (`nativeToolHook: experimental`) and SSH hosts stay refused there. See
+  `docs/agents/claude-agent-sdk.md`, "On Windows".
+
+#### agents, daemon, cli, app
+
+- The plain-language rule judge (#701) can be one of your own agents, on
+  the sign-in it already has, instead of a hosted model on an API key: set
+  `review.plainRules.judge.provider` to `{ kind: claude-agent-sdk, agent: <id>, model: <model> }`, or
+  `codex-app-server` or `acp`. Off unless configured, and the first two also need their experimental
+  feature on and are asked only while signed in with a plan. An ACP agent cannot say which bill it uses, so
+  it needs `billing: unverified`. Codex and ACP agents only advise; Claude may allow single reads, as the hosted judge does.
+  It needs its own `--judge-disclosure` grant and keeps the same daily budget and time limit.
+
+#### app
+
+- **Update now** also updates a Windows server (experimental, #1238) to the app's release, over
+  the same SSH profile. The new release is verified first, running work is never stopped, and the
+  server goes back to its previous release if the new one does not start.
+
+#### cli
+
+- `orrery remote add --tailnet` carries on after the install on a Windows server too:
+  `--join`, `--pool`, `--remote-id`, `--repo` and `--workflow` work there, as do `remote push-repo`
+  and `remote copy-workflows`. In the app, a Windows server's pushed repositories are listed and
+  **Copy to configuration** copies workflows to it (#2415, experimental `tailnet-hosts`).
+
+#### cli, app
+
+- Agents install and sign in on a Windows server too (#2414): `orrery remote agent
+  install|status|login`, `orrery remote add --agent` and **Agents** in the app put the pinned Windows
+  builds of Codex, GitHub Copilot CLI and Claude Code there from this computer, each checked on the
+  server against the shipped lock, with no Python or npm needed on it (experimental
+  `tailnet-hosts`).
+
+#### protocol
+
+- 2.169 adds `state: "agent"` to `judge.status`'s `config` (#701).
+
+#### remote
+
+- `orrery remote add --push-bundle` and the app's **Copy the signed bundle from this
+  computer** now work for a Windows server too, so a Windows machine with no internet access can be
+  set up. Your computer fetches the signed Windows server bundle, the pinned cosign and Sigstore's
+  trusted root and copies them over the pinned SSH connection; the machine checks the signature
+  itself, with the same pins as before. In the app this is the default for a machine on your
+  tailnet, as it is for Linux. Behind the experimental `tailnet-hosts` setting (#1812).
+
+### Changed
+
+#### agents
+
+- the Claude Agent SDK route moves to SDK 0.3.357 with Claude Code 2.1.357 (#2428).
+  With `nativeToolHook: experimental` only that Claude Code image (Linux x64,
+  `sha256:13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62`) is admitted, so a
+  machine that still has an older Claude Code (such as 2.1.346) is refused until it updates.
+
+#### app, daemon
+
+- The plain-language rule judge's setup checklist says when the daemon's machine cannot run the
+  agent you chose as the judge: Claude through the Agent SDK needs Linux or macOS, and Codex needs Linux x64 (#701).
+
+#### deps
+
+- the WebSocket library `ws` moves from 8.23.2 to 8.23.4, which includes upstream
+  security fixes (#2710).
+
+#### protocol
+
+- 2.170 adds the optional `protocol` parameter to `judge.status`. A client that sends it may get
+  `platformUnsupported` with `state: "agent"`; any other gets the 2.169 answer (#701).
+
+### Fixed
+
+#### agents
+
+- when the rule judge is a Claude agent connected over ACP, Orrery now asks it in Claude's Manual
+  mode, so a tool call that Claude's own rules do not settle is refused by Orrery instead of decided
+  by Claude.
+- A Codex app-server session offers its reasoning effort choice when Codex's config names no effort, and
+  shows the model's default. Before, a plain-language rule judge with an `effort` was refused there (#701).
+- The plain-language rule judge (#701) could allow a read that a rule forbids: given only "Never read
+  anything in config/", it treated the rule as covering the read. Its instructions now say that a rule that forbids, or
+  that says to ask first, gives no permission. The instructions are part of what a `--judge-disclosure` grant
+  approves, so issue the grant again after this update; until then the judge is not asked and those calls come to you.
+- a permission rule for one file no longer allows a call that also names another. After
+  "always" on moving `a.md` to `b.md`, moving `b.md` out of the workspace was allowed without
+  asking. Each file a call names is now decided, and the strictest answer stands. Rules already saved
+  keep working for the files they name.
+- more saved "allow" rules that are as good as "allow everything" are ignored: a title
+  pattern that asks for no particular text, such as `.`, and a path prefix that covers a whole disk or
+  home folder, such as `/`. Orrery never writes such rules itself. The permissions panel marks them.
+- a saved "allow" that names only a title no longer covers files outside the workspace.
+  Write a rule like that in `orrery.config.yaml`, or name the path.
+
+#### agents, cli
+
+- Codex through its ACP adapter no longer sends a session's first prompt to a second model for a chat title
+  (#2507). That request ran in a thread of its own that ignored `ownMemory: off`, so Codex's own memories could reach the
+  model. Orrery now names the session itself, and with `ownMemory: off` it refuses a session whose adapter does not take
+  the name.
+
+#### app
+
+- The daemon that the desktop app starts now closes in order when the app crashes, so it no
+  longer stays behind on the same workspace. Work that is running then may still be interrupted, and for
+  a few seconds the reopened app may not be able to control it while the old daemon closes.
+- a saved remote sign-in that the keychain does not open, as after moving from 0.8, is shown
+  as such and no longer as "Signed in", with **Sign in again** to replace it. An imported credential or
+  a saved HTTPS connection asks to be imported again. Connecting says what is wrong instead of failing
+  with a handshake error.
+- over SSH, a workflow started from the command palette can be started again after the app
+  restarts. A start that is refused now shows why on screen. A start an earlier release left stuck
+  stays held, because it did not record which server it was sent to, and the app now says so.
+- connected to a remote server, Launch work says that it only launches on this computer's own
+  daemon and offers the command palette's start instead. A disabled Preview or Launch shows its reason
+  on the page, and an empty workflow list says why it is empty.
+- a choice list in the command palette, such as which workflow to start, shows every choice.
+  It used to be cut off so that only the last one could be seen.
+- a server restart no longer asks to discard pending edits when the launch form was only
+  opened, or had only its workflow chosen. A form with real edits still asks first.
+- the packaged Mac app opens. Its startup check asked macOS about a folder instead of the
+  disk that holds it, so every start could end in "Native replacement recovery is required" (#2516).
+- Launch work no longer locks when an earlier start of the same workflow from the command palette
+  was refused or has ended (#2595). When earlier work really is in the way, the form says which, stays
+  editable, and offers to abandon it.
+- Settings now warns before you save a change the app could not reopen its workspace with, such as another workspace folder, a worktree provider, a second host or a plugin (#2596). If the file already has such a change, project setup names it and the file to fix instead of only refusing.
+- answering a gate after reopening the app now says that the answer is saved and offers **Resume run**
+  (#2598), in Attention and on the step. It used to report the answer as unconfirmed and leave the run waiting.
+- On Linux, quitting the desktop app during a run, or a crash of the app, now also ends the run's agent. Before, the agent could go on working in the workspace on its own (#2656).
+- a failed automatic sign-in to an SSH profile no longer leaves a working credential on
+  the server. Text printed by the server's shell start-up files made every attempt leave one, an
+  owner credential when the profile signs in as the owner, valid for up to 90 days. The app
+  now finds it in the server's own credential list and revokes it. If the connection is lost
+  during the sign-in, that happens on the next connect, or when the profile is removed. This is
+  best effort: when the server's list can't be read, or it stays unclear whether a credential was
+  issued, one can still remain until it expires.
+
+#### cli
+
+- `orrery run`, `submit`, `answer`, `resume` and the other commands that drive a run
+  themselves refuse one with an enabled gate hook, and name the hook (#2600, experimental `hooks`). They
+  ran it without asking the hook. Start such a run through the daemon instead.
+- `orrery hooks trust` in a workspace that was never started leaves a store the daemon opens
+  (#2601, experimental `hooks`). `orrery serve` then said the store was written by a release before 0.7.
+- `orrery recovery restore-files --exclusive`, `orrery coordinator export --out`, and
+  `orrery memory digest --since` and `--until` work (#2602). All four were refused as unknown options.
+
+#### daemon
+
+- the app connects again after `hooks` or `peer-collaboration` is turned on. With
+  either on, the daemon refused an owner's `operator.discover`, so after a restart the app stayed on
+  "reconnecting" and could start no work. `feedback-triggers` and `mobile-companion` did the same.
+- `orrery serve` goes on when nothing reads its output any more. The next line it wrote
+  ended a server's daemon at once, and made the CLI's use a whole CPU core, answer nothing and
+  ignore SIGTERM.
+- a step sent to a machine whose tailnet policy asks for login approval (Tailscale SSH
+  check mode, the default for your own devices) fails at once and says so, with what to do. It used
+  to wait 30 seconds and then say only that the SSH connection did not finish opening in time
+  (#1225, experimental `tailnet-hosts`).
+- stopping the daemon, or quitting the app, while an agent waits for a permission or an
+  answer no longer ends that step as finished and starts the next one (#2597). The run stays where it
+  was and can be resumed, as after any other stop in the middle of a turn. Revoking the credential
+  that started a run does the same when a question of that run is open.
+- `config.set` refuses a patch path that names an object's prototype, such as
+  `__proto__`. Following one changed every object in the daemon until it restarted, and could show it
+  permission rules that are in neither document. The pins in a workflow draft had the same flaw.
+- `config.set` refuses a list index past the next free one. A very large index could use
+  up the daemon's memory.
+- a template preview no longer holds up the daemon. Hiding tokens in a long text that
+  only looks like the start of one took over ten seconds, and nothing else was answered meanwhile.
+- turning a plain-language judge's `.inf` or `.nan` limit into an empty one, which means
+  the default, takes `permissions.grant` like any other change to the judge.
+- the config file and saved permissions are written through a temporary file with an
+  unguessable name, so another account that can write to the folder cannot put a link in its place.
+- saving the config or permissions keeps the file's own permissions. A file only its
+  owner could read became readable by other accounts on the machine after a save.
+- a workflow draft is no longer saved, or a layout read, through a `.drafts` or `.layout`
+  folder that is a symlink. The editor says which folder it is, and shows the workflow read-only.
+
+#### dashboard
+
+- The web dashboard's page no longer freezes for up to 10 seconds, keeping one
+  processor core busy, when something changes on the daemon while the Runs, Run, Attention or Agents
+  screen is open. Since 0.10.0 such a change also appeared late on those screens (#2571).
+
+#### engine
+
+- a `parallel` step, loop or subworkflow no longer waits for ever when one child's gate is
+  answered while another child still works (#2599). It goes on when its last child ends.
+
+#### protocol
+
+- `orrery remote push-repo`, `orrery remote agent` and the app's watch-only connections
+  refuse a server whose SSH host key was never saved. They used to accept and save the key it
+  presented. Run `orrery remote add` for the server first (#2549).
+
+#### remote hosts
+
+- setting up a Linux machine you reach through Tailscale SSH works. Setup and
+  updates found no systemd user manager there, and copying the signed bundle from your computer
+  failed, because of how Tailscale SSH starts a session (#1225, experimental `tailnet-hosts`).
+- using a pushed repository and copying workflows to a Linux server, from the
+  command line or the app, no longer stops at "A remote command word has unsupported characters"
+  (#1235).
+
+#### server
+
+- the Windows server bundle now carries Orrery's native Windows files. A daemon on a
+  Windows host clears a lock left by a power cut or restart by itself, can make its owner-only
+  private copies when a store is carried forward, and creates new files bound to their directory,
+  as the desktop app's daemon already does.
+- stopping a Windows server's scheduled task by hand now stops its daemon too, and starting
+  the task again works. A server set up by an earlier release gets this when it is updated.
+- updating a Windows server again right after its connection was lost now says that the first
+  update is still running, or clears what it left behind. It used to say that another installation had to
+  be migrated by hand (#2634).
+- setting up a Windows server over SSH with an account that is not an administrator now
+  stops before it changes anything, and says that it needs an administrator account. It used to fail
+  with "Cannot connect to CIM server. Access denied".
+
+#### store
+
+- the backup Orrery takes before it changes a store's format, and a store converted to
+  SQLite, now keep agents' own files and folders under `work/` and `program/` whose names end in
+  `.lock`, such as `Cargo.lock` or a work item called `bump-yarn.lock`. They were left out as if they
+  were Orrery's locks. The original store always kept them.
+- A server ended during its first start can start again (#2491). Before, stopping it at the wrong moment could leave a lock with no owner, a store reported as "written by an Orrery release before 0.7", or "Workspace identity metadata is damaged", and running the setup again did not repair it. Locks, the format marker and the workspace identity are now each published in one step, and the next start clears what an ended one left. A few rare cases can still leave an empty lock directory, which is not removed automatically (docs/storage/file-locks.md), and so can an older release; the error now says how to clear it.
+- The fix for a server ended during its first start now works on a Mac too (#2491). Locks there are now published in one step, as on Linux and Windows, so a server ended while it takes one can start again. In the earlier release candidates macOS refused that step, because of how Orrery marked a lock it was still taking, and locks were still taken in two.
+- Two very rare mix-ups while two processes take the same lock are fixed (#2491). One could stop with an error instead of waiting when the other had just filled the lock; and where the filesystem refuses to rename directories, both could have gone on.
+
 ## 0.11.0-rc.4 - 2026-12-31
 
 ### Store format
