@@ -98,6 +98,8 @@ pub struct OperationSpec {
     /// For `Workflow`: which param names the workflow.
     pub param: Option<&'static str>,
     pub audit: Option<AuditKind>,
+    /// A read of a run that is written to the audit log once it was answered, at most once a minute (#2544).
+    pub audit_listing: bool,
     /// The method is reserved for a story that has not shipped; nothing registers it yet.
     pub reserved: bool,
     /// A device-audience operation (#472): only a device principal holding this mobile grant may
@@ -123,6 +125,10 @@ impl OperationSpec {
         self.audit = Some(AuditKind::Mutation);
         self
     }
+    const fn audit_listing(mut self) -> Self {
+        self.audit_listing = true;
+        self
+    }
     const fn decision(mut self) -> Self {
         self.audit = Some(AuditKind::Decision);
         self
@@ -145,6 +151,7 @@ const fn anyone(resource: ResourceKind) -> OperationSpec {
         resource,
         param: None,
         audit: None,
+        audit_listing: false,
         reserved: false,
         mobile: None,
     }
@@ -207,12 +214,15 @@ pub const WORKFLOWS_VALIDATE_INPUTS_OPERATION: &str = "workflows.validateInputs"
 use Permission as P;
 use ResourceKind as R;
 
+/// What a file in a run's workspace needs.
+pub const WORKSPACE_FILE_PERMISSIONS: &[P] = &[P::RunsRead, P::FilesRead];
+
 /// What reading each kind of file needs. What a run recorded is the artifact grant's; a file in its
 /// workspace, which nobody chose to record, needs a grant of its own beside seeing the run (#2539).
 const FILE_REF_PERMISSIONS: RefPermissions = &[
     ("artifact", &[P::ArtifactsRead]),
     ("media", &[P::ArtifactsRead]),
-    ("workspace", &[P::RunsRead, P::FilesRead]),
+    ("workspace", WORKSPACE_FILE_PERMISSIONS),
 ];
 
 /// Every operation, in the order the TypeScript lists them. Look one up with [`operation`].
@@ -304,6 +314,9 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     // Every piece is a call of its own, so each is authorized as it is asked for.
     ("files.stat", needs(P::ArtifactsRead, R::File).by_ref(FILE_REF_PERMISSIONS)),
     ("files.read", needs(P::ArtifactsRead, R::File).by_ref(FILE_REF_PERMISSIONS)),
+    // Which files a run has (#2544, same flag). Those in its workspace are withheld from a caller who
+    // could not read them (`lists_workspace_files` in the guard).
+    ("files.list", needs(P::ArtifactsRead, R::Run).audit_listing()),
     ("workflows.list", needs(P::WorkflowsRead, R::WorkflowList)),
     ("workflows.get", needs(P::WorkflowsRead, R::Workflow).param("id")),
     (WORKFLOWS_VALIDATE_INPUTS_OPERATION, needs(P::RunsStart, R::Workflow).param("workflowId").reserved()),

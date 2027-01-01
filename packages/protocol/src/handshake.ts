@@ -409,6 +409,11 @@ export const HelloResultSchema = readingLegacyVersion(
      */
     admitFields: z.array(z.string()).optional(),
     /**
+     * The optional `files.stat` and `files.read` parameters this daemon takes (`FILE_FIELDS`, 2.199,
+     * #2545), named for the same reason: those params are strict too. Absent from a daemon without them.
+     */
+    fileFields: z.array(z.string()).optional(),
+    /**
      * The optional `hooks.test` and `hooks.deliveries.list` parameters this daemon takes (#2073),
      * named for the same reason as `admitFields`: those params are strict, so a client sends one only
      * to a daemon that lists it here. Absent with hooks off. Protocol 2.201: `assurance`.

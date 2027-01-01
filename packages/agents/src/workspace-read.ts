@@ -33,6 +33,8 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, readdir, readlink, realpath, stat, type FileHandle } from "node:fs/promises";
 import { basename, dirname, posix, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { WorkspaceChanges, WorkspaceChangesRequest } from "./workspace-changes.js";
+import type { WorkspaceLook, WorkspaceLookRequest } from "./workspace-look.js";
 
 /** Why a path is not served. For the daemon's audit log only: a caller is told one thing for all. */
 export type WorkspaceRefusal =
@@ -91,6 +93,13 @@ export type WorkspaceCopy =
 export interface WorkspaceReads {
   /** Gives the file to `write` a piece at a time, from its start. An error of `write` ends the copy. */
   readonly copy: (request: WorkspaceCopyRequest, write: (piece: Uint8Array) => Promise<void>) => Promise<WorkspaceCopy>;
+  /** For a listing (#2544): which of some paths may be served. A host without it lists none. */
+  readonly look?: (request: WorkspaceLookRequest) => Promise<WorkspaceLook>;
+  /** For a listing (#2544): which files git calls changed, each name to `name`. */
+  readonly changes?: (
+    request: WorkspaceChangesRequest,
+    name: (path: string | undefined) => void,
+  ) => Promise<WorkspaceChanges>;
 }
 
 /** Moments a test can act in, to make a race happen every time. */
@@ -113,13 +122,16 @@ const O_PATH = 0o10000000;
 /** The most entries of `refuse` folders looked through for a hard link. */
 const SCAN_LIMIT = 100_000;
 
-class Refused extends Error {
+/** Not served, and why. */
+export class Refused extends Error {
   constructor(readonly reason: WorkspaceRefusal) {
     super(reason);
   }
 }
-class Unsupported extends Error {}
-class Gone extends Error {}
+/** This host cannot do it for any path. */
+export class Unsupported extends Error {}
+/** The workspace's folder is not there. */
+export class Gone extends Error {}
 
 const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
 const idOf = (stats: BigIntStats): string => `${stats.dev}:${stats.ino}`;
@@ -159,12 +171,9 @@ export async function copyWorkspaceFile(
     return handle;
   };
   try {
-    if ((seam.platform ?? process.platform) !== "linux")
-      throw new Unsupported(
-        "files of a workspace are read only on Linux, where the file opened can be shown to be in it",
-      );
+    onlyOnLinux(seam.platform);
     const { file, root, real } = await find(request, keep, seam);
-    const path = real.subarray(root.length).toString("utf8").replace(/^\/+/, "");
+    const path = pathIn(root, real).toString("utf8");
     const stats = await settled(file);
     const version = versionOf(stats);
     // A hard link made since would have moved the change time, so a known version needs no second look.
@@ -196,7 +205,7 @@ export async function copyWorkspaceFile(
   }
 }
 
-type Keep = (opening: Promise<FileHandle>) => Promise<FileHandle>;
+export type Keep = (opening: Promise<FileHandle>) => Promise<FileHandle>;
 
 /** What an error looking for the file means; any other is thrown as it is. */
 function lookupRefusal(error: unknown): Refused {
@@ -219,21 +228,48 @@ function lookupRefusal(error: unknown): Refused {
   }
 }
 
-async function find(request: WorkspaceCopyRequest, keep: Keep, seam: WorkspaceReadSeam): Promise<Found> {
+/** Throws on any other system, before anything is looked at. */
+export function onlyOnLinux(platform: NodeJS.Platform = process.platform): void {
+  if (platform !== "linux")
+    throw new Unsupported(
+      "files of a workspace are read only on Linux, where the file opened can be shown to be in it",
+    );
+}
+
+/** The workspace's folder, open, and the name the kernel answers for it through. */
+export interface OpenFolder {
+  asked: string;
+  at: string;
+}
+
+export async function openFolder(
+  request: Pick<WorkspaceCopyRequest, "root" | "rootMayBeLink">,
+  keep: Keep,
+): Promise<OpenFolder> {
   const directory = O_PATH | constants.O_DIRECTORY | (request.rootMayBeLink ? 0 : constants.O_NOFOLLOW);
   const folder = await keep(open(request.root, directory)).catch((error: unknown) => {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes(codeOf(error) as string)) throw new Gone();
     throw error;
   });
-  const folderAt = `/proc/self/fd/${folder.fd}`;
-  const here = await stat(folderAt, { bigint: true }).catch(() => undefined);
+  const at = `/proc/self/fd/${folder.fd}`;
+  const here = await stat(at, { bigint: true }).catch(() => undefined);
   if (!here || idOf(here) !== idOf(await folder.stat({ bigint: true })))
     throw new Unsupported("the daemon's host has no usable /proc, which a contained read needs");
-  const root = await readlink(folderAt, { encoding: "buffer" });
-  const name = posixWorkspacePath([request.root, root.toString("utf8")], request.path);
+  return { asked: request.root, at };
+}
+
+/** The ordinary file `path` leads to from the open folder, found and shown to be in it, not opened. */
+export async function locate(
+  folder: OpenFolder,
+  path: string,
+  keep: Keep,
+  seam: WorkspaceReadSeam = {},
+): Promise<Located & { root: Buffer; at: string }> {
+  const root = await readlink(folder.at, { encoding: "utf8" });
+  const name = posixWorkspacePath([folder.asked, root], path);
   if (name === undefined) throw new Refused("outside");
   await seam.beforeLookup?.();
-  const found = await keep(open(`${folderAt}/${name}`, O_PATH)).catch((error: unknown) => {
+  const found = await keep(open(`${folder.at}/${name}`, O_PATH)).catch((error: unknown) => {
     throw lookupRefusal(error);
   });
   await seam.found?.();
@@ -241,20 +277,26 @@ async function find(request: WorkspaceCopyRequest, keep: Keep, seam: WorkspaceRe
   const [stats, real, rootNow] = await Promise.all([
     found.stat({ bigint: true }),
     readlink(at, { encoding: "buffer" }),
-    readlink(folderAt, { encoding: "buffer" }),
+    readlink(folder.at, { encoding: "buffer" }),
   ]);
   if (!below(rootNow, real)) throw new Refused("outside");
   // The path the kernel gives must be this file's: a deleted file's path, for one, is not.
   const named = await lstat(real, { bigint: true }).catch(() => undefined);
   if (!named || idOf(named) !== idOf(stats)) throw new Refused("swapped");
   if (!stats.isFile()) throw new Refused("not-a-file");
+  return { root: rootNow, real, stats, at };
+}
+
+async function find(request: WorkspaceCopyRequest, keep: Keep, seam: WorkspaceReadSeam): Promise<Found> {
+  const folder = await openFolder(request, keep);
+  const { root, real, stats, at } = await locate(folder, request.path, keep, seam);
   const file = await keep(open(at, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY)).catch(
     (error: unknown) => {
       throw lookupRefusal(error);
     },
   );
   if (idOf(await file.stat({ bigint: true })) !== idOf(stats)) throw new Refused("swapped");
-  return { file, root: rootNow, real };
+  return { file, root, real };
 }
 
 const SEPARATOR = Buffer.from(sep);
@@ -277,6 +319,12 @@ async function settled(file: FileHandle): Promise<BigIntStats> {
   }
 }
 
+/** A file that was found: where it is, and what the system says of it. */
+export interface Located {
+  real: Buffer;
+  stats: BigIntStats;
+}
+
 /**
  * Whether the open file is one of `refuse` or inside one. By place: its path, and every folder above
  * it by device and inode, so a folder mounted a second time is known too. By what it is: the same
@@ -297,33 +345,69 @@ async function refusedLocation(
   refuse: readonly string[],
   scanLimit: number,
 ): Promise<boolean> {
-  const above = new Set<string>();
-  for (let folder = parentOf(real); folder; folder = parentOf(folder)) {
-    const entry = await lstat(folder, { bigint: true }).catch(() => undefined);
-    if (!entry) return true;
-    above.add(idOf(entry));
-  }
-  const folders: Buffer[] = [];
+  return (await refusedLocations([{ real, stats }], refuse, scanLimit))[0]!;
+}
+
+/**
+ * `refusedLocation` for each of `files`. The refused locations are looked at once for all of them,
+ * and their folders are looked through at most once, however many files have more than one name.
+ */
+export async function refusedLocations(
+  files: readonly Located[],
+  refuse: readonly string[],
+  scanLimit = SCAN_LIMIT,
+): Promise<boolean[]> {
+  const places: Buffer[] = [];
+  const staged: Buffer[] = [];
+  const single = new Set<string>();
+  const folders = new Map<string, Buffer>();
   let unseen = false;
   for (const path of refuse) {
     const beside = await realpath(dirname(path), { encoding: "buffer" }).catch(() => undefined);
-    const staged = beside && Buffer.concat([beside, SEPARATOR, Buffer.from(`${basename(path)}.`)]);
-    if (staged && real.subarray(0, staged.length).equals(staged) && real.toString("latin1").endsWith(".tmp"))
-      return true;
+    if (beside) staged.push(Buffer.concat([beside, SEPARATOR, Buffer.from(`${basename(path)}.`)]));
     try {
       const [entry, at] = await Promise.all([stat(path, { bigint: true }), realpath(path, { encoding: "buffer" })]);
-      if (at.equals(real) || below(at, real)) return true;
-      if (entry.isDirectory()) {
-        if (above.has(idOf(entry))) return true;
-        folders.push(at);
-      } else if (idOf(entry) === idOf(stats)) return true;
+      places.push(at);
+      if (entry.isDirectory()) folders.set(idOf(entry), at);
+      else single.add(idOf(entry));
     } catch (error) {
       if (codeOf(error) === "EACCES" || codeOf(error) === "EPERM") unseen = true;
-      else if (codeOf(error) !== "ENOENT" && codeOf(error) !== "ENOTDIR") return true;
+      else if (codeOf(error) !== "ENOENT" && codeOf(error) !== "ENOTDIR") return files.map(() => true);
     }
   }
-  if (stats.nlink <= 1n || scanLimit === 0) return false;
-  return unseen || (await linkedFrom(folders, stats, scanLimit));
+  /** Identities of folders already looked at; undefined for one that could not be. */
+  const looked = new Map<string, string | undefined>();
+  const isPlacedIn = async ({ real, stats }: Located): Promise<boolean> => {
+    if (single.has(idOf(stats))) return true;
+    if (places.some((at) => at.equals(real) || below(at, real))) return true;
+    if (real.toString("latin1").endsWith(".tmp") && staged.some((name) => real.subarray(0, name.length).equals(name)))
+      return true;
+    for (let folder = parentOf(real); folder; folder = parentOf(folder)) {
+      const name = folder.toString("latin1");
+      if (!looked.has(name)) {
+        const entry = await lstat(folder, { bigint: true }).catch(() => undefined);
+        looked.set(name, entry && idOf(entry));
+      }
+      const id = looked.get(name);
+      if (id === undefined || folders.has(id)) return true;
+    }
+    return false;
+  };
+  const refused: boolean[] = [];
+  for (const file of files) refused.push(await isPlacedIn(file));
+  if (scanLimit === 0) return refused;
+  const linked = files.map(({ stats }, n) => (!refused[n] && stats.nlink > 1n ? idOf(stats) : undefined));
+  const wanted = new Set(linked.filter((id) => id !== undefined));
+  if (wanted.size === 0) return refused;
+  const found = unseen ? undefined : await linkedFrom([...folders.values()], wanted, scanLimit);
+  return refused.map((no, n) => no || (linked[n] !== undefined && (!found || found.has(linked[n]))));
+}
+
+/** `real` relative to the folder `root` it is below. */
+export function pathIn(root: Buffer, real: Buffer): Buffer {
+  let from = root.length;
+  while (real[from] === SEPARATOR[0]) from++;
+  return real.subarray(from);
 }
 
 /** The folder a path is in, or undefined for the root of the file system. */
@@ -332,9 +416,14 @@ function parentOf(path: Buffer): Buffer | undefined {
   return parent.equals(path) || parent.length === 0 ? undefined : parent;
 }
 
-/** Whether a file in one of `folders`, at any depth, is the one `stats` is of; true when that cannot be told. */
-async function linkedFrom(folders: readonly Buffer[], stats: BigIntStats, limit: number): Promise<boolean> {
+/** Which of the files `wanted` are in one of `folders`, at any depth; undefined when that cannot be told. */
+async function linkedFrom(
+  folders: readonly Buffer[],
+  wanted: ReadonlySet<string>,
+  limit: number,
+): Promise<Set<string> | undefined> {
   const waiting = [...folders];
+  const found = new Set<string>();
   let seen = 0;
   for (let folder = waiting.pop(); folder; folder = waiting.pop()) {
     let entries;
@@ -342,26 +431,28 @@ async function linkedFrom(folders: readonly Buffer[], stats: BigIntStats, limit:
       entries = await readdir(folder, { encoding: "buffer" });
     } catch (error) {
       if (codeOf(error) === "ENOENT") continue;
-      return true;
+      return undefined;
     }
     seen += entries.length;
-    if (seen > limit) return true;
+    if (seen > limit) return undefined;
     const at = folder;
     const paths = entries.map((entry) => Buffer.concat([at, SEPARATOR, entry]));
     for (let from = 0; from < paths.length; from += 64) {
-      const found = await Promise.all(
+      const told = await Promise.all(
         paths.slice(from, from + 64).map(async (path) => {
           try {
             const entry = await lstat(path, { bigint: true });
             if (entry.isDirectory()) waiting.push(path);
-            return !entry.isDirectory() && idOf(entry) === idOf(stats);
+            else if (wanted.has(idOf(entry))) found.add(idOf(entry));
+            return true;
           } catch (error) {
-            return codeOf(error) !== "ENOENT";
+            return codeOf(error) === "ENOENT";
           }
         }),
       );
-      if (found.includes(true)) return true;
+      if (told.includes(false)) return undefined;
+      if (found.size === wanted.size) return found;
     }
   }
-  return false;
+  return found;
 }

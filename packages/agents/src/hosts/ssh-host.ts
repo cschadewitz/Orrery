@@ -79,7 +79,10 @@ import {
   OwnedHelperUnavailableError,
   ownedHelperCommand,
 } from "./ssh-owned-helper.js";
+import { helperWorkspaceLook } from "./ssh-workspace-look.js";
 import { helperWorkspaceCopy } from "./ssh-workspace-read.js";
+import { workspaceChanges } from "../workspace-changes.js";
+import type { WorkspaceLook } from "../workspace-look.js";
 import type { WorkspaceCopy, WorkspaceReads } from "../workspace-read.js";
 
 /** How long to stay on the per-command path after the SFTP subsystem could not be started. */
@@ -425,34 +428,45 @@ function sshRemoteOwned(
 
 /** A run's workspace files on this host (#2539): through the helper, and not at all where it cannot run. */
 function sshWorkspaceReads(host: SshHost, helper: OwnedHelper | undefined): WorkspaceReads {
-  const noWay: WorkspaceCopy = {
+  const noWay: { outcome: "unsupported"; detail: string } = {
     outcome: "unsupported",
     detail: "files of a workspace are read only from an SSH host that is Linux and has python3",
   };
+  const byHelper = async <T>(
+    ask: (helper: OwnedHelper) => Promise<T | undefined>,
+    own?: { error?: unknown },
+  ): Promise<T | typeof noWay> => {
+    try {
+      if (!helper || helper.unavailable) return noWay;
+      return (await ask(helper)) ?? noWay;
+    } catch (e) {
+      if (own && "error" in own) throw own.error;
+      if (e instanceof OwnedHelperUnavailableError) return noWay;
+      // Without the path: where it leads on the host is not the caller's to learn.
+      throw new OrreryError(
+        "AGENT_TRANSPORT",
+        "the SSH host did not answer a read of the workspace",
+        { hostId: host.id },
+        { cause: e },
+      );
+    }
+  };
   return {
-    copy: async (request, give) => {
+    copy: (request, give) => {
       // What the caller does with a piece fails for its own reasons, which are not the host's.
-      let own: { error: unknown } | undefined;
+      const own: { error?: unknown } = {};
       const write = (piece: Uint8Array) =>
         give(piece).catch((error: unknown) => {
-          own = { error };
+          own.error = error;
           throw error;
         });
-      try {
-        if (!helper || helper.unavailable) return noWay;
-        return (await helperWorkspaceCopy(helper, request, write)) ?? noWay;
-      } catch (e) {
-        if (own) throw own.error;
-        if (e instanceof OwnedHelperUnavailableError) return noWay;
-        // Without the path: where it leads on the host is not the caller's to learn.
-        throw new OrreryError(
-          "AGENT_TRANSPORT",
-          "the SSH host did not answer a read of the workspace",
-          { hostId: host.id },
-          { cause: e },
-        );
-      }
+      return byHelper<WorkspaceCopy>((h) => helperWorkspaceCopy(h, request, write), own);
     },
+    look: (request) => byHelper<WorkspaceLook>((h) => helperWorkspaceLook(h, request)),
+    changes: (request, name) =>
+      workspaceChanges(request, name, (script, args) =>
+        host.spawnSsh(`exec sh -c ${shellQuote(script)} orrery ${args.map(shellQuote).join(" ")}`),
+      ),
   };
 }
 
@@ -552,6 +566,7 @@ class SftpFileSystem implements HostFileSystem {
   /** Set by `SshHost`: the helper, or nothing. */
   workspace?: WorkspaceReads;
 
+  /** Orrery's own `fs/*` I/O, path-checked on the host over SFTP (#1032, `ssh-owned-fs.ts`). */
   readonly sftpOwned: RemoteOwnedFs = {
     resolve: async (path, roots) => {
       try {

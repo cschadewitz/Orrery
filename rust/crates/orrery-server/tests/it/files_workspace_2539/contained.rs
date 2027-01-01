@@ -23,8 +23,8 @@ use pretty_assertions::{assert_eq, assert_ne};
 use super::*;
 use crate::files::{noise, protect};
 
-const SECRET: &str = "sëcret-hunter2-value";
-const PIECE: usize = FILE_PIECE_MAX_BYTES as usize;
+pub const SECRET: &str = "sëcret-hunter2-value";
+pub const PIECE: usize = FILE_PIECE_MAX_BYTES as usize;
 
 /// The contained read this machine has of its own.
 fn own() -> &'static dyn WorkspaceReads {
@@ -34,28 +34,28 @@ fn own() -> &'static dyn WorkspaceReads {
 
 impl Files {
     /// The file `named`, as `token` is told of it.
-    async fn file(&self, token: &str, named: &Json) -> Json {
+    pub async fn file(&self, token: &str, named: &Json) -> Json {
         let answer = described(&self.stat(token, named).await);
         assert_eq!(answer.get("omitted"), None, "{answer}");
         answer["file"].clone()
     }
 
-    async fn alices(&self, path: &str) -> Json {
+    pub async fn alices(&self, path: &str) -> Json {
         self.file(&self.h.tokens.alice, &self.at(path)).await
     }
 
-    async fn piece(&self, file: &Json, offset: usize, length: usize) -> Json {
+    pub async fn piece(&self, file: &Json, offset: usize, length: usize) -> Json {
         self.send_piece(&self.h.tokens.alice, file, offset, length).await.json()
     }
 
-    async fn bytes_of(&self, file: &Json, offset: usize, length: usize) -> Vec<u8> {
+    pub async fn bytes_of(&self, file: &Json, offset: usize, length: usize) -> Vec<u8> {
         let body = self.piece(file, offset, length).await;
         assert_eq!(body.get("error"), None, "{body}");
         let result = FILES_READ_RESULT_SCHEMA.parse(&body["result"]).unwrap();
         from_base64(result["data"].as_str().unwrap())
     }
 
-    async fn download(&self, file: &Json) -> Vec<u8> {
+    pub async fn download(&self, file: &Json) -> Vec<u8> {
         self.download_with(file, |_| ()).await
     }
 
@@ -74,11 +74,11 @@ impl Files {
         whole
     }
 
-    async fn text(&self, file: &Json) -> String {
+    pub async fn text(&self, file: &Json) -> String {
         String::from_utf8(self.download(file).await).unwrap()
     }
 
-    async fn protect(&self, secret: &str) {
+    pub async fn protect(&self, secret: &str) {
         let execution = &*self.h.stores.execution;
         protect(execution, &self.h.runs.alice, secret).await.unwrap();
     }
@@ -92,14 +92,14 @@ fn told(answer: &Answered) -> String {
 // ---------------------------------------------------------------- on either host
 
 #[derive(Clone, Copy)]
-enum Place {
+pub enum Place {
     ThisMachine,
     /// An SSH host that is this machine, through its helper.
     OverSsh,
 }
 
 impl Place {
-    fn host(self) -> Rc<dyn AgentHost> {
+    pub fn host(self) -> Rc<dyn AgentHost> {
         match self {
             Place::ThisMachine => Rc::new(this_machine()),
             Place::OverSsh => {
@@ -114,16 +114,19 @@ impl Place {
     }
 }
 
+/// Runs each case over either.
 macro_rules! on_either_host {
     ($($case:ident)*) => {
         mod on_this_machine {
-            $(#[test] fn $case() { super::run(super::$case(super::Place::ThisMachine)); })*
+            $(#[test] fn $case() { $crate::support::run(super::$case(super::Place::ThisMachine)); })*
         }
         mod on_an_ssh_hosts_helper {
-            $(#[test] fn $case() { super::run(super::$case(super::Place::OverSsh)); })*
+            $(#[test] fn $case() { $crate::support::run(super::$case(super::Place::OverSsh)); })*
         }
     };
 }
+
+pub(super) use on_either_host;
 
 on_either_host! {
     arrives_whole_in_pieces_named_and_typed_by_what_it_is
@@ -618,6 +621,7 @@ fn is_not_sent_from_memory_once_its_copy_has_expired_been_let_go_or_been_removed
                 idle_ms: 60_000,
                 max_bytes: if why == Lost::LetGo { 20 } else { 1 << 20 },
                 clock: Rc::new(clock.clone()),
+                ..SnapshotOptions::default()
             };
             let (f, counted) = folder.counted(options).await;
             folder.write("ws/src/other.ts", "other text\n\n");

@@ -16,6 +16,13 @@
 //! bytes and their hash be the same. A ref whose copy has gone is looked at again like a new one, also
 //! when what was prepared from that copy is still in memory: no version outlives its copy.
 //!
+//! **A file that is written again and again** (#2545) is copied for one look at a time, however many
+//! ask: those that come meanwhile share the next look. Of the versions that are not the newest any
+//! more, the [`OLD_VERSIONS`] read last are kept, and each goes a short while after nobody read it
+//! (`snapshots.rs`), so whoever is in the middle of one gets the rest. A caller that has a version
+//! already (`FileCall::known_hash`) is told when it is still the one, without its copy being read;
+//! whether the file was copied for that is the host's to say, by its `known` version.
+//!
 //! **Protected values.** The whole copy is searched for what the run protects before any of it is
 //! sent, as an artifact is (`prepare.rs`), under the values as they are on every call.
 //!
@@ -23,32 +30,33 @@
 //! read at all, and the protected values. Not asked again: whether the workspace still holds the file.
 //! A caller reading a version it was given gets the rest of it.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use orrery_auth::errors::workspace_file_not_found;
 use orrery_auth::method::{RecordWorkspaceRead, WorkspaceRead, WorkspaceReadOutcome as Outcome};
-use orrery_base::{ErrorCode, OrreryError, Result, json};
+use orrery_base::{ErrorCode, OrreryError, Result, json, system_clock};
 use orrery_contracts::agents::{AgentRegistry, WorkspaceCopy, WorkspaceCopyRequest};
 use orrery_core::util::hash::sha256;
 use orrery_js::json::stringify;
-use orrery_model::OrreryEventPayload;
 use orrery_model::media_types::binary_media_type_of_path;
+use orrery_model::{OrreryEventPayload, Workspace};
 use orrery_protocol::{
     FILE_MAX_BYTES, FileOmitted, FileOmittedReason, OPAQUE_MEDIA_TYPE, WorkspaceFileRef, is_text_media_type,
 };
 use orrery_run::orchestrator::OrchestratorControl;
-use orrery_store::{EventRange, Redactor};
+use orrery_store::{EventRange, Redactor, Stores};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 use super::name::{Named, media_type_of_name, safe_file_name};
 use super::prepare::{prepare_bytes, too_large};
 use super::prepared_bodies::{Prepared, PreparedBodies};
-use super::snapshots::{Snapshots, StagedSnapshot};
+use super::snapshots::Snapshots;
+use super::turns::Turns;
 use super::{FileCall, ResolvedFile, ServedFile, protected_values, redactor_of};
 
 /// What reading a file of a run's workspace needs.
@@ -63,17 +71,18 @@ pub struct WorkspaceFileOptions {
 pub const REFUSAL_STEP_MS: u64 = 250;
 /// Copies made from one host at once. Further calls wait.
 const COPIES_PER_HOST: usize = 2;
-/// How many versions of files are remembered, over all runs.
-const MAX_VERSIONS: usize = 4096;
-/// How many of one ref.
-const VERSIONS_OF_ONE: usize = 16;
+/// How many files are remembered, over all runs.
+const MAX_FILES: usize = 4096;
+/// How many versions of one file are kept besides the newest.
+const OLD_VERSIONS: usize = 4;
 
 /// A folder on a host.
-struct Folder {
-    host_id: String,
-    cwd: String,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Folder {
+    pub host_id: String,
+    pub cwd: String,
     /// Whether a person chose it: then it may be a link. One Orrery made is a folder or is gone.
-    chosen: bool,
+    pub chosen: bool,
 }
 
 /// One version of one ref's file.
@@ -84,11 +93,23 @@ struct Version {
     identity: RefCell<String>,
     /// Relative to the workspace, links followed.
     path: String,
-    /// Hashes it was sent as: other than `raw` where protected values were taken out.
-    sent: Rc<RefCell<HashSet<String>>>,
+    /// The hash it is sent as, by the digest of what was protected then: other than `raw` where values
+    /// were taken out.
+    sent: RefCell<HashMap<String, String>>,
+    /// When it was last described, or a piece of it read.
+    used_at: Cell<i64>,
+}
+
+/// The newest version of a file, as a look found it.
+struct Newest {
+    raw: String,
+    identity: String,
+    path: String,
+    sent: HashMap<String, String>,
 }
 
 /// Why a file is not served.
+#[derive(Clone)]
 enum Failure {
     /// The reason is for the audit log.
     Refused(&'static str),
@@ -102,23 +123,27 @@ impl From<OrreryError> for Failure {
 }
 
 /// A file as it is now, or why it is not sent.
+#[derive(Clone)]
 enum Looked {
     Version(Rc<Version>),
     Omitted(FileOmitted),
 }
 
+/// What is sent of a version, or why nothing is.
+type Sent = Result<ServedFile, FileOmitted>;
+
 /// Marks the error of a body that could not be prepared because its copy is gone.
 struct CopyGone;
 
 /// What a run protects now, and a digest of it.
-struct Protection {
+pub(super) struct Protection {
     needles: Vec<String>,
     digest: String,
 }
 
 impl Protection {
     /// What takes these values out of a text.
-    fn redactor(&self) -> Redactor {
+    pub fn redactor(&self) -> Redactor {
         redactor_of(self.needles.clone())
     }
 }
@@ -128,6 +153,8 @@ struct Reading<'a> {
     named: &'a WorkspaceFileRef,
     /// The version a piece is asked of.
     wanted: Option<&'a str>,
+    /// The version the caller has.
+    known: Option<&'a str>,
     record: &'a RecordWorkspaceRead,
 }
 
@@ -136,17 +163,19 @@ pub(super) struct WorkspaceFiles {
     orc: Rc<dyn OrchestratorControl>,
     prepared: Rc<PreparedBodies>,
     /// Absent: this daemon was not told what to refuse, and serves no workspace file.
-    options: Option<WorkspaceFileOptions>,
+    options: Option<Rc<WorkspaceFileOptions>>,
     /// By ref, newest version last; the refs in the order they were last used.
     versions: RefCell<IndexMap<String, Vec<Rc<Version>>>>,
     lanes: RefCell<HashMap<String, Rc<Semaphore>>>,
+    /// By ref.
+    looks: Turns<Result<Looked, Failure>>,
 }
 
 impl WorkspaceFiles {
     pub fn new(
         orc: Rc<dyn OrchestratorControl>,
         prepared: Rc<PreparedBodies>,
-        options: Option<WorkspaceFileOptions>,
+        options: Option<Rc<WorkspaceFileOptions>>,
     ) -> Self {
         WorkspaceFiles {
             orc,
@@ -154,10 +183,11 @@ impl WorkspaceFiles {
             options,
             versions: RefCell::default(),
             lanes: RefCell::default(),
+            looks: Turns::default(),
         }
     }
 
-    pub async fn resolve(&self, named: &WorkspaceFileRef, call: &FileCall) -> Result<ResolvedFile> {
+    pub async fn resolve(self: &Rc<Self>, named: &WorkspaceFileRef, call: &FileCall) -> Result<ResolvedFile> {
         // Every read of a workspace is recorded, so one that cannot be is not made.
         let Some(record) = &call.record_workspace_read else {
             return Err(workspace_file_not_found());
@@ -165,6 +195,7 @@ impl WorkspaceFiles {
         let reading = Reading {
             named,
             wanted: call.content_hash.as_deref(),
+            known: call.known_hash.as_deref(),
             record,
         };
         let began = Instant::now();
@@ -199,7 +230,7 @@ impl WorkspaceFiles {
         let WorkspaceFileRef {
             run_id, step_run_id, ..
         } = reading.named;
-        let protection = self.protection(run_id).await?;
+        let protection = protection(self.orc.stores(), run_id).await?;
         (reading.record)(WorkspaceRead {
             outcome,
             run_id: run_id.clone(),
@@ -211,11 +242,13 @@ impl WorkspaceFiles {
         Ok(())
     }
 
-    async fn serve(&self, reading: &Reading<'_>) -> Result<ResolvedFile, Failure> {
+    async fn serve(self: &Rc<Self>, reading: &Reading<'_>) -> Result<ResolvedFile, Failure> {
         let Some(options) = &self.options else {
             return Err(Failure::Refused("not-configured"));
         };
-        let Reading { named, wanted, .. } = *reading;
+        let Reading {
+            named, wanted, known, ..
+        } = *reading;
         let folder = self.folder_of(named).await?;
         let key = stringify(&json!([
             named.run_id,
@@ -230,7 +263,7 @@ impl WorkspaceFiles {
         for _ in 0..2 {
             let current = match version.take() {
                 Some(version) => version,
-                None => match self.look(named, &folder, &key, options).await? {
+                None => match self.look(named, &folder, &key, options.clone()).await? {
                     Looked::Version(version) => version,
                     Looked::Omitted(omitted) => {
                         let reason = Some(omitted.reason.as_str().to_owned());
@@ -240,18 +273,31 @@ impl WorkspaceFiles {
                     }
                 },
             };
-            let Some(found) = self.prepared(named, &current, &options.copies).await? else {
+            current.used_at.set(system_clock().now());
+            let path = &current.path;
+            // Told before its copy is read: how it is sent under what is protected now is known.
+            if let Some(known) = known {
+                let now = protection(self.orc.stores(), &named.run_id).await?;
+                let still = current.sent.borrow().get(&now.digest).is_some_and(|sent| sent == known);
+                if still {
+                    // Kept for the next time, so that the host need not give the file again to tell the same.
+                    options.copies.r#use(&current.raw).await;
+                    self.record(reading, Outcome::Served, path, Some(known.to_owned()), None)
+                        .await?;
+                    return Ok(ResolvedFile::Unchanged(known.to_owned()));
+                }
+            }
+            let Some(sent) = self.prepared(named, &key, &current, &options.copies).await? else {
                 continue;
             };
-            let path = &current.path;
-            match &found {
-                ResolvedFile::Omitted(omitted) => {
+            return Ok(match sent {
+                Err(omitted) => {
                     let reason = Some(omitted.reason.as_str().to_owned());
                     self.record(reading, Outcome::Omitted, path, None, reason).await?;
+                    ResolvedFile::Omitted(omitted)
                 }
-                ResolvedFile::File(file) => {
+                Ok(file) => {
                     let hash = &file.content_hash;
-                    current.sent.borrow_mut().insert(hash.clone());
                     // A piece of another version is refused (`FilesModel::read`), and the caller is told
                     // which there is.
                     let (outcome, reason) = if wanted.is_none_or(|wanted| wanted == hash) {
@@ -260,9 +306,9 @@ impl WorkspaceFiles {
                         (Outcome::Failed, Some("FILE_CHANGED".to_owned()))
                     };
                     self.record(reading, outcome, path, Some(hash.clone()), reason).await?;
+                    ResolvedFile::File(file)
                 }
-            }
-            return Ok(found);
+            });
         }
         Err(OrreryError::new(ErrorCode::Internal, "a copy of this file could not be kept").into())
     }
@@ -271,52 +317,94 @@ impl WorkspaceFiles {
     fn sent_as(&self, key: &str, hash: &str) -> Option<Rc<Version>> {
         let versions = self.versions.borrow();
         let mut known = versions.get(key)?.iter();
-        known.find(|version| version.sent.borrow().contains(hash)).cloned()
+        known
+            .find(|version| version.sent.borrow().values().any(|sent| sent == hash))
+            .cloned()
     }
 
-    fn remember(&self, key: &str, version: Version) -> Rc<Version> {
+    /// `found` is the newest version of the file now. What nobody can ask for any more goes.
+    fn remember(&self, key: &str, found: Newest, copies: &Snapshots) -> Rc<Version> {
+        let now = system_clock().now();
         let mut versions = self.versions.borrow_mut();
-        let mut known = versions.shift_remove(key).unwrap_or_default();
-        let same = known
+        let mut old = versions.shift_remove(key).unwrap_or_default();
+        let last = old.last().cloned();
+        let same = old
             .iter()
-            .position(|held| held.raw == version.raw && held.path == version.path);
-        let current = match same {
+            .position(|held| held.raw == found.raw && held.path == found.path);
+        let newest = match same {
             Some(at) => {
                 // The identity is the latest: the same bytes may have been written again.
-                let same = known.remove(at);
-                same.identity.swap(&version.identity);
+                let same = old.remove(at);
+                same.identity.replace(found.identity);
+                same.used_at.set(now);
                 same
             }
-            None => Rc::new(version),
+            None => Rc::new(Version {
+                raw: found.raw,
+                identity: RefCell::new(found.identity),
+                path: found.path,
+                sent: RefCell::new(found.sent),
+                used_at: Cell::new(now),
+            }),
         };
-        known.push(current.clone());
-        if known.len() > VERSIONS_OF_ONE {
-            known.remove(0);
+        old.sort_by_key(|version| version.used_at.get());
+        let mut gone: Vec<(String, String)> = old
+            .drain(..old.len().saturating_sub(OLD_VERSIONS))
+            .map(|version| (key.to_owned(), version.raw.clone()))
+            .collect();
+        let kept: Vec<String> = old.iter().map(|version| version.raw.clone()).collect();
+        old.push(newest.clone());
+        versions.insert(key.to_owned(), old);
+        while versions.len() > MAX_FILES {
+            let Some((oldest, all)) = versions.shift_remove_index(0) else {
+                break;
+            };
+            gone.extend(all.iter().map(|version| (oldest.clone(), version.raw.clone())));
         }
-        versions.insert(key.to_owned(), known);
-        while versions.len() > MAX_VERSIONS {
-            versions.shift_remove_index(0);
+        if gone.is_empty() && last.is_some_and(|last| Rc::ptr_eq(&last, &newest)) {
+            return newest;
         }
-        current
+        for (key, raw) in &gone {
+            self.prepared.forget(&prepared_key(key, raw));
+        }
+        let raws: IndexSet<String> = gone.into_iter().map(|(_, raw)| raw).chain(kept).collect();
+        // The same bytes may be another file's too, and one copy is kept of them.
+        for raw in &raws {
+            let is = |version: &Rc<Version>| version.raw == *raw;
+            if versions.values().filter_map(|file| file.last()).any(is) {
+                continue;
+            }
+            if versions.values().flatten().any(is) {
+                copies.old(raw);
+            } else {
+                copies.drop(raw);
+            }
+        }
+        newest
     }
 
-    /// The hosts of the configuration new runs are admitted under.
-    fn hosts(&self) -> Rc<AgentRegistry> {
-        match self.orc.generations() {
-            Some(generations) => generations.current().agents.clone(),
-            None => self.orc.agents(),
-        }
-    }
-
-    /// The file as it is now, copied whole unless the last copy is still it.
+    /// The file as it is now, copied whole unless the last copy is still it. One look at a time for each
+    /// ref.
     async fn look(
+        self: &Rc<Self>,
+        named: &WorkspaceFileRef,
+        folder: &Folder,
+        key: &str,
+        options: Rc<WorkspaceFileOptions>,
+    ) -> Result<Looked, Failure> {
+        let (files, named, folder, own) = (self.clone(), named.clone(), folder.clone(), key.to_owned());
+        let look = move || async move { files.look_now(&named, &folder, &own, &options).await };
+        self.looks.run(key, look).await
+    }
+
+    async fn look_now(
         &self,
         named: &WorkspaceFileRef,
         folder: &Folder,
         key: &str,
         options: &WorkspaceFileOptions,
     ) -> Result<Looked, Failure> {
-        let hosts = self.hosts();
+        let hosts = hosts_of(&*self.orc);
         let files = match hosts.has_host(&folder.host_id) {
             true => Some(hosts.host(&folder.host_id)?.fs()),
             false => None,
@@ -325,7 +413,6 @@ impl WorkspaceFiles {
             let message = "this daemon does not reach the files of the host this run worked on";
             return Err(not_supported(message, folder));
         };
-        let last = self.versions.borrow().get(key).and_then(|known| known.last().cloned());
         let lane = {
             let mut lanes = self.lanes.borrow_mut();
             let lane = lanes.entry(folder.host_id.clone());
@@ -333,6 +420,7 @@ impl WorkspaceFiles {
         };
         let _place = lane.acquire().await.map_err(OrreryError::foreign)?;
 
+        let last = self.versions.borrow().get(key).and_then(|known| known.last().cloned());
         let WorkspaceFileOptions { refuse, copies } = options;
         let staged = copies.stage().await?;
         let request = |last: Option<&Rc<Version>>| WorkspaceCopyRequest {
@@ -355,7 +443,13 @@ impl WorkspaceFiles {
         };
         let copy = copy.await;
         if let Ok(WorkspaceCopy::Copied { version, path, .. }) = copy {
-            return Ok(Looked::Version(self.keep(key, &staged, version, path).await?));
+            let newest = Newest {
+                raw: staged.keep().await?,
+                identity: version,
+                path,
+                sent: HashMap::new(),
+            };
+            return Ok(Looked::Version(self.remember(key, newest, copies)));
         }
         // What it was not kept for is said after it is gone, and an error of that is said instead.
         staged.discard().await?;
@@ -363,15 +457,13 @@ impl WorkspaceFiles {
             WorkspaceCopy::Copied { .. } => unreachable!("it was kept above"),
             WorkspaceCopy::Unchanged { path } => {
                 let last = last.ok_or_else(|| OrreryError::plain("the host knew a version that was not named"))?;
-                Ok(Looked::Version(self.remember(
-                    key,
-                    Version {
-                        raw: last.raw.clone(),
-                        identity: last.identity.clone(),
-                        path,
-                        sent: last.sent.clone(),
-                    },
-                )))
+                let newest = Newest {
+                    raw: last.raw.clone(),
+                    identity: last.identity.borrow().clone(),
+                    path,
+                    sent: last.sent.borrow().clone(),
+                };
+                Ok(Looked::Version(self.remember(key, newest, copies)))
             }
             WorkspaceCopy::Changed => {
                 let message = "the file is being written; describe it again when it is done";
@@ -387,29 +479,16 @@ impl WorkspaceFiles {
         }
     }
 
-    async fn keep(&self, key: &str, staged: &StagedSnapshot, identity: String, path: String) -> Result<Rc<Version>> {
-        let raw = staged.keep().await?;
-        Ok(self.remember(
-            key,
-            Version {
-                raw,
-                identity: RefCell::new(identity),
-                path,
-                sent: Rc::default(),
-            },
-        ))
-    }
-
     /// What is sent of a version under what is protected now; nothing when its copy is gone.
     async fn prepared(
         &self,
         named: &WorkspaceFileRef,
+        key: &str,
         version: &Version,
         copies: &Snapshots,
-    ) -> Result<Option<ResolvedFile>> {
-        let of = json!([named.run_id, named.step_run_id, named.path, version.raw]);
-        let key = format!("workspace:{}", sha256(&stringify(&of)));
-        let mut current = self.protection(&named.run_id).await?;
+    ) -> Result<Option<Sent>> {
+        let key = prepared_key(key, &version.raw);
+        let mut current = protection(self.orc.stores(), &named.run_id).await?;
         loop {
             // Also for a body that is held ready, which is sent only as long as its copy is kept.
             if !copies.r#use(&version.raw).await {
@@ -430,23 +509,25 @@ impl WorkspaceFiles {
                 Err(error) => return Err(error),
             };
             // A value may have been added while the body was prepared.
-            let now = self.protection(&named.run_id).await?;
+            let now = protection(self.orc.stores(), &named.run_id).await?;
             if now.digest != current.digest {
                 current = now;
                 continue;
             }
             let body = match made {
                 None => return Ok(None),
-                Some(Prepared::Omitted(omitted)) => return Ok(Some(ResolvedFile::Omitted(omitted))),
+                Some(Prepared::Omitted(omitted)) => return Ok(Some(Err(omitted))),
                 Some(Prepared::Body(body)) => body,
             };
+            let (digest, hash) = (current.digest.clone(), body.content_hash.clone());
+            version.sent.borrow_mut().insert(digest, hash);
             let redactor = current.redactor();
             let file = Named {
                 name: &named.path,
                 path: None,
                 media_type: &body.media_type,
             };
-            return Ok(Some(ResolvedFile::File(ServedFile {
+            return Ok(Some(Ok(ServedFile {
                 name: safe_file_name(file, |text| redactor.text(text)),
                 media_type: body.media_type,
                 content_hash: body.content_hash,
@@ -454,17 +535,6 @@ impl WorkspaceFiles {
                 bytes: body.bytes,
             })));
         }
-    }
-
-    async fn protection(&self, run_id: &str) -> Result<Protection> {
-        let needles = match is_run_id(run_id) {
-            true => protected_values(self.orc.stores(), run_id).await?,
-            false => Vec::new(),
-        };
-        let mut sorted: Vec<&String> = needles.iter().collect();
-        sorted.sort();
-        let digest = sha256(&stringify(&json!(sorted)));
-        Ok(Protection { needles, digest })
     }
 
     /// The folder a ref is about: the run's workspace, or the one the step's agent worked in, which a
@@ -488,14 +558,7 @@ impl WorkspaceFiles {
             ..EventRange::default()
         };
         events.read_range(run_id, first).await?;
-        let workspace = &state.run.workspace;
-        let own = Folder {
-            host_id: workspace.host_id.clone(),
-            cwd: workspace.cwd.clone(),
-            // A run of the worktree provider without a work item works in the repository itself.
-            chosen: workspace.provider.as_deref() != Some("git-worktree")
-                || workspace.repo.as_ref() == Some(&workspace.cwd),
-        };
+        let own = folder_of_run(&state.run.workspace);
         let Some(step) = &named.step_run_id else { return Ok(own) };
         if !state.steps.contains_key(step) {
             return Err(Failure::Refused("no-such-step"));
@@ -506,12 +569,51 @@ impl WorkspaceFiles {
             _ => None,
         });
         let Some(opened) = opened else { return Ok(own) };
-        Ok(Folder {
-            host_id: opened.host_id.clone(),
-            cwd: opened.cwd.clone(),
-            chosen: opened.cwd == own.cwd && own.chosen,
-        })
+        Ok(folder_of_step(&own, &opened.host_id, &opened.cwd))
     }
+}
+
+pub(super) fn folder_of_run(workspace: &Workspace) -> Folder {
+    Folder {
+        host_id: workspace.host_id.clone(),
+        cwd: workspace.cwd.clone(),
+        // A run of the worktree provider without a work item works in the repository itself.
+        chosen: workspace.provider.as_deref() != Some("git-worktree")
+            || workspace.repo.as_ref() == Some(&workspace.cwd),
+    }
+}
+
+/// Where a step's agent worked, from what its session was opened with.
+pub(super) fn folder_of_step(run: &Folder, host_id: &str, cwd: &str) -> Folder {
+    Folder {
+        host_id: host_id.to_owned(),
+        cwd: cwd.to_owned(),
+        chosen: cwd == run.cwd && run.chosen,
+    }
+}
+
+/// The hosts of the configuration new runs are admitted under.
+pub(super) fn hosts_of(orc: &dyn OrchestratorControl) -> Rc<AgentRegistry> {
+    match orc.generations() {
+        Some(generations) => generations.current().agents.clone(),
+        None => orc.agents(),
+    }
+}
+
+pub(super) async fn protection(stores: &Stores, run_id: &str) -> Result<Protection> {
+    let needles = match is_run_id(run_id) {
+        true => protected_values(stores, run_id).await?,
+        false => Vec::new(),
+    };
+    let mut sorted: Vec<&String> = needles.iter().collect();
+    sorted.sort();
+    let digest = sha256(&stringify(&json!(sorted)));
+    Ok(Protection { needles, digest })
+}
+
+/// What a version of a file is held under once it is ready to send. `file` is its key among the versions.
+fn prepared_key(file: &str, raw: &str) -> String {
+    format!("workspace:{}", sha256(&stringify(&json!([file, raw]))))
 }
 
 fn not_supported(message: &str, folder: &Folder) -> Failure {
@@ -530,7 +632,7 @@ fn told(error: OrreryError) -> OrreryError {
 }
 
 /// `/^[A-Za-z0-9_-]{1,128}$/`: a run id comes from a client and becomes a file name in the store.
-fn is_run_id(run_id: &str) -> bool {
+pub(super) fn is_run_id(run_id: &str) -> bool {
     (1..=128).contains(&run_id.len())
         && run_id
             .bytes()

@@ -97,6 +97,7 @@ fn answered_by_models() -> Vec<&'static str> {
         protocol::coordinator_relay::COORDINATOR_RELAY_CREDENTIAL_METHOD,
         protocol::triggers::TRIGGERS_SET_ENABLED_METHOD,
         protocol::hooks::HOOKS_DELIVERIES_LIST_METHOD,
+        protocol::file_list::FILES_LIST_METHOD,
     ];
     let lists: [&[&str]; 14] = [
         &singles,
@@ -185,6 +186,17 @@ fn reads_what_a_run_recorded_under_the_grant_of_an_artifact_and_its_workspace_un
         );
         assert_eq!(spec.resource, ResourceKind::File, "{method}");
     }
+}
+
+#[test]
+fn lists_a_runs_files_as_a_read_of_the_run() {
+    let spec = operation(protocol::file_list::FILES_LIST_METHOD).unwrap();
+    assert_eq!(spec.permission, Some(Permission::ArtifactsRead));
+    assert!(spec.additional_permissions.is_empty() && spec.ref_permissions.is_empty());
+    assert_eq!(spec.resource, ResourceKind::Run);
+    assert!(spec.audit_listing);
+    // Not `audit`: a hub takes a member's method with one for more than a read (`delegation::purposes`).
+    assert!(spec.audit.is_none());
 }
 
 #[test]

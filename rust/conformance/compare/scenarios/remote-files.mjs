@@ -343,6 +343,14 @@ export async function session({ start, cli, workspace, record }) {
       { ref: file.ref, contentHash: file.contentHash, offset, length },
       `${named} from ${offset}, ${length}`,
     );
+  /** `files.stat` for somebody who has the version `knownHash`. */
+  const statKnown = ({ ref }, knownHash, someone, named) =>
+    ask(
+      someone,
+      "files.stat",
+      { ref, knownHash },
+      `${named} for who has ${JSON.stringify(knownHash)?.slice(0, 9)} of it`,
+    );
   /** The whole file in pieces of `length`, and whether it is what was described. */
   const download = async (file, length, someone = owner, named = file.ref.artifactId) => {
     const pieces = [];
@@ -383,6 +391,8 @@ export async function session({ start, cli, workspace, record }) {
     for (const someone of [alice, owner, bob]) {
       const file = await stat(id, someone, `her ${name}`);
       if (file) await download(file, 1_500, someone, `her ${name}`);
+      await statKnown(file ?? { ref: ref(id) }, file?.contentHash ?? "0".repeat(64), someone, `her ${name}`);
+      if (file) await statKnown(file, "0".repeat(64), someone, `her ${name}`);
     }
 
   // ---------------------------------------------------------------- types and names
@@ -413,13 +423,15 @@ export async function session({ start, cli, workspace, record }) {
   for (const contentHash of [
     ...["0".repeat(64), long.contentHash.toUpperCase(), long.contentHash.slice(1), `${long.contentHash}0`, ""],
     ...[` ${long.contentHash}`, `${long.contentHash}\n`, 7, null, undefined, [long.contentHash]],
-  ])
+  ]) {
     await ask(
       owner,
       "files.read",
       { ...whole, contentHash },
       `for the hash ${JSON.stringify(contentHash)?.slice(0, 12)}`,
     );
+    await statKnown(long, contentHash, owner, "long");
+  }
   for (const other of [
     ...[undefined, null, 7, "artifact", [], {}, { kind: "artifact" }, { kind: "artifact", artifactId: "" }],
     ...[{ artifactId: long.ref.artifactId }, { kind: "Artifact", artifactId: long.ref.artifactId }],

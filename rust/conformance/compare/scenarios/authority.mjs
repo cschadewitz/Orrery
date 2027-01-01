@@ -490,7 +490,11 @@ export async function session(session) {
       { runId: his.runId, name: "note", version: 9 },
       { runId: hers.runId, artifactId: his.artifactId },
     ],
-    "files.stat": files.map((ref) => ({ ref })),
+    "files.stat": [
+      ...files.map((ref) => ({ ref })),
+      // Nobody hears that a file is still the same who may not read it.
+      ...files.map((ref) => ({ ref, knownHash: ref.kind === "workspace" ? readme : demoArtifacts[0].contentHash })),
+    ],
     // Whoever may read another file than the demo's first is told that it is another version.
     "files.read": files.map((ref) => ({
       ref,
@@ -498,6 +502,14 @@ export async function session(session) {
       offset: 0,
       length: 8,
     })),
+    "files.list": [
+      ...eachRun(),
+      ...eachRun({ limit: 1 }),
+      { runId: hers.runId, stepRunId: hers.stepRunId },
+      { runId: hers.runId, stepRunId: his.stepRunId },
+      { runId: his.runId, stepRunId: hers.stepRunId },
+      { runId: hers.runId, cursor: "bm9uZQ" },
+    ],
     "workflows.list": [{}],
     "workflows.get": ["side", "compare", "family", "family::one::child", "ai-sdlc", "none"].map((id) => ({ id })),
     "workflows.validateInputs": ["side", "compare", "none"].map((workflowId) => ({ workflowId, vars: {} })),

@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use orrery_base::Result;
 use orrery_base::node_path::posix;
-use orrery_contracts::agents::{WorkspaceCopy, WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads};
+use orrery_contracts::agents::{WorkspaceCopy, WorkspaceCopyRequest, WorkspacePieces};
 
 #[cfg(target_os = "linux")]
 pub(crate) mod on_linux;
@@ -90,11 +90,4 @@ pub async fn copy_workspace_file(
     return on_linux::copy(request, pieces, seam).await;
     #[cfg(not(target_os = "linux"))]
     unreachable!("a test can name another platform than its own, but not Linux on one that is not");
-}
-
-#[async_trait::async_trait(?Send)]
-impl WorkspaceReads for crate::LocalFileSystem {
-    async fn copy(&self, request: &WorkspaceCopyRequest, pieces: &dyn WorkspacePieces) -> Result<WorkspaceCopy> {
-        copy_workspace_file(request, pieces, &WorkspaceReadSeam::default()).await
-    }
 }

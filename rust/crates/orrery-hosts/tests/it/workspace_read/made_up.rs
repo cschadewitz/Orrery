@@ -7,9 +7,11 @@ use std::os::unix::fs::symlink;
 use std::time::Duration;
 
 use orrery_base::json;
-use orrery_contracts::agents::{WorkspaceCopy, WorkspaceCopyRequest, WorkspaceReads};
+use orrery_contracts::agents::{
+    WorkspaceCopy, WorkspaceCopyRequest, WorkspaceEntry, WorkspaceLook, WorkspaceLookRequest, WorkspaceReads,
+};
 use orrery_testkit::{TempWorkspace, local};
-use orrery_vectors::Oracle;
+use orrery_vectors::{Answer, Oracle};
 use serde_json::Value;
 
 use super::on_linux::this_machine;
@@ -149,6 +151,18 @@ fn as_json(request: &WorkspaceCopyRequest) -> Value {
     json
 }
 
+async fn looked(reads: &dyn WorkspaceReads, request: &WorkspaceLookRequest) -> Value {
+    match reads.look(request).await.unwrap() {
+        WorkspaceLook::Looked { files } => {
+            let of =
+                |file: &WorkspaceEntry| json!({ "path": file.path, "size": file.size, "changedAt": file.changed_at });
+            json!({ "files": files.iter().map(|file| file.as_ref().map(of)).collect::<Vec<_>>() })
+        }
+        WorkspaceLook::Gone => json!({ "outcome": "gone" }),
+        WorkspaceLook::Unsupported { detail } => json!({ "outcome": "unsupported", "detail": detail }),
+    }
+}
+
 async fn answered(reads: &dyn WorkspaceReads, request: &WorkspaceCopyRequest) -> (WorkspaceCopy, Value) {
     let (answer, text) = copied(reads, request).await;
     let json = match &answer {
@@ -185,7 +199,7 @@ fn answers_as_the_typescript_daemon_on_made_up_folders() {
                 for _ in 0..2 {
                     let input = as_json(&request);
                     let (answer, actual) = answered(reads(&here), &request).await;
-                    oracle.check("copy", &input.to_string(), &orrery_vectors::Answer::json(&actual));
+                    oracle.check("copy", &input.to_string(), &Answer::json(&actual));
                     // Python's `normpath` drops a slash at the end, after which Node finds no file.
                     if !request.path.ends_with('/') {
                         let there = answered(reads(&there), &request).await.1;
@@ -216,4 +230,46 @@ fn answers_as_the_typescript_daemon_on_made_up_folders() {
     ] {
         assert!(seen.get(kind).is_some_and(|times| *times > 20), "{kind}: {seen:?}");
     }
+}
+
+#[test]
+fn lists_what_the_typescript_daemon_lists_of_made_up_folders() {
+    let Some(mut oracle) = Oracle::start("hosts/workspace-list") else {
+        return;
+    };
+    let mut random = Random(2544);
+    let mut listed = 0;
+    local(async {
+        let (here, there) = (this_machine(), helper(""));
+        for _ in 0..150 {
+            let folders = Folders::made_up(&mut random);
+            for _ in 0..6 {
+                let one = folders.request(&mut random);
+                let paths = (0..random.below(40)).map(|_| folders.asked(&mut random));
+                let request = WorkspaceLookRequest {
+                    root: one.root,
+                    root_may_be_link: one.root_may_be_link,
+                    // Python's `normpath` drops a slash at the end, after which Node finds no file.
+                    paths: paths.filter(|path| !path.ends_with('/')).collect(),
+                    refuse: one.refuse,
+                };
+                let input = json!({
+                    "root": request.root,
+                    "rootMayBeLink": request.root_may_be_link,
+                    "paths": request.paths,
+                    "refuse": request.refuse,
+                });
+                let actual = looked(reads(&here), &request).await;
+                oracle.check("look", &input.to_string(), &Answer::json(&actual));
+                assert_eq!(
+                    looked(reads(&there), &request).await,
+                    actual,
+                    "over the helper: {input}"
+                );
+                let files = actual["files"].as_array().map_or(&[][..], Vec::as_slice);
+                listed += files.iter().filter(|file| !file.is_null()).count();
+            }
+        }
+    });
+    assert!(listed > 1000, "only {listed} files were listed");
 }

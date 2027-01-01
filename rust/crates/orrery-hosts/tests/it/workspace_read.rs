@@ -23,12 +23,12 @@ use crate::workspace_contained::*;
 #[cfg(target_os = "linux")]
 mod made_up;
 #[cfg(target_os = "linux")]
-mod on_linux;
+pub mod on_linux;
 
 /// A host to read from, by its file system.
-type Files = Rc<dyn HostFileSystem>;
+pub type Files = Rc<dyn HostFileSystem>;
 
-fn reads(files: &Files) -> &dyn WorkspaceReads {
+pub fn reads(files: &Files) -> &dyn WorkspaceReads {
     files.workspace().expect("a host that reads workspaces")
 }
 
@@ -44,14 +44,14 @@ fn helper_by(program: &'static str, args: Vec<String>) -> SshHost {
     ssh_host(options)
 }
 
-fn ssh_host(options: SshHostOptions) -> SshHost {
+pub fn ssh_host(options: SshHostOptions) -> SshHost {
     let mut spec = SshSpec::new("remote".to_owned(), "invalid".to_owned());
     spec.ssh_binary = "orrery-no-such-ssh".to_owned();
     SshHost::new(spec, options)
 }
 
 /// `before` is Python run first: it may replace `os.open` to act at the moment of an open.
-fn helper(before: &str) -> Files {
+pub fn helper(before: &str) -> Files {
     let program = format!("{before}\n{OWNED_FS_HELPER_BOOTSTRAP}");
     let args = ["-I", "-u", "-c", &program].map(str::to_owned);
     helper_by("python3", args.into()).fs()

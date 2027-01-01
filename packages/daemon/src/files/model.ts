@@ -26,7 +26,11 @@ export interface ServedFile extends Omit<FileView, "ref"> {
   read(offset: number, length: number): Uint8Array | Promise<Uint8Array>;
 }
 
-export type ResolvedFile = { file: ServedFile } | { omitted: FileOmitted };
+export type ResolvedFile =
+  | { file: ServedFile }
+  | { omitted: FileOmitted }
+  /** Still the version of `FileCall.knownHash`, which is this. A resolver that cannot tell cheaply answers `file`. */
+  | { unchanged: string };
 
 type RefOf<K extends FileRef["kind"]> = Extract<FileRef, { kind: K }>;
 
@@ -51,6 +55,8 @@ export interface WorkspaceRead {
 export interface FileCall {
   /** The version a piece is asked of; absent when the file is being described. */
   contentHash?: string | undefined;
+  /** The version the caller has, when it asks whether there is another (#2545). Never with `contentHash`. */
+  knownHash?: string | undefined;
   /** Writes a workspace read to the audit log as this call's caller. The guard gives it. */
   recordWorkspaceRead?: ((read: WorkspaceRead) => void) | undefined;
 }
@@ -75,13 +81,20 @@ export class FilesModel {
   async stat(ref: FileRef, call: Omit<FileCall, "contentHash"> = {}): Promise<FilesStatResult> {
     const found = await this.resolve(ref, call);
     if ("omitted" in found) return { omitted: found.omitted };
+    if ("unchanged" in found) return { unchanged: true, contentHash: found.unchanged };
     const { name, mediaType, size, contentHash, redacted } = found.file;
+    if (contentHash === call.knownHash) return { unchanged: true, contentHash };
     return { file: { ref, name, mediaType, size, contentHash, ...(redacted ? { redacted } : {}) } };
   }
 
-  async read(params: FilesReadParams, call: Omit<FileCall, "contentHash"> = {}): Promise<FilesReadResult> {
+  async read(
+    params: FilesReadParams,
+    call: Omit<FileCall, "contentHash" | "knownHash"> = {},
+  ): Promise<FilesReadResult> {
     const { ref, contentHash, offset } = params;
     const found = await this.resolve(ref, { ...call, contentHash });
+    // Answered only to a call that names a version it has, and this one names the version it wants.
+    if ("unchanged" in found) throw new OrreryError("INTERNAL", "this file was not read");
     if ("omitted" in found)
       throw new OrreryError("FILE_CHANGED", `this file is not sent any more: ${found.omitted.detail}`);
     const { file } = found;

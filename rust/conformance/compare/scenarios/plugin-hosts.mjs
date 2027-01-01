@@ -2,7 +2,8 @@
  * Hosts that a plugin wraps, this machine and others over SSH: agents on them read and write files of the
  * workspace, and follow links that lead out of it. A wrapper that only looks on, at the commands for example, must
  * leave the checks of these files in place (Cal's review of #2589), and one with files of its own gets what
- * TypeScript gives it. The same for a client that reads files of such a run (flag `remote-files`). Then Claude Code on such a host, and checkouts of a run's own on one that only looks like this
+ * TypeScript gives it. The same for a client that asks which files such a run has, and reads them (flag
+ * `remote-files`). Then Claude Code on such a host, and checkouts of a run's own on one that only looks like this
  * machine.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -36,9 +37,13 @@ const heard = (id, name, does) => async (...args) => {
 const all = (id, name, object) =>
   Object.fromEntries(Object.entries(object).map(([key, does]) => [key, heard(id, name + "." + key, does)]));
 /** The same for the reads of a run's workspace. Which version of a file is known has its number on the disk in it. */
-const looked = (id, { copy }) => {
+const looked = (id, { copy, look, changes }) => {
   const heardOf = (name, { known, ...request }, does) => heard(id, "workspace." + name, does)({ ...request, known: !!known });
-  return { copy: (request, write) => heardOf("copy", request, () => copy(request, write)) };
+  return {
+    copy: (request, write) => heardOf("copy", request, () => copy(request, write)),
+    look: (request) => heardOf("look", request, () => look(request)),
+    changes: (request, name) => heardOf("changes", request, () => changes(request, name)),
+  };
 };
 
 /** The host itself, with commands that are looked at, and from the last part on the reads of a workspace too. */
@@ -84,7 +89,10 @@ const WRAPPED = {
   "box-by-path": files(({ remoteOwned: { resolve, read, write } }) => ({
     remoteOwned: { read, write, resolve: async (...args) => ({ ...(await resolve(...args)), bound: undefined }) },
   })),
-  "box-by-half": files(({ remoteOwned }) => ({ remoteOwned: { ...remoteOwned, readBound: undefined } })),
+  "box-by-half": files(({ remoteOwned, workspace: { copy } }) => ({
+    remoteOwned: { ...remoteOwned, readBound: undefined },
+    workspace: { copy },
+  })),
   "box-refusing": files(({ remoteOwned, workspace }) => ({
     remoteOwned: { ...remoteOwned, stillBound: async (path) => !path.endsWith("plain.txt") },
     workspace: {
@@ -164,21 +172,23 @@ async function play({ serve, workspace, home, record }) {
     const { steps } = (await daemon.call("runs.get", { runId }, { quiet: true })).result;
     return { runId, stepRunId: steps.find(({ nodeId }) => nodeId === "works").id };
   };
-  /** What a client is told of these files, and what it gets of them. */
+  /** What a client is told of these files, and what it gets of them: the second time it has them already. */
   const read = async (whose, paths) => {
     for (const path of paths) {
       const ref = { kind: "workspace", ...whose, path };
       const file = (await daemon.call("files.stat", { ref })).result?.file;
       if (!file) continue;
-      const { ref: served, contentHash } = file;
-      await daemon.call("files.read", { ref: served, contentHash, offset: 0, length: 65_536 });
-      await daemon.call("files.stat", { ref });
+      const { contentHash } = file;
+      await daemon.call("files.read", { ref: file.ref, contentHash, offset: 0, length: 65_536 });
+      await daemon.call("files.stat", { ref, knownHash: contentHash });
     }
   };
   await daemon.call("agents.list", {});
   for (const id of HOSTS) {
     const runId = await whole(`on-${id}`);
+    await daemon.call("files.list", { runId });
     const step = await agentsStep(runId);
+    await daemon.call("files.list", step);
     const names = ["plain.txt", "within.txt", "out.txt", "out/secret.txt", "made/deep/file.txt", "none.txt", "folder"];
     await read(
       step,
@@ -207,7 +217,9 @@ async function play({ serve, workspace, home, record }) {
   if (OWN_CHECKOUTS) {
     const runId = await whole("own-checkout");
     const { cwd } = (await daemon.call("runs.get", { runId })).result.workspace;
-    writeFileSync(join(cwd, "one.txt"), "one.txt\n");
+    for (const name of ["one.txt", "two.txt"]) writeFileSync(join(cwd, name), `${name}\n`);
+    const { result: first } = await daemon.call("files.list", { runId, limit: 1 });
+    await daemon.call("files.list", { runId, cursor: first?.nextCursor });
     await read({ runId }, ["one.txt"]);
   } else await begin("own-checkout");
   await daemon.stop();

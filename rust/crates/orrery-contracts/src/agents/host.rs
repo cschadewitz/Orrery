@@ -338,6 +338,88 @@ pub enum WorkspaceCopy {
     },
 }
 
+/// Which of some paths may be served (#2544). `root`, `root_may_be_link` and `refuse` are as in a
+/// [`WorkspaceCopyRequest`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceLookRequest {
+    pub root: String,
+    pub root_may_be_link: bool,
+    /// Each relative to the workspace, or absolute and inside it.
+    pub paths: Vec<String>,
+    pub refuse: Vec<String>,
+}
+
+/// An ordinary file of the workspace that this account may read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceEntry {
+    /// Where it is, relative to the workspace, with links followed and `/` between names.
+    pub path: String,
+    pub size: u64,
+    /// When it last changed, in ms since 1970.
+    pub changed_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceLook {
+    /// One answer for each path, in order: `None` for what is not served, and nobody is told why.
+    Looked { files: Vec<Option<WorkspaceEntry>> },
+    /// The workspace's folder is not there.
+    Gone,
+    /// This host cannot do it for any path; `detail` says why, and says nothing about a path.
+    Unsupported { detail: String },
+}
+
+/// Which files git calls changed or untracked since a commit (#2544).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceChangesRequest {
+    /// The workspace's folder, absolute on the host: the top of a git checkout.
+    pub root: String,
+    /// The full id of the commit to compare with.
+    pub base: String,
+    pub timeout_ms: Option<u64>,
+    pub max_bytes: Option<u64>,
+}
+
+/// What the names given do not cover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangesGap {
+    /// git could not compare with the commit.
+    Changed,
+    /// git could not say what is untracked.
+    Untracked,
+    /// There are submodules or repositories in the folder.
+    Nested,
+    /// Stopped at the time limit.
+    Time,
+    /// Stopped at the output limit.
+    Size,
+}
+
+impl ChangesGap {
+    pub fn parse(gap: &str) -> Option<Self> {
+        Some(match gap {
+            "changed" => Self::Changed,
+            "untracked" => Self::Untracked,
+            "nested" => Self::Nested,
+            "time" => Self::Time,
+            "size" => Self::Size,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceChanges {
+    /// Each gap once.
+    Listed { gaps: Vec<ChangesGap> },
+    /// The folder is not there.
+    Gone,
+    /// The folder is not the top of a git checkout.
+    NoGit,
+    /// Nothing on the host answered. `detail` is for a log.
+    Failed { detail: String },
+}
+
 /// Where the pieces of a copy go, one after the other.
 #[async_trait(?Send)]
 pub trait WorkspacePieces {
@@ -348,6 +430,33 @@ pub trait WorkspacePieces {
 pub trait WorkspaceReads {
     /// Gives the file to `pieces` a piece at a time, from its start. An error of `write` ends the copy.
     async fn copy(&self, request: &WorkspaceCopyRequest, pieces: &dyn WorkspacePieces) -> Result<WorkspaceCopy>;
+
+    /// Whether the host has `look`, without which none of its files are listed.
+    fn has_look(&self) -> bool {
+        true
+    }
+
+    /// Whether the host has `changes`, without which no folder in git is listed.
+    fn has_changes(&self) -> bool {
+        true
+    }
+
+    /// For a listing (#2544): which of some paths may be served. A host without it lists none.
+    async fn look(&self, _request: &WorkspaceLookRequest) -> Result<WorkspaceLook> {
+        let detail = "this host does not list the files of a workspace".to_owned();
+        Ok(WorkspaceLook::Unsupported { detail })
+    }
+
+    /// For a listing (#2544): which files git calls changed. Each file's name goes to `name`, in no
+    /// order and possibly twice; `None` for one that is not text.
+    async fn changes(
+        &self,
+        _request: &WorkspaceChangesRequest,
+        _name: &dyn for<'n> Fn(Option<&'n str>),
+    ) -> Result<WorkspaceChanges> {
+        let detail = "this host does not list the files of a workspace".to_owned();
+        Ok(WorkspaceChanges::Failed { detail })
+    }
 }
 
 /// A remote target. `bound` is set when the host's helper resolved it (#1032): the I/O is then

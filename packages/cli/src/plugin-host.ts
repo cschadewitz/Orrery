@@ -63,6 +63,7 @@
  * | `host.fs.remoteOwned.read`, `.write` | `{ host, io }`, and `content` |
  * | `host.fs.remoteOwned.stillBound`, `.readBound`, `.writeBound` | `{ host, binding }`, and `path`, `options?` or `content` |
  * | `host.fs.workspace.copy` | `{ host, copy, request }`: a `WorkspaceCopy`. Its bytes come before that, in calls of `host.fs.workspace.piece` with the same `copy` |
+ * | `host.fs.workspace.look`, `.changes` | `{ host, request }`: a `WorkspaceLook`, and `{ names, changes }` with a `WorkspaceChanges`, `null` for a name that is not text |
  * | `host.exec`, `host.execStatus` | `{ host, command, options }`, `{ host, command, timeoutMs }` |
  * | `host.joinPath` (now) | `{ host, parts }` |
  * | `host.ssh.baseArgs`, `host.ssh.remoteCommand` (now) | `{ host }`, `{ host, script }`: of an `SshHost` |

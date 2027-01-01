@@ -8,7 +8,7 @@ note = "the shared process functions are in agents/process.rs, and killIfRunning
 [[source]]
 ts = "packages/agents/src/hosts/local-host.ts"
 state = "ported"
-blob = "32746128b29c80f22101159165c42fb082595b54"
+blob = "83581f4757202020fceeecd6d4c8d5bf988cd5fd"
 rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
 
 [[source]]
@@ -33,7 +33,7 @@ rust = ["rust/crates/orrery-hosts/src/ssh_file_bytes.rs"]
 [[source]]
 ts = "packages/agents/src/hosts/ssh-host.ts"
 state = "ported"
-blob = "d209dda86cff9d70bb1e5da7d24a0fdfc5f5a136"
+blob = "d00d9a7a67c99143db51045fc8cbc103683cb4be"
 rust = ["rust/crates/orrery-hosts/src/ssh_host.rs"]
 note = "the file systems are in ssh_file_system.rs"
 
@@ -46,7 +46,7 @@ rust = ["rust/crates/orrery-hosts/src/ssh_owned_fs.rs"]
 [[source]]
 ts = "packages/agents/src/hosts/ssh-owned-helper-script.ts"
 state = "ported"
-blob = "44af0ebbe13acea26255a228737727aa3e6057d4"
+blob = "177d2bb9e45fd5e96e30f9e71daddc6fe3b4211c"
 rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper_script.rs"]
 
 [[source]]
@@ -54,6 +54,12 @@ ts = "packages/agents/src/hosts/ssh-owned-helper.ts"
 state = "ported"
 blob = "c9a9cc3d73b7d0c36510074dae724d59b693e67f"
 rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-workspace-look.ts"
+state = "ported"
+blob = "df9a29ed0e9276ea8172f501c8954b45bd3a2ca0"
+rust = ["rust/crates/orrery-hosts/src/ssh_workspace_look.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/ssh-workspace-read.ts"

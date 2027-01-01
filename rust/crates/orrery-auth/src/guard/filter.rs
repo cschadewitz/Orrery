@@ -7,13 +7,12 @@ use indexmap::IndexSet;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, json};
 
 use super::{
-    Authorizer, Failure, Gate, GuardListScope, Guarded, Original, SCOPED_ATTEMPTS, denied, grants, run_hidden,
-    sees_every_run, visibility_moved,
+    Authorizer, Failure, Gate, GuardListScope, Guarded, Original, SCOPED_ATTEMPTS, denied, grants, reads_workspaces,
+    run_hidden, sees_every_run, visibility_moved,
 };
 use crate::artifact_projection::{
     artifact_event, event_without_artifacts, journal_without_artifacts, run_without_artifacts,
 };
-use crate::audit::AuditTransport;
 use crate::errors::{
     artifact_not_found, auth_forbidden, claim_not_found, input_not_found, media_not_found, plan_not_found,
     run_not_found, workflow_not_found, workspace_file_not_found,
@@ -308,12 +307,8 @@ impl Call<'_> {
                 if let Some(lacking) = needed.iter().find(|p| !grants(self.principal, self.spec, **p)) {
                     return denied(auth_forbidden(), format!("missing-permission:{lacking}"));
                 }
-                // A workspace is read by a client over its own connection, never for a page, a hook or a
-                // coordinator.
-                let transport = self.ctx.binding.as_ref().map(|bound| bound.meta.transport);
-                if *kind == WorkspaceFileRef::KIND
-                    && !matches!(transport, Some(AuditTransport::Http | AuditTransport::Socket))
-                {
+                let meta = self.ctx.binding.as_ref().map(|bound| &bound.meta);
+                if *kind == WorkspaceFileRef::KIND && !meta.is_some_and(|meta| reads_workspaces(self.principal, meta)) {
                     return denied(auth_forbidden(), "workspace-file-transport");
                 }
                 if !restricted {
