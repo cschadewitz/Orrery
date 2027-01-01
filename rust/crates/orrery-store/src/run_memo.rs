@@ -12,11 +12,21 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
 
+use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 use indexmap::IndexMap;
 use orrery_base::Result;
 use tokio::sync::OnceCell;
 
 use crate::event_store::EventStore;
+
+/// How many runs are looked at at once. Most of the wait is for small files.
+const READERS: usize = 16;
+
+/// What `look` answers for each run, in the order of `run_ids`, but for the runs it has nothing for.
+pub async fn of_each_run<T>(run_ids: Vec<String>, look: impl AsyncFn(String) -> Result<Option<T>>) -> Result<Vec<T>> {
+    let looks = stream::iter(run_ids).map(|run_id| look(run_id)).buffered(READERS);
+    looks.try_filter_map(async |answer| Ok(answer)).try_collect().await
+}
 
 /// Well above a large store: past it the oldest entries go first, and are worked out again.
 const MAX_HELD: usize = 100_000;
@@ -58,6 +68,14 @@ impl<T: Clone> RunMemo<T> {
         let Some(revision) = events.revision(run_id).await? else {
             return read().await;
         };
+        self.at(run_id, revision, read).await
+    }
+
+    /// The same for who asked for the log's revision a moment ago, before reading anything of it.
+    pub async fn at<F>(&self, run_id: &str, revision: String, read: impl FnOnce() -> F) -> Result<T>
+    where
+        F: Future<Output = Result<T>>,
+    {
         let entry = self.entry(run_id, revision);
         Ok(entry.value.get_or_try_init(read).await?.clone())
     }

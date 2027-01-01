@@ -24,6 +24,7 @@ use crate::event_store::{
 };
 use crate::execution_store::{ExecutionPayloadReference, ExecutionStore, Redactor, public_input_vars, unavailable};
 use crate::generated::ExecutionInputs;
+use crate::run_memo::RunMemo;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 use crate::workflow_store::WorkflowVersionStore;
 
@@ -34,6 +35,8 @@ struct Protected {
     execution: Rc<dyn ExecutionStore>,
     workflows: Option<Rc<dyn WorkflowVersionStore>>,
     public_only_runs: RefCell<HashSet<String>>,
+    /// Which private records to look at when a log's revision is asked for, without reading the log again.
+    ends: RunMemo<Ends>,
 }
 
 #[derive(Clone)]
@@ -68,7 +71,8 @@ fn payload_ref(event: &OrreryEvent) -> Option<&str> {
     event.execution_payload_ref.as_deref().filter(|own| !own.is_empty())
 }
 
-/// What a run's `run.created` says about where its definition is.
+/// What a run's `run.created` says about where its definition and its inputs are.
+#[derive(Clone)]
 struct Creation {
     run_id: String,
     workflow_id: String,
@@ -94,6 +98,23 @@ impl Creation {
 
     fn of_event(event: Option<&OrreryEvent>) -> Option<Self> {
         event.and_then(|event| Self::of(&event.run_id, &event.payload))
+    }
+}
+
+/// What the two ends of a run's public log say about its private records.
+#[derive(Clone)]
+struct Ends {
+    created: Option<Creation>,
+    /// The last event's private payload, when it has one, and the type of that event.
+    sealed: Option<(String, String)>,
+}
+
+impl Ends {
+    fn of(first: Option<&OrreryEvent>, last: Option<&OrreryEvent>) -> Self {
+        Ends {
+            created: Creation::of_event(first),
+            sealed: last.and_then(|last| Some((payload_ref(last)?.to_owned(), last.event_type().as_str().to_owned()))),
+        }
     }
 }
 
@@ -216,18 +237,17 @@ impl Protected {
     }
 
     /// The latest authenticated payload seals every sensitivity overlay used by this run.
-    async fn require_integrity(&self, run_id: &str, observed: Option<&[OrreryEvent]>) -> Result<()> {
-        let latest = match observed {
-            Some(observed) => observed.last().cloned(),
-            None => self.latest(run_id).await?,
+    async fn require_integrity(&self, run_id: &str, observed: Option<Ends>) -> Result<()> {
+        let (observed, sealed) = match observed {
+            Some(ends) => (Some(ends.created), ends.sealed),
+            None => (None, Ends::of(None, self.latest(run_id).await?.as_ref()).sealed),
         };
-        if let Some((latest, payload)) = latest.as_ref().and_then(|own| Some((own, payload_ref(own)?))) {
-            let kind = latest.event_type();
-            self.execution.get_payload(run_id, payload, kind.as_str()).await?;
+        if let Some((payload, kind)) = sealed {
+            self.execution.get_payload(run_id, &payload, &kind).await?;
             return Ok(());
         }
         let first = match observed {
-            Some(observed) => Creation::of_event(observed.first()),
+            Some(created) => created,
             None => Creation::of_event(self.first(run_id).await?.as_ref()),
         };
         if first.is_some_and(|first| first.inputs_stored) && self.execution.get_inputs(run_id).await?.is_none() {
@@ -240,6 +260,15 @@ impl Protected {
     async fn require_readable(&self, run_id: &str) -> Result<()> {
         self.require_safe_legacy(run_id, None).await?;
         self.require_integrity(run_id, None).await
+    }
+
+    /// The two ends of a log, read again only when it has changed.
+    async fn ends(&self, run_id: &str) -> Result<Ends> {
+        let read = async || {
+            let latest = self.latest(run_id).await?;
+            Ok(Ends::of(self.first(run_id).await?.as_ref(), latest.as_ref()))
+        };
+        self.ends.get(&*self.public_events, run_id, read).await
     }
 
     /// The one event that matches, with its private original.
@@ -472,7 +501,8 @@ impl Protected {
             Ok(Creation::of_event(events.first()))
         })
         .await?;
-        self.require_integrity(run_id, Some(&events)).await?;
+        self.require_integrity(run_id, Some(Ends::of(events.first(), events.last())))
+            .await?;
         // Public verifiers only: private authentication belongs to the first observation and the
         // caller's separate identity check, never to this second public scan.
         let verify = Rc::new(verify);
@@ -778,6 +808,7 @@ impl ProtectedEventStore {
             execution,
             workflows,
             public_only_runs: RefCell::default(),
+            ends: RunMemo::default(),
         }))
     }
 }
@@ -824,9 +855,18 @@ impl EventStore for ProtectedEventStore {
         self.0.public_events.last_seq(run_id).await
     }
 
-    /// The public log's. The private records a run has are written before the event that names them.
+    /// The public log's: a run's private records are written before the event that names them. Who asks
+    /// may go on with what it read before, so the run is refused here as a read of it would be: its
+    /// private records are looked at each time, and only the log is not read again.
     async fn revision(&self, run_id: &str) -> Result<Option<String>> {
-        self.0.public_events.revision(run_id).await
+        let own = &*self.0;
+        let revision = own.public_events.revision(run_id).await?;
+        if revision.is_some() {
+            let creation = async |id: &str| Ok(own.ends(id).await?.created);
+            own.require_safe_ancestry(run_id, None, creation).await?;
+            own.require_integrity(run_id, Some(own.ends(run_id).await?)).await?;
+        }
+        Ok(revision)
     }
 
     async fn list_runs(&self) -> Result<Vec<String>> {

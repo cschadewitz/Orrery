@@ -3,8 +3,16 @@ import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OrreryEventInput } from "@orrery/core";
-import { InMemoryEventStore, JsonlEventStore, RunMemo, type EventStore } from "../src/index.js";
+import { parseWorkflow, type OrreryEventInput } from "@orrery/core";
+import {
+  FileExecutionStore,
+  InMemoryEventStore,
+  InMemoryWorkflowVersionStore,
+  JsonlEventStore,
+  ProtectedEventStore,
+  RunMemo,
+  type EventStore,
+} from "../src/index.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -50,6 +58,70 @@ it("sees what another process wrote, and a log that was replaced by one of the s
   await rm(file);
   await writeFile(file, line + line.replace('"seq":0', '"seq":2'));
   expect(new Set([first, second, await store.revision("run_a")]).size).toBe(3);
+});
+
+const created = (runId: string, over = {}): OrreryEventInput => ({
+  runId,
+  type: "run.created",
+  payload: {
+    workflowId: "wf",
+    workflowVersion: "1",
+    vars: {},
+    workspace: { hostId: "local", cwd: "/w" },
+    ...over,
+  },
+});
+
+it("gives no kept answer for a run whose private records are gone or damaged", async () => {
+  const { dir, store: log } = await jsonl();
+  const execution = new FileExecutionStore(dir);
+  const store = new ProtectedEventStore(log, execution);
+  const inputs = { workflowId: "wf", workflowVersion: "1", sensitiveNames: ["token"], secrets: ["synthetic-7187"] };
+  for (const runId of ["run_a", "run_b"]) await execution.putInputs({ ...inputs, runId, vars: {} });
+  // The last event of one names a private payload; the other has only its inputs.
+  await store.append(created("run_a"));
+  await store.append({ runId: "run_a", type: "vars.set", payload: { vars: { echoed: "synthetic-7187" } } });
+  await log.append(created("run_b", { executionInputsStored: true }));
+  const ref = (await log.read("run_a")).at(-1)!.executionPayloadRef!;
+  const memo = new RunMemo<number>(() => store);
+  const get = (runId: string) => memo.get(runId, async () => (await store.read(runId)).length);
+  const logReads = vi.spyOn(log, "readRange");
+  for (const [runId, file, length] of [
+    ["run_a", `${ref}.payload.json`, 2],
+    ["run_b", "run_b.inputs.json", 1],
+  ] as const) {
+    expect(await get(runId)).toBe(length);
+    logReads.mockClear();
+    expect(await get(runId)).toBe(length);
+    // The kept answer cost no look into the log.
+    expect(logReads).not.toHaveBeenCalled();
+    const path = join(dir, "private-execution", file);
+    const sealed = await readFile(path);
+    await writeFile(path, sealed.subarray(1));
+    await expect(get(runId)).rejects.toMatchObject({ code: "RUN_STATE" });
+    await rm(path);
+    await expect(get(runId)).rejects.toMatchObject({ code: "RUN_STATE" });
+    // Put back, it is the run it was.
+    await writeFile(path, sealed, { mode: 0o600 });
+    expect(await get(runId)).toBe(length);
+  }
+});
+
+it("gives no kept answer for a run that turns out to be a legacy sensitive one", async () => {
+  const { dir, store: log } = await jsonl();
+  const workflows = new InMemoryWorkflowVersionStore();
+  const store = new ProtectedEventStore(log, new FileExecutionStore(dir), workflows);
+  await log.append(created("run_parent", { workflowId: "secret" }));
+  await log.append(created("run_a", { parentRunId: "run_parent" }));
+  const memo = new RunMemo<number>(() => store);
+  const get = () => memo.get("run_a", async () => (await store.read("run_a")).length);
+  expect(await get()).toBe(1);
+  const definition = parseWorkflow(
+    "id: secret\nname: Secret\ninputSchema:\n  fields:\n    token: { type: string, sensitive: true }\n" +
+      "start: end\nnodes: { end: { type: end } }\nedges: []",
+  );
+  await workflows.put({ ...definition, version: "1" });
+  await expect(get()).rejects.toThrow("legacy sensitive execution");
 });
 
 it("keeps no failure, holds no more than its bound, and asks a store that cannot tell each time", async () => {

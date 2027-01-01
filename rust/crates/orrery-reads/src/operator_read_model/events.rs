@@ -19,7 +19,7 @@ use orrery_protocol::generated::live_input::{LiveDecisionTarget, LiveInputView, 
 use orrery_protocol::generated::operator_reads::{OperatorCollection, OperatorPageParams, OperatorRow};
 use orrery_protocol::status::{RunDisplayContext, display_status_for_run};
 use orrery_run::live_input::{self, LiveHumanInput};
-use orrery_store::{EventRange, EventStore, LeaseStore, RunMemo, lapsed};
+use orrery_store::{EventRange, EventStore, LeaseStore, RunMemo, lapsed, of_each_run};
 use serde_json::Value;
 
 use super::{
@@ -354,8 +354,9 @@ struct InputScan {
     end: i64,
     after: i64,
     page: VecDeque<OrreryEvent>,
-    /// A run of a page over every run, which is passed over while its log says that it asks nothing.
-    one_of_all: bool,
+    /// For a run of a page over every run, its log's revision: it is passed over while the log says that it
+    /// asks nothing.
+    one_of_all: Option<String>,
 }
 
 impl InputScan {
@@ -365,7 +366,7 @@ impl InputScan {
             end,
             after: -1,
             page: VecDeque::new(),
-            one_of_all: false,
+            one_of_all: None,
         }
     }
 }
@@ -404,8 +405,8 @@ impl RunLogs {
     ) -> Result<OperatorSnapshot> {
         let records = self.runs_with_inputs(&principal).await?;
         let revision = self.inputs_revision(&records);
-        let scans = records.into_iter().map(|(run_id, _, end)| InputScan {
-            one_of_all: true,
+        let scans = records.into_iter().map(|(run_id, revision, end)| InputScan {
+            one_of_all: Some(revision),
             ..InputScan::new(run_id, end)
         });
         let rows = self.clone().open_inputs(scans.collect(), params);
@@ -420,18 +421,15 @@ impl RunLogs {
 
     /// Each visible run, its revision and its last event's place.
     async fn runs_with_inputs(&self, principal: &Principal) -> Result<Vec<(String, String, i64)>> {
-        let mut rows = Vec::new();
-        for run_id in self.events.list_runs().await? {
-            if self.trials.has(&*self.events, &run_id).await? {
-                continue;
+        let rows = of_each_run(self.events.list_runs().await?, async |run_id: String| {
+            if self.trials.has(&*self.events, &run_id).await? || !(self.allows_run)(principal, &run_id).await? {
+                return Ok(None);
             }
-            if (self.allows_run)(principal, &run_id).await? {
-                let revision = log_revision(&*self.events, &run_id).await?;
-                let end = self.events.last_seq(&run_id).await?.unwrap_or(-1);
-                rows.push((run_id, revision, end));
-            }
-        }
-        Ok(rows)
+            let revision = log_revision(&*self.events, &run_id).await?;
+            let end = self.events.last_seq(&run_id).await?.unwrap_or(-1);
+            Ok(Some((run_id, revision, end)))
+        });
+        rows.await
     }
 
     fn inputs_revision(&self, records: &[(String, String, i64)]) -> String {
@@ -448,7 +446,9 @@ impl RunLogs {
                 let Some(scan) = scans.front_mut() else {
                     return Ok(None);
                 };
-                if std::mem::take(&mut scan.one_of_all) && !sources.asks(scan, &params).await? {
+                if let Some(revision) = scan.one_of_all.take()
+                    && !sources.asks(scan, revision, &params).await?
+                {
                     scans.pop_front();
                     return Ok(Some((Vec::new(), scans)));
                 }
@@ -477,18 +477,20 @@ impl RunLogs {
         })
     }
 
-    /// Whether anything is open in the run, of any step.
-    async fn asks(self: &Rc<Self>, scan: &InputScan, params: &OperatorPageParams) -> Result<bool> {
+    /// Whether anything is open in the run, of any step. Of the whole log, not of what a page took of it:
+    /// the answer is kept for the log as it is now, which may hold a request that came after the page
+    /// began. The page's own rows still end with it.
+    async fn asks(self: &Rc<Self>, scan: &InputScan, revision: String, params: &OperatorPageParams) -> Result<bool> {
         let read = || {
             let of_any_step = OperatorPageParams {
                 step_run_id: None,
                 ..params.clone()
             };
-            let scans = vec![InputScan::new(scan.run_id.clone(), scan.end)];
+            let scans = vec![InputScan::new(scan.run_id.clone(), i64::MAX)];
             let mut open = self.clone().open_inputs(scans, of_any_step);
             async move { Ok(open.try_next().await?.is_some()) }
         };
-        self.asking.get(&*self.events, &scan.run_id, read).await
+        self.asking.at(&scan.run_id, revision, read).await
     }
 
     /// The row of one request, when it is still open and there is someone who can take the answer.
@@ -596,18 +598,18 @@ impl RunLogs {
     async fn runs(self: Rc<Self>, params: OperatorPageParams, principal: Principal) -> Result<OperatorSnapshot> {
         let records = self.visible_runs(&params, &principal).await?;
         let revision = revision_digest("operator-run-revision", &records);
-        let run_ids: VecDeque<String> = records.into_iter().map(|record| record.id).collect();
+        let runs = VecDeque::from(records);
         let params = Rc::new(params);
         let rows = {
             let (sources, params) = (self.clone(), params.clone());
-            read_rows(run_ids, move |mut run_ids| {
+            read_rows(runs, move |mut runs: VecDeque<VisibleRun>| {
                 let (sources, params) = (sources.clone(), params.clone());
                 async move {
-                    let Some(run_id) = run_ids.pop_front() else {
+                    let Some(run) = runs.pop_front() else {
                         return Ok(None);
                     };
-                    let row = sources.run_row(run_id, &params).await?;
-                    Ok(Some((Vec::from_iter(row), run_ids)))
+                    let row = sources.run_row(run, &params).await?;
+                    Ok(Some((Vec::from_iter(row), runs)))
                 }
             })
         };
@@ -625,23 +627,22 @@ impl RunLogs {
             Some(run_id) => vec![run_id.clone()],
             None => self.events.list_runs().await?,
         };
-        let mut rows = Vec::new();
-        for id in run_ids {
+        let rows = of_each_run(run_ids, async |id: String| {
             if params.run_id.is_none() && self.trials.has(&*self.events, &id).await? {
-                continue;
+                return Ok(None);
             }
             if !(self.allows_run)(principal, &id).await? {
-                continue;
+                return Ok(None);
             }
-            let revision = log_revision(&*self.events, &id).await?;
+            let log = log_revision(&*self.events, &id).await?;
             let lapsed = match self.leases.as_deref() {
                 Some(leases) => lease_lapsed(leases, &id).await?.to_string(),
                 None => "unknown".to_owned(),
             };
-            let revision = format!("{revision}:{lapsed}");
-            rows.push(VisibleRun { id, revision });
-        }
-        Ok(rows)
+            let revision = format!("{log}:{lapsed}");
+            Ok(Some(VisibleRun { id, revision, log }))
+        });
+        rows.await
     }
 
     async fn listed_run(&self, run_id: &str) -> Result<Option<Rc<ListedRun>>> {
@@ -682,9 +683,10 @@ impl RunLogs {
         })))
     }
 
-    async fn run_row(&self, run_id: String, params: &OperatorPageParams) -> Result<Option<OperatorRow>> {
+    async fn run_row(&self, run: VisibleRun, params: &OperatorPageParams) -> Result<Option<OperatorRow>> {
         let events = &*self.events;
-        let listed = self.listed.get(events, &run_id, || self.listed_run(&run_id)).await?;
+        let VisibleRun { id: run_id, log, .. } = run;
+        let listed = self.listed.at(&run_id, log, || self.listed_run(&run_id)).await?;
         let Some(listed) = listed else {
             return Ok(None);
         };
@@ -734,4 +736,7 @@ impl RunLogs {
 struct VisibleRun {
     id: String,
     revision: String,
+    /// The log's own part of the revision.
+    #[serde(skip)]
+    log: String,
 }

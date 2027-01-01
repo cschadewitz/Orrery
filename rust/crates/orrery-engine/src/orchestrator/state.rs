@@ -12,7 +12,7 @@ use orrery_core::events::{
 use orrery_model::{HumanInputRequest, OrreryEventPayload, RunState, RunSummary};
 use orrery_run::generation::GenerationMaterial;
 use orrery_run::orchestrator::{HookAdmittingRun, IncludeRun};
-use orrery_store::{execution_events, unavailable};
+use orrery_store::{execution_events, of_each_run, unavailable};
 
 use super::{Orchestrator, TERMINAL_STATE_CACHE_SIZE};
 
@@ -154,21 +154,23 @@ impl Orchestrator {
             }
             return Ok(out);
         }
-        for id in self.stores.events.list_runs().await? {
+        let asking = of_each_run(self.stores.events.list_runs().await?, async |id: String| {
             if let Some(include) = &include
                 && !include(id.clone()).await?
             {
-                continue;
+                return Ok(None);
             }
             // By the log alone: the state of a run that is going follows its log a moment later.
             let asks = async || {
                 let events = self.stores.events.read(&id).await?;
                 Ok(!events.is_empty() && !pending_human_inputs(&reduce_run(&events)?).is_empty())
             };
-            if self.asking.get(&*self.stores.events, &id, asks).await? {
-                let state = self.state_if_kept(&id).await?;
-                out.extend(state.iter().flat_map(pending_human_inputs).cloned());
-            }
+            let asks = self.asking.get(&*self.stores.events, &id, asks).await?;
+            Ok(asks.then_some(id))
+        });
+        for id in asking.await? {
+            let state = self.state_if_kept(&id).await?;
+            out.extend(state.iter().flat_map(pending_human_inputs).cloned());
         }
         Ok(out)
     }

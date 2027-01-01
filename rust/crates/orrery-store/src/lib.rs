@@ -84,7 +84,7 @@ pub use memory_usage::*;
 pub use plan_store::*;
 pub use private_copy::*;
 pub use protected_event_store::*;
-pub use run_memo::RunMemo;
+pub use run_memo::{RunMemo, of_each_run};
 pub use store_agent_areas::*;
 pub use store_backend::*;
 pub use store_contracts::*;

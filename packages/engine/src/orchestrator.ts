@@ -149,6 +149,7 @@ import {
   lapsed,
   ownsLease,
   RunMemo,
+  ofEachRun,
   type EventFilter,
   type EventListener,
   type EventRange,
@@ -1856,16 +1857,18 @@ export class Orchestrator {
       if (descend) for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await visit(c, true);
     };
     if (runId) await visit(runId, true);
-    else
-      for (const id of await this.listRuns()) {
-        if (include && !(await include(id))) continue;
+    else {
+      const asking = await ofEachRun(await this.listRuns(), async (id) => {
+        if (include && !(await include(id))) return [];
         // By the log alone: the state of a run that is going follows its log a moment later.
         const asks = await this.asking.get(id, async () => {
           const events = await this.stores.events.read(id);
           return events.length > 0 && pendingHumanInputs(reduceRun(events)).length > 0;
         });
-        if (asks) await visit(id, false);
-      }
+        return asks ? [id] : [];
+      });
+      for (const id of asking.flat()) await visit(id, false);
+    }
     return out;
   }
 

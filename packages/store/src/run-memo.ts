@@ -11,6 +11,29 @@
  */
 import type { EventStore } from "./event-store.js";
 
+/** How many runs are looked at at once. Most of the wait is for small files. */
+const READERS = 16;
+
+/** What `look` answers for each run, in the order of `runIds`. */
+export async function ofEachRun<T>(runIds: readonly string[], look: (runId: string) => Promise<T>): Promise<T[]> {
+  const answers: T[] = [];
+  let next = 0;
+  let failed = false;
+  const reader = async () => {
+    try {
+      while (next < runIds.length && !failed) {
+        const at = next++;
+        answers[at] = await look(runIds[at]!);
+      }
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  };
+  await Promise.all(Array.from({ length: READERS }, reader));
+  return answers;
+}
+
 /** Well above a large store: past it the oldest entries go first, and are worked out again. */
 const MAX_HELD = 100_000;
 
@@ -26,7 +49,11 @@ export class RunMemo<T> {
   async get(runId: string, read: () => Promise<T>): Promise<T> {
     // Taken before the read: an append in between makes the entry one that is read again.
     const revision = await this.events().revision?.(runId);
-    if (revision === undefined) return read();
+    return revision === undefined ? read() : this.at(runId, revision, read);
+  }
+
+  /** The same for who asked for the log's revision a moment ago, before reading anything of it. */
+  async at(runId: string, revision: string, read: () => Promise<T>): Promise<T> {
     const held = this.held.get(runId);
     if (held?.revision === revision) return held.value;
     const entry = { revision, value: read() };

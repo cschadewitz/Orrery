@@ -17,7 +17,7 @@ import {
   type WorkflowInputDeclaration,
   type WorkflowInputSchema,
 } from "@orrery/core";
-import { RunMemo, lapsed, redactExecutionValue, type EventStore, type LeaseStore } from "@orrery/store";
+import { RunMemo, lapsed, ofEachRun, redactExecutionValue, type EventStore, type LeaseStore } from "@orrery/store";
 import {
   launchProvenance,
   configuredGenerationSecrets,
@@ -843,9 +843,11 @@ export function operatorEventCollections(options: {
       }
     }
   }
-  const asks = (runId: string, endSeq: number) =>
-    asking.get(runId, async () => {
-      const open = openInputs(runId, endSeq, {} as OperatorPageParams);
+  // Of the whole log, not of what a page took of it: the answer is kept for the log as it is now,
+  // which may hold a request that came after the page began. The page's own rows still end with it.
+  const asks = (runId: string, revision: string) =>
+    asking.at(runId, revision, async () => {
+      const open = openInputs(runId, Number.MAX_SAFE_INTEGER, {} as OperatorPageParams);
       const asked = !(await open.next()).done;
       await open.return(undefined);
       return asked;
@@ -872,13 +874,12 @@ export function operatorEventCollections(options: {
       }
       // Every run the caller can see (2.84, #1882): a client credential sees its own runs' inputs.
       const visible = async () => {
-        const rows: [string, string, number][] = [];
-        for (const id of await events.listRuns()) {
-          if (await trial(id)) continue;
-          if (!(await options.allowsRun(principal, id))) continue;
-          rows.push([id, await logRevision(events, id), (await events.lastSeq(id)) ?? -1]);
-        }
-        return rows;
+        const rows = await ofEachRun(await events.listRuns(), async (id): Promise<[string, string, number][]> => {
+          if (await trial(id)) return [];
+          if (!(await options.allowsRun(principal, id))) return [];
+          return [[id, await logRevision(events, id), (await events.lastSeq(id)) ?? -1]];
+        });
+        return rows.flat();
       };
       const revisionOf = (rows: [string, string, number][], live: string) =>
         createHmac("sha256", "operator-input-revision")
@@ -889,34 +890,33 @@ export function operatorEventCollections(options: {
         revision: revisionOf(records, liveRevision()),
         currentRevision: async () => revisionOf(await visible(), liveRevision()),
         rows: (async function* () {
-          for (const [runId, , endSeq] of records)
-            if (await asks(runId, endSeq)) yield* openInputs(runId, endSeq, params);
+          for (const [runId, revision, endSeq] of records)
+            if (await asks(runId, revision)) yield* openInputs(runId, endSeq, params);
         })(),
       };
     },
     runs: async (params, principal) => {
       const visible = async () => {
         const ids = params.runId ? [params.runId] : await events.listRuns();
-        const rows: { id: string; revision: string }[] = [];
-        for (const id of ids) {
-          if (params.runId === undefined && (await trial(id))) continue;
-          if (!(await options.allowsRun(principal, id))) continue;
-          rows.push({
-            id,
-            revision: `${await logRevision(events, id)}:${options.leases ? await leaseLapsed(id) : "unknown"}`,
-          });
-        }
-        return rows;
+        const rows = await ofEachRun(ids, async (id) => {
+          if (params.runId === undefined && (await trial(id))) return [];
+          if (!(await options.allowsRun(principal, id))) return [];
+          const log = await logRevision(events, id);
+          return [{ id, log, revision: `${log}:${options.leases ? await leaseLapsed(id) : "unknown"}` }];
+        });
+        return rows.flat();
       };
       const records = await visible();
       const revisionOf = (rows: { id: string; revision: string }[]) =>
-        createHmac("sha256", "operator-run-revision").update(JSON.stringify(rows)).digest("hex");
+        createHmac("sha256", "operator-run-revision")
+          .update(JSON.stringify(rows.map(({ id, revision }) => ({ id, revision }))))
+          .digest("hex");
       return {
         revision: revisionOf(records),
         currentRevision: async () => revisionOf(await visible()),
         rows: (async function* () {
-          for (const { id } of records) {
-            const run = await listed.get(id, () => listedRun(events, id));
+          for (const { id, log } of records) {
+            const run = await listed.at(id, log, () => listedRun(events, id));
             if (!run) continue;
             const { summary, waitingOn, row } = run;
             if (params.workflowId && params.workflowId !== row.workflowId) continue;
