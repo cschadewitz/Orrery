@@ -80,23 +80,33 @@ afterEach(async () => {
   expect(unhandled).toEqual([]);
 });
 
-function app(hooks: Hooks, options: { signal?: AbortSignal } = {}) {
-  const stores = hooked(memoryStores(), hooks);
+interface AppOptions {
+  signal?: AbortSignal;
+  stores?: Stores;
+  /** What the child's own step does. */
+  work?: () => Promise<void>;
+}
+
+function app(hooks: Hooks, { signal, stores: inner = memoryStores(), work }: AppOptions = {}) {
+  const stores = hooked(inner, hooks);
   const worked = vi.fn();
   const orchestrator = new Orchestrator({
     stores,
     agents: new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })),
-    workflows: new WorkflowRegistry().register(workflow("parent", "container")).register(workflow("child", "work")),
+    workflows: new WorkflowRegistry()
+      .register(workflow("parent", "container"))
+      .register(workflow("child", "work"))
+      .register(workflow("cancel", "work")),
     templates: new TemplateRegistry(),
     executors: builtinExecutors()
       .register({
         type: "custom:container",
         execute: async (ctx) => {
-          const child = await ctx.runChild({ workflow: "child" }, options);
+          const child = await ctx.runChild({ workflow: "child" }, signal ? { signal } : {});
           return completed({ message: child.run.status });
         },
       })
-      .register({ type: "custom:work", execute: async () => (worked(), completed()) }),
+      .register({ type: "custom:work", execute: async () => (worked(), await work?.(), completed()) }),
     workspaceProvider: new LocalWorkspaceProvider("/tmp"),
     logger: silentLogger,
   });
@@ -136,32 +146,108 @@ describe("cancelling a run with a child in between (#2665)", () => {
 
   it("ends a child whose lease another cancel holds and gives back unused", async () => {
     let parent = "";
-    let other: (() => Promise<void>) | undefined;
-    const held = stop();
-    const { orchestrator, stores, worked, childOf } = app({
+    const spawned = stop();
+    const asking = stop();
+    const { orchestrator, worked, childOf } = app({
       appended: async (runId, type) => {
-        if (runId !== parent || type !== "child.spawned") return;
-        const id = await childOf(parent);
-        const lease = await stores.leases.acquire({
-          resource: runLeaseResource(id),
-          holder: "orc_other",
-          note: "cancel",
-        });
-        other = () => stores.leases.release(lease);
-        await held.here();
+        if (runId === parent && type === "child.spawned") await spawned.here();
       },
     });
     parent = await orchestrator.startRun({ workflowId: "parent" });
     const running = orchestrator.run(parent);
-    await held.reached;
+    await spawned.reached;
+    const child = await childOf(parent);
+    const beforeCancel = async () => {
+      await asking.here();
+      throw new Error("no longer wanted");
+    };
+    const other = expect(orchestrator.cancel(child, "never mind", undefined, { beforeCancel })).rejects.toThrow(
+      "no longer wanted",
+    );
+    await asking.reached;
     const cancelled = orchestrator.cancel(parent, "enough");
-    held.release();
+    spawned.release();
     await new Promise((r) => setTimeout(r, 40));
-    await other!();
+    asking.release();
+    await other;
     await cancelled;
     expect((await running).run.status).toBe("cancelled");
-    expect((await orchestrator.getState(await childOf(parent))).run.status).toBe("cancelled");
+    expect((await orchestrator.getState(child)).run.status).toBe("cancelled");
     expect(worked).not.toHaveBeenCalled();
+  });
+
+  it("refuses at once to cancel a run of a workflow named cancel that another interpreter drives", async () => {
+    const working = stop();
+    const shared = memoryStores();
+    const elsewhere = app({}, { stores: shared, work: working.here });
+    const asked = vi.fn();
+    const here = app({ acquired: asked }, { stores: shared });
+    const runId = await elsewhere.orchestrator.startRun({ workflowId: "cancel" });
+    const running = elsewhere.orchestrator.run(runId);
+    await working.reached;
+    // The note on its lease is the workflow's name, as it is on the lease of a cancel.
+    const lease = await shared.leases.get(runLeaseResource(runId));
+    expect(lease?.note).toBe("cancel");
+    const log = await shared.events.read(runId);
+    await expect(here.orchestrator.cancel(runId, "enough")).rejects.toMatchObject({
+      code: "RUN_LEASED",
+      details: { runId, holder: lease?.holder },
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(await shared.events.read(runId)).toEqual(log);
+    expect((await shared.leases.get(runLeaseResource(runId)))?.holder).toBe(lease?.holder);
+    working.release();
+    expect((await running).run.status).toBe("completed");
+  });
+
+  /** A run that has its lease and hangs there, with a cancel that waits for it. */
+  async function hanging() {
+    const loading = stop();
+    let parent = "";
+    const made = app({
+      acquired: async (runId, note, given) => {
+        if (runId !== parent && note !== "cancel" && given) await loading.here();
+      },
+    });
+    parent = await made.orchestrator.startRun({ workflowId: "parent" });
+    const running = made.orchestrator.run(parent);
+    await loading.reached;
+    return { ...made, parent, running, loading, child: await made.childOf(parent) };
+  }
+
+  it("lets go of a cancel that waits when Orrery stops, and writes nothing", async () => {
+    const { orchestrator, running, loading, child, worked } = await hanging();
+    const cancelled = expect(orchestrator.cancel(child, "enough")).rejects.toMatchObject({ code: "RUN_LEASED" });
+    await new Promise((r) => setTimeout(r, 20));
+    const log = await orchestrator.events(child);
+    orchestrator.halt();
+    await cancelled;
+    await expect(running).rejects.toMatchObject({ code: "RUN_STATE" });
+    loading.release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await orchestrator.events(child)).toEqual(log);
+    expect(worked).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cancel when the run hangs for too long, and still ends the child once it gets on", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { orchestrator, parent, running, loading, child, worked } = await hanging();
+      const cancelled = expect(orchestrator.cancel(parent, "enough")).rejects.toMatchObject({
+        code: "RUN_LEASED",
+        details: { runId: child },
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await cancelled;
+      // Longer than a cancel waits once: the parent has not given the child up.
+      await vi.advanceTimersByTimeAsync(25_000);
+      loading.release();
+      expect((await running).run.status).toBe("cancelled");
+      expect((await orchestrator.getState(child)).run.status).toBe("cancelled");
+      expect(worked).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ends a child that was still being created when its parent was cancelled", async () => {

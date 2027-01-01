@@ -230,9 +230,13 @@ impl Orchestrator {
         }
         rc.halted.set(self.halted.get().is_some());
         self.live.borrow_mut().insert(run_id.to_owned(), rc.clone());
-        if self.context_awaited(run_id) {
-            // Those who waited go on first. A store that answers at once would let the run be over before.
-            tokio::task::yield_now().await;
+        // A cancel that waited is heard before the run goes on (#2665), however short the run is.
+        let waiting = self.awaiting_context.borrow_mut().remove(run_id).unwrap_or_default();
+        for waiter in &waiting {
+            waiter.told.resolve(());
+        }
+        for waiter in waiting {
+            waiter.acknowledged.await;
         }
         Ok(rc)
     }

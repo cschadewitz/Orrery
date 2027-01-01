@@ -8,18 +8,19 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{
-    AbortController, AbortSignal, Clock, LocalBoxFuture, Promise, Resolver, Result, Work, spawn, system_clock,
+    AbortController, AbortSignal, Clock, ErrorCode, LocalBoxFuture, OrreryError, Promise, Resolver, Result, Work,
+    spawn, system_clock,
 };
 use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType, RunState, RunStatus};
 use orrery_run::model::WorkflowDefinition;
-use orrery_run::orchestrator::{Orchestrator as _, run_lease_resource};
+use orrery_run::orchestrator::{CancelGuard, Orchestrator as _, OrchestratorControl as _, run_lease_resource};
 use orrery_run::step::{ChildTarget, RunChildOptions, StepOutcome};
 use orrery_store::{
     EventFilter, EventListener, EventRange, EventStore, Lease, LeaseRequest, LeaseStore, Stores, memory_stores,
 };
-use orrery_testkit::local;
+use orrery_testkit::{local, local_paused};
 use pretty_assertions::assert_eq;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use crate::support::{Custom, Engine, completed, executors, workflow};
 
@@ -66,6 +67,8 @@ impl Stop {
 
 /// What the store does at a moment the test waits for.
 enum At {
+    /// A lease was asked for, whoever has it.
+    Asked,
     /// After a lease was asked for and given, with its note.
     Leased(String, Option<String>),
     Read(String),
@@ -98,6 +101,7 @@ impl LeaseStore for HookedLeases {
     async fn acquire(&self, request: LeaseRequest) -> Result<Lease> {
         let (holder, note) = (request.holder.clone(), request.note.clone());
         let lease = self.0.acquire(request).await?;
+        told(&self.1, At::Asked).await;
         if lease.holder == holder {
             let run_id = lease.resource.trim_start_matches("run:").to_owned();
             told(&self.1, At::Leased(run_id, note)).await;
@@ -168,14 +172,19 @@ struct App {
     hooks: Hooks,
     /// How often the child's own step ran.
     worked: Rc<Cell<usize>>,
+    /// Where that step waits, if it does.
+    work: Rc<RefCell<Option<Rc<Stop>>>>,
     parent: String,
 }
 
 impl App {
     /// A run opened and not driven yet, whose one step starts a child run.
     async fn new(signal: Option<AbortSignal>) -> Self {
+        Self::over(memory_stores(Some(system_clock())), signal).await
+    }
+
+    async fn over(inner: Stores, signal: Option<AbortSignal>) -> Self {
         let hooks = Hooks::default();
-        let inner = memory_stores(Some(system_clock()));
         let stores = Stores {
             leases: Rc::new(HookedLeases(inner.leases.clone(), hooks.clone())),
             events: Rc::new(HookedEvents(inner.events.clone(), hooks.clone())),
@@ -197,15 +206,26 @@ impl App {
             }
         });
         let worked = Rc::new(Cell::new(0));
+        let stopped = Rc::<RefCell<Option<Rc<Stop>>>>::default();
         let work = {
-            let worked = worked.clone();
+            let (worked, stopped) = (worked.clone(), stopped.clone());
             Custom::new("custom:work", move |_| {
                 worked.set(worked.get() + 1);
-                async { Ok(completed()) }
+                let stop = stopped.borrow().clone();
+                async move {
+                    if let Some(stop) = stop {
+                        stop.here().await;
+                    }
+                    Ok(completed())
+                }
             })
         };
         let engine = Engine::with(
-            [one_step("parent", "container"), one_step("child", "work")],
+            [
+                one_step("parent", "container"),
+                one_step("child", "work"),
+                one_step("cancel", "work"),
+            ],
             |options| {
                 options.clock = stores.leases.clock();
                 options.stores = stores.clone();
@@ -218,6 +238,7 @@ impl App {
             stores: inner,
             hooks,
             worked,
+            work: stopped,
             parent,
         }
     }
@@ -227,8 +248,12 @@ impl App {
     }
 
     fn driving(&self) -> Promise<Result<RunState>> {
-        let (orchestrator, parent) = (self.engine.orchestrator.clone(), self.parent.clone());
-        Promise::spawn(async move { orchestrator.run(&parent).await })
+        self.driving_run(&self.parent)
+    }
+
+    fn driving_run(&self, run_id: &str) -> Promise<Result<RunState>> {
+        let (orchestrator, run_id) = (self.engine.orchestrator.clone(), run_id.to_owned());
+        Promise::spawn(async move { orchestrator.run(&run_id).await })
     }
 
     fn cancelling(&self) -> Promise<Result<()>> {
@@ -296,8 +321,8 @@ fn ends_a_child_that_took_its_lease_and_has_no_context_yet() {
 fn ends_a_child_whose_lease_another_cancel_holds_and_gives_back_unused() {
     local(async {
         let app = App::new(None).await;
-        let held = Stop::new();
-        let (stop, parent) = (held.clone(), app.parent.clone());
+        let spawned = Stop::new();
+        let (stop, parent) = (spawned.clone(), app.parent.clone());
         app.when(move |at| {
             let stop = stop.clone();
             let spawned = matches!(&at, At::Appended(id, OrreryEventType::ChildSpawned) if *id == parent);
@@ -308,19 +333,107 @@ fn ends_a_child_whose_lease_another_cancel_holds_and_gives_back_unused() {
             })
         });
         let running = app.driving();
-        held.reached.clone().await;
-        let request = LeaseRequest {
-            resource: run_lease_resource(&app.child().await.run.id),
-            holder: "orc_other".to_owned(),
-            ttl_ms: None,
-            note: Some("cancel".to_owned()),
+        spawned.reached.clone().await;
+        let asking = Stop::new();
+        let stop = asking.clone();
+        let guard = CancelGuard {
+            before_cancel: Some(Rc::new(move || {
+                let stop = stop.clone();
+                Box::pin(async move {
+                    stop.here().await;
+                    Err(OrreryError::plain("no longer wanted"))
+                })
+            })),
+            ..CancelGuard::default()
         };
-        let other = app.stores.leases.acquire(request).await.unwrap();
+        let (orchestrator, child) = (app.engine.orchestrator.clone(), app.child().await.run.id);
+        let other = Promise::start(async move { orchestrator.cancel(&child, None, None, Some(guard)).await });
+        asking.reached.clone().await;
         let cancelled = app.cancelling();
-        held.release.resolve(());
+        spawned.release.resolve(());
         a_moment().await;
-        app.stores.leases.release(&other).await.unwrap();
+        asking.release.resolve(());
+        assert_eq!(other.await.unwrap_err().message(), "no longer wanted");
         cancelled.await.unwrap();
+        assert_eq!(running.await.unwrap().run.status, RunStatus::Cancelled);
+        app.assert_child_cancelled().await;
+    });
+}
+
+#[test]
+fn refuses_at_once_to_cancel_a_run_of_a_workflow_named_cancel_that_another_interpreter_drives() {
+    local(async {
+        let working = Stop::new();
+        let elsewhere = App::new(None).await;
+        elsewhere.work.replace(Some(working.clone()));
+        let asked = Rc::<Cell<usize>>::default();
+        let here = App::over(elsewhere.stores.clone(), None).await;
+        let count = asked.clone();
+        here.when(move |at| {
+            if matches!(at, At::Asked) {
+                count.set(count.get() + 1);
+            }
+            Box::pin(async {})
+        });
+        let run_id = elsewhere.engine.open("cancel").await;
+        let running = elsewhere.driving_run(&run_id);
+        working.reached.clone().await;
+        // The note on its lease is the workflow's name, as it is on the lease of a cancel.
+        let resource = run_lease_resource(&run_id);
+        let lease = here.stores.leases.get(&resource).await.unwrap().unwrap();
+        assert_eq!(lease.note.as_deref(), Some("cancel"));
+        let log = here.stores.events.read(&run_id).await.unwrap();
+        let refused = here.engine.orchestrator.cancel(&run_id, None, None, None).await;
+        let refused = refused.unwrap_err();
+        assert!(refused.is(ErrorCode::RunLeased));
+        assert_eq!(refused.details().unwrap()["holder"], lease.holder.as_str());
+        assert_eq!(asked.get(), 1);
+        assert_eq!(here.stores.events.read(&run_id).await.unwrap(), log);
+        let now = here.stores.leases.get(&resource).await.unwrap().unwrap();
+        assert_eq!(now.holder, lease.holder);
+        working.release.resolve(());
+        assert_eq!(running.await.unwrap().run.status, RunStatus::Completed);
+    });
+}
+
+#[test]
+fn lets_go_of_a_cancel_that_waits_when_orrery_stops_and_writes_nothing() {
+    local(async {
+        let app = App::new(None).await;
+        let loading = Stop::new();
+        app.stop_child_attaching(&loading);
+        let running = app.driving();
+        loading.reached.clone().await;
+        let child = app.child().await.run.id;
+        let (orchestrator, id) = (app.engine.orchestrator.clone(), child.clone());
+        let cancelled = Promise::start(async move { orchestrator.cancel(&id, None, None, None).await });
+        a_moment().await;
+        let log = app.stores.events.read(&child).await.unwrap();
+        app.engine.orchestrator.halt();
+        assert!(cancelled.await.unwrap_err().is(ErrorCode::RunLeased));
+        assert!(running.await.unwrap_err().is(ErrorCode::RunState));
+        loading.release.resolve(());
+        a_moment().await;
+        assert_eq!(app.stores.events.read(&child).await.unwrap(), log);
+        assert_eq!(app.worked.get(), 0);
+    });
+}
+
+#[test]
+fn refuses_a_cancel_when_the_run_hangs_for_too_long_and_still_ends_the_child_once_it_gets_on() {
+    local_paused(async {
+        let app = App::new(None).await;
+        let loading = Stop::new();
+        app.stop_child_attaching(&loading);
+        let running = app.driving();
+        loading.reached.clone().await;
+        let asked = Instant::now();
+        let refused = app.cancelling().await.unwrap_err();
+        assert!(refused.is(ErrorCode::RunLeased));
+        assert_eq!(asked.elapsed().as_secs(), 10);
+        // Longer than a cancel waits once: the parent has not given the child up.
+        sleep(Duration::from_secs(25)).await;
+        loading.release.resolve(());
         assert_eq!(running.await.unwrap().run.status, RunStatus::Cancelled);
         app.assert_child_cancelled().await;
     });

@@ -7,8 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use orrery_admission::capabilities::agent_instructions;
 use orrery_base::{
-    AbortListener, AbortReason, AbortSignal, Clock, ErrorCode, Json, JsonObject, Logger, Promise, Result,
-    describe_error, json, spawn,
+    AbortListener, AbortReason, AbortSignal, Clock, ErrorCode, Json, JsonObject, Logger, Promise, Result, json,
 };
 use orrery_core::events::is_terminal;
 use orrery_core::expr::{EvalOptions, JsObject, JsValue, evaluate_expression};
@@ -49,13 +48,13 @@ fn stops_as_a_whole(parent: &RunContext) -> bool {
 }
 
 /// The cancels of a child run that its step has asked for.
-type Closing = Rc<RefCell<Vec<Promise<Result<()>>>>>;
+type Closing = Rc<RefCell<Vec<Promise<()>>>>;
 
 /// Wait until each of them is over, whichever way.
 async fn closed(closing: &Closing) {
     let asked = closing.borrow().clone();
     for cancel in asked {
-        let _ = cancel.await;
+        cancel.await;
     }
 }
 
@@ -473,16 +472,8 @@ impl StepContext for Step {
                 if stops_as_a_whole(&parent) {
                     return;
                 }
-                let closed = engine.cancelling(&child, Some(reason), actor, None);
-                closing.borrow_mut().push(closed.clone());
-                let (parent, child) = (parent.clone(), child.clone());
-                spawn(async move {
-                    if let Err(error) = closed.await {
-                        // Driven by another process, or this one is stopping: the child is not ours to close.
-                        let line = json!({ "child": child, "error": describe_error(&error) });
-                        parent.logger().warn("could not cancel a child run", line);
-                    }
-                });
+                let closed = engine.cancelling_child(&parent, &child, reason, actor);
+                closing.borrow_mut().push(closed);
             }
         };
         let with_parent = {
