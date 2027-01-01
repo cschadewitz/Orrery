@@ -179,6 +179,50 @@ mod tests {
         holds_it_alone(&dir, &record);
     }
 
+    /// Makes `syscall` fail with EIO for each file that `names` holds for.
+    fn failing(syscall: &'static str, names: impl Fn(&str) -> bool + Send + Sync + 'static) -> faults::Guard {
+        faults::on(move |call| (call.syscall == syscall && names(call.path)).then(|| NodeError::of("EIO", syscall)))
+    }
+
+    #[test]
+    fn stays_its_owners_when_another_cannot_create_it_for_any_reason() {
+        let dir = TempWorkspace::new();
+        let record = dir.join("member.json").display().to_string();
+        let lock = format!("{record}.lock");
+        let held = owned_by(process::parent());
+        std::fs::write(&lock, &held).unwrap();
+        let at = lock.clone();
+        let _no_links = faults::on(move |call| {
+            (call.syscall == "link" && call.dest == Some(&at)).then(|| NodeError::of("EPERM", "link"))
+        });
+        let at = lock.clone();
+        let _unopened = failing("open", move |path| path == at);
+        assert!(EnrollmentLock::take(&record, "member", false).is_err());
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), held);
+        assert_eq!(dir.list(""), ["member.json.lock"]);
+    }
+
+    #[test]
+    fn what_was_created_and_not_written_in_full_is_removed() {
+        for syscall in ["write", "fsync"] {
+            let dir = TempWorkspace::new();
+            let record = dir.join("member.json").display().to_string();
+            let (of, at) = (dir.join("member.json").display().to_string(), format!("{record}.lock"));
+            // Written aside first, and then, without hard links, in the lock's own place.
+            let aside = failing(syscall, move |path| path.starts_with(&of));
+            assert!(EnrollmentLock::take(&record, "member", false).is_err());
+            assert!(dir.list("").is_empty(), "{syscall}");
+            drop(aside);
+            let lock = at.clone();
+            let _no_links = faults::on(move |call| {
+                (call.syscall == "link" && call.dest == Some(&lock)).then(|| NodeError::of("EPERM", "link"))
+            });
+            let _in_place = failing(syscall, move |path| path == at);
+            assert!(EnrollmentLock::take(&record, "member", false).is_err());
+            assert!(dir.list("").is_empty(), "{syscall}");
+        }
+    }
+
     #[test]
     fn is_taken_over_only_from_a_named_process_that_is_gone() {
         let dir = TempWorkspace::new();

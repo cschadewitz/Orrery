@@ -553,6 +553,29 @@ fn locks_just_as_exclusively_where_the_file_system_has_no_hard_links() {
 
 #[cfg(unix)]
 #[test]
+fn leaves_a_live_lock_it_could_not_even_open_and_sends_nothing() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        let lock = hub.file("member.json.lock");
+        let owner = json!({ "pid": orrery_sys::process::parent(), "host": orrery_sys::os::hostname() }).to_string();
+        std::fs::create_dir_all(hub.file("")).unwrap();
+        std::fs::write(&lock, &owner).unwrap();
+        let at = lock.clone();
+        // No hard links, and the exclusive create fails with something else than that the lock is there.
+        let _failing = orrery_sys::fs::faults::on(move |call| match call.syscall {
+            "link" if call.dest == Some(&at) => Some(orrery_sys::NodeError::of("EPERM", "link")),
+            "open" if call.path == at => Some(orrery_sys::NodeError::of("EIO", "open")),
+            _ => None,
+        });
+        hub.enroll(&member, Delegation).await.unwrap_err();
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), owner);
+        assert!(member.reached_by_nothing());
+        assert!(member.credentials.list().is_empty());
+    });
+}
+
+#[cfg(unix)]
+#[test]
 fn clears_what_a_killed_enrollment_wrote_aside_for_this_remote_only() {
     const ASIDE: &str = "3f2b8a52-6f0e-4c4e-9f7b-0d6f1c1e2a3b.tmp";
     local(async {

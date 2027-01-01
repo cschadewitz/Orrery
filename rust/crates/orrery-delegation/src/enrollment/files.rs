@@ -4,7 +4,7 @@ use orrery_base::{Result, node_path};
 use orrery_js::regexp;
 use orrery_protocol::REMOTE_ENROLLMENT_PURPOSES;
 use orrery_sys::crypto;
-use orrery_sys::fs::{OpenFlags, RmOptions, WriteOptions, sync as fs};
+use orrery_sys::fs::{OpenFlags, RmOptions, sync as fs};
 
 /// Replace `file` with `text`: written aside and flushed, renamed into place, and the directory flushed so
 /// the rename itself survives power loss. With `durable`, a directory that cannot be flushed fails: the
@@ -51,16 +51,13 @@ fn written_aside(name: &str, remote_id: &str) -> bool {
 }
 
 /// A new file only this user reads, on disk before this returns. Removed again when it could not be written
-/// in full; EEXIST for one that is there.
+/// in full. One that could not be created is not this call's, and may be another's: it stays.
 pub fn write_new(file: &str, text: &str) -> orrery_sys::SysResult<()> {
-    let options = WriteOptions {
-        flush: true,
-        ..WriteOptions::new_file(0o600)
-    };
-    fs::write_file_with(file, text, options).inspect_err(|error| {
-        if !error.is("EEXIST") {
-            let _ = fs::rm(file, RmOptions::force());
-        }
+    let created = fs::open_mode(file, OpenFlags::WX, 0o600)?;
+    let written = created.write_all(text.as_bytes()).and_then(|()| created.sync());
+    let closed = created.close();
+    written.and(closed).inspect_err(|_| {
+        let _ = fs::rm(file, RmOptions::force());
     })
 }
 
