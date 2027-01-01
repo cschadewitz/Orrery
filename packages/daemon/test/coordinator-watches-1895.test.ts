@@ -700,6 +700,76 @@ describe("a fire's authority is carried to the prompt (#1895)", () => {
   });
 });
 
+describe("a watch's news is kept until a turn can tell it (#2676)", () => {
+  const finishes = (s: Pick<Shared, "f">) =>
+    s.f.stores.events.append({ type: "run.completed", runId: "run-gate", payload: { outcome: "success" } });
+
+  it("waits, with no turn started, while the one session answers in another thread, and is told after", async () => {
+    const s = await setup();
+    await s.turn([{ call: "watch_run", arguments: WATCH }]);
+    const opened = await s.call("coordinator.threads.open", {});
+    const other = (opened.result as { thread: { id: string } }).thread.id;
+    s.script([{ hang: true }]);
+    const sent = await s.call("coordinator.send", { threadId: other, text: "take your time" });
+    expect(sent.ok, JSON.stringify(sent)).toBe(true);
+    await vi.waitFor(() => expect(s.records.at(-1)!.prompts).toHaveLength(1));
+    await finishes(s);
+    await vi.waitFor(async () => expect((await s.thread()).watches![0]!.fires).toHaveLength(1), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await s.watchTurns()).toEqual([]);
+    expect((await s.thread()).watches![0]!.fires[0]!.state).toBe("waiting");
+    s.script([{ call: "notify_user", arguments: { title: "run-gate finished" } }]);
+    const ended = await s.call("coordinator.cancelTurn", { threadId: other, turnId: sent.result!.turnId });
+    expect(ended.ok, JSON.stringify(ended)).toBe(true);
+    await s.woken(1);
+    expect((await s.watchTurns())[0]!.status).toBe("completed");
+    expect((await s.thread()).watches![0]!.fires[0]!.state).toBe("told");
+    expect((await s.journaled()).notifications.map((n) => n.title)).toEqual(["run-gate finished"]);
+  });
+
+  it("is told by another turn, a while after one whose agent did not start", async () => {
+    const base = await shared();
+    let broken = false;
+    const opening = async () => {
+      if (broken) throw new Error("the agent did not start");
+    };
+    const first = await setup(base, { opening });
+    await first.turn([{ call: "watch_run", arguments: WATCH }]);
+    await first.close();
+    await finishes(base);
+    broken = true;
+    const second = await setup(base, { opening });
+    await second.woken(1);
+    expect((await second.watchTurns())[0]!.status).toBe("failed");
+    expect((await second.thread()).watches![0]!.fires[0]!.state).toBe("waiting");
+    // Not at once: an agent that cannot start is not started over and over.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await second.watchTurns()).toHaveLength(1);
+    await second.close();
+    broken = false;
+    base.clock.advance(60_000);
+    const third = await setup(base, { opening });
+    await third.woken(2);
+    expect((await third.watchTurns()).map((t) => t.status)).toEqual(["failed", "completed"]);
+    expect(third.prompts().join("\n")).toContain("on run run-gate: finished");
+    expect((await third.thread()).watches![0]!.fires[0]!.state).toBe("told");
+  });
+
+  it("is told after a restart that cut off the turn telling it", async () => {
+    const base = await shared();
+    const first = await setup(base);
+    await first.turn([{ call: "watch_run", arguments: WATCH }]);
+    first.script([{ hang: true }]);
+    await finishes(base);
+    await vi.waitFor(async () => expect((await first.thread()).runningTurn).toBeDefined(), { timeout: 5000 });
+    await first.close();
+    const second = await setup(base);
+    await second.woken(2);
+    expect((await second.watchTurns()).map((t) => t.status)).toEqual(["cancelled", "completed"]);
+    expect((await second.thread()).watches![0]!.fires[0]!.state).toBe("told");
+  });
+});
+
 describe("watches and notifications on the thread view (2.91)", () => {
   it("shows each watch by its run, conditions and state, and the coordinator's notifications", async () => {
     const s = await setup();
