@@ -34,7 +34,7 @@ import {
   workflowCopyPlan,
   WorkflowsListResultSchema,
 } from "@orrery/protocol";
-import type { RemoteResult } from "@orrery/protocol/remote-access";
+import { listedJson, type RemoteResult } from "@orrery/protocol/remote-access";
 import {
   copiedTemplatePath,
   serverTemplateDigests,
@@ -93,8 +93,25 @@ export function serverConfigEdits(
 
 const TOKEN = /^orca1\.([A-Za-z0-9_-]{12})\.[A-Za-z0-9_-]+$/;
 
-/** The token and credential id `auth issue --json` printed, when it is exactly that. */
-function issuedCredential(stdout: string): { token: string; id: string; principal: unknown } | undefined {
+/** What tells the credential issued for one change from any other on the server. */
+interface Asked {
+  /** Of this change alone. */
+  label: string;
+  expiresAt: string;
+}
+
+/** Whether a credential the server names is exactly the one asked for. */
+function isAsked(asked: Asked, credential: { principal?: unknown; label?: unknown; expiresAt?: unknown }): boolean {
+  return (
+    credential.principal === PRINCIPAL &&
+    credential.label === asked.label &&
+    typeof credential.expiresAt === "string" &&
+    Date.parse(credential.expiresAt) === Date.parse(asked.expiresAt)
+  );
+}
+
+/** The token and credential id `auth issue --json` printed, when it is exactly that, for what was asked. */
+function issuedCredential(stdout: string, asked: Asked): { token: string; id: string } | undefined {
   let value: unknown;
   try {
     value = JSON.parse(stdout);
@@ -102,11 +119,14 @@ function issuedCredential(stdout: string): { token: string; id: string; principa
     return undefined;
   }
   if (!value || typeof value !== "object") return undefined;
-  const { token, credential } = value as { token?: unknown; credential?: { id?: unknown; principal?: unknown } };
+  const { token, credential } = value as {
+    token?: unknown;
+    credential?: { id?: unknown; principal?: unknown; label?: unknown; expiresAt?: unknown };
+  };
   if (typeof token !== "string" || typeof credential?.id !== "string") return undefined;
   const match = TOKEN.exec(token);
-  if (!match || match[1] !== credential.id) return undefined;
-  return { token, id: credential.id, principal: credential.principal };
+  if (!match || match[1] !== credential.id || !isAsked(asked, credential)) return undefined;
+  return { token, id: credential.id };
 }
 
 /** Whether the change's credential is gone: revoked, or (when that could not be confirmed) when it expires. */
@@ -182,13 +202,17 @@ export async function applyServerConfig(input: {
     ],
     60_000,
   );
-  const credential = issued.code === 0 ? issuedCredential(issued.stdout) : undefined;
-  if (credential && credential.principal !== PRINCIPAL) await revoke(input, credential.id);
-  if (!credential || credential.principal !== PRINCIPAL)
+  const credential = issued.code === 0 ? issuedCredential(issued.stdout, { label, expiresAt }) : undefined;
+  if (!credential) {
+    // It may have been issued all the same (text from the server's shell around the answer, say).
+    const gone = await takeBack(input, { label, expiresAt });
     throw new OrreryError(
       "CONFIG_INVALID",
-      "The server's Orrery command line did not issue the credential for this change. Nothing was changed there.",
+      `The server's Orrery command line did not issue the credential for this change. Nothing was changed there.${
+        gone ? "" : ` If it did issue one, that could not be confirmed revoked; it expires at ${expiresAt}.`
+      }`,
     );
+  }
   const { token, id: credentialId } = credential;
   const call = async <T>(method: string, params: unknown, schema: { parse(value: unknown): T }): Promise<T> => {
     const response = await (input.fetch ?? fetch)(target, {
@@ -354,6 +378,45 @@ async function change(call: Call, wants: ServerConfigWants): Promise<ServerConfi
       left,
     };
   return { kind: applied.outcome === "restart-required" ? "restart-required" : "applied", left };
+}
+
+interface Listed {
+  id: string;
+  principal: string;
+  label?: unknown;
+  expiresAt?: unknown;
+  revokedAt?: unknown;
+}
+
+function isListed(value: unknown): value is Listed {
+  const c = value as Partial<Listed> | null;
+  return (
+    typeof c === "object" &&
+    c !== null &&
+    typeof c.id === "string" &&
+    /^[A-Za-z0-9_-]{12}$/.test(c.id) &&
+    typeof c.principal === "string"
+  );
+}
+
+/**
+ * Revoke what was issued for this change when its answer cannot be used. Found in the server's own
+ * list by exactly what was asked for: an id in that answer may be anyone's. True once the list
+ * shows nothing of it live.
+ */
+async function takeBack(input: Parameters<typeof revoke>[0], asked: Asked): Promise<boolean> {
+  const live = async (): Promise<string[] | undefined> => {
+    const result = await input.exec([input.serverCommand, "auth", "list", "--json"], 60_000).catch(() => undefined);
+    const listed = result?.code === 0 ? listedJson(result.stdout) : undefined;
+    // Any entry that is not a credential makes it no list to go by.
+    const credentials = listed?.flatMap((c) => (isListed(c) ? [c] : []));
+    if (!credentials || credentials.length !== listed?.length) return undefined;
+    return credentials.filter((c) => c.revokedAt === undefined && isAsked(asked, c)).map((c) => c.id);
+  };
+  const left = await live();
+  if (!left?.length) return left !== undefined;
+  for (const id of left) await revoke(input, id);
+  return (await live())?.length === 0;
 }
 
 /** Revoke the change's credential where it was issued; true only when the server says it did. */

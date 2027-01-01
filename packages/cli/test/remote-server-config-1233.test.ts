@@ -126,27 +126,54 @@ describe("the server's configuration from this computer (#1233)", () => {
     expect(commands).toEqual([]);
   });
 
-  it("refuses a credential for another principal, and revokes it", async () => {
+  it("revokes its credential when the server's shell prints text around the answer", async () => {
+    const noisy = async (command: readonly string[]) => {
+      const result = await exec(command);
+      // Another credential's token too, as a banner or a log may hold: never a reason to revoke it.
+      return { ...result, stdout: `Welcome\n${other.token}\n${result.stdout}` };
+    };
+    const other = JSON.parse(
+      (await exec(["orrery", "auth", "issue", "someone", "--preset", "viewer", "--label", "other", "--json"])).stdout,
+    ) as { token: string };
+    const before = credentials().length;
+    await expect(
+      applyServerConfig({ exec: noisy, url: server.url, serverCommand: "orrery", wants: { agents: [] } }),
+    ).rejects.toThrow(/Nothing was changed there\.$/);
+    const issued = credentials().slice(before);
+    expect(issued).toHaveLength(1);
+    expect(issued[0]!.revokedAt).toBeDefined();
+    expect(credentials().find((c) => c.label === "other")!.revokedAt).toBeUndefined();
+  }, 60_000);
+
+  it.each([
+    ["principal", { principal: "someone" }],
+    ["label", { label: "orrery-host-setup-0123456789abcdef" }],
+    ["expiry", { expiresAt: "2031-01-01T00:00:00.000Z" }],
+  ])("refuses a credential with another %s, and does not revoke it by the id it names", async (_what, change) => {
     const calls: string[][] = [];
-    const token = "orca1.AAAAAAAAAAAA.secret";
     await expect(
       applyServerConfig({
         exec: async (command) => {
           calls.push([...command]);
-          return {
-            code: 0,
-            serverLines: [],
-            stdout: JSON.stringify({ token, credential: { id: "AAAAAAAAAAAA", principal: "someone" } }),
+          const flag = (name: string) => command[command.indexOf(name) + 1];
+          if (command[2] !== "issue") return { code: 1, serverLines: [], stdout: "" };
+          const credential = {
+            id: "AAAAAAAAAAAA",
+            principal: command[3],
+            label: flag("--label"),
+            expiresAt: flag("--expires-at"),
+            ...change,
           };
+          return { code: 0, serverLines: [], stdout: JSON.stringify({ token: "orca1.AAAAAAAAAAAA.x", credential }) };
         },
         url: "http://127.0.0.1:1",
         serverCommand: "orrery",
         wants: { agents: [] },
       }),
-    ).rejects.toThrow(/did not issue the credential/);
+    ).rejects.toThrow(/did not issue the credential.*could not be confirmed revoked; it expires at/);
     expect(calls.map((c) => c.slice(1, 3))).toEqual([
       ["auth", "issue"],
-      ["auth", "revoke"],
+      ["auth", "list"],
     ]);
   });
 });

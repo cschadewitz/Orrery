@@ -55,10 +55,12 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
-  writeSync,
+  statSync,
+  writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -67,6 +69,7 @@ import { featureEnabled, featureTurnOn, OrreryError, type RemoteDaemonSpec } fro
 import { HelloResultSchema, helloOffer, OperatorDiscoverySchema } from "@orrery/protocol";
 import {
   LEGACY_SERVER_COMMAND,
+  listedJson,
   markPinEnrolled,
   pinState,
   SshTunnel,
@@ -92,7 +95,7 @@ import { askLinkProof } from "../auth/link-proof.js";
 
 export { checkCoordinatorAuthority } from "./purposes.js";
 import { DelegationReceipts } from "./receipts.js";
-import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
+import { RemoteDaemonClient, RemoteFault, type ConnectionCall } from "./remote-client.js";
 
 /**
  * The route a remote was enrolled over: where ssh goes (and through which jump host) and which
@@ -314,13 +317,39 @@ function writeAtomic(file: string, text: string, durable = false): void {
   const temp = `${file}.${randomUUID()}.tmp`;
   const fd = openSync(temp, "wx", 0o600);
   try {
-    writeSync(fd, text);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    try {
+      // Every byte, or a throw: `writeSync` may stop short on a disk that is nearly full.
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, file);
+  } catch (error) {
+    // What was written aside may hold a credential, and nothing else would ever remove it.
+    rmSync(temp, { force: true });
+    throw error;
   }
-  renameSync(temp, file);
   syncDir(dirname(file), durable);
+}
+
+/** What `writeAtomic` writes aside for a record, journal or token file, after the remote's id. */
+const WRITTEN_ASIDE = /^\.[^/]+\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
+
+/**
+ * Remove what an enrollment of this remote wrote aside and was killed before renaming: it may
+ * hold a credential. Only under the remote's enrollment lock, which every such write is made
+ * under, so none of these is still being written. Another remote's files never match: an id has
+ * no dot. Best effort: a leftover that cannot be removed does not refuse the enrollment.
+ */
+function clearWrittenAside(dir: string, remoteId: string): void {
+  try {
+    for (const name of readdirSync(dir))
+      if (name.startsWith(`${remoteId}.`) && WRITTEN_ASIDE.test(name.slice(remoteId.length)))
+        rmSync(join(dir, name), { force: true });
+  } catch {
+    // The next enrollment tries again.
+  }
 }
 
 /**
@@ -581,8 +610,14 @@ export function enrollmentInProgress(file: string): boolean {
   } catch {
     return false;
   }
-  return !deadOwner(text);
+  return !deadLock(`${file}.lock`, text);
 }
+
+/** The locks this process holds now, by nonce: what tells its own from one left under its id. */
+const heldHere = new Set<string>();
+
+/** How long a lock may stand without its owner's name in it before it counts as abandoned. */
+const UNNAMED_LOCK_MS = 60_000;
 
 /**
  * One enrollment per remote at a time: `<record>.lock`, created exclusively, and only ever
@@ -595,21 +630,27 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
   const lock = `${file}.lock`;
   // Before anything can be issued, the directory chain the journal lives in is itself durable.
   ensureDir(dirname(file), durable);
+  const nonce = randomUUID();
   const owner = JSON.stringify({
     pid: process.pid,
     host: hostname(),
     since: new Date().toISOString(),
-    nonce: randomUUID(),
+    nonce,
   });
   const create = (): boolean => {
     try {
       const fd = openSync(lock, "wx", 0o600);
       try {
-        writeSync(fd, owner);
+        writeFileSync(fd, owner);
         fsyncSync(fd);
+      } catch (error) {
+        // This process made it and holds nothing by it: left here, it would refuse every other.
+        rmSync(lock, { force: true });
+        throw error;
       } finally {
         closeSync(fd);
       }
+      heldHere.add(nonce);
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
@@ -628,7 +669,7 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
     } catch {
       throw busy("Try again.");
     }
-    if (!deadOwner(held)) throw busy("Wait for it to finish.");
+    if (!deadLock(lock, held)) throw busy("Wait for it to finish.");
     const claim = `${lock}.claim-${createHash("sha256").update(held).digest("hex").slice(0, 32)}`;
     try {
       closeSync(openSync(claim, "wx", 0o600));
@@ -639,13 +680,16 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
     }
     try {
       // Only this claimant may remove that dead lock, and nobody else can have replaced it.
-      if (readFileSync(lock, "utf8") === held) rmSync(lock);
+      // One without a name in it is judged again: a new one looks the same until it is written.
+      if (readFileSync(lock, "utf8") === held && deadLock(lock, held)) rmSync(lock);
       if (!create()) throw busy("Wait for it to finish.");
     } finally {
       rmSync(claim, { force: true });
     }
   }
+  clearWrittenAside(dirname(file), remoteId);
   return () => {
+    heldHere.delete(nonce);
     try {
       if (readFileSync(lock, "utf8") === owner) rmSync(lock, { force: true });
     } catch {
@@ -654,18 +698,35 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
   };
 }
 
-function deadOwner(text: string): boolean {
+/**
+ * Whether the lock at `lock`, which reads `text`, was left by an enrollment that no longer runs.
+ *
+ * - Named by a process of this host: dead when that process is gone. One with this process's own
+ *   id is dead unless this process holds it: an earlier process had the same id, as a daemon
+ *   restarted in its container usually does.
+ * - Not JSON (empty, or cut short): its process was killed between creating and writing it. That
+ *   gap is a moment, so one that has stood for a minute is dead.
+ * - Anything else, another host's among them, cannot be judged from here and counts as held.
+ */
+function deadLock(lock: string, text: string): boolean {
+  let json: unknown;
   try {
-    const owner = z.object({ pid: z.number().int(), host: z.string() }).parse(JSON.parse(text));
-    if (owner.host !== hostname() || owner.pid === process.pid) return false;
-    try {
-      process.kill(owner.pid, 0);
-      return false;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "ESRCH";
-    }
+    json = JSON.parse(text);
   } catch {
+    try {
+      return Date.now() - statSync(lock).mtimeMs > UNNAMED_LOCK_MS;
+    } catch {
+      return false;
+    }
+  }
+  const owner = z.object({ pid: z.number().int(), host: z.string(), nonce: z.string().optional() }).safeParse(json);
+  if (!owner.success || owner.data.host !== hostname()) return false;
+  if (owner.data.pid === process.pid) return owner.data.nonce === undefined || !heldHere.has(owner.data.nonce);
+  try {
+    process.kill(owner.data.pid, 0);
     return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
   }
 }
 
@@ -873,45 +934,49 @@ async function enrollLocked(
     const prove = async (token: string, exact: { principal: string } | undefined) => {
       const client = new RemoteDaemonClient({ connect: () => tunnel.connect(), token });
       try {
-        return await proveWith(client, exact);
+        return await proveWith((method, params) => client.call(method, params), exact);
       } catch (error) {
-        // The remote refusing the bearer is an answer about the credential, not a fault here.
-        if (error instanceof RemoteFault && error.code.startsWith("AUTH_"))
-          throw new OrreryError(
+        throw notAccepted(error);
+      } finally {
+        client.close();
+      }
+    };
+    /** The remote refusing the bearer is an answer about the credential, not a fault here. */
+    const notAccepted = (error: unknown): unknown =>
+      error instanceof RemoteFault && error.code.startsWith("AUTH_")
+        ? new OrreryError(
             "DELEGATION_REFUSED",
             `The daemon on ${id} did not accept the credential (${error.code}); nothing was changed here.`,
             { reason: "auth", profile: id },
-          );
-        throw error;
-      } finally {
-        client.close();
-      }
-    };
+          )
+        : error;
     /**
-     * Whether the daemon proves, without being sent `token`, that it is `workspace` and holds
-     * that credential's record (#2011, `auth/link-proof.ts`). Asked before a credential on file
-     * is sent again for a purpose other than delegation, whose members all answer it.
+     * Like `prove`, for a credential on file of a purpose with `provesWorkspace`: the daemon first
+     * proves, without being sent `token`, that it is `workspace` and holds that credential's record
+     * (#2011, `auth/link-proof.ts`). Undefined when it does not, and then the credential was not
+     * sent. Proof and credential travel on one connection, so it goes to the daemon that proved and
+     * to nothing that takes its port afterwards.
      */
-    const stillEnrolledWorkspace = async (token: string, workspace: string): Promise<boolean> => {
+    const proveEnrolled = async (token: string, workspace: string, exact: { principal: string }) => {
       const client = new RemoteDaemonClient({ connect: () => tunnel.connect(), token });
+      const unproven = new Error("the daemon did not prove it is the enrolled workspace");
       try {
-        let proven = false;
-        await client.onConfirmedConnection(
+        return await client.onConfirmedConnection(
           async (ask) => {
-            proven = (await askLinkProof(ask, { token, workspaceId: workspace })).proven;
+            if (!(await askLinkProof(ask, { token, workspaceId: workspace })).proven) throw unproven;
           },
-          async () => undefined,
+          (call) => proveWith(call, exact),
         );
-        return proven;
+      } catch (error) {
+        if (error === unproven) return undefined;
+        throw notAccepted(error);
       } finally {
         client.close();
       }
     };
-    const proveWith = async (client: RemoteDaemonClient, exact: { principal: string } | undefined) => {
-      const hello = HelloResultSchema.parse(
-        await client.call("hello", { client: "orrery-daemon/enroll", ...helloOffer() }),
-      );
-      const discovery = OperatorDiscoverySchema.parse(await client.call("operator.discover", {}));
+    const proveWith = async (call: ConnectionCall, exact: { principal: string } | undefined) => {
+      const hello = HelloResultSchema.parse(await call("hello", { client: "orrery-daemon/enroll", ...helloOffer() }));
+      const discovery = OperatorDiscoverySchema.parse(await call("operator.discover", {}));
       if (hello.identity && hello.identity.workspaceId !== discovery.target.workspaceId)
         throw new OrreryError("DELEGATION_REFUSED", `The daemon on ${id} named two different workspaces.`, {
           reason: "scope-changed",
@@ -967,12 +1032,15 @@ async function enrollLocked(
       (purpose !== "coordinator" ||
         (previous.enrolledBy !== undefined && previous.enrolledBy === options.issue.enrolledBy))
     ) {
-      // The credential on file is sent again only to the workspace it was enrolled with. For a
-      // purpose other than delegation the daemon proves that first, without the credential; a
-      // daemon that does not is not sent it, and a new one is issued for what answers now.
-      const sameWorkspace =
-        !spec.provesWorkspace || (await stillEnrolledWorkspace(previousToken, previous.workspaceId));
-      const reused = sameWorkspace ? await prove(previousToken, { principal: options.issue.principal }) : undefined;
+      // For a purpose with `provesWorkspace` (the dashboard's) the daemon first proves, without the
+      // credential, that it is the workspace enrolled; one that does not is not sent it, and a new
+      // one is issued for what answers now. Delegation and the coordinator ask for no proof: their
+      // remotes need not answer one (it is served with the `daemon-dashboard` flag only), so the
+      // pinned host key says where the credential goes, and the workspace is checked by its answer.
+      const exact = { principal: options.issue.principal };
+      const reused = spec.provesWorkspace
+        ? await proveEnrolled(previousToken, previous.workspaceId, exact)
+        : await prove(previousToken, exact);
       if (reused && !reused.problem && reused.discovery.target.workspaceId === previous.workspaceId) {
         token = previousToken;
         tokenFile = previous.tokenFile;
@@ -1324,7 +1392,9 @@ async function settlePending(
     if (listed !== undefined) return listed;
     try {
       const result = await execCli(tunnel, remoteCliCommand(options.remote, "auth", "list", "--json"));
-      listed = result.code === 0 ? RemoteCredentialsSchema.parse(JSON.parse(result.stdout)) : null;
+      // Also when the ssh user's shell printed lines before it: the issuing whose answer
+      // could not be read for the same reason is taken back here.
+      listed = result.code === 0 ? RemoteCredentialsSchema.parse(listedJson(result.stdout)) : null;
     } catch {
       listed = null;
     }

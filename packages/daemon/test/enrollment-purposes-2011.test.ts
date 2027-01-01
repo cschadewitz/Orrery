@@ -19,11 +19,12 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -57,6 +58,7 @@ import {
   type EnrollmentPurpose,
   type EnrollOptions,
   type RemotesSource,
+  enrollmentInProgress,
 } from "../src/index.js";
 import {
   Authorizer,
@@ -101,6 +103,8 @@ class Member {
   release: "current" | "before-dashboard" | "flag-off" = "current";
   /** Issue from this preset whatever was asked for: a member that hands out more than a read. */
   issuesAs: keyof typeof PRESETS | undefined;
+  /** What the ssh user's shell prints before every command's output. */
+  shellNoise = "";
   /** Refuse `auth revoke`. */
   refusesRevoke = false;
   /** Every `auth` command its CLI was run with. */
@@ -295,7 +299,10 @@ function tunnelTo(member: Member) {
         return "http://127.0.0.1:1";
       },
       connect: () => connect(member.port, "127.0.0.1"),
-      exec: (command: readonly string[]) => member.cli(command),
+      exec: async (command: readonly string[]) => {
+        const result = await member.cli(command);
+        return { ...result, stdout: member.shellNoise + result.stdout };
+      },
       close: async () => undefined,
     } as unknown as SshTunnel;
   };
@@ -697,6 +704,19 @@ describe("enrolling a member for the dashboard", () => {
       [expect.objectContaining({ principal: principalFor("delegation") })],
     );
   });
+
+  it.each(["delegation", "dashboard"] as const)(
+    "takes back what a %s enrollment issued when the shell prints text around the answer",
+    async (purpose) => {
+      const at = hub();
+      const member = await new Member().start();
+      member.shellNoise = "Welcome\n";
+      for (let i = 0; i < 2; i++) await expect(enroll(at, member, purpose)).rejects.toThrow(/not a credential/);
+      expect(member.credentials.list()).toHaveLength(2);
+      expect(member.credentials.list().filter((c) => !c.revokedAt)).toEqual([]);
+      expect(at.files().filter((name) => name.endsWith(".pending-revoke"))).toEqual([]);
+    },
+  );
 
   it("renews before the expiry by enrolling again, and reuses the credential until then", async () => {
     const at = hub();
@@ -1259,6 +1279,49 @@ describe("the workspace is confirmed before the credential is sent", () => {
     ).toEqual([dashboard.credentialId]);
   });
 
+  it("re-enrolling sends the credential on file on the connection that proved, not to what takes the port next", async () => {
+    const { at, member, dashboard } = await enrolled();
+    // Another process on the member's machine answers every connection after the first.
+    const taker = await new Member().start();
+    const dialled: Member[] = [];
+    const onFirstOnly = (pinFile: string, pinnedOnly: boolean): SshTunnel =>
+      Object.assign(tunnelTo(member)(pinFile, pinnedOnly), {
+        connect: () => {
+          dialled.push(dialled.length === 0 ? member : taker);
+          return connect(dialled.at(-1)!.port, "127.0.0.1");
+        },
+      });
+    const again = await enroll(at, member, "dashboard", { hostKeys: [], tunnel: onFirstOnly });
+    expect(again.credentialId).toBe(dashboard.credentialId);
+    expect(taker.requests).toEqual([]);
+    expect(new Set(member.requests.map((r) => r.connection)).size).toBe(1);
+    // And when the connection that proved closes, the credential is sent nowhere.
+    member.proof = "closes";
+    member.requests.length = 0;
+    dialled.length = 0;
+    await expect(enroll(at, member, "dashboard", { hostKeys: [], tunnel: onFirstOnly })).rejects.toThrow(
+      /no answer from the remote daemon/,
+    );
+    expect(taker.requests).toEqual([]);
+    expect(member.requests.map((r) => [r.path, r.credentialId])).toEqual([[LINK_PROOF_PATH, undefined]]);
+  });
+
+  it("re-enrolling through a noisy shell, unproven: the credential on file is not sent, and the new one is taken back", async () => {
+    const { at, member, dashboard } = await enrolled();
+    member.proof = "garbage";
+    member.shellNoise = "Welcome\n";
+    member.requests.length = 0;
+    const before = member.credentials.list().map((c) => c.id);
+    await expect(enroll(at, member, "dashboard", { hostKeys: [] })).rejects.toThrow(/not a credential/);
+    expect(member.requests.map((r) => r.credentialId)).toEqual([undefined]);
+    const issued = member.credentials.list().filter((c) => !before.includes(c.id));
+    expect(issued).toHaveLength(1);
+    expect(issued[0]!.revokedAt).toBeTruthy();
+    // The enrollment in use is as it was.
+    expect(member.issuedTo(dashboard.credentialId)?.revokedAt).toBeUndefined();
+    expect(at.files().filter((name) => /\.(tmp|lock|pending-revoke)$/.test(name))).toEqual([]);
+  });
+
   it("re-enrolling reuses the credential on file once the daemon has proved it is the enrolled workspace", async () => {
     const { at, member, dashboard } = await enrolled();
     const again = await enroll(at, member, "dashboard", { hostKeys: [] });
@@ -1643,5 +1706,75 @@ describe("a remote's changes as the daemon's remote.changed record (#1947)", () 
       cwd: at.dir,
     });
     await session.close();
+  });
+});
+
+describe("what an enrollment that was killed leaves behind", () => {
+  const ASIDE = "3f2b8a52-6f0e-4c4e-9f7b-0d6f1c1e2a3b.tmp";
+
+  it("is cleared by the next one: a copy of a credential, for this remote only", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    await enroll(at, member, "delegation");
+    const left = [`member.AAAAAAAAAAAA.token.${ASIDE}`, `member.dashboard.json.${ASIDE}`];
+    const kept = [`member-2.AAAAAAAAAAAA.token.${ASIDE}`, "member.notes.tmp"];
+    for (const name of [...left, ...kept]) writeFileSync(join(at.remotes, name), "secret");
+    await enroll(at, member, "delegation", { hostKeys: [] });
+    for (const name of left) expect(at.files()).not.toContain(name);
+    for (const name of kept) expect(at.files()).toContain(name);
+  });
+
+  it("holds no copy of what could not be put in place", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    // The rename that publishes the record fails: a folder stands where the record goes by then.
+    const beforeCommit = async () => {
+      mkdirSync(join(at.remotes, "member.dashboard.json", "in-the-way"), { recursive: true });
+    };
+    await expect(enroll(at, member, "dashboard", { beforeCommit })).rejects.toThrow(/member\.dashboard\.json/);
+    expect(at.files().filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("does not keep a remote locked: a lock of this process's own id that it does not hold is taken over", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    mkdirSync(at.remotes, { recursive: true });
+    const lock = join(at.remotes, "member.json.lock");
+    const since = new Date().toISOString();
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, host: hostname(), since, nonce: "of-an-earlier-process" }));
+    expect(enrollmentInProgress(join(at.remotes, "member.json"))).toBe(false);
+    await enroll(at, member, "delegation");
+    expect(at.files().filter((name) => name.includes(".lock"))).toEqual([]);
+  });
+
+  it("does not take over a lock this process does hold", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    let second: Promise<unknown> | undefined;
+    await enroll(at, member, "delegation", {
+      beforeCommit: async () => {
+        expect(enrollmentInProgress(join(at.remotes, "member.json"))).toBe(true);
+        second = enroll(at, member, "dashboard");
+        await expect(second).rejects.toMatchObject({ details: { reason: "enrollment-in-progress" } });
+      },
+    });
+    expect(second).toBeDefined();
+  });
+
+  it("takes over a lock without a name in it once it is a minute old, and not before", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    mkdirSync(at.remotes, { recursive: true });
+    const lock = join(at.remotes, "member.json.lock");
+    for (const text of ["", '{"pid":12']) {
+      writeFileSync(lock, text);
+      await expect(enroll(at, member, "delegation")).rejects.toMatchObject({
+        details: { reason: "enrollment-in-progress" },
+      });
+      const old = new Date(Date.now() - 2 * 60_000);
+      utimesSync(lock, old, old);
+      await enroll(at, member, "delegation");
+      expect(existsSync(lock)).toBe(false);
+    }
   });
 });
