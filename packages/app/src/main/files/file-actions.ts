@@ -12,10 +12,11 @@
  * - **What is opened** is on the list of `file-types.ts`, passes `open-checks.ts`, and is a marked
  *   read-only copy (`opened-copies.ts`) named by its type.
  * - **What is dragged** is a copy like that one, of any file, since a drag starts nothing. It is made
- *   before the drag, and belongs to an address: the page's, or else the action's own, which is then
- *   kept for it. When that ends, as it does with the connection, the page, another workspace and a
- *   daemon that no longer gives the file, it can no longer be dragged, and is deleted unless it was:
- *   what another program was handed stays with that program.
+ *   before the drag, and keeps the action's own address. That one ends with the connection, the
+ *   page, another workspace, and a daemon that no longer gives the file to somebody it was shown to
+ *   unasked. When the page named the file by an address, the copy ends with that one too. Then it can
+ *   no longer be dragged, and is deleted unless it was: what another program was handed stays with
+ *   that program.
  * - **Before anything leaves the app** it is asked once more whether the action still stands.
  * - **An action ends** when it is cancelled, when its window closes or leaves its page, and when
  *   the connection changes. What it was writing is then removed (`copies.ts`).
@@ -99,10 +100,10 @@ interface Ready {
   readonly window: number;
   readonly path: string;
   readonly icon: NativeImage;
-  /** The address it belongs to. */
+  /** Its own address, given back with it. What the daemon says when it is asked again reaches this one. */
   readonly grant: LiveGrant;
-  /** That address is this copy's own, to be given back with it. */
-  readonly own: boolean;
+  /** The page's address for the file, if it named one. */
+  readonly shown: LiveGrant | undefined;
   used: boolean;
 }
 
@@ -176,7 +177,8 @@ export class FileActions {
     const file = this.drags.get(DragSchema.parse(params).drag);
     if (file?.window !== window) return;
     // Asking ends the addresses of a connection that changed without a word.
-    if (this.options.files.grant(window, file.grant.url) !== file.grant || !existsSync(file.path)) return;
+    const stands = (grant: LiveGrant) => this.options.files.grant(window, grant.url) === grant;
+    if (!stands(file.grant) || (file.shown && !stands(file.shown)) || !existsSync(file.path)) return;
     file.used = true;
     this.options.system.drag(window, file.path, file.icon);
   }
@@ -251,17 +253,17 @@ export class FileActions {
         try {
           const icon = await system.icon(path);
           still();
-          const { shown } = running;
-          ready = { window, path, icon, grant: shown ?? grant, own: !shown, used: false };
+          ready = { window, path, icon, grant, shown: running.shown, used: false };
         } catch (error) {
           await copies.drop(path);
           throw error;
         }
         // From here on the address goes with the copy and not with this action.
-        if (ready.own) delete running.grant;
+        delete running.grant;
         const id = newId();
         this.drags.set(id, ready);
-        ready.grant.ended.addEventListener("abort", () => void this.unready(id, ready), { once: true });
+        for (const { ended } of [grant, ...(ready.shown ? [ready.shown] : [])])
+          ended.addEventListener("abort", () => void this.unready(id, ready), { once: true });
         for (const [oldest, old] of this.drags) {
           if (this.drags.size <= REMEMBERED) break;
           void this.unready(oldest, old);
@@ -295,9 +297,9 @@ export class FileActions {
   }
 
   /** It can no longer be dragged, and a copy nobody dragged is deleted. */
-  private async unready(id: string, { window, grant, own, used, path }: Ready): Promise<void> {
+  private async unready(id: string, { window, grant, used, path }: Ready): Promise<void> {
     if (!this.drags.delete(id)) return;
-    if (own) this.options.files.release(window, grant.url);
+    this.options.files.release(window, grant.url);
     if (!used) await this.options.copies.drop(path);
   }
 

@@ -12,6 +12,9 @@
  * file the person said yes to replacing in the system's dialog: no system call replaces that file
  * and no other. A disk without links (FAT, exFAT, some shares) cannot take a name this way, and
  * there nothing is saved (`NoFreeName`).
+ *
+ * That is about the name a file is saved under. Nothing here guards the staging file itself against
+ * another program of the same person, which could find its random name and replace it.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, link, open, rm } from "node:fs/promises";

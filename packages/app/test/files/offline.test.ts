@@ -269,7 +269,7 @@ describe("once the connection is back", () => {
     },
   );
 
-  describe("for a copy made ready to drag without an address", () => {
+  describe("for a copy made ready to drag", () => {
     let actions: FileActions;
     const drag = vi.fn();
     beforeEach(() => {
@@ -279,8 +279,8 @@ describe("once the connection is back", () => {
       actions = new FileActions({ files: app.files, copies, system: system as unknown as ActionSystem });
     });
     afterEach(() => actions.close());
-    const ready = async () => {
-      const answer = await actions.run(WINDOW, { action: "prepareDrag", file: { ref } });
+    const ready = async (file: { ref: FileRef } | { url: string } = { ref }) => {
+      const answer = await actions.run(WINDOW, { action: "prepareDrag", file });
       if (answer.state !== "ready") throw new Error(JSON.stringify(answer));
       return { drag: answer.drag };
     };
@@ -307,6 +307,47 @@ describe("once the connection is back", () => {
       await vi.waitFor(() => expect(left()).toEqual([]));
       actions.drag(WINDOW, copy);
       expect(drag).not.toHaveBeenCalled();
+    });
+
+    describe("from a view that was opened while the daemon could be asked", () => {
+      /** The view itself was asked about, so nothing is asked again for it. */
+      async function readyFromView() {
+        const { url, lastChecked } = await open();
+        expect(lastChecked).toBeUndefined();
+        await (await get(url)).text();
+        await cut();
+        return { url, copy: await ready({ url }) };
+      }
+
+      it("keeps it when the daemon still gives the file", async () => {
+        const { url, copy } = await readyFromView();
+        await back();
+        await vi.waitFor(() => expect(checked).toHaveLength(1));
+        expect((await get(url)).status).toBe(200);
+        actions.drag(WINDOW, copy);
+        expect(drag).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ["refuses the file", () => daemon.files.delete("plot")],
+        ["has another one", () => (daemon.files.get("plot")!.bytes = Buffer.from("another one"))],
+      ])("ends and deletes it when the daemon %s", async (_, change) => {
+        const { copy } = await readyFromView();
+        expect(left()).toHaveLength(1);
+        change();
+        await back();
+        await vi.waitFor(() => expect(left()).toEqual([]));
+        actions.drag(WINDOW, copy);
+        expect(drag).not.toHaveBeenCalled();
+      });
+
+      it("ends and deletes it with the view", async () => {
+        const { url, copy } = await readyFromView();
+        app.files.release(WINDOW, url);
+        await vi.waitFor(() => expect(left()).toEqual([]));
+        actions.drag(WINDOW, copy);
+        expect(drag).not.toHaveBeenCalled();
+      });
     });
 
     it("ends and deletes it when another workspace is proved there, even if nobody said so", async () => {
