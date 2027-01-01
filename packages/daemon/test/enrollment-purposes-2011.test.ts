@@ -9,10 +9,12 @@
  * the member was sent. The same enrollment over a real sshd, against real `orrery serve`
  * processes and the real CLI, is `packages/cli/test/dashboard-enrollment-2011.test.ts`.
  */
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -74,6 +76,11 @@ import {
   type ResourceResolver,
 } from "../src/auth/index.js";
 import type { MethodContext, MethodTable } from "../src/methods.js";
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, linkSync: vi.fn(fs.linkSync) };
+});
 
 const dirs: string[] = [];
 const members: Member[] = [];
@@ -1735,18 +1742,6 @@ describe("what an enrollment that was killed leaves behind", () => {
     expect(at.files().filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
-  it("does not keep a remote locked: a lock of this process's own id that it does not hold is taken over", async () => {
-    const at = hub();
-    const member = await new Member().start();
-    mkdirSync(at.remotes, { recursive: true });
-    const lock = join(at.remotes, "member.json.lock");
-    const since = new Date().toISOString();
-    writeFileSync(lock, JSON.stringify({ pid: process.pid, host: hostname(), since, nonce: "of-an-earlier-process" }));
-    expect(enrollmentInProgress(join(at.remotes, "member.json"))).toBe(false);
-    await enroll(at, member, "delegation");
-    expect(at.files().filter((name) => name.includes(".lock"))).toEqual([]);
-  });
-
   it("does not take over a lock this process does hold", async () => {
     const at = hub();
     const member = await new Member().start();
@@ -1761,20 +1756,77 @@ describe("what an enrollment that was killed leaves behind", () => {
     expect(second).toBeDefined();
   });
 
-  it("takes over a lock without a name in it once it is a minute old, and not before", async () => {
+  it("takes over a lock only when its process on this host is gone", async () => {
     const at = hub();
     const member = await new Member().start();
     mkdirSync(at.remotes, { recursive: true });
     const lock = join(at.remotes, "member.json.lock");
-    for (const text of ["", '{"pid":12']) {
-      writeFileSync(lock, text);
-      await expect(enroll(at, member, "delegation")).rejects.toMatchObject({
-        details: { reason: "enrollment-in-progress" },
-      });
-      const old = new Date(Date.now() - 2 * 60_000);
+    const since = new Date().toISOString();
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    const old = new Date(Date.now() - 24 * 60 * 60_000);
+    for (const held of [
+      // Whoever made one that names nobody may only be suspended, however old it is.
+      "",
+      '{"pid":12',
+      JSON.stringify({ pid: process.ppid, host: hostname(), since, nonce: "live" }),
+      // This process's own id: another container with the same host name can have it too.
+      JSON.stringify({ pid: process.pid, host: hostname(), since, nonce: "not-ours" }),
+      JSON.stringify({ pid: gone, host: "elsewhere", since, nonce: "another-host" }),
+    ]) {
+      writeFileSync(lock, held);
       utimesSync(lock, old, old);
-      await enroll(at, member, "delegation");
-      expect(existsSync(lock)).toBe(false);
+      expect(enrollmentInProgress(join(at.remotes, "member.json")), held).toBe(true);
+      await expect(enroll(at, member, "delegation"), held).rejects.toMatchObject({
+        details: { reason: "enrollment-in-progress" },
+        message: expect.stringContaining(`remove ${lock}`) as string,
+      });
+      expect(readFileSync(lock, "utf8")).toBe(held);
+      rmSync(lock);
     }
+    expect(member.credentials.list()).toEqual([]);
+    writeFileSync(lock, JSON.stringify({ pid: gone, host: hostname(), since, nonce: "gone" }));
+    expect(enrollmentInProgress(join(at.remotes, "member.json"))).toBe(false);
+    await enroll(at, member, "delegation");
+    expect(at.files().filter((name) => name.includes(".lock"))).toEqual([]);
+  });
+
+  it("never shows a lock without its owner, and refuses one whose writer was held up before publishing it", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    const lock = join(at.remotes, "member.json.lock");
+    const other = JSON.stringify({ pid: process.ppid, host: hostname(), since: "", nonce: "the-other" });
+    const { linkSync: link } = await vi.importActual<typeof import("node:fs")>("node:fs");
+    vi.mocked(linkSync).mockImplementationOnce((from, to) => {
+      // Held up here: its lock is written but not in place yet, and another process's enrollment starts.
+      expect(to).toBe(lock);
+      expect(existsSync(lock)).toBe(false);
+      expect(JSON.parse(readFileSync(from, "utf8"))).toMatchObject({ pid: process.pid, host: hostname() });
+      writeFileSync(lock, other);
+      link(from, to);
+    });
+    await expect(enroll(at, member, "delegation")).rejects.toMatchObject({
+      details: { reason: "enrollment-in-progress" },
+    });
+    // Refused before any credential work, and the other's lock is untouched.
+    expect(member.credentials.list()).toEqual([]);
+    expect(at.files()).toEqual(["member.json.lock"]);
+    expect(readFileSync(lock, "utf8")).toBe(other);
+  });
+
+  it("locks just as exclusively where the file system has no hard links", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    const none = () => {
+      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    };
+    vi.mocked(linkSync).mockImplementationOnce(none).mockImplementationOnce(none);
+    await enroll(at, member, "delegation", {
+      beforeCommit: async () => {
+        await expect(enroll(at, member, "dashboard")).rejects.toMatchObject({
+          details: { reason: "enrollment-in-progress" },
+        });
+      },
+    });
+    expect(at.files().filter((name) => /\.(lock|tmp)/.test(name))).toEqual([]);
   });
 });

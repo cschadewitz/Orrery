@@ -53,13 +53,13 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
@@ -315,26 +315,22 @@ function writeAtomic(file: string, text: string, durable = false): void {
   // Credential and enrollment records live under auth/: private to this user, whatever the umask.
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
-  const fd = openSync(temp, "wx", 0o600);
+  writeNew(temp, text);
   try {
-    try {
-      // Every byte, or a throw: `writeSync` may stop short on a disk that is nearly full.
-      writeFileSync(fd, text);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
     renameSync(temp, file);
   } catch (error) {
-    // What was written aside may hold a credential, and nothing else would ever remove it.
+    // It may hold a credential, and nothing else would remove it before the next enrollment.
     rmSync(temp, { force: true });
     throw error;
   }
   syncDir(dirname(file), durable);
 }
 
-/** What `writeAtomic` writes aside for a record, journal or token file, after the remote's id. */
-const WRITTEN_ASIDE = /^\.[^/]+\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
+/** What `writeAtomic` writes aside for a record, journal or token file of any purpose, after the remote's id. */
+const WRITTEN_ASIDE = new RegExp(
+  `^(?:\\.(?:${Object.keys(PURPOSES).join("|")}))?(?:\\.json(?:\\.pending-revoke)?|\\.[A-Za-z0-9_-]{12}\\.token)` +
+    "\\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.tmp$",
+);
 
 /**
  * Remove what an enrollment of this remote wrote aside and was killed before renaming: it may
@@ -610,51 +606,45 @@ export function enrollmentInProgress(file: string): boolean {
   } catch {
     return false;
   }
-  return !deadLock(`${file}.lock`, text);
+  return !deadOwner(text);
 }
 
-/** The locks this process holds now, by nonce: what tells its own from one left under its id. */
-const heldHere = new Set<string>();
-
-/** How long a lock may stand without its owner's name in it before it counts as abandoned. */
-const UNNAMED_LOCK_MS = 60_000;
-
 /**
- * One enrollment per remote at a time: `<record>.lock`, created exclusively, and only ever
- * removed by its owner. A lock left by a process on this host that no longer runs is taken
+ * One enrollment per remote at a time: `<record>.lock`, published exclusively with its owner's
+ * name already in it, and only ever removed by its owner. A lock left by a process on this host that no longer runs is taken
  * over through a claim file named by that lock's exact contents, which only one contender can
  * create: only the claimant removes the dead lock, and every other contender only ever creates
- * one, so no live lock is removed by anyone else.
+ * one, so no live lock is removed by anyone else. One that does not say who made it, as an older
+ * release could leave, is never taken over: whoever made it may only have been suspended.
  */
 function lockEnrollment(file: string, remoteId: string, durable: boolean): () => void {
   const lock = `${file}.lock`;
   // Before anything can be issued, the directory chain the journal lives in is itself durable.
   ensureDir(dirname(file), durable);
-  const nonce = randomUUID();
   const owner = JSON.stringify({
     pid: process.pid,
     host: hostname(),
     since: new Date().toISOString(),
-    nonce,
+    nonce: randomUUID(),
   });
   const create = (): boolean => {
+    // Written in full beside it, then linked into place: the lock never exists without its owner.
+    const aside = `${lock}.${randomUUID()}.tmp`;
     try {
-      const fd = openSync(lock, "wx", 0o600);
+      writeNew(aside, owner);
       try {
-        writeFileSync(fd, owner);
-        fsyncSync(fd);
+        linkSync(aside, lock);
       } catch (error) {
-        // This process made it and holds nothing by it: left here, it would refuse every other.
-        rmSync(lock, { force: true });
-        throw error;
-      } finally {
-        closeSync(fd);
+        if (!NO_HARD_LINKS.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        // Exclusive all the same. Cut off before the name is in it, it stays until a person removes it.
+        writeNew(lock, owner);
       }
-      heldHere.add(nonce);
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
       throw error;
+    } finally {
+      rmSync(aside, { force: true });
     }
   };
   const busy = (detail: string) =>
@@ -669,7 +659,7 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
     } catch {
       throw busy("Try again.");
     }
-    if (!deadLock(lock, held)) throw busy("Wait for it to finish.");
+    if (!deadOwner(held)) throw busy(`Wait for it to finish; if none is running, remove ${lock}.`);
     const claim = `${lock}.claim-${createHash("sha256").update(held).digest("hex").slice(0, 32)}`;
     try {
       closeSync(openSync(claim, "wx", 0o600));
@@ -680,8 +670,7 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
     }
     try {
       // Only this claimant may remove that dead lock, and nobody else can have replaced it.
-      // One without a name in it is judged again: a new one looks the same until it is written.
-      if (readFileSync(lock, "utf8") === held && deadLock(lock, held)) rmSync(lock);
+      if (readFileSync(lock, "utf8") === held) rmSync(lock);
       if (!create()) throw busy("Wait for it to finish.");
     } finally {
       rmSync(claim, { force: true });
@@ -689,7 +678,6 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
   }
   clearWrittenAside(dirname(file), remoteId);
   return () => {
-    heldHere.delete(nonce);
     try {
       if (readFileSync(lock, "utf8") === owner) rmSync(lock, { force: true });
     } catch {
@@ -698,35 +686,43 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
   };
 }
 
-/**
- * Whether the lock at `lock`, which reads `text`, was left by an enrollment that no longer runs.
- *
- * - Named by a process of this host: dead when that process is gone. One with this process's own
- *   id is dead unless this process holds it: an earlier process had the same id, as a daemon
- *   restarted in its container usually does.
- * - Not JSON (empty, or cut short): its process was killed between creating and writing it. That
- *   gap is a moment, so one that has stood for a minute is dead.
- * - Anything else, another host's among them, cannot be judged from here and counts as held.
- */
-function deadLock(lock: string, text: string): boolean {
-  let json: unknown;
+/** What `link` fails with on a file system that has none. */
+const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EINVAL"]);
+
+/** A new file with all of `text`, flushed; removed again when that fails. Throws EEXIST for one that is there. */
+function writeNew(file: string, text: string): void {
+  const fd = openSync(file, "wx", 0o600);
   try {
-    json = JSON.parse(text);
-  } catch {
     try {
-      return Date.now() - statSync(lock).mtimeMs > UNNAMED_LOCK_MS;
-    } catch {
-      return false;
+      // Every byte, or a throw: `writeSync` may stop short on a disk that is nearly full.
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
     }
-  }
-  const owner = z.object({ pid: z.number().int(), host: z.string(), nonce: z.string().optional() }).safeParse(json);
-  if (!owner.success || owner.data.host !== hostname()) return false;
-  if (owner.data.pid === process.pid) return owner.data.nonce === undefined || !heldHere.has(owner.data.nonce);
-  try {
-    process.kill(owner.data.pid, 0);
-    return false;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ESRCH";
+    rmSync(file, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Whether a lock names a process of this host that no longer runs. Everything else counts as held:
+ * another host's, one that names nobody, and one with this process's own id, which may be this
+ * process's or that of another container with the same host name.
+ */
+function deadOwner(text: string): boolean {
+  try {
+    const owner = z.object({ pid: z.number().int(), host: z.string() }).parse(JSON.parse(text));
+    if (owner.host !== hostname() || owner.pid === process.pid) return false;
+    try {
+      process.kill(owner.pid, 0);
+      return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ESRCH";
+    }
+  } catch {
+    return false;
   }
 }
 

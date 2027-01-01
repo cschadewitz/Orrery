@@ -831,7 +831,7 @@ edges:
     const before = ((await call(remote, "runs.list", {})).runs as { workflowId: string }[]).filter(
       (r) => r.workflowId === "remote-auto",
     ).length;
-    // Another process that runs: one of our own id that we do not hold would count as left behind.
+    // Another process that runs.
     writeFileSync(lock, JSON.stringify({ pid: process.ppid, host: hostname(), since: new Date().toISOString() }));
     let runId: string;
     try {
@@ -852,7 +852,7 @@ edges:
   it("refuses a second enrollment of the same remote while one is running", async (ctx) => {
     if (!sshd) return ctx.skip();
     const lock = `${autoRecord()}.lock`;
-    // Another process that runs: one of our own id that we do not hold would count as left behind.
+    // Another process that runs.
     writeFileSync(lock, JSON.stringify({ pid: process.ppid, host: hostname(), since: new Date().toISOString() }));
     try {
       const out = cli(parent, ["remote", "enroll", "auto-box", "--json"]);

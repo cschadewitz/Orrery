@@ -185,35 +185,50 @@ export async function applyServerConfig(input: {
   target.pathname = "/rpc";
   const label = `orrery-host-setup-${randomBytes(8).toString("hex")}`;
   const expiresAt = new Date((input.now?.() ?? new Date()).getTime() + LIFETIME_MS).toISOString();
-  const issued = await input.exec(
-    [
-      input.serverCommand,
-      "auth",
-      "issue",
-      PRINCIPAL,
-      "--preset",
-      "viewer",
-      ...permissionsFor(input.wants).flatMap((permission) => ["--permission", permission]),
-      "--expires-at",
-      expiresAt,
-      "--label",
-      label,
-      "--json",
-    ],
-    60_000,
-  );
-  const credential = issued.code === 0 ? issuedCredential(issued.stdout, { label, expiresAt }) : undefined;
+  let lost: unknown;
+  const issued = await input
+    .exec(
+      [
+        input.serverCommand,
+        "auth",
+        "issue",
+        PRINCIPAL,
+        "--preset",
+        "viewer",
+        ...permissionsFor(input.wants).flatMap((permission) => ["--permission", permission]),
+        "--expires-at",
+        expiresAt,
+        "--label",
+        label,
+        "--json",
+      ],
+      60_000,
+    )
+    .catch((error: unknown) => {
+      lost = error;
+      return undefined;
+    });
+  const asked = { label, expiresAt };
+  const credential = issued?.code === 0 ? issuedCredential(issued.stdout, asked) : undefined;
   if (!credential) {
-    // It may have been issued all the same (text from the server's shell around the answer, say).
-    const gone = await takeBack(input, { label, expiresAt });
+    // It may have been issued all the same: text from the server's shell around the answer, or an
+    // answer that never arrived. Without an answer (255 is ssh's own) the command may still be
+    // running, so a list that does not have it yet is no proof.
+    const ended = issued !== undefined && issued.code !== 255;
+    const found = await takeBack(input, asked);
+    const gone = found === "revoked" || (found === "none" && ended);
     throw new OrreryError(
       "CONFIG_INVALID",
-      `The server's Orrery command line did not issue the credential for this change. Nothing was changed there.${
+      `The server's Orrery command line did not issue the credential for this change${
+        lost instanceof Error ? ` (${lost.message})` : ""
+      }. Nothing was changed there.${
         gone ? "" : ` If it did issue one, that could not be confirmed revoked; it expires at ${expiresAt}.`
       }`,
+      {},
+      lost === undefined ? undefined : { cause: lost },
     );
   }
-  const { token, id: credentialId } = credential;
+  const { token } = credential;
   const call = async <T>(method: string, params: unknown, schema: { parse(value: unknown): T }): Promise<T> => {
     const response = await (input.fetch ?? fetch)(target, {
       method: "POST",
@@ -229,7 +244,7 @@ export async function applyServerConfig(input: {
     return schema.parse(message.data.result);
   };
   const cleanup = async (): Promise<CredentialCleanup> =>
-    (await revoke(input, credentialId)) ? { revoked: true } : { revoked: false, expiresAt };
+    (await takeBack(input, asked)) === "revoked" ? { revoked: true } : { revoked: false, expiresAt };
   let result: ServerConfigChange;
   try {
     result = await change(call, input.wants);
@@ -400,11 +415,14 @@ function isListed(value: unknown): value is Listed {
 }
 
 /**
- * Revoke what was issued for this change when its answer cannot be used. Found in the server's own
- * list by exactly what was asked for: an id in that answer may be anyone's. True once the list
- * shows nothing of it live.
+ * Revoke what was issued for this change. Found in the server's own list by exactly what was asked
+ * for, never by the id in an answer alone: that may be anyone's. `revoked` once the list
+ * shows that, `none` when the list has nothing of it live, `unknown` otherwise.
  */
-async function takeBack(input: Parameters<typeof revoke>[0], asked: Asked): Promise<boolean> {
+async function takeBack(
+  input: { exec: (command: readonly string[], timeoutMs?: number) => Promise<RemoteResult>; serverCommand: string },
+  asked: Asked,
+): Promise<"revoked" | "none" | "unknown"> {
   const live = async (): Promise<string[] | undefined> => {
     const result = await input.exec([input.serverCommand, "auth", "list", "--json"], 60_000).catch(() => undefined);
     const listed = result?.code === 0 ? listedJson(result.stdout) : undefined;
@@ -414,24 +432,10 @@ async function takeBack(input: Parameters<typeof revoke>[0], asked: Asked): Prom
     return credentials.filter((c) => c.revokedAt === undefined && isAsked(asked, c)).map((c) => c.id);
   };
   const left = await live();
-  if (!left?.length) return left !== undefined;
-  for (const id of left) await revoke(input, id);
-  return (await live())?.length === 0;
-}
-
-/** Revoke the change's credential where it was issued; true only when the server says it did. */
-async function revoke(
-  input: { exec: (command: readonly string[], timeoutMs?: number) => Promise<RemoteResult>; serverCommand: string },
-  id: string,
-): Promise<boolean> {
-  const result = await input
-    .exec([input.serverCommand, "auth", "revoke", "--json", "--", id], 60_000)
-    .catch(() => undefined);
-  if (!result || result.code !== 0) return false;
-  try {
-    const answer = JSON.parse(result.stdout) as { id?: unknown; revoked?: unknown };
-    return answer.id === id && answer.revoked === true;
-  } catch {
-    return false;
-  }
+  if (!left) return "unknown";
+  if (!left.length) return "none";
+  // The list says whether it worked, not this answer.
+  for (const id of left)
+    await input.exec([input.serverCommand, "auth", "revoke", "--json", "--", id], 60_000).catch(() => undefined);
+  return (await live())?.length === 0 ? "revoked" : "unknown";
 }
