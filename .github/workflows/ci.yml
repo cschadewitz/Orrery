@@ -361,6 +361,13 @@ jobs:
           SHADOW_NODE: ${{ matrix.node }}
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
+      # The suite's own tests read the workflow files, so they get 2317's; GitHub already loaded this one.
+      # The shadow tests clone HEAD, which lacks them.
+      - name: "Proof: put 2317's workflow files back for the tests that read them"
+        run: |
+          git checkout 195f6833002d5fe0ad31b419484a9e0bfa3fd5f1 -- .github/workflows || { git fetch origin ci/vitest-bail-on-prs && git checkout FETCH_HEAD -- .github/workflows; }
+          rm tools/test/ci-shadow-*.test.js
+
       - name: "Proof: another Vitest run on an opted-in runner gets no retry"
         env:
           VITEST_RETRY: "1"
