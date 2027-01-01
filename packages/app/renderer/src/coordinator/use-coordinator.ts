@@ -205,13 +205,15 @@ export function useCoordinator(
 
   const [threadsOf, setThreadsOf] = useState<{ scope: string; state: ThreadsState } | undefined>(undefined);
   const [threadOf, setThreadOf] = useState<{ scope: string; id: string; state: ThreadState } | undefined>(undefined);
-  /** The read that answered the thread on screen to its end. */
-  const [completeOf, setCompleteOf] = useState<{ scope: string; id: string; attempt: number } | undefined>(undefined);
   const [liveOf, setLiveOf] = useState<{ scope: string; live: LiveTurn } | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [reportOf, setReportOf] = useState<{ scope: string; report: SendReport } | undefined>(undefined);
   const [listAttempt, setListAttempt] = useState(0);
   const [threadAttempt, setThreadAttempt] = useState(0);
+  /** The read the thread on screen is due: another one each time it is chosen or changes, or the connection does. */
+  const due = useMemo(() => ({ access, bridge, selected, threadAttempt }), [access, bridge, selected, threadAttempt]);
+  /** The read that was answered to the thread's end. Choosing a thread again is a new read, so an old answer never counts. */
+  const [complete, setComplete] = useState<typeof due | undefined>(undefined);
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -306,6 +308,7 @@ export function useCoordinator(
      into what is held. A read that runs past `THREAD_PAGES_PER_READ` pages shows what it has and
      the next change reads on from there. */
   useEffect(() => {
+    const { access, bridge, selected } = due;
     if (access === undefined || !bridge || selected === undefined) return;
     let live = true;
     const at = ticket(access);
@@ -314,7 +317,7 @@ export function useCoordinator(
       const prior = held.current?.scope === access && held.current.id === selected ? held.current : undefined;
       let thread = prior?.thread;
       let cursor = prior?.cursor;
-      let complete = false;
+      let ended = false;
       for (let pages = 0; pages < THREAD_PAGES_PER_READ; pages++) {
         const answer = await bridge.get({
           threadId: selected,
@@ -341,8 +344,8 @@ export function useCoordinator(
         }
         thread = mergeThreadPage(thread, answer.result.thread);
         cursor = answer.result.nextCursor;
-        complete = answer.result.complete;
-        if (complete) break;
+        ended = answer.result.complete;
+        if (ended) break;
       }
       if (thread === undefined || cursor === undefined) return;
       readmit(at);
@@ -350,7 +353,7 @@ export function useCoordinator(
       held.current = { scope: access, id: selected, thread, cursor };
       const shown = thread;
       setThreadOf({ scope: access, id: selected, state: { phase: "ready", thread: shown } });
-      setCompleteOf(complete ? { scope: access, id: selected, attempt: threadAttempt } : undefined);
+      setComplete(ended ? due : undefined);
       // The journal has what was streamed: the stream goes.
       setLiveOf((was) =>
         was !== undefined && was.scope === access && !streamSettled(shown, was.live) ? was : undefined,
@@ -359,7 +362,7 @@ export function useCoordinator(
     return () => {
       live = false;
     };
-  }, [access, bridge, selected, threadAttempt, refused, ticket, admits, readmit]);
+  }, [due, refused, ticket, admits, readmit]);
 
   /* Listeners per scope: each folds only under the scope it was attached for, and only while the
      bridge is still on it. A frame from before a move, delivered after it, lands nowhere. */
@@ -554,11 +557,7 @@ export function useCoordinator(
       ? "This build of the app has no coordinator."
       : unavailableReason(connection.orreryVersion, support);
 
-  const caughtUp =
-    completeOf !== undefined &&
-    completeOf.scope === access &&
-    completeOf.id === selected &&
-    completeOf.attempt === threadAttempt;
+  const caughtUp = access !== undefined && selected !== undefined && complete === due;
 
   return {
     support,

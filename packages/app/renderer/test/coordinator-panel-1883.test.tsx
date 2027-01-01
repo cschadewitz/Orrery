@@ -378,6 +378,67 @@ describe("the coordinator panel", () => {
     expect(offer(region)).toBeNull();
   });
 
+  it("does not bring the offer back with a thread chosen again, until it is read again (#2674)", async () => {
+    mount();
+    const OTHER = "thread_other";
+    const failed = { ...THREAD_VIEW.turns[0]!, status: "failed" as const, code: "no-coordinator-slot" };
+    const page = (complete: boolean, over: Partial<CoordinatorThreadView> = {}) => ({
+      ok: true as const,
+      result: {
+        thread: { ...THREAD_VIEW, messages: [THREAD_VIEW.messages[0]!], toolCalls: [], turns: [failed], ...over },
+        nextCursor: "5",
+        complete,
+        asOf: AT,
+      },
+    });
+    type Answer = ReturnType<typeof page> | { ok: false; error: { code: "STORE_READ"; message: string } };
+    /** The reads of the thread that are still on their way. */
+    let waiting: ((answer: Answer) => void)[] = [];
+    let hold = false;
+    fake.script({
+      "coordinator.threads.get": ({ threadId }: { threadId: string }) =>
+        threadId === OTHER
+          ? new Promise<Answer>(() => {})
+          : hold
+            ? new Promise<Answer>((resolve) => waiting.push(resolve))
+            : page(true),
+    });
+    const offer = () => screen.queryByRole("button", { name: "Send again" });
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    await waitFor(() => expect(offer()).not.toBeNull());
+
+    /** To another thread whose read never ends, and back: the thread's own read is on its way again. */
+    const awayAndBack = async () => {
+      hold = true;
+      waiting = [];
+      act(() => fake.link(coordinatorUrl(OTHER)));
+      expect(offer()).toBeNull();
+      act(() => fake.link(coordinatorUrl(THREAD)));
+      // What was read of it is shown at once, without the offer.
+      expect(within(region).getByText(/busy in another thread/)).toBeTruthy();
+      expect(offer()).toBeNull();
+      await waitFor(() => expect(waiting).toHaveLength(1));
+      expect(offer()).toBeNull();
+    };
+
+    // The read fails, or stops before the end: still no offer. Then one that ends: offered again.
+    await awayAndBack();
+    await act(async () => waiting[0]!({ ok: false, error: { code: "STORE_READ", message: "no" } }));
+    expect(offer()).toBeNull();
+    await awayAndBack();
+    await act(async () => waiting[0]!(page(true, { messages: [], turns: [] })));
+    await waitFor(() => expect(offer()).not.toBeNull());
+
+    // It changed while the other was on screen: the fresh read brings the newer message.
+    await awayAndBack();
+    const newer = { seq: 9, at: LATER, role: "user" as const, text: "Never mind, try the other build." };
+    await act(async () => waiting[0]!(page(true, { messages: [newer], turns: [] })));
+    await within(region).findByText(newer.text);
+    expect(offer()).toBeNull();
+    expect(within(region).getByRole("textbox")).toBeTruthy();
+  });
+
   it("streams a running turn's text into the thread until the journal has it", async () => {
     mount();
     act(() => fake.link(coordinatorUrl(THREAD)));
