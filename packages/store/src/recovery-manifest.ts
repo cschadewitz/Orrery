@@ -81,6 +81,7 @@ const STORE_COMPONENTS_V2 = {
   coordinator: ["coordinator"],
   "ui-views": ["ui-views"],
   evals: ["evals"],
+  trackers: ["trackers"],
   peers: ["peers"],
   "hook-trust": ["hooks"],
   "hook-journal": ["hook-journal"],

@@ -31,6 +31,7 @@ import {
   CredentialStore,
   OwnershipStore,
   orchestratorResolver,
+  PRESETS,
   UNRESTRICTED,
   type Principal,
 } from "../src/auth/index.js";
@@ -437,6 +438,20 @@ describe("coordinator.relay.credential (#1903, part 2)", () => {
       revoked: true,
     });
     expect((await b.rpc(result.issued.token, "operator.discover", {})).ok).toBe(false);
+  });
+
+  it("grants exactly the preset's reads with peer collaboration on, which the remote requires (#1902)", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,peer-collaboration");
+    vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote,peer-collaboration");
+    const b = await bundled();
+    const permissions = async (token: string) =>
+      ((await b.rpc(token, "operator.discover", {})).result as { scope: { permissions: string[] } }).scope.permissions;
+    // The preset as this daemon issues it carries the flag's grant; the relay's credential must not.
+    expect(await permissions(b.coordinator)).toContain("peers.participate");
+    const issued = await b.rpc(b.owner, COORDINATOR_RELAY_CREDENTIAL_METHOD, { coordinator: WORKSPACE });
+    const result = CoordinatorRelayCredentialResultSchema.parse(issued.result);
+    if (!("issued" in result)) throw new Error("not issued");
+    expect((await permissions(result.issued.token)).sort()).toEqual([...PRESETS.coordinator.permissions].sort());
   });
 
   it("refuses this daemon's own workspace and an issuer that may not grant", async () => {

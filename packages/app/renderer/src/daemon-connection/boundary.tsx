@@ -1,7 +1,7 @@
 /** Retain old drafts after an unsolicited identity change; never activate them on a new target. */
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type { DaemonConnectionBridge } from "../../../src/daemon-connection.js";
-import { hasUpdateDrafts } from "../update-drafts.js";
+import { hasScreenDrafts } from "../update-drafts.js";
 import { Button, Text } from "../ui/index.js";
 import { ConnectionDialog } from "./dialog.js";
 import { takeConnectionIntent, type ConnectionIntent } from "./intent.js";
@@ -42,7 +42,7 @@ export function ConnectionBoundary({
   }, [bridge]);
   // First unmount the old tree. Activate only in the next commit, after effect cleanup.
   useLayoutEffect(() => {
-    if (changed && !hasUpdateDrafts()) setReplace(true);
+    if (changed && !hasScreenDrafts()) setReplace(true);
   }, [changed, target.epoch]);
   useEffect(() => {
     if (!replace) return;

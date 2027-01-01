@@ -1,0 +1,2 @@
+{"case":"1","input":{"recipients":["b","a","b"],"kind":"note","priority":"normal","intent":"inbox","body":"hé\n","artifactRefs":[]},"output":"7307d4ce0daa0787fe5c54dd6514ae4a32777803e046081457240e7c3b84c2a8"}
+{"case":"2","input":{"recipients":["😀","�"],"kind":"answer","priority":"high","intent":"steer","body":"","inReplyTo":"msg_1","threadId":"msg_2","artifactRefs":[{"artifactId":"x"},{"artifactId":"y","runId":"run_1"}]},"output":"72f107d2dedce1d2cc34333bde38c65811e4d5d842027c4fa3c7b7d1d155c725"}

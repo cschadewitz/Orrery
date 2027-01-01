@@ -78,7 +78,7 @@ The [notification contract](../packages/protocol/src/subscriptions.ts) has twent
 | Run, from the log | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `event.appended` | `runId` and `seq` |
 | Run, ephemeral | `input.invalidated` | `runId`, no `seq`. Not replayed; never moves a cursor. |
 | Run, scoped invalidation | `peers.changed` (only with peer collaboration on) | `runId` and `mailboxSeq`, no `seq`. Not replayed; never moves a cursor. |
-| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner), `triggers.changed` (only with feedback triggers on), `hooks.changed` (only with hooks on), `ui.changed` (only with agent-designed UI on) | No `runId` |
+| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner), `triggers.changed` (only with feedback triggers on), `hooks.changed` (only with hooks on), `evals.changed` (only with evals on, to a subscriber who may see the experiment), `ui.changed` (only with agent-designed UI on) | No `runId` |
 | Dashboard (only with `daemon-dashboard` on) | `dashboard.signin.changed` (store-wide, to `config.read`), `dashboard.invalidated` (sent only by `dashboard.watch`, never by `subscribe`) | See [the dashboard](#the-dashboard-experimental) |
 
 `config.changed` is sent by both config writers, so a screen showing a policy sees a grant a
@@ -369,6 +369,8 @@ Both add what ACP does not carry, such as live session controls (`runs.liveSessi
   checking them. With the incubating flag `remote-files`, binary artifacts and the media agents
   returned come back too, and the workspace of a delegated step is read through the parent
   (`files/delegated.ts`, #2543).
+- `startDelegationCleanup` (`cleanup.ts`, #2606) runs beside the steps in `orrery serve`. It cancels
+  or fences what an ended parent run left open in a receipt, over the current enrollment.
 - `SessionSlots` limits delegated sessions to each remote's `limits.maxAgentSessions`.
 - With the experimental `tailnet-hosts` flag, an agent can target a `pool:` of remotes instead of
   one profile. Each step goes to the least-used member with a free slot, a retry returns to the

@@ -1,4 +1,5 @@
 /** The executor barrel: re-exports every node implementation and assembles the builtin registry. */
+import { evalGivenExecutor } from "../evals/given.js";
 import { agentExecutor } from "./agent-step.js";
 import { decisionExecutor, endExecutor, gateExecutor, setExecutor, startExecutor } from "./basic.js";
 import { loopExecutor, parallelExecutor, subworkflowExecutor } from "./containers.js";
@@ -50,6 +51,7 @@ export function builtinExecutors(): NodeExecutorRegistry {
       .register(planScheduleExecutor)
       .register(planDispatchExecutor)
       .register(planAwaitExecutor)
+      .register(evalGivenExecutor)
       // Unbound until a daemon with project memory binds them (`bindMemoryConsolidation`): they
       // refuse to run, but a workflow naming them validates everywhere.
       .register(memoryEvidenceExecutor(undefined))

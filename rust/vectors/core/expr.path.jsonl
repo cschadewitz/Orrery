@@ -1,0 +1,35 @@
+{"case":"\"\"","input":"","output":{"n":3,"zero":0,"neg":-2.5,"big":123456789012345680000,"s":"Straße İ","digits":" 12 ","empty":"","yes":true,"no":false,"nil":null,"list":[3,"3",null,true,[1,2],{"a":1}],"nums":[10,9,1],"none":[],"obj":{"2":"two","10":"ten","a":1,"b":{"c":["x","y"]},"d-e":2},"bare":{},"rows":[{"k":"v","n":1},{"k":null},5,{}],"vars":{"with space":1,"length":7}}}
+{"case":"\".\"","input":".","output":{"n":3,"zero":0,"neg":-2.5,"big":123456789012345680000,"s":"Straße İ","digits":" 12 ","empty":"","yes":true,"no":false,"nil":null,"list":[3,"3",null,true,[1,2],{"a":1}],"nums":[10,9,1],"none":[],"obj":{"2":"two","10":"ten","a":1,"b":{"c":["x","y"]},"d-e":2},"bare":{},"rows":[{"k":"v","n":1},{"k":null},5,{}],"vars":{"with space":1,"length":7}}}
+{"case":"\"n\"","input":"n","output":3}
+{"case":"\"obj.a\"","input":"obj.a","output":1}
+{"case":"\"obj.b.c[1]\"","input":"obj.b.c[1]","output":"y"}
+{"case":"\"obj.b.c.1\"","input":"obj.b.c.1","output":"y"}
+{"case":"\"obj.b.c[01]\"","input":"obj.b.c[01]","output":{"$":"undefined"}}
+{"case":"\"obj.10\"","input":"obj.10","output":"ten"}
+{"case":"\"obj..a\"","input":"obj..a","output":1}
+{"case":"\".obj.a.\"","input":".obj.a.","output":1}
+{"case":"\"list[5].a\"","input":"list[5].a","output":1}
+{"case":"\"list.length\"","input":"list.length","output":6}
+{"case":"\"none.length\"","input":"none.length","output":0}
+{"case":"\"list[4].length\"","input":"list[4].length","output":2}
+{"case":"\"obj.b.c.length\"","input":"obj.b.c.length","output":2}
+{"case":"\"s.length\"","input":"s.length","output":{"$":"undefined"}}
+{"case":"\"obj.length\"","input":"obj.length","output":{"$":"undefined"}}
+{"case":"\"list.length.a\"","input":"list.length.a","output":{"$":"undefined"}}
+{"case":"\"list.-1\"","input":"list.-1","output":{"$":"undefined"}}
+{"case":"\"list[9]\"","input":"list[9]","output":{"$":"undefined"}}
+{"case":"\"list.1.0\"","input":"list.1.0","output":{"$":"undefined"}}
+{"case":"\"nil.a\"","input":"nil.a","output":{"$":"undefined"}}
+{"case":"\"missing.a\"","input":"missing.a","output":{"$":"undefined"}}
+{"case":"\"obj.constructor\"","input":"obj.constructor","output":{"$":"undefined"}}
+{"case":"\"list.__proto__\"","input":"list.__proto__","output":{"$":"undefined"}}
+{"case":"\"n.a\"","input":"n.a","output":{"$":"undefined"}}
+{"case":"\"obj[d-e]\"","input":"obj[d-e]","output":{"$":"undefined"}}
+{"case":"\"obj.d-e\"","input":"obj.d-e","output":2}
+{"case":"\"list[4][1]\"","input":"list[4][1]","output":2}
+{"case":"\"list[4\"","input":"list[4","output":{"$":"undefined"}}
+{"case":"\"list]\"","input":"list]","output":{"$":"undefined"}}
+{"case":"\"nums[ 1 ]\"","input":"nums[ 1 ]","output":{"$":"undefined"}}
+{"case":"\"list.Length\"","input":"list.Length","output":{"$":"undefined"}}
+{"case":"\"list[5]a\"","input":"list[5]a","output":{"$":"undefined"}}
+{"case":"\"obj.b.c[length]\"","input":"obj.b.c[length]","output":{"$":"undefined"}}

@@ -1,0 +1,31 @@
+{"case":"PEER_UNAVAILABLE","input":{"code":"PEER_UNAVAILABLE"},"output":{"refused":true,"code":"PEER_UNAVAILABLE","text":"Peer collaboration is not available here."}}
+{"case":"PEER_FORBIDDEN","input":{"code":"PEER_FORBIDDEN"},"output":{"refused":true,"code":"PEER_FORBIDDEN","text":"This step is not allowed to do that in its collaboration group."}}
+{"case":"PEER_NOT_FOUND","input":{"code":"PEER_NOT_FOUND"},"output":{"refused":true,"code":"PEER_NOT_FOUND","text":"No such peer or message."}}
+{"case":"PEER_STALE","input":{"code":"PEER_STALE"},"output":{"refused":true,"code":"PEER_STALE","text":"This session was replaced by a newer one; it can no longer use the inbox."}}
+{"case":"PEER_CLOSED","input":{"code":"PEER_CLOSED"},"output":{"refused":true,"code":"PEER_CLOSED","text":"This collaboration is over for this step."}}
+{"case":"PEER_LIMIT","input":{"code":"PEER_LIMIT"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery could not complete the peer tool call."}}
+{"case":"PEER_IDEMPOTENCY_CONFLICT","input":{"code":"PEER_IDEMPOTENCY_CONFLICT"},"output":{"refused":true,"code":"PEER_IDEMPOTENCY_CONFLICT","text":"That idempotency key was already used for a different message. Nothing was sent."}}
+{"case":"PEER_STATE","input":{"code":"PEER_STATE"},"output":{"refused":true,"code":"PEER_STATE","text":"That message is no longer in a state that allows this."}}
+{"case":"PEER_UNSUPPORTED","input":{"code":"PEER_UNSUPPORTED"},"output":{"refused":true,"code":"PEER_UNSUPPORTED","text":"This agent cannot do that over its connection to Orrery."}}
+{"case":"PEER_INVALID","input":{"code":"PEER_INVALID"},"output":{"refused":true,"code":"PEER_INVALID","text":"Orrery did not take the call: its arguments are missing, malformed or larger than allowed."}}
+{"case":"PEER_TOKEN_INVALID","input":{"code":"PEER_TOKEN_INVALID"},"output":{"refused":true,"code":"PEER_TOKEN_INVALID","text":"This session's access to its peers has ended."}}
+{"case":"PEER_NO_TURN","input":{"code":"PEER_NO_TURN"},"output":{"refused":true,"code":"PEER_NO_TURN","text":"Orrery takes peer tool calls only during a live turn."}}
+{"case":"PEER_BAD_INPUT","input":{"code":"PEER_BAD_INPUT"},"output":{"refused":true,"code":"PEER_BAD_INPUT","text":"Orrery did not take the call: its arguments are missing, malformed or larger than allowed."}}
+{"case":"PEER_NOT_PARTICIPANT","input":{"code":"PEER_NOT_PARTICIPANT"},"output":{"refused":true,"code":"PEER_NOT_PARTICIPANT","text":"This session is not part of a collaboration group, so it has no peers."}}
+{"case":"ttlMs","input":{"code":"PEER_LIMIT","limit":"ttlMs"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the ttlMs limit was reached."}}
+{"case":"maxBodyBytes","input":{"code":"PEER_LIMIT","limit":"maxBodyBytes"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the maxBodyBytes limit was reached."}}
+{"case":"maxArtifactRefs","input":{"code":"PEER_LIMIT","limit":"maxArtifactRefs"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the maxArtifactRefs limit was reached."}}
+{"case":"mailboxDepth","input":{"code":"PEER_LIMIT","limit":"mailboxDepth"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the mailboxDepth limit was reached."}}
+{"case":"sendsPerMinute","input":{"code":"PEER_LIMIT","limit":"sendsPerMinute"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the sendsPerMinute limit was reached."}}
+{"case":"maxFanOut","input":{"code":"PEER_LIMIT","limit":"maxFanOut"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the maxFanOut limit was reached."}}
+{"case":"maxDeliveryAttempts","input":{"code":"PEER_LIMIT","limit":"maxDeliveryAttempts"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the maxDeliveryAttempts limit was reached."}}
+{"case":"maxMessagesPerScope","input":{"code":"PEER_LIMIT","limit":"maxMessagesPerScope"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the maxMessagesPerScope limit was reached."}}
+{"case":"claimTtlMs","input":{"code":"PEER_LIMIT","limit":"claimTtlMs"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the claimTtlMs limit was reached."}}
+{"case":"idempotencyRetentionMs","input":{"code":"PEER_LIMIT","limit":"idempotencyRetentionMs"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the idempotencyRetentionMs limit was reached."}}
+{"case":"inboxWaitDefaultMs","input":{"code":"PEER_LIMIT","limit":"inboxWaitDefaultMs"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the inboxWaitDefaultMs limit was reached."}}
+{"case":"inboxWaitMaxMs","input":{"code":"PEER_LIMIT","limit":"inboxWaitMaxMs"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the inboxWaitMaxMs limit was reached."}}
+{"case":"maxBatchMessages","input":{"code":"PEER_LIMIT","limit":"maxBatchMessages"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the maxBatchMessages limit was reached."}}
+{"case":"maxBatchBytes","input":{"code":"PEER_LIMIT","limit":"maxBatchBytes"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the maxBatchBytes limit was reached."}}
+{"case":"inboxTurns","input":{"code":"PEER_LIMIT","limit":"inboxTurns"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the inboxTurns limit was reached."}}
+{"case":"steersPerStep","input":{"code":"PEER_LIMIT","limit":"steersPerStep"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the steersPerStep limit was reached."}}
+{"case":"steersPerMinute","input":{"code":"PEER_LIMIT","limit":"steersPerMinute"},"output":{"refused":true,"code":"PEER_LIMIT","text":"Orrery did not take the call: the steersPerMinute limit was reached."}}

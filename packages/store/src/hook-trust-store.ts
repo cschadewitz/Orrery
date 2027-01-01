@@ -16,7 +16,7 @@
  *   interpreter's absolute path, when and by whom.
  * - `trust.journal`: the write-ahead record, one JSON line per change (`trust` or `revoke`) with
  *   the next sequence number. Appending and flushing that line is the commit point.
- * - `pinned/<sha256 hex>`: the program copies that run (hook-pinned-program.ts).
+ * - `pinned/<sha256 hex>` (and the program's extension on Windows): the program copies that run (hook-pinned-program.ts).
  *
  * **Writers** take `<store>/hooks/.trust.lock`, read the state, pin the program (the copy is
  * flushed before the record that names it), append the change to the journal and flush it (and
@@ -37,6 +37,9 @@
  * definition the run holds, re-reads and digests the original program where the definition
  * points now, and checks the pinned copy. Only then does it hand out the pinned copy's path,
  * which is the only file that runs: changing the original after the check changes nothing.
+ *
+ * **An `mcp` hook's server** (#1943) is what runs for it, so its definition in the catalog is part of
+ * both digests: a hook whose server is changed is `definition-changed` until it is trusted again.
  *
  * **The outbound boundary** (`currentSync`, #1942): a synchronous read of one reference's record,
  * by the same reader rule, that an `http` send compares with the record its `check` saw as the
@@ -75,6 +78,7 @@ import { resolveHookInterpreter } from "./hook-interpreter.js";
 import {
   pinHookProgram,
   pinnedProgramIntact,
+  pinnedProgramExtension,
   pinnedProgramPath,
   privateHookDirectory,
   readHookProgram,
@@ -163,6 +167,8 @@ export type HookTrustCheck =
       readonly programDigest?: string | undefined;
       /** The interpreter or shell to run it with, by absolute path; absent when it runs directly. */
       readonly interpreter?: string | undefined;
+      /** The digest of the `mcp` hook's server that the trust covers: the only one it may start. */
+      readonly serverDefinition?: string | undefined;
     }
   | { readonly trusted: false; readonly ref: string; readonly reason: HookUntrustedReason };
 
@@ -182,7 +188,7 @@ export interface HookTrustSubjectInput {
  */
 export interface HookTrustReview {
   readonly ref: string;
-  /** `hookDefinitionDigest`: the hook's scope, source and whole definition as written. */
+  /** `hookDefinitionDigest`: the hook's scope, source and whole definition as written, and its `mcp` server's. */
   readonly definitionDigest: string;
   /** The program's real path. */
   readonly programPath?: string | undefined;
@@ -205,15 +211,17 @@ export interface HookTrustInput extends HookTrustSubjectInput {
 
 /**
  * The SHA-256 of the canonical JSON of a hook's scope, source and whole definition as written:
- * what a reviewer names to say which definition they looked at.
+ * what a reviewer names to say which definition they looked at. For an `mcp` hook it covers the
+ * digest of its server's definition too.
  */
-export function hookDefinitionDigest(hook: DeclaredHook): string {
+export function hookDefinitionDigest(hook: DeclaredHook, serverDefinition?: string): string {
   return hookDigest(
     canonicalHookJson({
       version: 1,
       scope: hook.origin.scope,
       sourceId: hookSourceId(hook.origin),
       definition: hook.definition,
+      ...(serverDefinition !== undefined ? { serverDefinition } : {}),
     }),
   );
 }
@@ -221,6 +229,11 @@ export function hookDefinitionDigest(hook: DeclaredHook): string {
 export interface HookTrustStoreOptions {
   /** Required on Windows: the packaged first-run boundary (`windowsPrivateCopy` in the CLI). */
   privacy?: PrivateCopyBackend | undefined;
+  /**
+   * The digest of a catalog server's definition as it is now (`mcpServerDefinitionDigest`),
+   * `undefined` when there is none. Without it no `mcp` hook is trusted.
+   */
+  serverDefinition?: ((server: string) => string | undefined) | undefined;
   /** The platform whose rules apply; tests only. */
   platform?: NodeJS.Platform;
   clock?: () => Date;
@@ -303,6 +316,7 @@ export class HookTrustStore {
   private readonly clock: () => Date;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
   private readonly realPathOf: RealPathOf | undefined;
+  private readonly serverDefinition: ((server: string) => string | undefined) | undefined;
 
   constructor(storeDir: string, options: HookTrustStoreOptions = {}) {
     const platform = options.platform ?? process.platform;
@@ -317,6 +331,7 @@ export class HookTrustStore {
     this.clock = options.clock ?? (() => new Date());
     this.env = options.env;
     this.realPathOf = options.realPathOf;
+    this.serverDefinition = options.serverDefinition;
   }
 
   /** Every trust record, read afresh. Never writes. */
@@ -333,6 +348,8 @@ export class HookTrustStore {
     const untrusted = (reason: HookUntrustedReason): HookTrustCheck => ({ trusted: false, ref: hook.ref, reason });
     const record = (await this.readState()).records.get(hook.ref);
     if (!record) return untrusted("untrusted");
+    const mcp = hook.definition.mcp;
+    const serverDefinition = mcp && this.serverDefinition?.(mcp.server);
     let hash: string;
     try {
       hash = hookTrustHash({
@@ -340,14 +357,21 @@ export class HookTrustStore {
         definition: hook.definition,
         programDigest: record.programDigest,
         interpreterPath: record.interpreterPath,
+        serverDefinition,
       });
     } catch {
-      // A command hook trusted as an `http` one, or the reverse.
+      // A command hook trusted as an `http` one, or the reverse; or an `mcp` hook without its server.
       return untrusted("definition-changed");
     }
     if (hash !== record.trustHash) return untrusted("definition-changed");
     const command = hook.definition.command;
-    if (!command) return { trusted: true, ref: hook.ref, trustHash: hash };
+    if (!command)
+      return {
+        trusted: true,
+        ref: hook.ref,
+        trustHash: hash,
+        ...(serverDefinition !== undefined ? { serverDefinition } : {}),
+      };
     if (record.programDigest === undefined || record.programPath === undefined) return untrusted("definition-changed");
     let real: string;
     try {
@@ -363,7 +387,11 @@ export class HookTrustStore {
       return untrusted("program-unreadable");
     }
     if (digest !== record.programDigest) return untrusted("program-changed");
-    const pinned = pinnedProgramPath(this.dir, record.programDigest);
+    const pinned = pinnedProgramPath(
+      this.dir,
+      record.programDigest,
+      pinnedProgramExtension(record.programPath, this.privacy.platform),
+    );
     if (!(await pinnedProgramIntact(pinned, record.programDigest, this.privacy)))
       return untrusted("pinned-copy-damaged");
     return {
@@ -414,7 +442,7 @@ export class HookTrustStore {
    */
   async trust(input: HookTrustInput): Promise<HookTrustRecord> {
     const { hook } = input;
-    const { review, program } = await this.locate(input);
+    const { review, program, serverDefinition } = await this.locate(input);
     const reviewed = input.reviewed;
     if (!reviewed) throw refused(`trusting ${hook.ref} needs the definition and program digests that were reviewed`);
     // The program's path is shown, not compared: its bytes (pinned below) are what run.
@@ -434,6 +462,7 @@ export class HookTrustStore {
         definition: hook.definition,
         programDigest: program?.digest,
         interpreterPath,
+        serverDefinition,
       }),
       ...(program ? { programDigest: program.digest, programPath } : {}),
       ...(interpreterPath !== undefined ? { interpreterPath } : {}),
@@ -443,17 +472,23 @@ export class HookTrustStore {
     HookTrustRecordSchema.parse(record);
     await this.mutate(async (seq) => {
       // The copy is durable before the record that names it; it is the bytes compared above.
-      if (program) await pinHookProgram(this.dir, program, this.privacy);
+      if (program && programPath !== undefined) await pinHookProgram(this.dir, program, programPath, this.privacy);
       return { seq, op: "trust", record };
     });
     return record;
   }
 
-  /** Where `input.hook`'s program and interpreter really are, and the program's bytes. */
-  private async locate(
-    input: HookTrustSubjectInput,
-  ): Promise<{ review: HookTrustReview; program?: Awaited<ReturnType<typeof readHookProgram>> | undefined }> {
+  /** Where `input.hook`'s program and interpreter really are, the program's bytes, and its server's digest. */
+  private async locate(input: HookTrustSubjectInput): Promise<{
+    review: HookTrustReview;
+    program?: Awaited<ReturnType<typeof readHookProgram>> | undefined;
+    serverDefinition?: string | undefined;
+  }> {
     const { hook } = input;
+    const mcp = hook.definition.mcp;
+    const serverDefinition = mcp && this.serverDefinition?.(mcp.server);
+    if (mcp && serverDefinition === undefined)
+      throw refused(`the hook's MCP server '${mcp.server}' is not in the capability catalog`);
     const command = hook.definition.command;
     let program: Awaited<ReturnType<typeof readHookProgram>> | undefined;
     let programPath: string | undefined;
@@ -480,11 +515,12 @@ export class HookTrustStore {
     return {
       review: {
         ref: hook.ref,
-        definitionDigest: hookDefinitionDigest(hook),
+        definitionDigest: hookDefinitionDigest(hook, serverDefinition),
         ...(program ? { programPath, programDigest: program.digest } : {}),
         ...(interpreterPath !== undefined ? { interpreterPath } : {}),
       },
       program,
+      serverDefinition,
     };
   }
 

@@ -251,6 +251,131 @@ describe("deriving a rule: it must not be narrower than the request either", () 
     expect(d.ok && d.rules[0]?.match.titlePattern).toBe("^node --max-old-space-size=4096 build\\.js$");
   });
 
+  describe("a call that names several files", () => {
+    const [a, b, c] = [`${WS}/a.md`, `${WS}/b.md`, `${WS}/c.md`];
+    const moved = onlyDerived(rules("move", "Move a.md to b.md", a, b));
+    const decide = (policy: PermissionPolicy, ...paths: string[]) =>
+      decidePermission(policy, req("move", "Move", ...paths), { workspaceCwd: WS });
+
+    it("is allowed again as it was, and asked when any file in it was never granted", () => {
+      expect(decide(moved, a, b)).toBe("allow");
+      expect(decide(moved, b, "/elsewhere/b.md")).toBe("ask");
+      expect(decide(moved, "/elsewhere/b.md", b)).toBe("ask");
+      expect(decide(moved, c, a)).toBe("ask");
+      expect(decide(moved, a, b, c)).toBe("ask");
+    });
+
+    it("needs each file under an allowed prefix", () => {
+      const docs: PermissionPolicy = {
+        default: "ask",
+        rules: [{ match: { kind: "move", pathPrefix: "docs/" }, decision: "allow" }],
+      };
+      expect(decide(docs, `${WS}/docs/a.md`, `${WS}/docs/b.md`)).toBe("allow");
+      expect(decide(docs, `${WS}/docs/a.md`, a)).toBe("ask");
+    });
+
+    it("is denied for any one file, wherever that rule sits", () => {
+      const deny: PermissionRule = { match: { path: "b.md" }, decision: "deny" };
+      const allow: PermissionRule = { match: { kind: "move", path: "a.md" }, decision: "allow" };
+      for (const policyRules of [
+        [deny, allow],
+        [allow, deny],
+      ])
+        expect(decide({ default: "allow", rules: policyRules }, a, b)).toBe("deny");
+    });
+
+    it("still restricts by a path and a prefix that different files meet, in either order", () => {
+      const both = { kind: "move", path: "a.md", pathPrefix: "secret/" } as const;
+      const [secret, open] = [`${WS}/secret/b.md`, `${WS}/open/b.md`];
+      for (const decision of ["deny", "ask"] as const) {
+        const policy: PermissionPolicy = { default: "allow", rules: [{ match: both, decision }] };
+        expect(decide(policy, a, secret)).toBe(decision);
+        expect(decide(policy, secret, a)).toBe(decision);
+        expect(decide(policy, c, secret, a)).toBe(decision);
+        expect(decide(policy, a, open)).toBe("allow");
+        expect(decide(policy, c, secret)).toBe("allow");
+        // An allow for each of the files, after it, does not lift it.
+        const lifted: PermissionPolicy = {
+          default: "allow",
+          rules: [
+            { match: both, decision },
+            { match: { path: "a.md" }, decision: "allow" },
+            { match: { pathPrefix: "secret/" }, decision: "allow" },
+          ],
+        };
+        expect(decide(lifted, a, secret)).toBe(decision);
+        expect(decide(lifted, secret, a)).toBe(decision);
+      }
+      // An allow that names both is met by a file that meets both, and by nothing less.
+      const allow: PermissionPolicy = { default: "ask", rules: [{ match: both, decision: "allow" }] };
+      expect(decide(allow, a, secret)).toBe("ask");
+    });
+
+    it("is never decided more loosely than by the first rule the call as a whole meets", () => {
+      // The decision as it was before calls were decided file by file: a path or a prefix is met
+      // by any of the call's files, each on its own, and the first rule met decides.
+      const names = ["a.md", "b.md", "secret/a.md", "secret/b.md", "docs/a.md"];
+      const whole = (policy: PermissionPolicy, kind: string, files: readonly string[]) =>
+        policy.rules.find(
+          ({ match: m }) =>
+            (m.kind === undefined || m.kind === kind) &&
+            (m.path === undefined || files.includes(m.path)) &&
+            (m.pathPrefix === undefined || files.some((f) => f.startsWith(m.pathPrefix!))),
+        )?.decision ?? policy.default;
+      const rank = { allow: 0, ask: 1, deny: 2 };
+      // A fixed sequence, so that a failure can be run again.
+      let seed = 2643;
+      const below = (n: number) => {
+        seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+        return (seed >>> 16) % n;
+      };
+      const from = <T>(list: readonly T[]): T => list[below(list.length)]!;
+      const decisions = ["allow", "ask", "deny"] as const;
+      let apart = 0;
+      for (let n = 0; n < 20_000; n++) {
+        const policy: PermissionPolicy = {
+          default: from(decisions),
+          rules: Array.from({ length: 1 + below(4) }, () => ({
+            match: {
+              ...(below(2) ? { kind: from(["move", "edit"] as const) } : {}),
+              ...(below(3) ? { path: from(names) } : {}),
+              ...(below(3) ? { pathPrefix: from(["secret/", "docs/", "a", "b.md"]) } : {}),
+            },
+            decision: from(decisions),
+          })),
+        };
+        const files = Array.from({ length: 1 + below(4) }, () => from(names));
+        const before = whole(policy, "move", files);
+        const now = decide(policy, ...files.map((f) => `${WS}/${f}`));
+        expect(rank[now], JSON.stringify({ policy, files, before, now })).toBeGreaterThanOrEqual(rank[before]);
+        // A restriction whose path one file meets and whose prefix only another does.
+        const metApart = policy.rules.some(
+          ({ match: m, decision }) =>
+            decision !== "allow" &&
+            m.path !== undefined &&
+            m.pathPrefix !== undefined &&
+            files.includes(m.path) &&
+            files.some((f) => f.startsWith(m.pathPrefix!)) &&
+            !m.path.startsWith(m.pathPrefix),
+        );
+        if (metApart) apart++;
+      }
+      expect(apart).toBeGreaterThan(1_000);
+    });
+
+    it("keeps what a workspace-wide rule allows", () => {
+      const wide: PermissionPolicy = {
+        default: "ask",
+        rules: [
+          { match: { kind: "move", path: "a.md" }, decision: "allow" },
+          { match: { kind: "move", scope: "workspace" }, decision: "allow" },
+        ],
+      };
+      expect(decide(wide, a, c)).toBe("allow");
+      expect(decide(wide, a, "/elsewhere/a.md")).toBe("ask");
+    });
+  });
+
   it("writes one rule per location, so a move that needs both paths gets both", () => {
     const derived = rules("move", "Move a.ts to b.ts", `${WS}/src/a.ts`, `${WS}/src/b.ts`);
     expect(derived.map((r) => r.match.path)).toEqual(["src/a.ts", "src/b.ts"]);
@@ -1119,6 +1244,42 @@ describe("wildcards in the sidecar", () => {
       { kind: "read", scope: "outside-workspace" },
       { kind: "edit", pathPrefix: "." },
       { kind: "delete", path: "./" },
+      // A title pattern that asks for no particular text.
+      ...[".", "[^]", "\\S", "\\w+", "..", "[a-z]", "e", "ed", "^E", "(?=.)", "^(?!nothing)", "(?!Nothing at all)"].map(
+        (titlePattern) => ({ kind: "edit" as const, titlePattern }),
+      ),
+      ...[
+        "Edit|.",
+        "(Edit)?",
+        "(?:Edit|.)",
+        "(Edit){0,3}",
+        "E|d|i|t",
+        "[Edit]{4}",
+        "x*",
+        "^.$",
+        "^(?:Edit)*$",
+        "$|Edit",
+      ].map((titlePattern) => ({ kind: "edit" as const, titlePattern })),
+      // A prefix that covers a file system or a home directory, and the root itself.
+      ...[
+        "/",
+        "//",
+        "/h",
+        "/home",
+        "/home/",
+        "/home/me",
+        "/Users/me",
+        "/root",
+        "/etc/..",
+        "..",
+        "../..",
+        "C:/",
+        "C:",
+        "c",
+        "c:\\Users\\me",
+      ].map((pathPrefix) => ({ kind: "edit" as const, pathPrefix })),
+      { kind: "search", path: "/" },
+      { kind: "edit", titlePattern: ".", pathPrefix: "/" },
       { titlePattern: "^npm test$" },
       { scope: "workspace" },
       // An execute allow, however it is narrowed: its title is what the agent shows (#702 review).
@@ -1133,6 +1294,33 @@ describe("wildcards in the sidecar", () => {
       // Where the Config surface's hand-added rule starts.
       { kind: "read", scope: "workspace" },
       { kind: "fetch", titlePattern: "^GET https://example\\.com/$" },
+      ...[
+        "docs",
+        "\\.md$",
+        "^Edit (a|b)\\.ts$",
+        "[Rr]ead",
+        "^(?:GET|HEAD) ",
+        "^ok$",
+        "^(ok|no)$",
+        "^\\?$",
+        "a.b.c",
+        "x{3}",
+      ].map((titlePattern) => ({ kind: "fetch" as const, titlePattern })),
+      ...[
+        "src/",
+        "a/b",
+        "home",
+        "/home/me/projects",
+        "/Users/me/src",
+        "/tmp",
+        "/srv/shared",
+        "../sibling",
+        "D:/work",
+        "//server/share",
+      ].map((pathPrefix) => ({ kind: "read" as const, pathPrefix })),
+      { kind: "edit", path: "a" },
+      { kind: "read", path: "/home/me/notes.md" },
+      { kind: "edit", titlePattern: ".", path: "src/a.ts" },
     ];
     for (const match of scoped)
       expect(isWildcardPermissionRule({ match, decision: "allow" }), JSON.stringify(match)).toBe(false);
@@ -1172,6 +1360,70 @@ describe("wildcards in the sidecar", () => {
     // And the rules a prompt or a person scoped still apply.
     expect(at("edit", "Edit", `${dir}/docs/guide.md`)).toBe("allow");
     expect(at("edit", "Edit", `${dir}/src/a.ts`)).toBe("deny");
+  });
+
+  it("reads a long pattern in one pass, so a rule in the file cannot hold up whoever loads it", () => {
+    const long = 200_000;
+    for (const titlePattern of [
+      `a{${"0".repeat(long)}x`,
+      `a${"{0".repeat(long)}`,
+      `[${"[".repeat(long)}]`,
+      "[a]".repeat(long),
+    ]) {
+      const started = performance.now();
+      isWildcardPermissionRule({ match: { kind: "fetch", titlePattern }, decision: "allow" });
+      expect(performance.now() - started, titlePattern.slice(0, 10)).toBeLessThan(1_000);
+    }
+  });
+
+  it("keeps every rule Orrery writes itself, however short or odd its title or file name", () => {
+    for (const title of [
+      "ok",
+      "?",
+      "a",
+      ".",
+      "[x]",
+      "(",
+      "a|b",
+      "$",
+      "^",
+      "\\w",
+      "日",
+      "Fetch {1,2}",
+      "x".repeat(20_000),
+    ]) {
+      const [rule] = rules("fetch", title);
+      expect(isWildcardPermissionRule(rule!), title.slice(0, 20)).toBe(false);
+      expect(decidePermission(onlyDerived([rule!]), req("fetch", title), { workspaceCwd: WS })).toBe("allow");
+    }
+    for (const name of ["a", "..a", "home", "C", ".env"]) {
+      const [rule] = rules("edit", "Edit", `${WS}/${name}`);
+      expect(isWildcardPermissionRule(rule!), name).toBe(false);
+    }
+  });
+
+  it("lets a saved rule that names only a title vouch for no file outside the workspace", async () => {
+    const dir = await workspace();
+    const file = permissionPolicyPath(dir);
+    const byTitle: PermissionRule = { match: { kind: "edit", titlePattern: "^Edit " }, decision: "allow" };
+    const elsewhere: PermissionRule = { match: { kind: "edit", path: "/srv/shared/a.md" }, decision: "allow" };
+    await writeFile(file, JSON.stringify({ version: 1, agents: { a: { rules: [byTitle, elsewhere] } } }), "utf8");
+    const at = async (configured: PermissionRule[], ...paths: string[]) => {
+      const agent = AgentSpecSchema.parse({
+        id: "a",
+        command: "x",
+        permissions: { default: "ask", rules: configured },
+      });
+      const policy = await loadEffectivePermissionPolicy(agent, [file]);
+      return decidePermission(policy, req("edit", "Edit a file", ...paths), { workspaceCwd: dir });
+    };
+    expect(await at([])).toBe("allow");
+    expect(await at([], `${dir}/src/a.ts`)).toBe("allow");
+    expect(await at([], "/etc/passwd")).toBe("ask");
+    expect(await at([], `${dir}/src/a.ts`, "/etc/passwd")).toBe("ask");
+    // A saved rule that names the file still decides, and so does a title rule in the config.
+    expect(await at([], "/srv/shared/a.md")).toBe("allow");
+    expect(await at([byTitle], "/etc/passwd")).toBe("allow");
   });
 
   it("keeps a catch-all deny, and a catch-all allow written in the config", async () => {

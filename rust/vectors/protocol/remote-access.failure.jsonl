@@ -1,0 +1,26 @@
+{"case":"Permission denied (publickey).","input":"Permission denied (publickey).","output":"auth-failed"}
+{"case":"root@h: Permission denied, please try again.","input":"root@h: Permission denied, please try again.","output":"ssh-failed"}
+{"case":"Too many authentication failures","input":"Too many authentication failures","output":"auth-failed"}
+{"case":"Received disconnect from 10.0.0.1 port 22:2: Too many authentication failures","input":"Received disconnect from 10.0.0.1 port 22:2: Too many authentication failures","output":"auth-failed"}
+{"case":"No more authentication methods to try.","input":"No more authentication methods to try.","output":"ssh-failed"}
+{"case":"@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @","input":"@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @","output":"host-key-changed"}
+{"case":"Host key verification failed.","input":"Host key verification failed.","output":"host-key-changed"}
+{"case":"No ED25519 host key is known for lab and you have requested strict checking.","input":"No ED25519 host key is known for lab and you have requested strict checking.","output":"ssh-failed"}
+{"case":"ssh: Could not resolve hostname lab: Name or service not known","input":"ssh: Could not resolve hostname lab: Name or service not known","output":"unreachable"}
+{"case":"ssh: connect to host lab port 22: Connection refused","input":"ssh: connect to host lab port 22: Connection refused","output":"unreachable"}
+{"case":"ssh: connect to host lab port 22: Connection timed out","input":"ssh: connect to host lab port 22: Connection timed out","output":"unreachable"}
+{"case":"ssh: connect to host lab port 22: No route to host","input":"ssh: connect to host lab port 22: No route to host","output":"unreachable"}
+{"case":"ssh: connect to host lab port 22: Network is unreachable","input":"ssh: connect to host lab port 22: Network is unreachable","output":"unreachable"}
+{"case":"Connection closed by 10.0.0.1 port 22","input":"Connection closed by 10.0.0.1 port 22","output":"unreachable"}
+{"case":"Connection reset by peer","input":"Connection reset by peer","output":"unreachable"}
+{"case":"kex_exchange_identification: Connection closed by remote host","input":"kex_exchange_identification: Connection closed by remote host","output":"unreachable"}
+{"case":"kex_exchange_identification: read: Connection reset by peer","input":"kex_exchange_identification: read: Connection reset by peer","output":"unreachable"}
+{"case":"bind [127.0.0.1]:41999: Address already in use","input":"bind [127.0.0.1]:41999: Address already in use","output":"forward-failed"}
+{"case":"channel_setup_fwd_listener_tcpip: cannot listen to port: 41999","input":"channel_setup_fwd_listener_tcpip: cannot listen to port: 41999","output":"forward-failed"}
+{"case":"Could not request local forwarding.","input":"Could not request local forwarding.","output":"forward-failed"}
+{"case":"channel 0: open failed: connect failed: Connection refused\nstdio forwarding failed","input":"channel 0: open failed: connect failed: Connection refused\nstdio forwarding failed","output":"ssh-failed"}
+{"case":"command-line: line 0: Bad configuration option: x","input":"command-line: line 0: Bad configuration option: x","output":"ssh-failed"}
+{"case":"Load key \"/k\": bad permissions\nroot@h: Permission denied (publickey).","input":"Load key \"/k\": bad permissions\nroot@h: Permission denied (publickey).","output":"auth-failed"}
+{"case":"Load key \"/k\": error in libcrypto","input":"Load key \"/k\": error in libcrypto","output":"ssh-failed"}
+{"case":"ssh: connect to host lab port 22: Connection refused\nHost key verification failed.","input":"ssh: connect to host lab port 22: Connection refused\nHost key verification failed.","output":"host-key-changed"}
+{"case":"nothing","input":"","output":"ssh-failed"}

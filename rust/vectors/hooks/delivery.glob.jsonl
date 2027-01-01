@@ -1,0 +1,16 @@
+{"case":"1","input":{"pattern":"report.*","value":"report.md"},"output":true}
+{"case":"2","input":{"pattern":"report.*","value":"reportXmd"},"output":false}
+{"case":"3","input":{"pattern":"*psql*","value":"/usr/bin/psql -h prod"},"output":true}
+{"case":"4","input":{"pattern":"a*b*c","value":"abc"},"output":true}
+{"case":"5","input":{"pattern":"a*b*c","value":"acb"},"output":false}
+{"case":"6","input":{"pattern":"a*b*c","value":"a-b-b-c"},"output":true}
+{"case":"7","input":{"pattern":"ab*ba","value":"aba"},"output":false}
+{"case":"8","input":{"pattern":"ab*ba","value":"abba"},"output":true}
+{"case":"9","input":{"pattern":"*","value":""},"output":true}
+{"case":"10","input":{"pattern":"**","value":"x"},"output":true}
+{"case":"11","input":{"pattern":"","value":""},"output":true}
+{"case":"12","input":{"pattern":"","value":"x"},"output":false}
+{"case":"13","input":{"pattern":"*é","value":"café"},"output":true}
+{"case":"14","input":{"pattern":"a?c","value":"abc"},"output":false}
+{"case":"15","input":{"pattern":"A*","value":"abc"},"output":false}
+{"case":"16","input":{"pattern":"*a","value":"ba\n"},"output":false}

@@ -56,6 +56,15 @@ import type {
 import { hookTrustContext, revokeHookAs, trustHookAs, type HookTrustActs } from "./hook-trust.js";
 import type { Principal } from "./auth/principal.js";
 
+/**
+ * A matcher as a view shows it. Validated at load against its event's: every field is a pattern or a list of
+ * them, but for `followUp`, which is `true` or `false` and is shown as that word.
+ */
+function matchView(match: object): NonNullable<HookView["match"]> {
+  const shown = (value: string | string[] | boolean) => (typeof value === "boolean" ? String(value) : value);
+  return Object.fromEntries(Object.entries(match).map(([field, value]) => [field, shown(value)]));
+}
+
 /** Tells a subscriber the hooks a client would read may have changed. */
 export interface HooksChangeSource {
   onChange(listener: (change: { at: string }) => void): () => void;
@@ -228,6 +237,7 @@ function viewOf(delivery: HookDelivery): HookDeliveryView {
     updatedAt: delivery.updatedAt,
     ...(delivery.notBefore === undefined ? {} : { notBefore: delivery.notBefore }),
     ...(outcome?.completion === undefined ? {} : { completion: outcome.completion }),
+    ...(outcome?.assurance === undefined ? {} : { assurance: outcome.assurance }),
     ...(outcome?.exitCode === undefined ? {} : { exitCode: outcome.exitCode }),
     ...(outcome?.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
   };
@@ -317,8 +327,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
         ...(origin.scope === "daemon" ? {} : { workflowId: origin.workflowId }),
         ...(origin.scope === "node" ? { nodeId: origin.nodeId } : {}),
         events: [...hookEvents(definition)],
-        // Validated at load against each event's matcher: every field a pattern or a list of them.
-        ...(definition.match === undefined ? {} : { match: definition.match as Record<string, string | string[]> }),
+        ...(definition.match === undefined ? {} : { match: matchView(definition.match) }),
         handler: hookHandlerKind(definition),
         enabled: definition.enabled !== false,
         counted: counted.has(origin.scope),
@@ -478,6 +487,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
         ...(result.decision === undefined ? {} : { decision: result.decision as HooksTestResult["decision"] }),
         ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
         completion: result.completion,
+        ...(result.assurance === undefined ? {} : { assurance: result.assurance }),
         ...(result.containment === undefined ? {} : { containment: result.containment }),
         exitCode: result.exitCode,
         durationMs: result.durationMs,

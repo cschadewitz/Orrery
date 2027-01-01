@@ -393,6 +393,7 @@ describe("stopping and starting again", () => {
     const { generations } = w.engine;
     w.engine.generations = {
       captureLaunch: (input) => generations.captureLaunch(input),
+      captureUnlisted: (write) => generations.captureUnlisted(write),
       restore: (id) => generations.restore(id),
       restoreDirectLaunch: async (input) => {
         const launch = await generations.restoreDirectLaunch(input);

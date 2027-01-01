@@ -1,0 +1,4 @@
+{"case":"1","input":[],"output":""}
+{"case":"2","input":[{"node":"loop"}],"output":"loop"}
+{"case":"3","input":[{"node":"fan","branch":"a"},{"node":"each","forEach":true}],"output":"fan[a]/each[*]"}
+{"case":"4","input":[{"node":"fan","branch":""},{"node":"x","branch":"b","forEach":true}],"output":"fan[]/x[b]"}

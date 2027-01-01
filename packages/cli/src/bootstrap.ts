@@ -44,16 +44,16 @@ import { readOrreryVersion } from "./version.js";
 import { codexAppServerSessionOptions } from "./codex-app-server-factory.js";
 import {
   CheckpointAdmissionService,
+  configurationStartProblem,
   RegisteredRetryClaims,
   DirectAdmissionService,
   RetrySafeAdmissionService,
 } from "@orrery/engine";
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
 import {
   AgentRegistry,
@@ -90,6 +90,7 @@ import {
   claudeSdkSshFromWindowsUnsupported,
   ClaudeSdkSparePool,
   openClaudeSdkSession,
+  stopLeftClaudeCode,
   ownMemoryLaunch,
   withProviderGuards,
   assertOneSidecar,
@@ -141,20 +142,20 @@ import {
   type PeerRuntime,
   ProgramService,
   type HumanInputPort,
-  type OrreryPlugin,
   type PluginApi,
   type RunLeaseOptions,
   type OrchestratorOptions,
   type SessionFactory,
   type WorkspaceProvider,
   type RequestSubmissionOptions,
-  pluginRestorationRefusal,
   type PluginRestorationIdentityVerifier,
   LifecycleBus,
   LifecycleRegistry,
+  directRunHookRefusal,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 import {
+  DelegationActivity,
   delegatingSessionFactory,
   receiptMember,
   RemoteCapacity,
@@ -178,18 +179,10 @@ import {
 import { bindLocalAdmissionExecution } from "./admission-execution-authority.js";
 import { cliHumanInput } from "./human-input-cli.js";
 import { localCapabilityUse, localSecretUse } from "./local-secret-use.js";
-import {
-  captureRuntimeObjects,
-  capturePluginRestoration,
-  restorePluginExecutors,
-  type LoadedRestorationPlugin,
-} from "./plugin-runtime.js";
+import { loadPluginRuntime } from "./plugin-loading.js";
+import type { InstalledPluginRelease } from "./plugin-release.js";
 
-import {
-  loadInstalledPluginRelease,
-  type InstalledPluginRelease,
-  type VerifiedPluginRelease,
-} from "./plugin-release.js";
+export { loadPlugins } from "./plugin-loading.js";
 
 /** The config names discovery looks for, and those from before the rename to Orrery, which it refuses. */
 export { CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES };
@@ -279,6 +272,8 @@ export interface OrreryApp {
   firstRunWriter?: FirstRunWriterHold | undefined;
   /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
   remoteCapacity?: RemoteCapacity | undefined;
+  /** The delegated sessions open in this process (#2606), for `orrery serve`'s clean-up of what ended runs left. */
+  delegationActivity?: DelegationActivity | undefined;
   /**
    * The lifecycle bus (#1932, docs/hooks.md): started only with the experimental flag `hooks` on,
    * for the consumers that read Orrery's lifecycle. Absent with the flag off.
@@ -464,6 +459,15 @@ export function peerStdioShimOptedIn(
   return featureEnabled(PEER_COLLABORATION_FLAG, context) && featureEnabled(PEER_STDIO_SHIM_FLAG, context);
 }
 
+/**
+ * Where a running Claude Code is recorded on the Claude Agent SDK route (#1953), for the next daemon
+ * to stop if this one crashes. With the hooks' own session files, which no agent may read and no copy of
+ * the store holds: a record means nothing on another machine or after a restore.
+ */
+export function claudeLaunchesDir(layout: Pick<OrreryFileLayout, "configDir" | "storeDir">): string {
+  return join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"), "claude-launches");
+}
+
 export function makeSessionFactory(
   layout: OrreryFileLayout & {
     /**
@@ -513,7 +517,9 @@ export function makeSessionFactory(
   const guarded = withProviderGuards(open);
   // Prewarmed Claude Code processes for agents that ask for them (#1143), kept for the daemon's
   // life and ended with it.
-  const claudeSpares = new ClaudeSdkSparePool();
+  const launchesDir = claudeLaunchesDir(layout);
+  let leftStopped: Promise<unknown> | undefined;
+  const claudeSpares = new ClaudeSdkSparePool({ launchesDir });
   // Left out of every store copy (backups, carryover, conversion): see HOOK_SESSION_DIR.
   const contextDir = join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"));
   // Telemetry spools a stopped process left behind (#1000) are discarded, never ingested,
@@ -707,7 +713,11 @@ export function makeSessionFactory(
       const memoryTools = toolOnly
         ? undefined
         : inProcessMemoryServer(options.localMcpServers, options.agent.mcpServers);
+      // What a crashed Orrery process left (#1953): `orrery serve` looks at its start, a run driven from the
+      // command line here.
+      await (leftStopped ??= stopLeftClaudeCode(launchesDir, options.logger ?? silentLogger));
       return openClaudeSdkSession({
+        launchesDir,
         ...(memoryTools ? { memoryTools } : {}),
         // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
         ...(peersOffered
@@ -1197,7 +1207,6 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     workspaceInputs.keplerTaskDir,
   );
   let pluginWorkspaceProvider = false;
-  let pluginHumanInput = false;
   // The store's own marker says which metadata backend it runs on (#339, store-backend.ts):
   // files, or SQLite once `orrery store sqlite switch` has moved it. Closed update validation
   // opens a SQLite store read-only, as it opens everything else.
@@ -1238,7 +1247,6 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     agents,
     plan,
     setHumanInput: (p) => {
-      pluginHumanInput = true;
       explicitHumanInput = true;
       humanInput = p;
     },
@@ -1247,72 +1255,15 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       workspaceProvider = p;
     },
   };
-  const configuredHosts = new Map(agents.listHosts().map((host) => [host.id, host]));
-  const configuredExecutors = new Map(executors.types().map((type) => [type, executors.get(type)]));
-  let pluginPlanCallbacks = false;
-  const addSignalExtractor = plan.addSignalExtractor.bind(plan);
-  plan.addSignalExtractor = (extractor) => {
-    pluginPlanCallbacks = true;
-    addSignalExtractor(extractor);
-  };
-  // Include the planning service's behavior graph after installing our own tracking wrapper.
-  // Direct method/prototype/nested replacements are unsupported even without extractor registration.
-  const runtimeMutated = captureRuntimeObjects([...agents.listHosts(), ...configuredExecutors.values(), plan]);
-  const pluginEntries = await pluginEntryDigests(config, configDir);
-  if (opts.installedPluginRelease && opts.verifyPluginRestorationIdentity)
-    throw pluginRestorationRefusal("identity_unverified");
-  const installedRelease = opts.installedPluginRelease
-    ? await loadInstalledPluginRelease(opts.installedPluginRelease, pluginEntries ?? [])
-    : undefined;
-  const verifyPluginIdentity = installedRelease?.verify ?? opts.verifyPluginRestorationIdentity;
-  const loadedPlugins = await loadPlugins(config, configDir, api, logger, installedRelease, pluginEntries);
-  lifecycle?.seal();
-  // A plugin's gate decides whether steps run, like any other executable callback: it ties
-  // admitted work to this boot and is not restorable (restoration v1 restores executors only).
-  const pluginLifecycleGates = lifecycle?.gating ?? false;
-  for (const loaded of loadedPlugins) {
-    const entry = pluginEntries?.find((entry) => entry.spec === loaded.spec);
-    if (entry) loaded.entry = entry;
-  }
-  // Declarative agents/roles are restored from the encrypted snapshot. Arbitrary executable
-  // hosts/providers may close over configuration or unrecorded ambient state, so they are
-  // bootstrap-bound until plugins offer a restoration contract. No-op/declarative plugins
-  // retain verified-entry restart compatibility. This digest stays private, with no raw secrets.
-  const pluginHosts = agents
-    .listHosts()
-    .filter((host) => configuredHosts.get(host.id) !== host)
-    .map((host) => host.id)
-    .sort();
-  const pluginExecutors = executors.types().filter((type) => configuredExecutors.get(type) !== executors.get(type));
-  const bootstrapBound =
-    pluginWorkspaceProvider ||
-    pluginHumanInput ||
-    pluginHosts.length > 0 ||
-    pluginExecutors.length > 0 ||
-    pluginPlanCallbacks ||
-    pluginLifecycleGates ||
-    runtimeMutated();
-  const unsupportedRestoration =
-    pluginLifecycleGates ||
-    pluginWorkspaceProvider ||
-    pluginHosts.length > 0 ||
-    pluginPlanCallbacks ||
-    runtimeMutated() ||
-    pluginHumanInput ||
-    pluginExecutors.some((type) => !type.startsWith("custom:"));
-  const pluginRestoration = await capturePluginRestoration(loadedPlugins, unsupportedRestoration, verifyPluginIdentity);
-  const runtimeFingerprint = pluginEntries
-    ? createHash("sha256")
-        .update(
-          JSON.stringify({
-            plugins: pluginEntries,
-            workspaceProvider: pluginWorkspaceProvider,
-            pluginHosts,
-            ...(bootstrapBound ? { runtimeLifetime: randomUUID() } : {}),
-          }),
-        )
-        .digest("hex")
-    : undefined;
+  const plugins = await loadPluginRuntime({
+    config,
+    configDir,
+    api,
+    lifecycle,
+    logger,
+    installedPluginRelease: opts.installedPluginRelease,
+    verifyPluginRestorationIdentity: opts.verifyPluginRestorationIdentity,
+  });
 
   const problems: string[] = [];
   for (const def of workflows.list()) {
@@ -1348,6 +1299,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   let currentRemotes = () => config.remotes;
   // Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
   const remoteCapacity = new RemoteCapacity();
+  const delegationActivity = new DelegationActivity();
   // Hooks (#1947, experimental flag `hooks`): a remote's reachability and refused steps as the daemon's
   // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
   const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
@@ -1359,6 +1311,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       receiptsDir: resolve(configDir, config.storeDir, "delegations"),
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
+      activity: delegationActivity,
       onRemoteChanged: (change) => remoteChanges.publish?.(change),
       // A delegated step in a collaboration group bridges into this daemon's peer service (#376),
       // which `orrery serve` sets on the app once it is built (only with peer-collaboration on).
@@ -1410,6 +1363,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(opts.lease ? { lease: opts.lease } : {}),
   });
   remoteCapacity.onChange(() => orchestrator.sessionSlots.pump());
+  // Only `orrery serve` asks an owner's gate hooks, and lifts this once it does (#2600).
+  if (featureEnabled("hooks"))
+    orchestrator.refuseRun = (workflow, generation) =>
+      directRunHookRefusal(generation?.snapshot.config ?? config, workflow);
   // The lifecycle bus over the public run log and the plan journal, after durability (#1932).
   let lifecycleBus: LifecycleBus | undefined;
   if (lifecycle) {
@@ -1430,6 +1387,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     const bus = lifecycleBus;
     remoteChanges.publish = (change) => bus.publishDaemon(remoteChangedRecord(change));
   }
+  // What a start with another configuration would run a workflow with: no plugin's executor.
+  const startExecutors = builtinExecutors();
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
@@ -1446,10 +1405,21 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     },
     validateCustomNode: (node) => executors.validateNode(node),
     nodeTypes: () => executors.types(),
-    restorePluginExecutors: (snapshot) => {
-      if (unsupportedRestoration) throw pluginRestorationRefusal("unsupported_registration");
-      return restorePluginExecutors(snapshot.pluginRestoration, loadedPlugins, verifyPluginIdentity);
-    },
+    startProblem: (candidate) =>
+      configurationStartProblem(candidate, {
+        configDir: resolve(configDir),
+        ...(candidate.workspace.provider === "kepler"
+          ? {
+              keplerTaskDir: resolve(
+                configDir,
+                candidate.workspace.taskDir ?? process.env.KEPLER_TASK_DIR ?? configDir,
+              ),
+            }
+          : {}),
+        validateRemotes,
+        validateCustomNode: (node) => startExecutors.validateNode(node),
+      }),
+    restorePluginExecutors: (snapshot) => plugins.restoreExecutors(snapshot.pluginRestoration),
   });
   // Verify bytes still represent the config bootstrap loaded before labelling them active.
   const saved = configFile ? await readFile(configFile, "utf8") : "";
@@ -1460,9 +1430,9 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     templates: templates.list(),
     workspaceInputs,
     ...(config.plugins.length ? { agents, executors } : {}),
-    ...(pluginRestoration ? { pluginRestoration } : {}),
-    ...(config.plugins.length && runtimeFingerprint ? { runtimeFingerprint } : {}),
-    ...(bootstrapBound ? { runtimeBootstrapBound: true } : {}),
+    ...(plugins.restoration ? { pluginRestoration: plugins.restoration } : {}),
+    ...(config.plugins.length && plugins.fingerprint ? { runtimeFingerprint: plugins.fingerprint } : {}),
+    ...(plugins.bootstrapBound ? { runtimeBootstrapBound: true } : {}),
   });
   orchestrator.generations = generations;
   currentRemotes = () => generations.current.snapshot.config.remotes;
@@ -1496,7 +1466,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       // Restoring a plugin-bound generation already matched this boot's runtime fingerprint,
       // which includes the non-restorable executable provider lifetime.
       const sameRuntime =
-        runtimeFingerprint !== undefined && generation.snapshot.runtimeFingerprint === runtimeFingerprint;
+        plugins.fingerprint !== undefined && generation.snapshot.runtimeFingerprint === plugins.fingerprint;
       if (generation.snapshot.id !== bootGeneration && !sameRuntime)
         throw new OrreryError(
           "RUN_STATE",
@@ -1563,6 +1533,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     config,
     generations,
     remoteCapacity,
+    delegationActivity,
     ...(lifecycleBus ? { lifecycle: lifecycleBus } : {}),
     submissionAuthority: submission?.authority,
     retryClaims,
@@ -1603,76 +1574,6 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   // The delegating factory reads the peer service `orrery serve` sets on the app (#376).
   bootstrapped.app = app;
   return app;
-}
-
-/**
- * Import and register `config.plugins`, in order. A relative or absolute spec is a file next
- * to the config; anything else is a package specifier. Shared by `bootstrap` and
- * `orrery validate`, which loads them so a plugin's node validators are registered (#308).
- */
-export async function loadPlugins(
-  config: OrreryConfig,
-  configDir: string,
-  api: PluginApi,
-  logger: Logger,
-  installedRelease?: VerifiedPluginRelease,
-  entries?: readonly { spec: string; url: string; digest: string }[],
-): Promise<LoadedRestorationPlugin[]> {
-  const loaded: LoadedRestorationPlugin[] = [];
-  for (const spec of config.plugins) {
-    const identity = installedRelease?.identityFor(spec);
-    const entry = entries?.find((candidate) => candidate.spec === spec);
-    if (installedRelease && (!identity || !entry)) throw pluginRestorationRefusal("identity_unverified");
-    // A digest-qualified URL cannot adopt an earlier module-cache entry after bytes change at the same path.
-    const importUrl =
-      installedRelease && entry
-        ? `${entry.url}?orrery-plugin-release=${entry.digest}`
-        : pluginSpecifier(spec, configDir);
-    const mod = (await import(importUrl)) as { default?: OrreryPlugin };
-    if (!mod.default?.register)
-      throw new OrreryError("CONFIG_INVALID", `plugin ${spec} has no default OrreryPlugin export`);
-    const before = new Map(api.executors.types().map((type) => [type, api.executors.get(type)]));
-    const pluginApi = installedRelease ? { ...api } : api;
-    if (identity) Object.defineProperty(pluginApi, "restorationIdentity", { value: identity, enumerable: true });
-    await mod.default.register(pluginApi);
-    loaded.push({
-      spec,
-      plugin: mod.default,
-      executors: api.executors.types().filter((type) => before.get(type) !== api.executors.get(type)),
-    });
-    logger.debug("plugin loaded", { plugin: mod.default.name });
-  }
-  return loaded;
-}
-
-function pluginSpecifier(spec: string, configDir: string): string {
-  return spec.startsWith(".") || isAbsolute(spec) ? pathToFileURL(resolve(configDir, spec)).href : spec;
-}
-
-/**
- * The resolved entry module and its SHA-256 for each plugin, read before import. Plugin code
- * is not snapshotted; this only lets a later bootstrap prove it loads the same entry bytes.
- * A plugin that does not resolve to a local file yields none, so its generations stay
- * bound to the bootstrap that admitted them.
- */
-async function pluginEntryDigests(
-  config: OrreryConfig,
-  configDir: string,
-): Promise<{ spec: string; url: string; digest: string }[] | undefined> {
-  const entries: { spec: string; url: string; digest: string }[] = [];
-  for (const spec of config.plugins) {
-    let url: URL;
-    try {
-      url = new URL(import.meta.resolve(pluginSpecifier(spec, configDir)));
-    } catch {
-      return undefined;
-    }
-    if (url.protocol !== "file:") return undefined;
-    const bytes = await readFile(url).catch(() => undefined);
-    if (!bytes) return undefined;
-    entries.push({ spec, url: url.href, digest: createHash("sha256").update(bytes).digest("hex") });
-  }
-  return entries;
 }
 
 function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K], undefined> } {

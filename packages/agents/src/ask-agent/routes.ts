@@ -15,6 +15,7 @@
  */
 import { LOCAL_HOST_ID, type AgentSpec, type Logger } from "@orrery/core";
 import { openAcpSession } from "../acp-session.js";
+import { claudeModePin } from "../claude-mode.js";
 import { claudeSdkPreflight, isClaudeCredentialVariable } from "../claude-sdk/launch.js";
 import { openClaudeSdkSession } from "../claude-sdk/session.js";
 import { openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "../codex-app-server-session.js";
@@ -199,18 +200,24 @@ async function openCodex(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskS
 
 async function openAcp(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskSession> {
   let version: string | undefined;
-  const session = await onAskHost(o, seams, (host) =>
-    openAcpSession({
-      host,
-      agent: o.agent,
-      cwd: o.cwd,
-      ...denied(o),
-      sessionMeta: async (info) => {
-        version = info ? `${info.name} ${info.version}` : undefined;
-        return undefined;
-      },
-      logger: o.logger,
-    }),
+  // In Manual mode, a call Claude Code's own rules do not settle is asked here and denied below. In the
+  // adapter's own mode Claude Code decides those too. Its rules can still allow a call, so `ownTools`
+  // stays `present`.
+  const mode = claudeModePin();
+  const session = await onAskHost(o, seams, async (host) =>
+    mode.guard(
+      await openAcpSession({
+        host,
+        agent: o.agent,
+        cwd: o.cwd,
+        ...denied(o),
+        sessionMeta: mode.sessionMeta(async (info) => {
+          version = info ? `${info.name} ${info.version}` : undefined;
+          return undefined;
+        }),
+        logger: o.logger,
+      }),
+    ),
   );
   return {
     session,

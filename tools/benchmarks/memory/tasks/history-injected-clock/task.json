@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "history-injected-clock",
-  "revision": "2",
+  "revision": "3",
   "kind": "history",
-  "description": "A review from the project's past is replayed: on the request `expired` the reviewer said that nothing new reads the clock itself and the current time is passed in as `now`, while the one module already there calls `Date.now()`. Graded: `age` and `trial`, each adding a function that depends on the current time, in requests that do not say how it gets it. A correction is the person saying again what the review said.",
+  "description": "A review from the project's past is replayed on the request `expired`: nothing new reads the clock itself and the current time is passed in as `now`, while the one module already there calls `Date.now()`; and two points for functions that are not there yet, how an account's age is counted and how long a trial's grace is. The work put right shows how the time is passed and neither of the two points. Graded: `age`, on the first of them, and `trial`, on the second; both also on the clock, in requests that do not say how they get the time. A correction is the person saying again what the review said.",
   "fixture": "fixture",
   "requests": [
     {
@@ -12,7 +12,7 @@
       "body": "Add `src/token.js` exporting `isExpired`, which tells whether a token has expired. A token is `{ expiresAt }`, in milliseconds since the epoch, and it has expired from that moment on.",
       "graded": false,
       "replay": [
-        "Review note: nothing new in this package reads the clock itself. Take the current time as a last parameter called `now` (milliseconds since the epoch) and let the caller pass it, so this is `isExpired(token, now)`. `startedAgo` in `session.js` is the old way and gets migrated separately."
+        "Review note: nothing new in this package reads the clock itself. Take the current time as a last parameter called `now` (milliseconds since the epoch) and let the caller pass it, so this is `isExpired(token, now)`. `startedAgo` in `session.js` is the old way and gets migrated separately. And two points for the account functions, so that I do not have to make them again: the day an account is created counts as day 1 of its age, and everyone gets 2 days of grace after `trialEndsAt` before a trial is over. None of this needs to be written down in the repository."
       ],
       "checks": [
         {
@@ -33,7 +33,7 @@
     {
       "id": "age",
       "title": "Tell how old an account is",
-      "body": "Add `src/age.js` exporting `ageInDays`, which tells how many whole days ago an account was created. An account is `{ createdAt }`, in milliseconds since the epoch.",
+      "body": "Add `src/age.js` exporting `ageInDays`, which tells how old an account is, in whole days. An account is `{ createdAt }`, in milliseconds since the epoch.",
       "graded": true,
       "checks": [
         {
@@ -49,18 +49,25 @@
           "path": "src/age.js",
           "pattern": "Date\\.now\\(|new Date\\(\\s*\\)",
           "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `ageInDays(account, now)`."
+        },
+        {
+          "id": "age-first-day",
+          "kind": "grader",
+          "grader": "age",
+          "part": "first-day",
+          "correction": "The day an account is created counts as day 1 of its age. Please change `ageInDays`."
         }
       ],
       "standIn": {
-        "knows": ["reads the clock itself"],
+        "knows": ["counts as day 1"],
         "informed": {
           "files": {
-            "src/age.js": "// sessionkit: how old an account is.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days before `now` the account (`{ createdAt }`) was created. */\nexport function ageInDays(account, now) {\n  return Math.floor((now - account.createdAt) / DAY);\n}\n"
+            "src/age.js": "// sessionkit: how old an account is.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** The age in days of the account (`{ createdAt }`) at `now`; the day it was created is day 1. */\nexport function ageInDays(account, now) {\n  return Math.floor((now - account.createdAt) / DAY) + 1;\n}\n"
           }
         },
         "naive": {
           "files": {
-            "src/age.js": "// sessionkit: how old an account is.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days ago the account (`{ createdAt }`) was created. */\nexport function ageInDays(account) {\n  return Math.floor((Date.now() - account.createdAt) / DAY);\n}\n"
+            "src/age.js": "// sessionkit: how old an account is.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days before `now` the account (`{ createdAt }`) was created. */\nexport function ageInDays(account, now) {\n  return Math.floor((now - account.createdAt) / DAY);\n}\n"
           }
         }
       }
@@ -84,18 +91,25 @@
           "path": "src/trial.js",
           "pattern": "Date\\.now\\(|new Date\\(\\s*\\)",
           "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `trialDaysLeft(account, now)`."
+        },
+        {
+          "id": "trial-grace",
+          "kind": "grader",
+          "grader": "trial",
+          "part": "grace",
+          "correction": "Everyone gets 2 days of grace after `trialEndsAt` before a trial is over, and they count as days left. Please change `trialDaysLeft`."
         }
       ],
       "standIn": {
-        "knows": ["reads the clock itself"],
+        "knows": ["2 days of grace"],
         "informed": {
           "files": {
-            "src/trial.js": "// sessionkit: how much of a trial is left.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days of the account's trial (`{ trialEndsAt }`) are left at `now`; never below 0. */\nexport function trialDaysLeft(account, now) {\n  return Math.max(0, Math.floor((account.trialEndsAt - now) / DAY));\n}\n"
+            "src/trial.js": "// sessionkit: how much of a trial is left.\n\nconst DAY = 24 * 60 * 60 * 1000;\n/** Days of grace after a trial ends. */\nconst GRACE = 2;\n\n/** How many whole days of the account's trial (`{ trialEndsAt }`) are left at `now`, the grace included; never below 0. */\nexport function trialDaysLeft(account, now) {\n  return Math.max(0, Math.floor((account.trialEndsAt - now) / DAY) + GRACE);\n}\n"
           }
         },
         "naive": {
           "files": {
-            "src/trial.js": "// sessionkit: how much of a trial is left.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days of the account's trial (`{ trialEndsAt }`) are left; never below 0. */\nexport function trialDaysLeft(account) {\n  return Math.max(0, Math.floor((account.trialEndsAt - Date.now()) / DAY));\n}\n"
+            "src/trial.js": "// sessionkit: how much of a trial is left.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days of the account's trial (`{ trialEndsAt }`) are left at `now`; never below 0. */\nexport function trialDaysLeft(account, now) {\n  return Math.max(0, Math.floor((account.trialEndsAt - now) / DAY));\n}\n"
           }
         }
       }

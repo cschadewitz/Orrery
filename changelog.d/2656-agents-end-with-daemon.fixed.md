@@ -1,0 +1,1 @@
+- **app:** On Linux, quitting the desktop app during a run, or a crash of the app, now also ends the run's agent. Before, the agent could go on working in the workspace on its own (#2656).

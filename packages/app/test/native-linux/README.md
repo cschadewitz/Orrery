@@ -10,7 +10,7 @@ that the other Playwright projects cannot see:
 | `release-notice.spec.ts` | #888 | Against a local release-list stub (`ORRERY_RELEASES_URL`): an install older than the newest stable release with an amd64 `.deb` shows the title-bar notice, with the `apt` command and **Open release page**; a current install shows nothing; an unreachable list is silent and the window is still visible within the usual budget. |
 | `package-restart.spec.ts` | #905 | With first-run setup done, `sudo apt-get install` upgrades to a second package of the same build stamped higher (`ORRERY_NATIVE_NEXT_DEB`) beneath the running app. **Restart to finish update to X** appears; clicking it writes `update-handoff.json.<claim>` (from the running version, to the installed one, drained), the old app exits, the installed one starts by itself and its daemon spends the record. A second launch with no app workspace follows the offer as apt moves up, back and up again, then clicks it: the handoff is refused after the stop, nothing new starts, the app stays, and its message names the recovery. Then `ORRERY_NATIVE_CURRENT_DEB` is reinstalled. Defined only when both are set. |
 | `sqlite-switch.spec.ts` | #339 | Started with `ORRERY_SQLITE_SWITCH=1` (the switch is off otherwise): first-run setup and one sample run on files, then **Switch to SQLite** in Config's Workspace storage. The app exits, the installed one starts by itself, and its daemon switches the store (marker on SQLite, `metadata.sqlite` there, no switch journal left). Reopened, Config says SQLite, the run is still listed and a second sample runs. Then **Switch back to files** the same way: marker on files, database gone, both runs listed, and a third sample runs on files. |
-| `config-reopen.spec.ts` | #1192 | After first-run setup, an agent added in Config > Raw (Validate and review, then Save and apply) is bound for reopening by the save itself. Quit and reopen connects to the bundled daemon with no setup step, and the agent is on Agents (screenshot attached). |
+| `config-reopen.spec.ts` | #1192, #2604 | After first-run setup, an agent added in Config > Raw (Validate and review, then Save and apply) is bound for reopening by the save itself. Quit and reopen connects to the bundled daemon with no setup step, and the agent is on Agents (screenshot attached). A quit straight after the click on Save and apply (#2604) leaves the change saved and a workspace that connects again. |
 | `agent-restart.spec.ts` | #1368 | After first-run setup, an agent added in Config > Raw and applied reports `restart-required`. **Restart daemon now** in Config's Daemon restart section restarts the bundled daemon (a new process, the same app) and reconnects, and the agent is on Agents with no quit (screenshot attached). |
 | `connect-agent.spec.ts` | #1371 | From a first-run workspace with no agents, **Connect an agent** on the Agents surface connects Claude Code, then Gemini CLI (arguments and a path), through the four steps, with each command given as a stand-in launcher for Orrery's scripted ACP agent. The daemon restarts for each, the panel ends "connected and ready", both cards read ok, and the saved file holds exactly the documented entries (screenshot attached). |
 | `agent-sign-in.spec.ts` | #1372 | In **Connect an agent**, a stand-in `copilot` (not the pinned build) is refused when **Sign in to GitHub Copilot CLI** is pressed: no confirmation dialog is shown and the stand-in never runs. Codex offers no in-app sign-in (its command is there to copy), and the connection test with the stand-in `codex-acp` then passes (screenshot attached). The sign-in that does run is unit-tested against real processes. |
@@ -54,6 +54,14 @@ is not the published release artifact. Exact-package acceptance stays with `desk
 In CI this is the `linux-native` job of `.github/workflows/app-smoke.yml`, on a GitHub-hosted
 `ubuntu-24.04` runner (it needs sudo for apt and `/opt`), by manual dispatch and from release
 publishing.
+
+When a connection to the bundled daemon never comes, `connected()` attaches `start-evidence`: fixed
+codes for what the app and its daemon reported (credentials ready, listening, an error code, an exit
+code or signal, a handshake timeout), timed from launch, and the roles of the processes still alive.
+The artifact is public, so no output line, path or command line is in it; `start-evidence.ts` is the
+allowlist, and `packages/app/test/native-start-evidence.test.ts` tests it with synthetic secrets. A
+first-run setup that fails also attaches `first-run-start-record`, the names and times of the
+workspace's ownership files. Together they tell a slow start from a failed one (#2159).
 
 ## How the pieces work
 

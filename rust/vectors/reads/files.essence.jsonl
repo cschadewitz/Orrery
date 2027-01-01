@@ -1,0 +1,36 @@
+{"case":"1","input":"image/jpg","output":"image/jpg"}
+{"case":"2","input":"audio/mp3","output":"audio/mp3"}
+{"case":"3","input":"audio/x-m4a","output":"audio/x-m4a"}
+{"case":"4","input":"audio/wave","output":"audio/wave"}
+{"case":"5","input":"audio/x-wav","output":"audio/x-wav"}
+{"case":"6","input":"Image/PNG; foo=bar","output":"image/png"}
+{"case":"7","input":" image/png ","output":"image/png"}
+{"case":"8","input":"IMAGE/JPG;","output":"image/jpg"}
+{"case":"9","input":"text/plain; charset=utf-8","output":"text/plain"}
+{"case":"10","input":"text/plain ;charset=utf-8","output":"text/plain"}
+{"case":"11","input":"text/plain;","output":"text/plain"}
+{"case":"12","input":"text/plain ","output":"text/plain"}
+{"case":"13","input":"text/plain; é","output":"text/plain"}
+{"case":"14","input":"image/svg+xml","output":"image/svg+xml"}
+{"case":"15","input":"application/zip","output":"application/zip"}
+{"case":"16","input":"application/vnd.api+json","output":"application/vnd.api+json"}
+{"case":"17","input":"Text/HTML","output":"text/html"}
+{"case":"18","input":"x/y;a;b","output":"x/y"}
+{"case":"19","input":"a!#$&^_.+-/b!#$&^_.+-","output":"a!#$&^_.+-/b!#$&^_.+-"}
+{"case":"20","input":"","output":""}
+{"case":"21","input":"png","output":"png"}
+{"case":"22","input":"/","output":"/"}
+{"case":"23","input":"a/","output":"a/"}
+{"case":"24","input":"/b","output":"/b"}
+{"case":"25","input":"a/b/c","output":"a/b/c"}
+{"case":"26","input":"text/ html","output":"text/ html"}
+{"case":"27","input":"text /html","output":"text /html"}
+{"case":"28","input":" text/html","output":"text/html"}
+{"case":"29","input":"text/html\r\nx-other: 1","output":"text/html\r\nx-other: 1"}
+{"case":"30","input":"constructor","output":"constructor"}
+{"case":"31","input":"__proto__","output":"__proto__"}
+{"case":"32","input":"toString/x","output":"tostring/x"}
+{"case":"33","input":"text/html;\ttab","output":"text/html"}
+{"case":"34","input":"text/ht*ml","output":"text/ht*ml"}
+{"case":"35","input":"tëxt/html","output":"tëxt/html"}
+{"case":"36","input":"text/html ;x","output":"text/html"}

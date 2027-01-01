@@ -546,7 +546,7 @@ describe("which run an attempt followed", () => {
     });
     expect(readdirSync(folder).sort()).toEqual([name, `${name}.0.tmp`]);
     expect(readFileSync(leftover, "utf8")).toBe("half a rec");
-    expect(new DelegationReceipts(receipts("parent")).unsettled("build-box")).toBe(0);
+    expect(new DelegationReceipts(receipts("parent")).open()).toEqual({ receipts: [], unreadable: 0 });
   });
 
   it("is an error of this daemon's when the record cannot be read, not a missing file", async () => {

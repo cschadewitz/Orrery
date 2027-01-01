@@ -119,13 +119,16 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary:
       "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
     warning:
-      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
+      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on Windows or on a Linux host with bubblewrap; on macOS command hooks do not run. On Windows, a hook written to start a process under another program can leave it running without Orrery seeing it, and its answer still counts.",
   },
   {
     name: "mobile-companion",
-    stage: "incubating",
+    stage: "experimental",
     issue: 472,
-    summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
+    summary:
+      "Pair a phone with the daemon so it can read runs and what needs attention, get attention alerts and, only where the owner allows it, cancel runs and answer gates a workflow marks continue-or-stop. Other gates stay on the desktop.",
+    warning:
+      "The mobile companion is experimental. A phone you pair gets a credential of its own, renewed every thirty days, and reads this daemon's runs and what needs attention within the scope you gave it. Its API does not expose the secret store, prompts or configuration directly. If you grant a phone artifact bodies, it also reads the text of short text artifacts as they were written: that text is not scrubbed and can contain sensitive content. It reaches the daemon over HTTPS through the tailnet ingress, which needs the experimental tailnet-https flag; do not expose that address to the public internet. Once you configure a push provider, attention alerts pass through Apple or Google and hold no run details. A phone starts read-only. Once you allow commands for it, it can cancel runs and answer gates a workflow marks `phone: continue-or-stop` (Continue or Stop the run, in Orrery's own words), and each command needs Face ID or the passcode on the phone. Every other gate is answered on your desktop. Revoke a lost phone with `orrery devices revoke`, which works with the flag off and the daemon stopped.",
   },
   {
     name: "one-off-workflows",
@@ -153,6 +156,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "The peer tools' stdio shim hands each such agent a session token it can read, and so can any other process running as the same OS account, not only the programs the agent runs: any of them can make that one participant's peer tool calls while its session lives. Use it only on a trusted single-user host; an agent with MCP over ACP needs no token.",
   },
   {
+    name: "planning-trackers",
+    stage: "incubating",
+    issue: 348,
+    summary:
+      "Read issues from a tracker, GitHub first, as plan items: one identity per issue, people keep every field, and nothing is written back.",
+  },
+  {
     name: "project-memory",
     stage: "experimental",
     issue: 1387,
@@ -173,6 +183,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     issue: 1141,
     summary:
       "Let an agent step give its Claude Agent SDK agent Orrery roles as subagents, each held to its role's rules (held until verified against the real Claude Code).",
+  },
+  {
+    name: "rust-daemon",
+    stage: "incubating",
+    issue: 2519,
+    summary:
+      "Let `orrery serve` run the Rust daemon: with ORRERY_DAEMON_IMPL=rust it starts the program ORRERY_DAEMON_BIN names.",
   },
   {
     name: "session-fork",
@@ -321,6 +338,20 @@ export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): voi
   const next: Record<string, boolean> = {};
   for (const [name, value] of Object.entries(optIns)) if (typeof value === "boolean") next[name] = value;
   processOptIns = Object.freeze(next);
+}
+
+/**
+ * Run `check` as in a process started with `optIns`, to say what a start with another configuration
+ * would (#2603). `check` must be synchronous: nothing else can then see these opt-ins.
+ */
+export function withProcessOptIns<T>(optIns: Readonly<Record<string, unknown>>, check: () => T): T {
+  const running = processOptIns;
+  setProcessOptIns(optIns);
+  try {
+    return check();
+  } finally {
+    processOptIns = running;
+  }
 }
 
 /**

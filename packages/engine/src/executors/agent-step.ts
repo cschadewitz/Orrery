@@ -442,6 +442,8 @@ async function gateTurnPrompt(
 
 /** Run one agent step (prompt -> artifacts) inside an existing StepContext. Shared by agent and decision nodes. */
 export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promise<AgentTurnOutcome> {
+  // A run at its turn limit asks before the step claims or renders anything (#2443).
+  await ctx.turnLimit?.hold();
   // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
   const held = await holdForUsage(ctx, spec.agent);
   if (held) return { kind: "failed", error: held, retryable: false };
@@ -587,6 +589,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       const fileCheckpoint = session.fileCheckpoints
         ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
         : undefined;
+      // Counted just before it is recorded and sent (#2443). At the limit this asks, and nothing is sent.
+      try {
+        await ctx.turnLimit?.take();
+      } catch (error) {
+        await giveBack();
+        throw error;
+      }
       await ctx
         .emit({
           type: "agent.turn.started",
@@ -642,6 +651,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             )
           : undefined;
       let stopReason: string;
+      let timedOut = false;
       let finalAnswer: string | undefined;
       try {
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.beforeSend(revisionHandoff);
@@ -701,6 +711,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         if (peerClaim?.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
+        timedOut = turn.timedOut === true;
         finalAnswer = turn.finalAnswer;
         await recorder.flush();
         await ctx.emit({
@@ -741,6 +752,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       // (#376), before the deliverables are collected. Not for a typed result, whose session's
       // every turn must answer in its shape, and not after a stop other than the turn's own end.
       while (peers && !spec.output && stopReason === "end_turn" && inboxTurnsTaken < peers.inboxTurns) {
+        // An inbox turn is extra: with no turn left (#2443) the messages wait for the next prompt.
+        if (ctx.turnLimit && !(await ctx.turnLimit.hasRoom())) break;
         const claim = await claimCheckpoint(peers);
         if (!claim) break;
         inboxTurnsTaken++;
@@ -760,6 +773,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             ctx.live?.requeue(queuedInboxGuidance);
             return { kind: "failed", error: inbox.blocked, retryable: false };
           }
+          await ctx.turnLimit?.take();
           await ctx.emit({
             type: "agent.turn.started",
             payload: {
@@ -810,8 +824,22 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           },
         });
         stopReason = inboxTurn.stopReason;
+        timedOut = inboxTurn.timedOut === true;
         if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       }
+
+      // A turn cut off at its time limit did not finish its work (#2671), and its answer is no typed
+      // result. Any other step with required deliverables is judged by them, below: all there and
+      // valid, it completes; else it gets its follow-ups, then fails ARTIFACT_MISSING.
+      if (timedOut && (spec.output || !deliverables.some((d) => d.required)))
+        return {
+          kind: "failed",
+          error: {
+            code: "STEP_TIMEOUT",
+            message: `step ${ctx.nodeId}: the agent's turn went over its time limit of ${timeoutMs} ms and was stopped before it finished`,
+            details: { nodeId: ctx.nodeId, stopReason, timeoutMs },
+          },
+        };
 
       // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
       // step before anything is collected or asked again, whatever answer came with it; a
@@ -963,6 +991,7 @@ export async function runReviewTurn(
   if (ctx.revisionInput)
     return refuse(`step ${ctx.nodeId} is a code review step (review), which cannot take a revision`);
   const target = codeReviewTarget(spec.review);
+  await ctx.turnLimit?.hold();
   // A review uses the agent's login as much as a prompt does: the workflow's usage hold applies (#1179).
   const held = await holdForUsage(ctx, spec.agent);
   if (held) return { kind: "failed", error: held, retryable: false };
@@ -981,6 +1010,7 @@ export async function runReviewTurn(
       );
     if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     const described = `code review: ${JSON.stringify(target)}`;
+    await ctx.turnLimit?.take();
     await ctx.emit({
       type: "agent.turn.started",
       payload: {

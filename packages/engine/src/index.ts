@@ -28,6 +28,7 @@ export * from "./peers/write-fence.js";
 export * from "./run-context.js";
 export * from "./binary-artifact.js";
 export * from "./human-input.js";
+export { TURN_LIMIT_CONTINUE, TURN_LIMIT_STOP, type TurnLimitState } from "./turn-limit.js";
 export * from "./plugin.js";
 export * from "./executors/index.js";
 export { firstAttemptOf } from "./executors/agent-step.js";
@@ -51,6 +52,7 @@ export * from "./triggers/recovery.js";
 export * from "./triggers/trusted-command.js";
 
 export * from "./configuration-generation.js";
+export * from "./configuration-start.js";
 export * from "./configuration-provenance.js";
 
 export {
@@ -109,6 +111,7 @@ export * from "./hooks/tools.js";
 export * from "./hooks/dispatcher.js";
 export * from "./hooks/ran.js";
 export * from "./hooks/tool-gate.js";
+export * from "./hooks/direct-run.js";
 export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";
 export * from "./hooks/run-scope.js";
