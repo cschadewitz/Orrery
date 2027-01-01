@@ -581,7 +581,7 @@ rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crate
 [[test]]
 ts = "packages/agents/test/workspace-changes-2544.test.ts"
 state = "ported"
-blob = "4289bfe58ef40e101b7e928d0906ce09dad8f615"
+blob = "38bdf66c14586713f0e3d9379061824a384ac5d3"
 rust = ["rust/crates/orrery-hosts/tests/it/workspace_changes.rs"]
 
 [[test]]

@@ -352,7 +352,7 @@ rust = ["rust/crates/orrery-server/tests/it/files_workspace_2539/current.rs"]
 [[test]]
 ts = "packages/daemon/test/files-list-2544.test.ts"
 state = "ported"
-blob = "1b3b6fb8e863e19841fb43d55889c0d764002ecf"
+blob = "42014c8545a6ab1f9c36b5037a8c6ca10986e885"
 rust = ["rust/crates/orrery-server/tests/it/files_list_2544.rs"]
 
 [[test]]
@@ -382,7 +382,7 @@ rust = ["rust/crates/orrery-reads/tests/it/files_snapshots_2539.rs"]
 [[test]]
 ts = "packages/daemon/test/files-ssh-native-2544.test.ts"
 state = "ported"
-blob = "475298e8049d2e0f50980a38c8d3694fe5181e4d"
+blob = "c77d110a272e74d9ff69822f4a6a7a40d3d7c4f4"
 rust = ["rust/crates/orrery-server/tests/it/files_workspace_2539/ssh_native.rs", "rust/crates/orrery-daemon/tests/capabilities/workspace_read_ssh.rs"]
 
 [[test]]

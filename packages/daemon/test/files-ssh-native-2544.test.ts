@@ -167,7 +167,9 @@ it("names what git calls changed since a commit, asked on the host", async () =>
   await writeFile(p("ws", "edited.txt"), "edited by a command\n");
   await writeFile(p("ws", "new é.txt"), "made by a command\n");
   const names: (string | undefined)[] = [];
-  const answer = await host.fs.workspace!.changes!({ root: p("ws"), base }, (name) => names.push(name));
+  const answer = await host.fs.workspace!.changes!({ root: p("ws"), base, rootMayBeLink: true }, (name) =>
+    names.push(name),
+  );
   expect(answer).toEqual({ outcome: "listed", gaps: [] });
   expect(names.sort()).toEqual(["edited.txt", "new é.txt"]);
   const looked = await host.fs.workspace!.look!({
