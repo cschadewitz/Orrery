@@ -273,7 +273,7 @@ No change.
 
 ### Known issues
 
-Fixes for both are planned for 0.11.1.
+Fixes for these are planned for 0.11.1.
 
 - If the SSH connection behind a tunnel to a remote server fails at the wrong moment, the command or
   daemon that holds the tunnel can stop (#2715). Start the daemon again if it stopped. After
@@ -288,6 +288,8 @@ Fixes for both are planned for 0.11.1.
   - Leave remote enrollment for the experimental web dashboard (`daemon-dashboard`) off, and do not
     enroll a saved dashboard connection again.
   - Do not use the coordinator while a server is being enrolled.
+- On a Windows server (experimental), a daemon that crashes or is killed does not start again by itself
+  (#2727). Start its scheduled task by hand, or restart Windows.
 
 ## 0.11.0-rc.5 - 2026-12-31
 
