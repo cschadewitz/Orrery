@@ -23,6 +23,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostSpecSchema, OrreryError, sha256 } from "@orrery/core";
 import {
@@ -45,7 +46,7 @@ import { fileStores } from "@orrery/store";
 import { Snapshots } from "@orrery/daemon";
 import { PreparedBodies } from "../src/files/prepared-bodies.js";
 import type { SnapshotOptions } from "../src/files/snapshots.js";
-import { workspaceFiles } from "../src/files/workspace.js";
+import { REFUSAL_STEP_MS, workspaceFiles } from "../src/files/workspace.js";
 import { harness, type Harness, type Rpc } from "./security-harness.js";
 
 const SECRET = "sëcret-hunter2-value";
@@ -667,6 +668,27 @@ describe.runIf(process.platform === "linux")("a workspace file on the daemon's o
     });
     const file: WorkspaceFileRef = { kind: "workspace", runId: "run_1", path: "a" };
     await expect(resolver(file, {})).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+  });
+
+  it("is never refused before a whole step of time is over, though a timer may come early", async () => {
+    const nothing = () => {
+      throw new Error("asked");
+    };
+    const resolver = workspaceFiles({
+      stores: nothing,
+      state: nothing,
+      hosts: nothing,
+      prepared: new PreparedBodies(),
+      options: { refuse: [], copies: new Snapshots(p("copies")) },
+    });
+    const file: WorkspaceFileRef = { kind: "workspace", runId: "no run", path: "a" };
+    const took = async (_: unknown, n: number) => {
+      await delay(7 * n);
+      const began = performance.now();
+      await expect(resolver(file, { recordWorkspaceRead: () => {} })).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+      return performance.now() - began;
+    };
+    expect(Math.min(...(await Promise.all(Array.from({ length: 60 }, took))))).toBeGreaterThanOrEqual(REFUSAL_STEP_MS);
   });
 
   it("is not served where the daemon was not told what to refuse, or has no contained read", async () => {
