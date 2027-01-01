@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 pub enum Gap {
     NoStart,
     OwnFolder,
+    Elsewhere,
     Changed,
     Untracked,
     Nested,
@@ -31,6 +32,7 @@ impl Gap {
             Gap::OwnFolder => {
                 "Files that a command made or changed in a folder that a step had to itself are not listed."
             }
+            Gap::Elsewhere => "Files of a step that another daemon ran are not listed, but for those it delivered.",
             Gap::Changed => {
                 "Git could not compare the folder with the commit the run began at, so changed files may be missing."
             }

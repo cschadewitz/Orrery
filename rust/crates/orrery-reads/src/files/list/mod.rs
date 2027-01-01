@@ -11,6 +11,9 @@
 //! returned and wrote, and of what git calls changed in a folder it shared, all but the files another
 //! step's tool wrote: such an entry has no `stepRunId`, because nothing says which step did it.
 //!
+//! **A step that another daemon ran** has what it delivered and returned here. The paths its tools named
+//! are in that daemon's workspace, and may be the same as paths of this one, so they are left out.
+//!
 //! **Pages.** The order does not depend on when a page is asked for, and the cursor says after which
 //! file to go on, so a file that does not change is on exactly one page. What the log recorded after
 //! the first page is left for the next listing.
@@ -174,6 +177,28 @@ impl FileList {
             return answer(listed, place, false);
         }
 
+        let delegated = self.options.as_ref().and_then(|options| options.delegated.as_ref());
+        let named: HashSet<&String> = log
+            .folders
+            .keys()
+            .chain(log.written.keys().map(|(step, _)| step))
+            .collect();
+        let mut elsewhere = HashSet::new();
+        for step in named {
+            if let Some(delegated) = delegated
+                && state.steps.contains_key(step)
+                && delegated.has(&state, step)?
+            {
+                elsewhere.insert(step.as_str());
+            }
+        }
+        if step_run_id.map_or(!elsewhere.is_empty(), |step| elsewhere.contains(step)) {
+            place.gaps.insert(Gap::Elsewhere);
+        }
+        if step_run_id.is_some_and(|step| elsewhere.contains(step)) {
+            return answer(listed, place, false);
+        }
+
         let After::Named {
             folder: from,
             path: last,
@@ -185,6 +210,7 @@ impl FileList {
         let base = provisioning.map(|provisioning| provisioning.base_commit.clone());
         let mut kept = Folders {
             log: &log,
+            elsewhere: &elsewhere,
             own: &own,
             folder_of: &folder_of,
             recorded: &asked,
@@ -347,6 +373,8 @@ fn relative_to(folder: &Folder, path: Option<&str>) -> Option<String> {
 /// What the folders of a run are made from.
 struct Folders<'a> {
     log: &'a RunLog,
+    /// The steps that another daemon ran.
+    elsewhere: &'a HashSet<&'a str>,
     own: &'a Folder,
     folder_of: &'a dyn Fn(&str) -> Folder,
     /// What the steps asked about recorded, and what the other ones did.
@@ -371,6 +399,9 @@ impl Folders<'_> {
         let mut steps: Vec<&String> = self.log.folders.keys().collect();
         steps.sort_by(|a, b| compare(a, b));
         for step in steps {
+            if self.elsewhere.contains(step.as_str()) {
+                continue;
+            }
             let folder = (self.folder_of)(step);
             if !self.is_own(&folder) {
                 owners.entry(place_of(folder)).or_insert_with(|| step.clone());
@@ -393,6 +424,9 @@ impl Folders<'_> {
         let mut told: Vec<_> = self.log.written.iter().collect();
         told.sort_by_key(|(_, seq)| **seq);
         for ((step, path), _) in told {
+            if self.elsewhere.contains(step.as_str()) {
+                continue;
+            }
             let (key, name) = placed(step, path);
             if self.step_run_id.is_none_or(|asked| step == asked) {
                 written.entry(key).or_default().insert(name, step.clone());

@@ -592,6 +592,86 @@ fn is_looked_for_in_the_run_its_own_attempt_followed_and_a_step_that_ran_here_in
 }
 
 #[test]
+fn is_told_to_be_the_version_a_caller_has_with_the_remote_in_the_audit_log_as_for_one_that_is_sent() {
+    run(async {
+        let two = Two::start().await;
+        two.there("a.txt", "there");
+        let file = two.file("a.txt").await;
+        let params = json!({ "ref": file["ref"], "knownHash": file["contentHash"] });
+        let again = two.parent.rpc(&two.parent.tokens.alice, "files.stat", params).await;
+        let unchanged = json!({ "unchanged": true, "contentHash": file["contentHash"] });
+        assert_eq!(again["result"], unchanged, "{again}");
+        let records = audited(&two.parent);
+        let last = records.last().unwrap();
+        assert_eq!(last["outcome"], "succeeded");
+        assert_eq!(last["reason"], "read on remote Build box");
+    });
+}
+
+#[test]
+fn is_not_on_a_list_which_says_so_and_takes_no_path_of_that_daemon_for_one_of_this() {
+    run(async {
+        let two = Two::start().await;
+        let (run_id, there) = (&two.parent.runs.alice, &two.step_run_id);
+        let state = two.parent.orchestrator.get_state(run_id).await.unwrap();
+        let local = state.step_order.iter().find(|id| *id != there).unwrap();
+        // Both daemons work in a folder with the same files, and one of them names a folder this one has too.
+        for name in ["ws/by-there.txt", "ws/by-here.txt", "other/secret.txt"] {
+            let path = two.at("parent").join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, name).unwrap();
+        }
+        let same = two.at("parent/ws/by-there.txt");
+        let same = same.to_str().unwrap();
+        for (step, cwd, paths) in [
+            (there, "parent/other", vec!["by-there.txt", same, "secret.txt"]),
+            (local, "parent/ws", vec!["by-here.txt"]),
+        ] {
+            let opened = json!({
+                "stepRunId": step, "sessionId": format!("s-{step}"), "agentId": "a", "hostId": "local",
+                "cwd": two.at(cwd),
+            });
+            two.parent.append("agent.session.opened", run_id, opened).await;
+            let update = json!({
+                "kind": "tool_call", "toolCallId": "c", "toolKind": "edit", "status": "completed",
+                "locations": paths,
+            });
+            let update = json!({ "stepRunId": step, "sessionId": format!("s-{step}"), "update": update });
+            two.parent.append("agent.update", run_id, update).await;
+        }
+        let list = async |step: Option<&String>| {
+            let mut params = json!({ "runId": run_id });
+            if let Some(step) = step {
+                params["stepRunId"] = json!(step);
+            }
+            let answer = two.parent.rpc(&two.parent.tokens.alice, "files.list", params).await;
+            assert_eq!(answer.get("error"), None, "{answer}");
+            answer["result"].clone()
+        };
+        let says = |page: &Json| {
+            let why = "Files of a step that another daemon ran are not listed";
+            page["incomplete"].as_str().is_some_and(|said| said.contains(why))
+        };
+        let all = list(None).await;
+        let entries = all["entries"].as_array().unwrap();
+        let told: Vec<_> = entries
+            .iter()
+            .map(|entry| (&entry["name"], &entry["stepRunId"]))
+            .collect();
+        assert_eq!(told, [(&json!("by-here.txt"), &json!(local))]);
+        assert!(says(&all), "{all}");
+        let delegated = list(Some(there)).await;
+        assert!(
+            delegated["entries"].as_array().unwrap().is_empty() && says(&delegated),
+            "{delegated}"
+        );
+        let own = list(Some(local)).await;
+        assert!(own["entries"].as_array().unwrap().len() == 1 && !says(&own), "{own}");
+        assert_eq!(two.way.dialled.get(), 0);
+    });
+}
+
+#[test]
 fn tells_a_caller_who_may_not_see_the_run_nothing_and_asks_the_other_daemon_nothing() {
     run(async {
         let two = Two::start().await;
