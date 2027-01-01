@@ -757,7 +757,7 @@ note = "The commands other than serve, which stay TypeScript"
 [[test]]
 ts = "packages/cli/test/delegation-883.test.ts"
 state = "covered"
-blob = "ac8a6396df090586d26baa3ecf4f17d219c6bbe2"
+blob = "5bbe45f6fb1966950c5997a37fb66f8a53f92363"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1476,7 +1476,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 state = "covered"
-blob = "d9ae82f12d70f7f9619548c2b757d827167191b8"
+blob = "257d4238f2fbfb1bca7a7dce782b8a5b1481201b"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1500,7 +1500,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/remote-server-config-1233.test.ts"
 state = "covered"
-blob = "0bc1c72817d16e906cf8b50b535f2b6b59cccd8b"
+blob = "e1d0a2d3fb30d5beb34f2134a21f814bcab8f6be"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

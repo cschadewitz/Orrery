@@ -68,7 +68,7 @@ rust = ["rust/crates/orrery-coordinator/src/lib.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/linked-daemons.ts"
 state = "ported"
-blob = "4e5af877c0d6c6201dbbcea58938a7f21ae71384"
+blob = "bdcebb2f6938eb693faeced00b1229c7a93863a1"
 rust = ["rust/crates/orrery-coordinator/src/linked_daemons.rs"]
 
 [[source]]
@@ -269,7 +269,7 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/injected.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
 state = "ported"
-blob = "d8a4a6a20a779dc6c4e3c59f610100ef483ee600"
+blob = "4a28ba9d106e27e72b1f13e092d423ab4c9f04c1"
 rust = ["rust/crates/orrery-coordinator/tests/remote/linked_daemons.rs", "rust/crates/orrery-coordinator/tests/remote/service.rs", "rust/crates/orrery-coordinator/tests/daemon/linked_daemons.rs"]
 
 [[test]]
