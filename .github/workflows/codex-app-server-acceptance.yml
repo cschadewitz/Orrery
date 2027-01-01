@@ -123,6 +123,30 @@ jobs:
       # Required here, so a missing or broken sshd fails.
       - name: Install sshd
         run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+      # The case of a cancelled command (#1068) needs Codex's sandbox to start, which this runner's
+      # AppArmor prevents. Leave for the two bwrap binaries alone, as codex-app-server-protocol.yml
+      # gives it, and only from here on: the evidence above is of the runner as it comes.
+      - name: Let Codex's bubblewrap make its sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v bwrap || { sudo apt-get update -q && sudo apt-get install -y -q bubblewrap; }
+          system=$(readlink -f /usr/bin/bwrap)
+          bundled=$(readlink -f "$(dirname "$ORRERY_CODEX_BIN")/../codex-resources/bwrap")
+          test -x "$bundled"
+          try() { "$1" --unshare-user --unshare-pid --unshare-net --dev-bind / / --proc /proc /bin/true; }
+          if ! try "$system" || ! try "$bundled"; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              "profile orrery-codex-bwrap-system \"$system\" flags=(unconfined) {" '  userns,' '}' \
+              "profile orrery-codex-bwrap-bundled \"$bundled\" flags=(unconfined) {" '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/orrery-codex-bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/orrery-codex-bwrap
+            try "$system"
+            try "$bundled"
+            echo "user namespaces: allowed for $system and $bundled by the profiles orrery-codex-bwrap-*"
+          fi
+          echo "apparmor_restrict_unprivileged_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+
       - name: Run the SSH host case over a real sshd (#1166)
         shell: bash
         env:
