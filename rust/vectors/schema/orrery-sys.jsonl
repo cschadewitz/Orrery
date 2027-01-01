@@ -1,2 +1,2 @@
-[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"run_1","ciphertext":"2026-02-30","tag":"deploy the app"},true,"3cedf5fa374e1d47"]
-[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"{{ run.id }}","tag":{"5":2,"a":1}},false,"93954d400039519b"]
+[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"1.2.3","ciphertext":"*","tag":"${ORRERY_HOOKS_DIR}/check.cmd"},true,"2b41ca00fb83748f"]
+[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"0123456789abcdef0123456789abcdef01234567","ciphertext":"src/index.ts"},false,"c992d592687b4d3f"]
