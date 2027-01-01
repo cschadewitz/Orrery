@@ -715,7 +715,8 @@ function Conversation({
   announceCards: boolean;
 }): JSX.Element {
   const entries = transcript(thread, coordinator.live);
-  const retry = coordinator.cannotSend === undefined ? retryOffer(thread) : undefined;
+  // Only over the whole thread as it is now: a part of it may end before a message that came since.
+  const retry = coordinator.cannotSend === undefined && coordinator.caughtUp ? retryOffer(thread) : undefined;
   const scroller = useRef<HTMLElement>(null);
   /* The cards this thread draws, in conversation order: a decided one's focus goes to its
      neighbour, or to the conversation when none is left. */

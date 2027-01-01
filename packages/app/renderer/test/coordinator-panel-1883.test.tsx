@@ -310,6 +310,74 @@ describe("the coordinator panel", () => {
     expect(document.activeElement).toBe(conversation);
   });
 
+  it("offers to send again only over a thread read to its end, with nothing newer on the way (#2674)", async () => {
+    mount();
+    const failed = { ...THREAD_VIEW.turns[0]!, status: "failed" as const, code: "no-coordinator-slot" };
+    const page = (complete: boolean, over: Partial<CoordinatorThreadView> = {}) => ({
+      ok: true as const,
+      result: {
+        thread: { ...THREAD_VIEW, messages: [THREAD_VIEW.messages[0]!], toolCalls: [], turns: [failed], ...over },
+        nextCursor: "5",
+        complete,
+        asOf: AT,
+      },
+    });
+    type Page = ReturnType<typeof page>;
+    let answer: () => Page | Promise<Page> | { ok: false; error: { code: "STORE_READ"; message: string } };
+    const get = vi.fn(() => answer());
+    fake.script({ "coordinator.threads.get": get });
+    const changed = () =>
+      act(() =>
+        fake.notify({
+          kind: "notification",
+          method: "coordinator.changed",
+          params: { subscriptionId: "s", threadId: THREAD, seq: 7, status: "open", at: LATER },
+        }),
+      );
+    const offer = (region: HTMLElement) => within(region).queryByRole("button", { name: "Send again" });
+
+    // A read that stops before the end: the failed turn is on screen, what came after it is not.
+    answer = () => page(false);
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    await within(region).findByText(/busy in another thread/);
+    expect(offer(region)).toBeNull();
+    expect(within(region).getByRole("textbox")).toBeTruthy();
+    // The rest of it holds a newer message, so there is still nothing to offer.
+    const newer = { seq: 6, at: LATER, role: "user" as const, text: "Never mind, try the other build." };
+    answer = () => page(true, { messages: [newer], turns: [] });
+    changed();
+    await within(region).findByText(newer.text);
+    expect(offer(region)).toBeNull();
+
+    // That message's turn failed too, and the thread is read to its end: it is offered.
+    const second = { ...failed, id: "turn_2", changedSeq: 8 };
+    answer = () => page(true, { messages: [], turns: [second] });
+    changed();
+    await waitFor(() => expect(offer(region)).not.toBeNull());
+    // Not while a newer read is on its way, and not when that read failed.
+    let arrive = (_: Page): void => {};
+    answer = () => new Promise<Page>((resolve) => (arrive = resolve));
+    changed();
+    await waitFor(() => expect(offer(region)).toBeNull());
+    await act(async () => arrive(page(true, { messages: [], turns: [] })));
+    await waitFor(() => expect(offer(region)).not.toBeNull());
+    answer = () => ({ ok: false, error: { code: "STORE_READ", message: "no" } });
+    const calls = get.mock.calls.length;
+    changed();
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => {});
+    expect(offer(region)).toBeNull();
+    expect(within(region).getAllByText(/busy in another thread/)).toHaveLength(2);
+    // A later turn that completed: nothing to send again.
+    const said = { seq: 10, at: LATER, role: "agent" as const, text: "The other build passed.", turnId: "turn_3" };
+    const done = { ...failed, id: "turn_3", changedSeq: 11, status: "completed" as const };
+    answer = () => page(true, { messages: [said], turns: [done] });
+    changed();
+    await within(region).findByText(said.text);
+    expect(offer(region)).toBeNull();
+  });
+
   it("streams a running turn's text into the thread until the journal has it", async () => {
     mount();
     act(() => fake.link(coordinatorUrl(THREAD)));

@@ -90,6 +90,11 @@ export interface Coordinator {
   host: HostFacts;
   threads: ThreadsState;
   thread: ThreadState;
+  /**
+   * Whether the thread on screen is all the daemon has of it: its last read was answered to the end,
+   * and nothing has asked for another since. Until then what is shown may be missing what came last.
+   */
+  caughtUp: boolean;
   /** The running turn's streamed output for the thread on screen, until the journal has it. */
   live: LiveTurn | undefined;
   /** A message or an open is in flight. */
@@ -200,6 +205,8 @@ export function useCoordinator(
 
   const [threadsOf, setThreadsOf] = useState<{ scope: string; state: ThreadsState } | undefined>(undefined);
   const [threadOf, setThreadOf] = useState<{ scope: string; id: string; state: ThreadState } | undefined>(undefined);
+  /** The read that answered the thread on screen to its end. */
+  const [completeOf, setCompleteOf] = useState<{ scope: string; id: string; attempt: number } | undefined>(undefined);
   const [liveOf, setLiveOf] = useState<{ scope: string; live: LiveTurn } | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [reportOf, setReportOf] = useState<{ scope: string; report: SendReport } | undefined>(undefined);
@@ -307,6 +314,7 @@ export function useCoordinator(
       const prior = held.current?.scope === access && held.current.id === selected ? held.current : undefined;
       let thread = prior?.thread;
       let cursor = prior?.cursor;
+      let complete = false;
       for (let pages = 0; pages < THREAD_PAGES_PER_READ; pages++) {
         const answer = await bridge.get({
           threadId: selected,
@@ -333,7 +341,8 @@ export function useCoordinator(
         }
         thread = mergeThreadPage(thread, answer.result.thread);
         cursor = answer.result.nextCursor;
-        if (answer.result.complete) break;
+        complete = answer.result.complete;
+        if (complete) break;
       }
       if (thread === undefined || cursor === undefined) return;
       readmit(at);
@@ -341,6 +350,7 @@ export function useCoordinator(
       held.current = { scope: access, id: selected, thread, cursor };
       const shown = thread;
       setThreadOf({ scope: access, id: selected, state: { phase: "ready", thread: shown } });
+      setCompleteOf(complete ? { scope: access, id: selected, attempt: threadAttempt } : undefined);
       // The journal has what was streamed: the stream goes.
       setLiveOf((was) =>
         was !== undefined && was.scope === access && !streamSettled(shown, was.live) ? was : undefined,
@@ -544,6 +554,12 @@ export function useCoordinator(
       ? "This build of the app has no coordinator."
       : unavailableReason(connection.orreryVersion, support);
 
+  const caughtUp =
+    completeOf !== undefined &&
+    completeOf.scope === access &&
+    completeOf.id === selected &&
+    completeOf.attempt === threadAttempt;
+
   return {
     support,
     unavailable,
@@ -551,6 +567,7 @@ export function useCoordinator(
     host,
     threads,
     thread,
+    caughtUp,
     live,
     busy,
     report,
