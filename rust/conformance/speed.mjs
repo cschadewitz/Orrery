@@ -145,6 +145,7 @@ async function serve({ workspace, home }, impl) {
   const call = (method, params, limit = 0) =>
     new Promise((answered, reject) => {
       const body = JSON.stringify({ kind: "request", id: "1", method, params });
+      let gaveUp = false;
       const sent = request({ hostname, port, method: "POST", path: "/rpc", headers, agent }, (answer) => {
         const chunks = [];
         answer.on("data", (chunk) => chunks.push(chunk));
@@ -156,9 +157,15 @@ async function serve({ workspace, home }, impl) {
           else answered(text);
         });
       });
-      sent.once("error", reject);
+      // A daemon closes a connection that was idle for some seconds, perhaps just as this request goes out on it.
+      sent.once("error", (error) =>
+        sent.reusedSocket && error.code === "ECONNRESET" && !gaveUp
+          ? call(method, params, limit).then(answered, reject)
+          : reject(error),
+      );
       if (limit) {
         const late = setTimeout(() => {
+          gaveUp = true;
           answered(undefined);
           sent.destroy();
         }, limit);
@@ -427,18 +434,18 @@ try {
   for (const history of histories) {
     await makeHistory(work, store, history);
     const taken = { TypeScript: [], Rust: [] };
+    results.push({ history, taken });
     for (let round = 0; round < rounds; round++)
       // In turn, so that a slow moment of the machine does not fall on one of them alone.
       for (const [name, impl] of Object.entries(IMPLS)) {
         const began = performance.now();
         taken[name].push(await measure(store, impl));
+        // After each, so that what was measured is kept if something later fails or takes too long.
+        if (flags.json) writeFileSync(flags.json, `${JSON.stringify({ machine, patience, results }, undefined, 2)}\n`);
         const took = ((performance.now() - began) / 1000).toFixed(0);
         console.error(`${history} runs, round ${round + 1} of ${rounds}, ${name}: ${took} s`);
       }
     report(history, taken);
-    results.push({ history, taken });
-    // After each, so that what was measured is kept if a longer history takes too long.
-    if (flags.json) writeFileSync(flags.json, `${JSON.stringify({ machine, results }, undefined, 2)}\n`);
   }
 } finally {
   if (!flags.dir) rmSync(work, { recursive: true, force: true });
