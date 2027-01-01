@@ -2,14 +2,15 @@
 
 use std::rc::Rc;
 
-use orrery_auth::{DaemonAuthOptions, MethodTable, Permission, Principal, holds, principal_of};
+use orrery_auth::errors::auth_forbidden;
+use orrery_auth::{DaemonAuthOptions, MethodContext, MethodTable, Permission, Principal, holds, principal_of};
 use orrery_core::features::feature_enabled;
 use orrery_protocol::generated::intake::{INTAKE_GET_PARAMS_SCHEMA, INTAKE_LIST_PARAMS_SCHEMA};
 use orrery_protocol::generated::triggers::{
     TRIGGERS_GET_PARAMS_SCHEMA, TRIGGERS_LIST_PARAMS_SCHEMA, TRIGGERS_SET_ENABLED_PARAMS_SCHEMA,
     TRIGGERS_SETTLE_EFFECT_PARAMS_SCHEMA,
 };
-use orrery_triggers::intake_model::{IntakeModel, IntakeReadSource, MayReadPayload};
+use orrery_triggers::intake_model::{IntakeModel, IntakeReadSource};
 use orrery_triggers::triggers_control::{TriggersControl, TriggersControlSource};
 use orrery_triggers::triggers_model::{TriggersModel, TriggersReadSource};
 
@@ -36,28 +37,30 @@ impl TriggerSources {
         }
         sources.triggers = self.reads.map(|reads| Rc::new(TriggersModel::new(reads, None)));
         sources.triggers_control = self.control.map(|control| Rc::new(TriggersControl::new(control)));
+        sources.may_manage_triggers = Some(holds_now(auth.clone(), &[Permission::TriggersManage]));
+        // Feedback text needs both, asked before anything is read and again just before the text is answered.
+        let may_read = holds_now(auth.clone(), &[Permission::TriggersRead, Permission::ArtifactsRead]);
         sources.intake = self
             .intake
-            .map(|intake| Rc::new(IntakeModel::new(intake, may_read_payload(auth.clone()), None)));
+            .map(|intake| Rc::new(IntakeModel::new(intake, may_read, None)));
     }
 }
 
-/// Feedback text needs `triggers.read` and `artifacts.read`, as the caller's credential stands now:
-/// asked before anything is read and again just before the text is answered.
-fn may_read_payload(auth: DaemonAuthOptions) -> MayReadPayload {
-    let both = |principal: &Principal| {
-        holds(principal, Permission::TriggersRead) && holds(principal, Permission::ArtifactsRead)
-    };
+/// Whether a caller may do what it asks, on its credential as it stands when this is called.
+pub type CallerMay = Rc<dyn Fn(&MethodContext) -> bool>;
+
+fn holds_now(auth: DaemonAuthOptions, permissions: &'static [Permission]) -> CallerMay {
+    let all = |principal: &Principal| permissions.iter().all(|permission| holds(principal, *permission));
     Rc::new(move |ctx| {
         let Some(bound) = principal_of(ctx).map(|bound| &bound.principal) else {
             return false;
         };
         let Some(token) = auth.token() else {
-            return both(bound);
+            return all(bound);
         };
         let credential = bound.credential_id.as_deref();
         let latest = credential.and_then(|id| token.credentials.current(id).ok());
-        latest.is_some_and(|latest| latest.id == bound.id && both(&latest))
+        latest.is_some_and(|latest| latest.id == bound.id && all(&latest))
     })
 }
 
@@ -83,8 +86,13 @@ pub fn add(table: &mut MethodTable, sources: &MethodSources) {
         });
         if model.can_settle() {
             let schema = &TRIGGERS_SETTLE_EFFECT_PARAMS_SCHEMA;
-            row!(table, with schema, model, "triggers.settleEffect", |control, params, _ctx| {
-                control.settle_effect(&params).await
+            let settling = (model.clone(), sources.may_manage_triggers.clone());
+            row!(table, with schema, settling, "triggers.settleEffect", |(control, may_manage), params, ctx| {
+                let authorize = move || match &may_manage {
+                    Some(may_manage) if may_manage(&ctx) => Ok(()),
+                    _ => Err(auth_forbidden()),
+                };
+                control.settle_effect(&params, Rc::new(authorize)).await
             });
         }
     }

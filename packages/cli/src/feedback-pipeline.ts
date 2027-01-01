@@ -34,7 +34,8 @@
  *   granted and readable.
  * - **Publication** is `FeedbackPublication`, unchanged.
  * - **A person's stop** (`settleEffect`, `triggers.settleEffect`) takes its turn with the cycles in this
- *   process, under the same tenure, so an effect is never stopped while a sweep may be sending it.
+ *   process, under the same tenure, so an effect is never stopped while a sweep may be sending it. The
+ *   caller's right to stop it is asked again once its turn comes, and again as the stop is written.
  * - **Storage:** lanes, batches, dispatch intents and the lane fence counter under `<store>/feedback`,
  *   the effect outboxes under `<store>/effects`, the comment tag key in the auth directory
  *   (`feedbackEffectKey`), and
@@ -69,6 +70,7 @@ import {
   FeedbackPublication,
   FeedbackPublishingSweep,
   FeedbackRecoverySweep,
+  effectMoved,
   feedbackEffectIds,
   feedbackPullRequestIneligibility,
   workflowRevision,
@@ -621,10 +623,11 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
             const key = await feedbackEffectKey(wiring.authDir);
             return publicationOf(end.batch.lane.repositoryId, writeFence, live(tenure()))(key).publish(end);
           },
-          stopEffect: async ({ repositoryId }, effectId) => {
+          settleOpen: async (request) => {
+            const { repositoryId } = request.batch.lane;
             const writeFence = await outboxFence(feedbackOutboxId(repositoryId));
             const key = await feedbackEffectKey(wiring.authDir);
-            return publicationOf(repositoryId, writeFence, live(tenure()))(key).stopEffect(effectId);
+            return publicationOf(repositoryId, writeFence, live(tenure()))(key).settleOpen(request);
           },
         },
       }),
@@ -726,8 +729,11 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
 
   const settleEffect = async (
     repositoryId: number,
-    { effectId, reason }: Omit<FeedbackSettleRequest, "key">,
+    request: Omit<FeedbackSettleRequest, "key">,
   ): Promise<FeedbackSettled> => {
+    const { effectId } = request;
+    // The turn may have come long after the call: nothing is taken or read for a caller who lost the right to it.
+    request.authorize();
     if (closed || !(await hold()))
       throw new OrreryError("NOT_SUPPORTED", "another process is running this workspace's feedback triggers", {
         effectId,
@@ -737,11 +743,8 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
       const ids = feedbackEffectIds(activeBatchId);
       return effectId === ids.push || effectId === ids.comment;
     });
-    if (!lane)
-      throw new OrreryError("REVISION_STALE", `effect ${effectId} is no longer open; read the trigger again`, {
-        effectId,
-      });
-    const settled = await tenure!.stages.publishing.settle({ key: lane.key, effectId, reason });
+    if (!lane) throw effectMoved(effectId);
+    const settled = await tenure!.stages.publishing.settle({ ...request, key: lane.key });
     const binding = await bindingOf(repositoryId);
     if (binding)
       wiring.changed?.({

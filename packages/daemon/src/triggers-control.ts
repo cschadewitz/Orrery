@@ -25,9 +25,11 @@
  *   cannot have its new runs cancelled. A cancel that fails leaves the pause in place.
  *
  * `triggers.settleEffect` (#454, protocol 2.180) stops one push or comment left open for a person, for
- * the reason they were shown. The source runs it as the lanes' only writer: it reads the provider
- * once more first, and an effect that read decides keeps that outcome. Works on a paused or
- * suspended binding too: it sends nothing new under the effect it stops.
+ * the reason they were shown. The source runs it as the lanes' only writer: it reads that effect from
+ * the provider once more first, never sending it, and an effect that read decides keeps that outcome.
+ * It may wait for a cycle in progress, so the caller's `triggers.manage` is asked again, on the
+ * credential as it stands then, when its turn comes and as the stop is written (`authorize`). Works
+ * on a paused or suspended binding too.
  *
  * Experimental, not a certified guard: an admission in flight when the pause lands (a lane still
  * `dispatched`) holds no run yet, so it is not in the snapshot; its run is admitted only if the
@@ -72,18 +74,20 @@ export interface TriggersControlSource {
   cancelRuns?: (binding: FeedbackBinding, runIds: readonly string[]) => Promise<TriggerCancelOutcome>;
   /**
    * Stop the open effect `effectId` of the binding, or say what a last read decided. Refuses with
-   * `REVISION_STALE` when it is not open for `reason` any more. Absent: the method is not offered.
+   * `REVISION_STALE` when it is not open for `reason` any more, and with what `authorize` throws when
+   * the caller may not do this any more, by the time the stop is written. Absent: the method is not
+   * offered.
    */
   settleEffect?: (
     binding: FeedbackBinding,
-    request: { effectId: string; reason: string },
+    request: { effectId: string; reason: string; authorize: () => void },
   ) => Promise<{ by: "person" | "read"; outcome: FeedbackEffectOutcome }>;
 }
 
 export interface TriggersControl {
   setEnabled(params: TriggersSetEnabledParams): Promise<TriggersSetEnabledResult>;
   /** Present when the source can settle an effect. */
-  settleEffect?: (params: TriggersSettleEffectParams) => Promise<TriggersSettleEffectResult>;
+  settleEffect?: (params: TriggersSettleEffectParams, authorize: () => void) => Promise<TriggersSettleEffectResult>;
 }
 
 const notFound = (bindingId: string) =>
@@ -126,10 +130,10 @@ export function triggersControl(source: TriggersControlSource): TriggersControl 
   return {
     ...(settle
       ? {
-          async settleEffect({ bindingId, effectId, reason }) {
+          async settleEffect({ bindingId, effectId, reason }, authorize) {
             const binding = await source.bindings.get(bindingId);
             if (!binding) throw notFound(bindingId);
-            const { by, outcome } = await settle(binding, { effectId, reason });
+            const { by, outcome } = await settle(binding, { effectId, reason, authorize });
             if (outcome.outcome === "uncertain")
               throw new OrreryError("REVISION_STALE", `effect ${effectId} is still open; read the trigger again`, {
                 bindingId,

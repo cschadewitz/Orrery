@@ -46,7 +46,7 @@ use async_trait::async_trait;
 use orrery_base::{Clock, ErrorCode, OrreryError, Result, json};
 use orrery_model::{
     FeedbackBatch, FeedbackBinding, FeedbackEffectIntent, FeedbackEffectOutcome, FeedbackEffectOutcomeComment,
-    FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackLaneKey, FeedbackReasonCode,
+    FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackReasonCode,
 };
 use orrery_store::{EffectState, FeedbackEffectOutbox, FeedbackEffectView};
 
@@ -64,6 +64,7 @@ use super::git_publisher::{
     GitRunner, PublishResult,
 };
 use super::refused;
+use crate::dispatcher::is_stale;
 use crate::router::FeedbackPullRequestFacts;
 
 /// What a finished run recorded, read from its artifacts (the report, the candidate node).
@@ -154,15 +155,66 @@ pub struct FeedbackPublicationResult {
     pub reason: Option<FeedbackReasonCode>,
 }
 
+/// One open effect, as the person asked about it was shown it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedbackOpenEffect {
+    pub effect_id: String,
+    /// The reason the lane showed for it.
+    pub reason: String,
+}
+
+/// Fails unless the person may still stop an effect: asked first, and again as the stop is written.
+pub type FeedbackAuthorize = Rc<dyn Fn() -> Result<()>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedbackSettledBy {
+    /// Stopped as asked.
+    Person,
+    /// The provider showed what became of it, and that stands.
+    Read,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedbackSettled {
+    pub by: FeedbackSettledBy,
+    pub outcome: FeedbackEffectOutcome,
+}
+
+/// An effect that is not what the person was shown any more: nothing was read or written for it.
+pub(crate) fn effect_moved(effect_id: &str) -> OrreryError {
+    let message = format!("effect {effect_id} is no longer open for the reason shown; read the trigger again");
+    OrreryError::new(ErrorCode::RevisionStale, message).with_details(json!({ "effectId": effect_id }))
+}
+
+/// Every reason a comment can be left open for (`CommentPublisher::reconcile_stored`).
+const COMMENT_OPEN_REASONS: [FeedbackReasonCode; 4] = [
+    FeedbackReasonCode::EffectUncertain,
+    FeedbackReasonCode::BindingNotCurrent,
+    FeedbackReasonCode::RepositoryMismatch,
+    FeedbackReasonCode::PublisherSecretUnavailable,
+];
+
 /// What moves a batch's effects as far as they can go.
 #[async_trait(?Send)]
 pub trait FeedbackPublisher {
     async fn publish(&self, end: FeedbackRunEnd) -> Result<FeedbackPublicationResult>;
-    /// Stop an open effect of the lane's repository because a person asked to: a `failed` outcome with `settled-by-person`, after
-    /// which nothing sends or reads it again. Contacts nothing: the caller publishes first, so an effect
-    /// a read can still decide is decided by it. An effect settled meanwhile keeps its own outcome,
-    /// which is returned.
-    async fn stop_effect(&self, key: &FeedbackLaneKey, effect_id: &str) -> Result<FeedbackEffectOutcome>;
+    /// Settle the open effect of `batch` a person was shown, without ever sending it. In order:
+    ///
+    /// 1. Nothing is read from the provider or written unless the effect is the one the batch is
+    ///    waiting for now and the reason can be its; otherwise `REVISION_STALE`.
+    /// 2. The effect alone is read from the provider, which cannot push or post whatever the current
+    ///    authority allows. What that decides stands (`Read`).
+    /// 3. Still undecided, or unreadable (no token, provider down): a `failed` outcome with
+    ///    `settled-by-person` (`Person`), with `authorize` asked under the outbox's lock, after the fence.
+    ///    The effect is never sent again; nothing says it was not applied.
+    ///
+    /// The batch's other effects are not touched: the caller publishes again for those.
+    async fn settle_open(
+        &self,
+        batch: &FeedbackBatch,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled>;
 }
 
 /// The effect ids of a batch: one push, one comment, never more.
@@ -297,23 +349,34 @@ impl FeedbackPublisher for FeedbackPublication {
         })
     }
 
-    async fn stop_effect(&self, _key: &FeedbackLaneKey, effect_id: &str) -> Result<FeedbackEffectOutcome> {
-        let (outbox, outbox_id) = (&self.o.outbox, &self.o.outbox_id);
-        let Some(view) = outbox.get(outbox_id, effect_id).await? else {
-            let message = format!("no intent for effect {effect_id}");
-            return Err(
-                OrreryError::new(ErrorCode::InboxInvalid, message).with_details(json!({ "reason": "effect-unknown" }))
-            );
-        };
-        if let Some(outcome) = view.outcome {
-            return Ok(outcome);
+    async fn settle_open(
+        &self,
+        batch: &FeedbackBatch,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        authorize()?;
+        let intent = self.open_effect(batch, effect).await?;
+        match self.read_open(batch, &intent).await {
+            Ok(Some(PublishResult {
+                state,
+                outcome: Some(outcome),
+                ..
+            })) if !state.is_open() => {
+                let by = FeedbackSettledBy::Read;
+                return Ok(FeedbackSettled { by, outcome });
+            }
+            // This writer no longer holds the outbox. Any other failure does not keep a person from
+            // stopping it.
+            Err(error) if is_stale(&error) => return Err(error),
+            Ok(_) | Err(_) => {}
         }
-        let (id, at) = (effect_id.to_owned(), self.o.clock.iso_now());
+        let (id, at) = (effect.effect_id.clone(), self.o.clock.iso_now());
         let (failed, reason) = (
             FeedbackEffectOutcomeKind::Failed,
             Some(FeedbackReasonCode::SettledByPerson),
         );
-        let stopped = match &view.intent {
+        let stopped = match intent {
             FeedbackEffectIntent::Push(_) => FeedbackEffectOutcome::Push(FeedbackEffectOutcomePush {
                 reason,
                 ..FeedbackEffectOutcomePush::new(id, failed, at)
@@ -323,13 +386,27 @@ impl FeedbackPublisher for FeedbackPublication {
                 ..FeedbackEffectOutcomeComment::new(id, failed, at)
             }),
         };
-        let options = self
+        let mut options = self
             .o
             .write_options
             .as_ref()
             .map(|options| options())
             .unwrap_or_default();
-        Ok(outbox.record_outcome(outbox_id, stopped, options).await?.outcome)
+        let (held, authorize) = (options.guard.take(), authorize.clone());
+        options.guard = Some(Rc::new(move || {
+            let (held, authorize) = (held.clone(), authorize.clone());
+            Box::pin(async move {
+                if let Some(held) = held {
+                    held().await?;
+                }
+                authorize()
+            })
+        }));
+        let recorded = self.o.outbox.record_outcome(&self.o.outbox_id, stopped, options);
+        Ok(FeedbackSettled {
+            by: FeedbackSettledBy::Person,
+            outcome: recorded.await?.outcome,
+        })
     }
 }
 
@@ -354,6 +431,51 @@ impl FeedbackPublication {
             pushes,
             comment_publisher,
         }
+    }
+
+    /// The intent of `effect`, when it is the one the batch is waiting for: its push while that is open,
+    /// else its comment. A comment is only ever left open for `COMMENT_OPEN_REASONS`, so any other
+    /// reason was the push's.
+    async fn open_effect(&self, batch: &FeedbackBatch, effect: &FeedbackOpenEffect) -> Result<FeedbackEffectIntent> {
+        let ids = feedback_effect_ids(&batch.batch_id);
+        let (outbox, outbox_id) = (&self.o.outbox, &self.o.outbox_id);
+        let push = outbox.get(outbox_id, &ids.push).await?;
+        let open = match push.filter(|push| push.outcome.is_none()) {
+            Some(push) => Some(push),
+            None => outbox.get(outbox_id, &ids.comment).await?,
+        };
+        let is_shown = |view: &FeedbackEffectView| {
+            let has_reason = match &view.intent {
+                FeedbackEffectIntent::Push(_) => true,
+                FeedbackEffectIntent::Comment(_) => COMMENT_OPEN_REASONS
+                    .iter()
+                    .any(|reason| reason.as_str() == effect.reason),
+            };
+            view.outcome.is_none() && view.intent.effect_id() == effect.effect_id && has_reason
+        };
+        let open = open.filter(is_shown);
+        open.map(|view| view.intent)
+            .ok_or_else(|| effect_moved(&effect.effect_id))
+    }
+
+    /// Read one open effect from the provider, as a sweep would, with no way to send it. `None` when
+    /// there is no binding to reach the remote by.
+    async fn read_open(&self, batch: &FeedbackBatch, intent: &FeedbackEffectIntent) -> Result<Option<PublishResult>> {
+        let intent = match intent {
+            FeedbackEffectIntent::Push(intent) => intent,
+            FeedbackEffectIntent::Comment(intent) => {
+                let scope = self.comment_scope(batch);
+                let read = self.comment_publisher.reconcile_stored(&intent.effect_id, &scope, None);
+                return read.await.map(Some);
+            }
+        };
+        let Some(binding) = self.o.source.binding(&batch.binding_id).await? else {
+            return Ok(None);
+        };
+        let target = self.push_target(batch, &intent.run_id, &binding).await?;
+        // A resend refusal given by the caller is final in `reconcile`: it reads, and never pushes.
+        let never = Some(FeedbackReasonCode::SettledByPerson);
+        self.pushes.reconcile(intent, &target, never).await.map(Some)
     }
 
     /// Push `candidate`, or hold the push with the reason of the gate that refuses it.

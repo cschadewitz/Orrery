@@ -133,7 +133,7 @@ function BindingCard({ view, binding, triggers, open, onToggle, onOpenRun }: Bin
   const cancel = cancelOffer(view);
   const toggle = useRef<HTMLButtonElement>(null);
   const focusCard = () => toggle.current?.focus();
-  const confirm = useConfirm(cancel !== undefined && cannot === undefined, focusCard);
+  const confirm = useConfirm(cancel && cannot === undefined ? view.bindingId : undefined, focusCard);
   return (
     <article className="orrery-triggers__card" aria-label={`${view.repositoryName}, ${bindingStateText(view)}`}>
       <div className="orrery-triggers__head">
@@ -382,7 +382,9 @@ function Effect({
   stop: StopEffects | undefined;
 }): JSX.Element {
   const offered = reason !== undefined && stop !== undefined;
-  const confirm = useConfirm(offered && stop.cannot === undefined, () => stop?.focusCard());
+  // For the reason shown: one that changes while the question stands takes the question with it.
+  const subject = offered && stop.cannot === undefined ? `${effect.effectId} ${reason}` : undefined;
+  const confirm = useConfirm(subject, () => stop?.focusCard());
   const offer = stopOffer(effect);
   return (
     <>

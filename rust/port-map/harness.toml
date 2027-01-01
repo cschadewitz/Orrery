@@ -855,7 +855,7 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/acceptance.rs"]
 [[test]]
 ts = "packages/cli/test/feedback-control-454.test.ts"
 state = "ported"
-blob = "a5f5163e4e88277f9166ae283566ee12286446d6"
+blob = "ce38f6ddc5a63e4e678c4a24a4cd0f4bae4df709"
 rust = ["rust/crates/orrery-daemon/tests/feedback/control.rs", "rust/crates/orrery-triggers/src/feedback_reads/tests.rs"]
 
 [[test]]

@@ -24,9 +24,11 @@
 //!   cannot have its new runs cancelled. A cancel that fails leaves the pause in place.
 //!
 //! `triggers.settleEffect` (#454, protocol 2.180) stops one push or comment left open for a person, for
-//! the reason they were shown. The source runs it as the lanes' only writer: it reads the provider
-//! once more first, and an effect that read decides keeps that outcome. Works on a paused or
-//! suspended binding too: it sends nothing new under the effect it stops.
+//! the reason they were shown. The source runs it as the lanes' only writer: it reads that effect from
+//! the provider once more first, never sending it, and an effect that read decides keeps that outcome.
+//! It may wait for a cycle in progress, so the caller's `triggers.manage` is asked again, on the
+//! credential as it stands then, when its turn comes and as the stop is written (`FeedbackAuthorize`).
+//! Works on a paused or suspended binding too.
 //!
 //! Experimental, not a certified guard: an admission in flight when the pause lands (a lane still
 //! `dispatched`) holds no run yet, so it is not in the snapshot; its run is admitted only if the
@@ -45,7 +47,7 @@ use orrery_protocol::generated::triggers::{
 };
 use orrery_store::FileFeedbackBindingStore;
 
-use crate::publish::publishing_sweep::{FeedbackOpenEffect, FeedbackSettled, FeedbackSettledBy};
+use crate::publish::publication::{FeedbackAuthorize, FeedbackOpenEffect, FeedbackSettled, FeedbackSettledBy};
 use crate::triggers_model::trigger_not_found;
 
 #[cfg(test)]
@@ -83,9 +85,11 @@ pub type HeldRuns = Rc<dyn Fn(FeedbackBinding) -> LocalBoxFuture<'static, Result
 pub type CancelRuns = Rc<dyn Fn(FeedbackBinding, Vec<String>) -> LocalBoxFuture<'static, Result<TriggerCancelOutcome>>>;
 
 /// Stop the open effect of the binding, or say what a last read decided. Refuses with `REVISION_STALE`
-/// when it is not open for the reason any more.
-pub type SettleEffect =
-    Rc<dyn Fn(FeedbackBinding, FeedbackOpenEffect) -> LocalBoxFuture<'static, Result<FeedbackSettled>>>;
+/// when it is not open for the reason any more, and with what `FeedbackAuthorize` fails with when the caller
+/// may not do this any more, by the time the stop is written.
+pub type SettleEffect = Rc<
+    dyn Fn(FeedbackBinding, FeedbackOpenEffect, FeedbackAuthorize) -> LocalBoxFuture<'static, Result<FeedbackSettled>>,
+>;
 
 /// What a binding becomes, or why it may not.
 pub type BindingChange = Box<dyn FnOnce(FeedbackBinding) -> Result<FeedbackBinding>>;
@@ -171,7 +175,11 @@ impl TriggersControl {
         self.source.settle_effect.is_some()
     }
 
-    pub async fn settle_effect(&self, params: &TriggersSettleEffectParams) -> Result<TriggersSettleEffectResult> {
+    pub async fn settle_effect(
+        &self,
+        params: &TriggersSettleEffectParams,
+        authorize: FeedbackAuthorize,
+    ) -> Result<TriggersSettleEffectResult> {
         let (binding_id, effect_id) = (&params.binding_id, &params.effect_id);
         let Some(settle) = &self.source.settle_effect else {
             let message = "this daemon cannot settle a trigger's effect";
@@ -186,7 +194,7 @@ impl TriggersControl {
             effect_id: effect_id.clone(),
             reason: params.reason.clone(),
         };
-        let FeedbackSettled { by, outcome } = settle(binding, effect).await?;
+        let FeedbackSettled { by, outcome } = settle(binding, effect, authorize).await?;
         let ended = match outcome.outcome() {
             FeedbackEffectOutcomeKind::Success => TriggersSettleEffectResultOutcome::Success,
             FeedbackEffectOutcomeKind::Failed => TriggersSettleEffectResultOutcome::Failed,

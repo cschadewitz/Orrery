@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { intakeModel, triggersControl, type MethodContext } from "@orrery/daemon";
 import type { FeedbackBinding } from "@orrery/core";
 import { Orchestrator } from "@orrery/engine";
+import type { TriggersSettleEffectParams } from "@orrery/protocol";
 import { InMemoryFeedbackBindingStore } from "@orrery/store";
 import { feedbackControl } from "../src/feedback-control.js";
 import { feedbackReads } from "../src/feedback-reads.js";
@@ -80,7 +81,8 @@ describe("settling an open effect", () => {
       const unsettled = (await daemon.outbox.list(daemon.outboxId, { open: true })).map((view) => view.intent);
       expect(unsettled.map((intent) => intent.kind)).toEqual(["comment"]);
       const { effectId } = unsettled[0]!;
-      const settle = triggersControl(daemon.control).settleEffect!;
+      const control = triggersControl(daemon.control);
+      const settle = (request: TriggersSettleEffectParams) => control.settleEffect!(request, () => undefined);
 
       // Another reason, or another effect, is not what the person was shown: nothing is written.
       for (const request of [
@@ -88,6 +90,17 @@ describe("settling an open effect", () => {
         { effectId: "comment-unknown", reason: "effect-uncertain" },
       ])
         await expect(settle({ bindingId: BINDING_ID, ...request })).rejects.toMatchObject({ code: "REVISION_STALE" });
+      expect((await daemon.outbox.get(daemon.outboxId, effectId))?.state).toBe("uncertain");
+
+      // Behind a cycle in progress, a caller who lost the right to it by then stops nothing.
+      let cycled = false;
+      const cycle = daemon.pipeline.cycle().then(() => (cycled = true));
+      const shown = { bindingId: BINDING_ID, effectId, reason: "effect-uncertain" };
+      const revoked = () => {
+        throw new Error(cycled ? "revoked while it waited" : "asked too early");
+      };
+      await expect(control.settleEffect!(shown, revoked)).rejects.toThrow("revoked while it waited");
+      await cycle;
       expect((await daemon.outbox.get(daemon.outboxId, effectId))?.state).toBe("uncertain");
 
       daemon.changes.length = 0;
@@ -117,11 +130,12 @@ describe("settling an open effect", () => {
     "is refused while another process runs the triggers, or none does here",
     async () => {
       const { daemon, world } = await open();
-      const settle = triggersControl(daemon.control).settleEffect!;
+      const control = triggersControl(daemon.control);
+      const settle = (request: TriggersSettleEffectParams) => control.settleEffect!(request, () => undefined);
       const request = { bindingId: BINDING_ID, effectId: "push-1", reason: "effect-uncertain" };
       const second = await openFeedbackDaemon(world, { fence: 2, holder: "other" });
       cleanup.push(() => second.close());
-      await expect(triggersControl(second.control).settleEffect!(request)).rejects.toMatchObject({
+      await expect(triggersControl(second.control).settleEffect!(request, () => undefined)).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
       });
       await expect(settle(request)).rejects.toMatchObject({ code: "REVISION_STALE" });
@@ -132,7 +146,7 @@ describe("settling an open effect", () => {
         orchestrator: daemon.app.orchestrator,
         reads: daemon.reads,
       });
-      await expect(triggersControl(unattached).settleEffect!(request)).rejects.toMatchObject({
+      await expect(triggersControl(unattached).settleEffect!(request, () => undefined)).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
       });
     },

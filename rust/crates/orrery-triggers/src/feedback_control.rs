@@ -128,7 +128,7 @@ impl FeedbackControl {
 pub fn feedback_control(wiring: FeedbackControlWiring) -> FeedbackControl {
     let settles: Rc<RefCell<Option<FeedbackPipeline>>> = Rc::default();
     let attached = settles.clone();
-    let settle_effect: SettleEffect = Rc::new(move |binding, effect| {
+    let settle_effect: SettleEffect = Rc::new(move |binding, effect, authorize| {
         let pipeline = attached.borrow().clone();
         Box::pin(async move {
             let Some(pipeline) = pipeline else {
@@ -136,7 +136,7 @@ pub fn feedback_control(wiring: FeedbackControlWiring) -> FeedbackControl {
                 return Err(OrreryError::new(ErrorCode::NotSupported, message)
                     .with_details(json!({ "bindingId": binding.binding_id })));
             };
-            pipeline.settle_effect(binding.repository_id, effect).await
+            pipeline.settle_effect(binding.repository_id, effect, authorize).await
         })
     });
     let control = Rc::new(Control(wiring));

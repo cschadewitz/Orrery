@@ -34,14 +34,19 @@ export interface Confirm {
   onLeaveHoldingFocus: () => void;
 }
 
-/** `offered`: whether the act can be taken now. The question goes when it cannot, and does not come back by itself. */
-export function useConfirm(offered: boolean, focusAway: () => void): Confirm {
-  const [asking, setAsking] = useState(false);
+/**
+ * `subject`: what the act would act on as it is shown now, or nothing while it cannot be taken. A
+ * confirmation is for the subject it was asked about: the question goes when that is no longer what is
+ * shown, and does not come back by itself.
+ */
+export function useConfirm(subject: string | undefined, focusAway: () => void): Confirm {
+  const [asked, setAsked] = useState<string>();
   const button = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const away = useRef(focusAway);
   away.current = focusAway;
-  const armed = asking && offered;
+  const asking = asked !== undefined;
+  const armed = asking && asked === subject;
   const buttonRef = useCallback((element: HTMLButtonElement | null) => {
     button.current = element;
     return () => {
@@ -50,7 +55,7 @@ export function useConfirm(offered: boolean, focusAway: () => void): Confirm {
     };
   }, []);
   useLayoutEffect(() => {
-    if (asking && !armed) setAsking(false);
+    if (asking && !armed) setAsked(undefined);
     if (armed || !returnFocus.current) return;
     returnFocus.current = false;
     button.current?.focus();
@@ -58,11 +63,11 @@ export function useConfirm(offered: boolean, focusAway: () => void): Confirm {
   return {
     armed,
     buttonRef,
-    ask: () => setAsking(true),
-    close: () => setAsking(false),
+    ask: () => setAsked(subject),
+    close: () => setAsked(undefined),
     onKeep: (focus) => {
       returnFocus.current = focus;
-      setAsking(false);
+      setAsked(undefined);
     },
     onLeaveHoldingFocus: () => away.current(),
   };

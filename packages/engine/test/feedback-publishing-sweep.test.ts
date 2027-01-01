@@ -9,7 +9,6 @@ import {
   OrreryError,
   type FeedbackBatch,
   type FeedbackDispatchIntent,
-  type FeedbackEffectOutcome,
   type FeedbackLane,
   type FeedbackLaneKey,
 } from "@orrery/core";
@@ -17,10 +16,10 @@ import { feedbackBatchId, FeedbackLaneStore, InMemoryDocumentStore } from "@orre
 import {
   feedbackEffectIds,
   FeedbackPublishingSweep,
-  type FeedbackSettleRequest,
   type FeedbackPublicationResult,
   type FeedbackRunEnd,
   type FeedbackRunEndState,
+  type FeedbackSettled,
 } from "../src/triggers/publish/index.js";
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -329,85 +328,71 @@ describe("FeedbackPublishingSweep", () => {
     expect(published).toEqual([1, 2, 3, 1, 2, 1]);
   });
 
-  describe("a person's stop", () => {
-    const { push } = feedbackEffectIds(batchFor(keyOf(1)).batchId);
-    const stopped = {
-      complete: true,
-      push: { state: "failed", outcome: { reason: "settled-by-person" } },
-      comment: success,
-      reason: "settled-by-person",
-    } as unknown as FeedbackPublicationResult;
-
-    const NOBODY = { reason: undefined } as unknown as Partial<FeedbackLane>;
-    /** A lane waiting on an uncertain push; `after` is what publishing says once it is stopped. */
-    async function stuck(patch: Partial<FeedbackLane> = {}) {
+  /** What the stop itself reads and writes: "a person's stop of an open effect" in feedback-publication.test.ts. */
+  it("settles the lane's own effect first and publishes after it, and keeps the stop if that fails", async () => {
+    for (const fails of [false, true]) {
       const t = setup();
-      const { key } = await t.lane(1, { reason: "effect-uncertain", ...patch });
-      const outcome = { v: 1, kind: "push", effectId: push, at } as const;
-      const state = {
-        publish: async () => results.pushUncertain!,
-        settled: { ...outcome, outcome: "failed", reason: "settled-by-person" } as FeedbackEffectOutcome,
-        stops: 0,
+      const { key, batch } = await t.lane(1, {
+        reason: "effect-uncertain",
+        pending: ["fev_9"],
+        pendingFirstAt: at,
+        pendingLastAt: at,
+      });
+      const { push } = feedbackEffectIds(batch.batchId);
+      const steps: unknown[] = [];
+      const settled: FeedbackSettled = {
+        by: "person",
+        outcome: { v: 1, kind: "push", effectId: push, outcome: "failed", reason: "settled-by-person", at },
       };
       const sweep = new FeedbackPublishingSweep({
         lanes: t.lanes,
         clock: new FakeClock(0),
         writer: { fence: 1 },
-        runEnd: async () => t.state.run,
+        runEnd: async () => "completed",
         publication: {
-          publish: () => (state.stops ? Promise.resolve(stopped) : state.publish()),
-          stopEffect: async () => (state.stops++, state.settled),
+          publish: async () => {
+            steps.push("publish");
+            if (fails) throw new Error("GitHub is down");
+            return {
+              complete: true,
+              push: { state: "failed", outcome: settled.outcome },
+              comment: success,
+              reason: "settled-by-person",
+            };
+          },
+          settleOpen: async (request) => (steps.push(request), settled),
         },
       });
-      const settle = (request: Partial<FeedbackSettleRequest> = {}) =>
-        sweep.settle({ key, effectId: push, reason: "effect-uncertain", ...request });
-      return { t, key, state, settle, outcome };
-    }
-
-    it("stops the open push and frees the lane for the next batch", async () => {
-      const { t, key, settle, state } = await stuck({ pending: ["fev_9"], pendingFirstAt: at, pendingLastAt: at });
-      expect(await settle()).toMatchObject({ by: "person", outcome: { reason: "settled-by-person" } });
-      expect(state.stops).toBe(1);
+      const request = { effectId: push, reason: "effect-uncertain", authorize: () => undefined };
+      for (const other of [{ reason: "verify-provisional" }, { key: keyOf(2) }])
+        await expect(sweep.settle({ key, ...request, ...other })).rejects.toMatchObject({ code: "REVISION_STALE" });
+      expect(steps).toEqual([]);
+      expect(await sweep.settle({ key, ...request })).toEqual(settled);
+      expect(steps).toEqual([{ batch, ...request }, "publish"]);
       const lane = await t.lanes.get(key);
-      expect(lane).toMatchObject({ state: "accumulating", pending: ["fev_9"] });
-      expect(lane?.reason).toBeUndefined();
-    });
+      expect(lane).toMatchObject({ state: fails ? "publishing" : "accumulating", pending: ["fev_9"] });
+    }
+  });
 
-    it("lets a last read's outcome stand", async () => {
-      const { settle, state, outcome } = await stuck();
-      state.publish = async () => results.pushed!;
-      state.settled = { ...outcome, outcome: "success", remoteHead: head };
-      expect(await settle()).toEqual({ by: "read", outcome: state.settled });
+  it("refuses to stop anything on a lane that asks for nobody, and with a publisher that cannot", async () => {
+    const t = setup();
+    const { key, batch } = await t.lane(1);
+    const request = { key, effectId: feedbackEffectIds(batch.batchId).push, authorize: () => undefined };
+    await expect(t.sweep.settle({ ...request, reason: "effect-uncertain" })).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
     });
-
-    it("refuses another reason, another effect, a lane that asks for nobody, and an unreadable run", async () => {
-      const cases: [Awaited<ReturnType<typeof stuck>>, Partial<FeedbackSettleRequest>][] = [
-        [await stuck(), { reason: "verify-provisional" }],
-        [await stuck(), { effectId: "push-other" }],
-        [await stuck(NOBODY), {}],
-        [await stuck({ ...NOBODY, state: "running" }), {}],
-      ];
-      const unreadable = await stuck();
-      unreadable.t.state.run = "unknown";
-      cases.push([unreadable, {}]);
-      for (const [{ settle, state }, request] of cases) {
-        await expect(settle(request)).rejects.toMatchObject({ code: "REVISION_STALE" });
-        expect(state.stops).toBe(0);
-      }
+    const sweep = new FeedbackPublishingSweep({
+      lanes: t.lanes,
+      clock: new FakeClock(0),
+      writer: { fence: 1 },
+      runEnd: async () => "completed",
+      publication: {
+        publish: () => Promise.reject(new Error("published")),
+        settleOpen: () => Promise.reject(new Error("settled")),
+      },
     });
-
-    it("still stops it when the provider cannot be read, but not once the lane is another writer's", async () => {
-      const down = await stuck();
-      down.state.publish = async () => {
-        throw new Error("GitHub is down");
-      };
-      expect(await down.settle()).toMatchObject({ by: "person" });
-      const fenced = await stuck();
-      fenced.state.publish = async () => {
-        throw new OrreryError("REVISION_STALE", "the tenure ended");
-      };
-      await expect(fenced.settle()).rejects.toMatchObject({ code: "REVISION_STALE" });
-      expect(fenced.state.stops).toBe(0);
+    await expect(sweep.settle({ ...request, reason: "effect-uncertain" })).rejects.toMatchObject({
+      code: "REVISION_STALE",
     });
   });
 });

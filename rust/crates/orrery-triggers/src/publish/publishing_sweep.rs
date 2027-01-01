@@ -27,8 +27,9 @@
 //!   - a push held by a gate or refused for any other reason: `held` with that reason, which the
 //!     batcher does not lift by itself unless it is one it checks again (the pull request reasons).
 //! - **A person can stop an open effect** (`settle`, `triggers.settleEffect`): only one the lane
-//!   already asks a person about, and only after publishing once more could not decide it. The
-//!   caller runs it between sweeps, never beside one.
+//!   already asks a person about, and only after reading it once more could not decide it. That read
+//!   never sends the effect again, whatever a sweep would be allowed to do. The caller runs it
+//!   between sweeps, never beside one.
 //! - **Nothing guessed.** A run whose end cannot be read, a lane without its batch or intent, a run
 //!   id that was never recorded, or a read that failed: the lane stays as it is.
 //!
@@ -38,15 +39,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use orrery_base::{Clock, ErrorCode, LocalBoxFuture, OrreryError, Result, json};
+use orrery_base::{Clock, LocalBoxFuture, OrreryError, Result};
 use orrery_js::string;
-use orrery_model::{
-    FeedbackDispatchIntent, FeedbackEffectOutcome, FeedbackLane, FeedbackLaneKey, FeedbackLaneState, FeedbackReasonCode,
-};
+use orrery_model::{FeedbackDispatchIntent, FeedbackLane, FeedbackLaneKey, FeedbackLaneState, FeedbackReasonCode};
 use orrery_store::{EffectState, FeedbackLaneStore, FeedbackLaneWriter, feedback_lane_id};
 
 use super::publication::{
-    FeedbackPublicationResult, FeedbackPublisher, FeedbackRunEnd, FeedbackRunEndStatus, feedback_effect_ids,
+    FeedbackAuthorize, FeedbackOpenEffect, FeedbackPublicationResult, FeedbackPublisher, FeedbackRunEnd,
+    FeedbackRunEndStatus, FeedbackSettled, effect_moved,
 };
 use crate::batcher::{feedback_round_refunded, write_lane};
 use crate::dispatcher::is_stale;
@@ -126,32 +126,6 @@ pub fn feedback_publication_open(result: &FeedbackPublicationResult) -> Option<F
     effects().find_map(|effect| effect.blocked).or_else(uncertain)
 }
 
-/// One open effect, as the person asked about it was shown it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FeedbackOpenEffect {
-    pub effect_id: String,
-    /// The reason the lane showed for it.
-    pub reason: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FeedbackSettledBy {
-    /// Stopped as asked.
-    Person,
-    /// Publishing once more decided it first, and that stands.
-    Read,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FeedbackSettled {
-    pub by: FeedbackSettledBy,
-    pub outcome: FeedbackEffectOutcome,
-}
-
-pub(crate) fn effect_moved(effect_id: &str, message: String) -> OrreryError {
-    OrreryError::new(ErrorCode::RevisionStale, message).with_details(json!({ "effectId": effect_id }))
-}
-
 pub struct FeedbackPublishingSweep {
     deps: FeedbackPublishingDeps,
     /// The id of the last lane a sweep handled: the next sweep starts after it.
@@ -199,50 +173,39 @@ impl FeedbackPublishingSweep {
     }
 
     /// Stop the open effect a person was asked about, so its lane can go on. Refused (`REVISION_STALE`,
-    /// nothing written) unless the lane still publishes that effect's batch for the reason they were
-    /// shown. The lane is published once more first: if that decides the effect, its outcome stands
-    /// and nothing is stopped. A publish that fails (the provider cannot be read) does not keep a
-    /// person from stopping it, unless it failed because this writer no longer holds the lane. After
-    /// the outcome is durable the lane is published again, which ends it or goes on to the comment;
-    /// if that fails, the next sweep does it.
-    pub async fn settle(&self, key: &FeedbackLaneKey, effect: &FeedbackOpenEffect) -> Result<FeedbackSettled> {
-        let FeedbackPublishingDeps { lanes, publication, .. } = &self.deps;
-        let FeedbackOpenEffect { effect_id, reason } = effect;
-        let is_open = |lane: &FeedbackLane| {
-            let ids = lane.active_batch_id.as_deref().map(feedback_effect_ids);
+    /// nothing read or written) unless the lane still publishes that effect's batch for the reason they
+    /// were shown and it is the effect the batch waits for. It is then settled without being sent
+    /// (`FeedbackPublisher::settle_open`). Only once its outcome is durable is the lane published as in
+    /// any sweep, which ends it or goes on to the batch's summary comment, another effect; if that
+    /// fails, the next sweep does it.
+    pub async fn settle(
+        &self,
+        key: &FeedbackLaneKey,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        let lanes = &self.deps.lanes;
+        let is_asked = |lane: &FeedbackLane| {
             lane.state == FeedbackLaneState::Publishing
-                && ids.is_some_and(|ids| [ids.push, ids.comment].contains(effect_id))
-                && lane.reason.is_some_and(|shown| shown.as_str() == reason)
+                && lane.reason.is_some_and(|shown| shown.as_str() == effect.reason)
         };
-        let Some(lane) = lanes.get(key).await?.filter(is_open) else {
-            let message = format!("effect {effect_id} is no longer open for the reason shown; read the trigger again");
-            return Err(effect_moved(effect_id, message));
+        let lane = lanes.get(key).await?.filter(is_asked);
+        let batch = match lane.and_then(|lane| lane.active_batch_id) {
+            Some(batch_id) => lanes.get_batch(&batch_id).await?,
+            None => None,
+        };
+        let Some(batch) = batch else {
+            return Err(effect_moved(&effect.effect_id));
         };
 
-        match self.publish(&lane).await {
-            // Its run cannot be read now, so nothing says what this effect is still waiting for.
-            Ok(FeedbackPublished::Unchanged) => {
-                let message = format!("the run of effect {effect_id} cannot be read now; try again later");
-                return Err(effect_moved(effect_id, message));
-            }
-            Err(error) if is_stale(&error) => return Err(error),
-            Ok(_) | Err(_) => {}
-        }
-
-        // An effect that publish just decided keeps its outcome: this only stops an open one.
-        let outcome = publication.stop_effect(key, effect_id).await?;
+        let settled = self.deps.publication.settle_open(&batch, effect, authorize).await?;
         let same = |now: &FeedbackLane| {
-            now.state == FeedbackLaneState::Publishing && now.active_batch_id == lane.active_batch_id
+            now.state == FeedbackLaneState::Publishing && now.active_batch_id.as_ref() == Some(&batch.batch_id)
         };
         if let Some(now) = lanes.get(key).await?.filter(same) {
             let _ = self.publish(&now).await;
         }
-        let by = if outcome.reason() == Some(FeedbackReasonCode::SettledByPerson) {
-            FeedbackSettledBy::Person
-        } else {
-            FeedbackSettledBy::Read
-        };
-        Ok(FeedbackSettled { by, outcome })
+        Ok(settled)
     }
 
     async fn write(&self, lane: &FeedbackLane, next: FeedbackLane) -> Result<()> {

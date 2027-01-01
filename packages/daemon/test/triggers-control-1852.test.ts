@@ -72,7 +72,13 @@ async function setup(options: ControlOptions = {}) {
     dispatches: [dispatch(sealed, { operationId: "op-1", admissionId: "adm-1", runId: "run-gate" })],
   });
   const unrestricted = { workflows: "*" as const, runs: "all" as const };
+  const managing = await credentials.issue({
+    principal: "manager",
+    permissions: ["triggers.read", "triggers.manage"],
+    scope: unrestricted,
+  });
   const tokens = {
+    manager: managing.token,
     owner: (await credentials.issue({ principal: "laptop", preset: "owner" })).token,
     viewer: (await credentials.issue({ principal: "viewer", preset: "viewer" })).token,
     reader: (await credentials.issue({ principal: "reader", permissions: ["triggers.read"], scope: unrestricted }))
@@ -103,7 +109,7 @@ async function setup(options: ControlOptions = {}) {
     return (await response.json()) as Answer;
   };
   const set = (params: Record<string, unknown>) => call(tokens.owner, "triggers.setEnabled", params);
-  return { call, set, tokens, store, audit, sealed };
+  return { call, set, tokens, manager: managing.credential.id, credentials, store, audit, sealed };
 }
 
 /** A promise a test settles by hand, and one that says it has been reached. */
@@ -129,7 +135,9 @@ describe("triggers.settleEffect", () => {
     const asked: unknown[] = [];
     const { call, tokens, audit } = await setup({
       settle: async (binding, params) => {
-        asked.push([binding.bindingId, params]);
+        const { authorize, ...shown } = params;
+        authorize();
+        asked.push([binding.bindingId, shown]);
         return {
           by: "person",
           outcome: {
@@ -164,6 +172,38 @@ describe("triggers.settleEffect", () => {
     expect((await call(tokens.reader, "triggers.settleEffect", request)).ok).toBe(false);
     expect((await call(tokens.owner, "triggers.settleEffect", { ...request, reason: undefined })).ok).toBe(false);
     expect(asked).toHaveLength(1);
+  });
+
+  it("asks for triggers.manage again when the source does, on the credential as it stands then", async () => {
+    for (const revoke of ["revoked", "narrowed"]) {
+      const turn = gate();
+      const written: string[] = [];
+      const { call, tokens, manager, credentials, audit } = await setup({
+        settle: async (_binding, { effectId, authorize }) => {
+          authorize();
+          // Behind a cycle in progress: the caller's credential changes while it waits.
+          await turn.pass();
+          authorize();
+          written.push(effectId);
+          throw new Error("unreachable");
+        },
+      });
+      const answer = call(tokens.manager, "triggers.settleEffect", request);
+      await turn.at;
+      if (revoke === "revoked") await credentials.revoke(manager);
+      else {
+        const now = credentials.current(manager);
+        if (!now.ok) throw new Error("no manager");
+        vi.spyOn(credentials, "current").mockReturnValue({
+          ok: true,
+          principal: { ...now.principal, permissions: new Set(["triggers.read"]) },
+        });
+      }
+      turn.open();
+      expect((await answer).error?.code).toBe("AUTH_FORBIDDEN");
+      expect(written).toEqual([]);
+      expect(audit.records.filter((r) => r.operation === "triggers.settleEffect")).not.toEqual([]);
+    }
   });
 
   it("is not offered by a source that cannot settle", async () => {

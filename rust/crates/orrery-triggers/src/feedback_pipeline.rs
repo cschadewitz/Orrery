@@ -32,7 +32,8 @@
 //!   input-bound and pass every gate, and are pushed when the publish token is granted and readable.
 //! - **Publication** is `FeedbackPublication`, unchanged.
 //! - **A person's stop** (`settle_effect`, `triggers.settleEffect`) takes its turn with the cycles in this
-//!   process, under the same tenure, so an effect is never stopped while a sweep may be sending it.
+//!   process, under the same tenure, so an effect is never stopped while a sweep may be sending it. The
+//!   caller's right to stop it is asked again once its turn comes, and again as the stop is written.
 //! - **Storage:** lanes, batches, dispatch intents and the lane fence counter under `<store>/feedback`,
 //!   the effect outboxes under `<store>/effects` (`feedback_files`), the comment tag key in the auth
 //!   directory (`feedback_effect_key`), and publication's scratch repositories under
@@ -72,11 +73,10 @@ use crate::dispatcher::{FeedbackDispatchOutcome, FeedbackDispatcher};
 use crate::feedback_files::feedback_fence;
 use crate::github::{FEEDBACK_INTAKE_LEASE, FeedbackIntakePoller};
 use crate::publish::git_publisher::GitRunner;
-use crate::publish::publication::feedback_effect_ids;
-use crate::publish::publishing_sweep::{
-    FeedbackOpenEffect, FeedbackPublished, FeedbackPublishingOutcome, FeedbackPublishingSweep, FeedbackSettled,
-    effect_moved,
+use crate::publish::publication::{
+    FeedbackAuthorize, FeedbackOpenEffect, FeedbackSettled, effect_moved, feedback_effect_ids,
 };
+use crate::publish::publishing_sweep::{FeedbackPublished, FeedbackPublishingOutcome, FeedbackPublishingSweep};
 use crate::recovery::{FeedbackRecovered, FeedbackRecoveryOutcome, FeedbackRecoverySweep};
 use crate::trigger_admission::TriggerAdmissions;
 use crate::triggers_model::{TriggerChange, TriggerChangeListener};
@@ -290,9 +290,14 @@ impl FeedbackPipeline {
 
     /// Stop one open effect of this workspace's repository, after a cycle in progress
     /// ([`FeedbackPublishingSweep::settle`]). Refused while another process runs the stages.
-    pub async fn settle_effect(&self, repository_id: i64, effect: FeedbackOpenEffect) -> Result<FeedbackSettled> {
+    pub async fn settle_effect(
+        &self,
+        repository_id: i64,
+        effect: FeedbackOpenEffect,
+        authorize: FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
         let pipeline = self.0.clone();
-        finish(async move { pipeline.settle_effect(repository_id, &effect).await }).await
+        finish(async move { pipeline.settle_effect(repository_id, &effect, &authorize).await }).await
     }
 
     /// Run a cycle now and then one 30 seconds after each, until [`close`](Self::close).
@@ -457,8 +462,16 @@ impl Pipeline {
         })
     }
 
-    async fn settle_effect(&self, repository_id: i64, effect: &FeedbackOpenEffect) -> Result<FeedbackSettled> {
+    async fn settle_effect(
+        &self,
+        repository_id: i64,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
         let _turn = self.turn.lock().await;
+        // The turn may have come long after the call: nothing is taken or read for a caller who lost the
+        // right to it.
+        authorize()?;
         let effect_id = &effect.effect_id;
         if self.closed.get() || !self.hold().await? {
             let message = "another process is running this workspace's feedback triggers";
@@ -474,10 +487,9 @@ impl Pipeline {
                 && ids.is_some_and(|ids| [ids.push, ids.comment].contains(effect_id))
         };
         let Some(lane) = self.wired.lanes.list().await?.into_iter().find(of_effect) else {
-            let message = format!("effect {effect_id} is no longer open; read the trigger again");
-            return Err(effect_moved(effect_id, message));
+            return Err(effect_moved(effect_id));
         };
-        let settled = self.stages()?.publishing.settle(&lane.key, effect).await?;
+        let settled = self.stages()?.publishing.settle(&lane.key, effect, authorize).await?;
         let binding = self.wired.binding_of(repository_id).await?;
         if let (Some(binding), Some(changed)) = (binding, &self.changed) {
             let at = self.wired.clock.iso_now();

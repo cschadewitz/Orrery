@@ -5,6 +5,7 @@
 use std::cell::Cell;
 
 use async_trait::async_trait;
+use orrery_base::ErrorCode;
 use orrery_model::{
     FeedbackBatch, FeedbackDispatchIntentReceipt, FeedbackEffectOutcome, FeedbackEffectOutcomeKind,
     FeedbackEffectOutcomePush,
@@ -13,11 +14,12 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::publish::git_publisher::PublishResult;
+use crate::publish::publication::{FeedbackSettledBy, feedback_effect_ids};
 use crate::testing::lanes::{AT, batch_for, clock_at, intent_for, key_of, lane_with, memory_lanes, rewrite, unguarded};
 
 use FeedbackLaneState::{Accumulating, Held, Idle, Publishing, Running};
 use FeedbackReasonCode::{
-    EffectUncertain, HeadMoved, ProtectedPath, ProviderRefused, RunInterrupted, VerifyProvisional,
+    EffectUncertain, HeadMoved, ProtectedPath, ProviderRefused, RunInterrupted, SettledByPerson, VerifyProvisional,
 };
 use FeedbackRunEndStatus::{Cancelled, Completed, Failed};
 
@@ -82,9 +84,8 @@ struct Publisher {
     published: RefCell<Vec<FeedbackRunEnd>>,
     /// Another writer moves the lane while its batch is published.
     overtaken: Cell<bool>,
-    /// What the outbox says of an effect a person stops, and what publishing says from then on.
-    stopped: RefCell<Option<(FeedbackEffectOutcome, FeedbackPublicationResult)>>,
-    stops: RefCell<Vec<String>>,
+    /// The stops asked for, each with how often the batch had been published by then.
+    stops: RefCell<Vec<(String, FeedbackOpenEffect, usize)>>,
 }
 
 #[async_trait(?Send)]
@@ -102,12 +103,17 @@ impl FeedbackPublisher for Publisher {
         }
     }
 
-    async fn stop_effect(&self, _: &FeedbackLaneKey, effect_id: &str) -> Result<FeedbackEffectOutcome> {
-        self.stops.borrow_mut().push(effect_id.to_owned());
-        let (outcome, after) = self.stopped.borrow().clone().unwrap();
-        self.of.take();
-        self.result.replace(after);
-        Ok(outcome)
+    async fn settle_open(
+        &self,
+        batch: &FeedbackBatch,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        authorize()?;
+        let published = self.published.borrow().len();
+        let stop = (batch.batch_id.clone(), effect.clone(), published);
+        self.stops.borrow_mut().push(stop);
+        Ok(by_person(&effect.effect_id))
     }
 }
 
@@ -131,7 +137,6 @@ impl World {
             of: RefCell::default(),
             published: RefCell::default(),
             overtaken: Cell::default(),
-            stopped: RefCell::default(),
             stops: RefCell::default(),
         });
         let run = Rc::new(Cell::new(Some(Completed)));
@@ -437,127 +442,74 @@ async fn handles_at_most_limit_lanes_and_rotates_past_those_that_stay_uncertain_
 }
 
 // ------------------------------------------------------------------ a person's stop (#454)
+// What the stop itself reads and writes is in publication/tests.rs.
 
-/// A lane waiting on an uncertain push, and the push.
-struct Stuck {
-    t: World,
-    key: FeedbackLaneKey,
-    push: String,
+fn by_person(effect_id: &str) -> FeedbackSettled {
+    let stopped = FeedbackEffectOutcomePush {
+        reason: Some(SettledByPerson),
+        ..FeedbackEffectOutcomePush::new(effect_id.to_owned(), FeedbackEffectOutcomeKind::Failed, AT.to_owned())
+    };
+    FeedbackSettled {
+        by: FeedbackSettledBy::Person,
+        outcome: stopped.into(),
+    }
 }
 
-impl Stuck {
-    async fn new(change: impl FnOnce(&mut FeedbackLane)) -> Self {
+impl World {
+    async fn settle(&self, key: &FeedbackLaneKey, effect: &FeedbackOpenEffect) -> Result<FeedbackSettled> {
+        let authorize: FeedbackAuthorize = Rc::new(|| Ok(()));
+        self.sweep.settle(key, effect, &authorize).await
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn settles_the_lanes_own_effect_first_publishes_after_it_and_keeps_the_stop_if_that_fails() {
+    for (fails, state) in [(false, Accumulating), (true, Publishing)] {
         let t = World::new();
         let waiting = |lane: &mut FeedbackLane| {
             lane.reason = Some(EffectUncertain);
-            change(lane);
+            lane.pending = vec!["fev_9".to_owned()];
+            lane.pending_first_at = Some(AT.to_owned());
+            lane.pending_last_at = Some(AT.to_owned());
         };
         let key = t.lane_with(1, Some("run_1"), waiting).await;
-        let push = feedback_effect_ids(&batch_for(&key).batch_id).push;
-        t.publishes(push_uncertain());
-        let by_person = Some(FeedbackReasonCode::SettledByPerson);
-        let after = refused(EffectState::Failed, FeedbackReasonCode::SettledByPerson);
-        let stuck = Stuck { t, key, push };
-        let outcome = stuck.outcome(FeedbackEffectOutcomeKind::Failed, by_person);
-        stuck.t.publisher.stopped.replace(Some((outcome, after)));
-        stuck
-    }
-
-    fn outcome(&self, outcome: FeedbackEffectOutcomeKind, reason: Option<FeedbackReasonCode>) -> FeedbackEffectOutcome {
-        FeedbackEffectOutcome::Push(FeedbackEffectOutcomePush {
-            reason,
-            ..FeedbackEffectOutcomePush::new(self.push.clone(), outcome, AT.to_owned())
-        })
-    }
-
-    fn fails(&self, error: OrreryError) {
-        self.t.publisher.of.replace(Some((1, Err(error))));
-    }
-
-    async fn settle_as(&self, effect_id: &str, reason: &str) -> Result<FeedbackSettled> {
-        let effect = FeedbackOpenEffect {
-            effect_id: effect_id.to_owned(),
-            reason: reason.to_owned(),
+        t.publishes(refused(EffectState::Failed, SettledByPerson));
+        if fails {
+            let down = Err(OrreryError::plain("GitHub is down"));
+            t.publisher.of.replace(Some((1, down)));
+        }
+        let batch_id = batch_for(&key).batch_id;
+        let shown = FeedbackOpenEffect {
+            effect_id: feedback_effect_ids(&batch_id).push,
+            reason: "effect-uncertain".to_owned(),
         };
-        self.t.sweep.settle(&self.key, &effect).await
+        let other = FeedbackOpenEffect {
+            reason: "verify-provisional".to_owned(),
+            ..shown.clone()
+        };
+        for (key, effect) in [(&key, &other), (&key_of(2), &shown)] {
+            let refused = t.settle(key, effect).await.unwrap_err();
+            assert!(refused.is(ErrorCode::RevisionStale), "{refused}");
+        }
+        assert_eq!(t.publisher.stops.borrow().len(), 0);
+        assert_eq!(t.settle(&key, &shown).await.unwrap(), by_person(&shown.effect_id));
+        assert_eq!(*t.publisher.stops.borrow(), [(batch_id, shown, 0)]);
+        assert_eq!(t.publisher.published.borrow().len(), 1);
+        let lane = t.get(&key).await;
+        assert_eq!((lane.state, lane.pending), (state, vec!["fev_9".to_owned()]));
     }
-
-    async fn settle(&self) -> Result<FeedbackSettled> {
-        self.settle_as(&self.push, "effect-uncertain").await
-    }
-
-    /// It is refused and nothing was stopped.
-    async fn refuses(&self, effect_id: &str, reason: &str, message: &str) {
-        let refused = self.settle_as(effect_id, reason).await.unwrap_err();
-        assert!(refused.is(ErrorCode::RevisionStale), "{refused}");
-        assert_includes(refused.message(), message);
-        assert_eq!(self.t.publisher.stops.borrow().len(), 0);
-        assert_eq!(self.t.get(&self.key).await.generation, 0);
-    }
-}
-
-#[track_caller]
-fn assert_includes(text: &str, part: &str) {
-    assert!(text.contains(part), "{text}");
 }
 
 #[tokio::test(flavor = "local")]
-async fn stops_the_open_push_and_frees_the_lane_for_the_next_batch() {
-    let stuck = Stuck::new(|lane| {
-        lane.pending = vec!["fev_9".to_owned()];
-        lane.pending_first_at = Some(AT.to_owned());
-        lane.pending_last_at = Some(AT.to_owned());
-    })
-    .await;
-    let settled = stuck.settle().await.unwrap();
-    assert_eq!(settled.by, FeedbackSettledBy::Person);
-    assert_eq!(settled.outcome.reason(), Some(FeedbackReasonCode::SettledByPerson));
-    assert_eq!(stuck.t.publisher.stops.borrow()[..], *std::slice::from_ref(&stuck.push));
-    let lane = stuck.t.get(&stuck.key).await;
-    assert_eq!((lane.state, lane.reason), (Accumulating, None));
-    assert_eq!((lane.pending, lane.active_batch_id), (vec!["fev_9".to_owned()], None));
-}
-
-#[tokio::test(flavor = "local")]
-async fn lets_a_last_reads_outcome_stand() {
-    let stuck = Stuck::new(|_| {}).await;
-    stuck.t.publishes(pushed());
-    let success = stuck.outcome(FeedbackEffectOutcomeKind::Success, None);
-    stuck.t.publisher.stopped.replace(Some((success.clone(), pushed())));
-    let settled = stuck.settle().await.unwrap();
-    assert_eq!((settled.by, settled.outcome), (FeedbackSettledBy::Read, success));
-    // That publish freed the lane: it is not published again.
-    assert_eq!(stuck.t.publisher.published.borrow().len(), 1);
-    assert_eq!(stuck.t.get(&stuck.key).await.state, Idle);
-}
-
-#[tokio::test(flavor = "local")]
-async fn refuses_to_stop_what_the_person_was_not_shown_or_whose_run_cannot_be_read() {
-    const MOVED: &str = "is no longer open for the reason shown; read the trigger again";
-    let shown = "effect-uncertain";
-    let stuck = Stuck::new(|_| {}).await;
-    stuck.refuses(&stuck.push, "verify-provisional", MOVED).await;
-    stuck.refuses("push-other", shown, MOVED).await;
-    let asks_nobody = Stuck::new(|lane| lane.reason = None).await;
-    asks_nobody.refuses(&asks_nobody.push, shown, MOVED).await;
-    let running = Stuck::new(|lane| (lane.state, lane.reason) = (Running, None)).await;
-    running.refuses(&running.push, shown, MOVED).await;
-    assert_eq!(running.t.publisher.published.borrow().len(), 0);
-    let unreadable = Stuck::new(|_| {}).await;
-    unreadable.t.run.set(None);
-    let later = "cannot be read now; try again later";
-    unreadable.refuses(&unreadable.push, shown, later).await;
-}
-
-#[tokio::test(flavor = "local")]
-async fn stops_it_when_the_provider_cannot_be_read_but_not_once_the_lane_is_another_writers() {
-    let down = Stuck::new(|_| {}).await;
-    down.fails(OrreryError::plain("GitHub is down"));
-    assert_eq!(down.settle().await.unwrap().by, FeedbackSettledBy::Person);
-    assert_eq!(down.t.get(&down.key).await.state, Idle);
-    let fenced = Stuck::new(|_| {}).await;
-    fenced.fails(OrreryError::new(ErrorCode::RevisionStale, "the tenure ended"));
-    fenced
-        .refuses(&fenced.push, "effect-uncertain", "the tenure ended")
-        .await;
+async fn stops_nothing_on_a_lane_that_asks_for_nobody() {
+    let t = World::new();
+    let key = t.lane(1).await;
+    let effect = FeedbackOpenEffect {
+        effect_id: feedback_effect_ids(&batch_for(&key).batch_id).push,
+        reason: "effect-uncertain".to_owned(),
+    };
+    let refused = t.settle(&key, &effect).await.unwrap_err();
+    assert!(refused.is(ErrorCode::RevisionStale), "{refused}");
+    assert_eq!(t.publisher.published.borrow().len(), 0);
+    assert_eq!(t.publisher.stops.borrow().len(), 0);
 }

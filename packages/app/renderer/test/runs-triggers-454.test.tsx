@@ -228,6 +228,28 @@ describe("stopping a push left open", () => {
     expect(document.activeElement).toBe(button(widgets, "Hide details"));
   });
 
+  it("drops a question whose reason changed, and asks again before it sends the new one", async () => {
+    const widgets = await openLane(SETTLE);
+    fireEvent.click(button(widgets, "Stop trying this push"));
+    expect(button(widgets, /Confirm stop/)).toBeTruthy();
+    const provisional = {
+      ...stuck,
+      laneViews: [{ ...stuck.laneViews[0]!, reason: "verify-provisional" }],
+    };
+    fake.script({ "triggers.get": () => ({ ok: true, result: { trigger: provisional, asOf: AT } }) });
+    changed();
+    await waitFor(() => expect(within(widgets).queryByRole("button", { name: /Confirm stop/ })).toBeNull());
+    expect(calls("triggers.settleEffect")).toEqual([]);
+    expect(widgets.contains(document.activeElement)).toBe(true);
+    fireEvent.click(button(widgets, "Stop trying this push"));
+    fireEvent.click(button(widgets, /Confirm stop/));
+    await waitFor(() =>
+      expect(calls("triggers.settleEffect")).toEqual([
+        { bindingId: "fbd_widgets", effectId: push.effectId, reason: "verify-provisional" },
+      ]),
+    );
+  });
+
   it("is offered only for an open effect, by a daemon that takes it", async () => {
     // Held and settled: nothing to stop.
     const settled = await openLane(SETTLE, detail as typeof stuck);

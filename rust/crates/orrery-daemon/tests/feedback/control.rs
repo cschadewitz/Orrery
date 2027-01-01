@@ -34,6 +34,7 @@ use orrery_run::orchestrator::{CancelGuard, Orchestrator as _, StartRunOptions};
 use orrery_store::EffectState;
 use orrery_triggers::feedback_control::{FeedbackControlWiring, TriggerRuns, feedback_control};
 use orrery_triggers::intake_model::IntakeModel;
+use orrery_triggers::publish::publication::{FeedbackAuthorize, FeedbackOpenEffect};
 use orrery_triggers::triggers_control::{
     BindingChange, TriggerBindings, TriggerCancelOutcome, TriggerNotCancelled, TriggersControl,
 };
@@ -405,7 +406,9 @@ async fn settle(daemon: &FeedbackDaemon, attached: bool, effect_id: &str, reason
         effect_id: effect_id.to_owned(),
         reason: reason.to_owned(),
     };
-    TriggersControl::new(control.source).settle_effect(&params).await
+    TriggersControl::new(control.source)
+        .settle_effect(&params, Rc::new(|| Ok(())))
+        .await
 }
 
 type Settled = Result<TriggersSettleEffectResult>;
@@ -451,6 +454,29 @@ async fn stops_a_comment_nobody_can_confirm_and_the_pull_request_takes_feedback_
         settle(&daemon, true, "comment-unknown", "effect-uncertain").await,
         stale.clone(),
     );
+    let view = daemon.outbox.get(&daemon.outbox_id, effect_id).await.unwrap().unwrap();
+    assert_eq!(view.state, EffectState::Uncertain);
+
+    // Behind a cycle in progress, a caller who lost the right to it by then stops nothing.
+    world.github.clear_requests();
+    let github = world.github.clone();
+    let revoked: FeedbackAuthorize = Rc::new(move || {
+        // The cycle before it has read GitHub by now.
+        let why = match github.requests().len() {
+            0 => "asked too early",
+            _ => "revoked while it waited",
+        };
+        Err(OrreryError::plain(why))
+    });
+    let shown = FeedbackOpenEffect {
+        effect_id: effect_id.clone(),
+        reason: "effect-uncertain".to_owned(),
+    };
+    let (repository_id, pipeline) = (daemon.key().repository_id, &daemon.pipeline);
+    let stop = pipeline.settle_effect(repository_id, shown, revoked);
+    let (cycle, refused) = tokio::join!(pipeline.cycle(), stop);
+    cycle.unwrap();
+    assert_eq!(refused.unwrap_err().message(), "revoked while it waited");
     let view = daemon.outbox.get(&daemon.outbox_id, effect_id).await.unwrap().unwrap();
     assert_eq!(view.state, EffectState::Uncertain);
 

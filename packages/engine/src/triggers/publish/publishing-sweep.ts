@@ -29,8 +29,9 @@
  *   - a push held by a gate or refused for any other reason: `held` with that reason, which the
  *     batcher does not lift by itself unless it is one it checks again (the pull request reasons).
  * - **A person can stop an open effect** (`settle`, `triggers.settleEffect`): only one the lane
- *   already asks a person about, and only after publishing once more could not decide it. The
- *   caller runs it between sweeps, never beside one.
+ *   already asks a person about, and only after reading it once more could not decide it. That read
+ *   never sends the effect again, whatever a sweep would be allowed to do. The caller runs it
+ *   between sweeps, never beside one.
  * - **Nothing guessed.** A run whose end cannot be read, a lane without its batch or intent, a run
  *   id that was never recorded, or a read that failed: the lane stays as it is.
  *
@@ -41,7 +42,6 @@ import {
   OrreryError,
   type Clock,
   type FeedbackDispatchIntent,
-  type FeedbackEffectOutcome,
   type FeedbackLane,
   type FeedbackLaneKey,
   type FeedbackReasonCode,
@@ -50,10 +50,12 @@ import { feedbackLaneId, type FeedbackLaneStore, type FeedbackLaneWriter } from 
 import { feedbackRoundRefunded } from "../batcher.js";
 import { FEEDBACK_RECOVERY_LIMIT } from "../recovery.js";
 import {
-  feedbackEffectIds,
+  effectMoved,
   type FeedbackPublication,
   type FeedbackPublicationResult,
   type FeedbackRunEnd,
+  type FeedbackSettled,
+  type FeedbackSettleOpen,
 } from "./publication.js";
 
 /** How a run ended, as publication needs it; `unknown` when it cannot be read now. */
@@ -64,8 +66,8 @@ export interface FeedbackPublishingDeps {
   clock: Clock;
   writer: FeedbackLaneWriter;
   publication: Pick<FeedbackPublication, "publish"> & {
-    /** `FeedbackPublication.stopEffect` for the lane's repository. Absent: `settle` is refused. */
-    stopEffect?(key: FeedbackLaneKey, effectId: string): Promise<FeedbackEffectOutcome>;
+    /** Absent: `settle` is refused. */
+    settleOpen?: FeedbackPublication["settleOpen"];
   };
   /** How the batch's run (`intent.receipt.runId`) ended. */
   runEnd(intent: FeedbackDispatchIntent): Promise<FeedbackRunEndState>;
@@ -125,21 +127,8 @@ export function feedbackPublicationOpen(result: FeedbackPublicationResult): Feed
   return undefined;
 }
 
-/** One effect a person asked to stop, as they were shown it. */
-export interface FeedbackSettleRequest {
-  key: FeedbackLaneKey;
-  effectId: string;
-  /** The reason the lane showed for the open effect. */
-  reason: string;
-}
-
-export interface FeedbackSettled {
-  /** `person`: stopped as asked. `read`: publishing once more decided it first, and that stands. */
-  by: "person" | "read";
-  outcome: FeedbackEffectOutcome;
-}
-
-const moved = (effectId: string, message: string) => new OrreryError("REVISION_STALE", message, { effectId });
+/** The open effect of one lane a person asked to stop (`FeedbackPublication.settleOpen`). */
+export type FeedbackSettleRequest = Omit<FeedbackSettleOpen, "batch"> & { key: FeedbackLaneKey };
 
 export class FeedbackPublishingSweep {
   /** The id of the last lane a sweep handled: the next sweep starts after it. */
@@ -178,37 +167,27 @@ export class FeedbackPublishingSweep {
 
   /**
    * Stop the open effect a person was asked about, so its lane can go on. Refused (`REVISION_STALE`,
-   * nothing written) unless the lane still publishes that effect's batch for the reason they were
-   * shown. The lane is published once more first: if that decides the effect, its outcome stands
-   * and nothing is stopped. A publish that throws (the provider cannot be read) does not keep a
-   * person from stopping it, unless it threw because this writer no longer holds the lane. After
-   * the outcome is durable the lane is published again, which ends it or goes on to the comment;
-   * if that fails, the next sweep does it.
+   * nothing read or written) unless the lane still publishes that effect's batch for the reason they
+   * were shown and it is the effect the batch waits for. It is then settled without being sent
+   * (`FeedbackPublication.settleOpen`). Only once its outcome is durable is the lane published as in any
+   * sweep, which ends it or goes on to the batch's summary comment, another effect; if that fails,
+   * the next sweep does it.
    */
-  async settle({ key, effectId, reason }: FeedbackSettleRequest): Promise<FeedbackSettled> {
+  async settle({ key, ...request }: FeedbackSettleRequest): Promise<FeedbackSettled> {
     const { lanes, publication } = this.deps;
-    if (!publication.stopEffect)
+    const { effectId, reason } = request;
+    if (!publication.settleOpen)
       throw new OrreryError("NOT_SUPPORTED", "this publisher cannot stop an effect", { effectId });
     const lane = await lanes.get(key);
-    const ids = lane?.activeBatchId === undefined ? undefined : feedbackEffectIds(lane.activeBatchId);
-    const named = ids?.push === effectId || ids?.comment === effectId;
-    if (!lane || !named || lane.state !== "publishing" || lane.reason === undefined || lane.reason !== reason)
-      throw moved(effectId, `effect ${effectId} is no longer open for the reason shown; read the trigger again`);
+    const asked = lane?.state === "publishing" && lane.reason !== undefined && lane.reason === reason;
+    const batch = asked && lane.activeBatchId !== undefined ? await lanes.getBatch(lane.activeBatchId) : undefined;
+    if (!batch) throw effectMoved(effectId);
 
-    try {
-      // Its run cannot be read now, so nothing says what this effect is still waiting for.
-      if ((await this.publish(lane)).kind === "unchanged")
-        throw moved(effectId, `the run of effect ${effectId} cannot be read now; try again later`);
-    } catch (error) {
-      if (isStale(error)) throw error;
-    }
-
-    // An effect that publish just decided keeps its outcome: this only stops an open one.
-    const outcome = await publication.stopEffect(key, effectId);
+    const settled = await publication.settleOpen({ ...request, batch });
     const now = await lanes.get(key);
-    if (now?.state === "publishing" && now.activeBatchId === lane.activeBatchId)
+    if (now?.state === "publishing" && now.activeBatchId === batch.batchId)
       await this.publish(now).catch(() => undefined);
-    return { by: outcome.reason === "settled-by-person" ? "person" : "read", outcome };
+    return settled;
   }
 
   private async publish(lane: FeedbackLane): Promise<FeedbackPublishingOutcome> {

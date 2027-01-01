@@ -10,11 +10,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { FeedbackBindingSchema, type FeedbackBatch, type FeedbackBinding } from "@orrery/core";
-import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
+import {
+  FakeClock,
+  FeedbackBindingSchema,
+  OrreryError,
+  type FeedbackBatch,
+  type FeedbackBinding,
+  type FeedbackReasonCode,
+} from "@orrery/core";
+import {
+  EffectOutbox,
+  feedbackBatchId,
+  FeedbackEffectRecordSchema,
+  FeedbackLaneStore,
+  InMemoryDocumentStore,
+  InMemoryDurableInbox,
+} from "@orrery/store";
 import {
   FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
   FeedbackPublication,
+  FeedbackPublishingSweep,
   feedbackEffectIds,
   verifiedEffect,
   type FeedbackCommentPort,
@@ -79,6 +94,7 @@ async function setUp(
     git?: GitRunner;
     evidence?: (f: PublishFixture) => Promise<FeedbackRunEvidence | undefined>;
     secretValues?: () => Promise<readonly string[]>;
+    pullRequest?: FeedbackPublicationSource["pullRequest"];
     /** The push remote the binding names (the fixture's `file:` one by default). */
     remoteUrl?: string;
     /** The publish token for git; the stored binding (`current`) may be changed while it is read. */
@@ -89,9 +105,7 @@ async function setUp(
   cleanup.push(() => f.remote.close());
   const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-publication-"));
   cleanup.push(() => rm(scratchRoot, { recursive: true, force: true }));
-  const batch: FeedbackBatch = {
-    v: 1,
-    batchId: digest("b"),
+  const content: Omit<FeedbackBatch, "v" | "batchId" | "sealedAt"> = {
     lane: { workspaceId: "ws", repositoryId: 42, prNumber: 7 },
     sequence: 1,
     headSha: f.head,
@@ -100,6 +114,11 @@ async function setUp(
     profileDigest: digest("d"),
     ruleVersion: 1,
     events: [{ eventId: "fev_1", kind: "review", nativeId: 5000001, contentDigest: digest("e") }],
+  };
+  const batch: FeedbackBatch = {
+    v: 1,
+    batchId: feedbackBatchId(content),
+    ...content,
     sealedAt: "2026-12-10T00:00:00Z",
   };
   const pr: FeedbackPullRequestFacts = {
@@ -131,7 +150,7 @@ async function setUp(
     binding: async () => current.binding,
     profileDigest: async () => digest("d"),
     evidence: async () => evidence,
-    pullRequest: async () => pr,
+    pullRequest: options.pullRequest ?? (async () => pr),
     reviewers: async () => [{ id: 5001, login: current.login }],
     secretValues: async () => {
       secretReads++;
@@ -181,6 +200,249 @@ async function setUp(
     loseComment: () => (loseNextComment = true),
   };
 }
+
+/** A push intent for this batch left in the outbox (a crash after `recordIntent`), synthetic. */
+const openPush = async (s: Awaited<ReturnType<typeof setUp>>, uncertain: boolean): Promise<FeedbackPushIntent> => {
+  const intent: FeedbackPushIntent = {
+    ...pushIntent(s.f.head, s.f.candidate, feedbackEffectIds(s.end.batch.batchId).push),
+    batchId: s.end.batch.batchId,
+  };
+  await s.outbox.recordIntent("github-42", intent);
+  if (uncertain)
+    await s.outbox.recordOutcome("github-42", {
+      v: 1,
+      kind: "push",
+      effectId: intent.effectId,
+      outcome: "uncertain",
+      reason: "effect-uncertain",
+      at: "2026-12-10T00:00:01Z",
+    });
+  return intent;
+};
+
+const unreadable = { code: 128, stdout: "", raw: Buffer.alloc(0), truncated: false, stderr: "", timedOut: false };
+/** A person's stop (#454), against a lane on real stores that waits for the batch's open effect. */
+describe("a person's stop of an open effect", () => {
+  async function waiting(options: Parameters<typeof setUp>[0] & { reason?: FeedbackReasonCode } = {}) {
+    const spy = spyGit();
+    const s = await setUp({ git: spy.git, ...options });
+    const { batch } = s.end;
+    const ids = feedbackEffectIds(batch.batchId);
+    const lanes = new FeedbackLaneStore(
+      new InMemoryDocumentStore(),
+      new InMemoryDocumentStore(),
+      new InMemoryDocumentStore(),
+    );
+    const writer = { fence: 1 };
+    await lanes.putBatch(batch, writer);
+    await lanes.putIntent(
+      {
+        v: 1,
+        batchId: batch.batchId,
+        lane: batch.lane,
+        idempotencyKey: `feedback:${batch.batchId}`,
+        principalId: "feedback-trigger.fb_1",
+        command: {
+          workflowId: "address-feedback",
+          expectedWorkflowRevision: "rev-1",
+          gitRef: "refs/heads/feature",
+          expectedGitRefObject: batch.headSha,
+          vars: { batchId: batch.batchId, repositoryId: 42, prNumber: 7 },
+        },
+        createdAt: batch.sealedAt,
+      },
+      writer,
+    );
+    await lanes.recordReceipt(batch.batchId, { operationId: "op_1", runId: "run-1" }, writer);
+    await lanes.write(
+      {
+        v: 1,
+        key: batch.lane,
+        generation: 0,
+        fence: 1,
+        state: "publishing",
+        reason: options.reason ?? "effect-uncertain",
+        activeBatchId: batch.batchId,
+        lastSequence: 1,
+        pending: [],
+        rounds: 1,
+        quota: { day: "2026-12-10", batches: 1 },
+        updatedAt: batch.sealedAt,
+      },
+      null,
+      writer,
+    );
+    const sweep = new FeedbackPublishingSweep({
+      lanes,
+      clock: new FakeClock(0),
+      writer,
+      runEnd: async () => "completed",
+      publication: s.publication,
+    });
+    let asked = 0;
+    const stop = (request: { effectId: string; reason?: string; authorize?: () => void }) =>
+      sweep.settle({
+        key: batch.lane,
+        reason: options.reason ?? "effect-uncertain",
+        authorize: () => void asked++,
+        ...request,
+      });
+    return {
+      ...s,
+      spy,
+      ids,
+      stop,
+      asked: () => asked,
+      lane: () => lanes.get(batch.lane),
+      effects: async () => (await s.outbox.list("github-42")).map((v) => [v.intent.kind, v.state]),
+    };
+  }
+  const freed = async (s: Awaited<ReturnType<typeof waiting>>) => {
+    const lane = await s.lane();
+    expect(lane?.state).toBe("idle");
+    expect(lane?.activeBatchId).toBeUndefined();
+  };
+
+  for (const uncertain of [true, false])
+    it(`never sends ${uncertain ? "an uncertain" : "a pending"} push again, though a sweep now could`, async () => {
+      // Everything a resend needs: the remote at the expected head, input-bound evidence, the authority.
+      const s = await waiting();
+      await openPush(s, uncertain);
+      expect(await s.stop({ effectId: s.ids.push })).toMatchObject({
+        by: "person",
+        outcome: { kind: "push", outcome: "failed", reason: "settled-by-person" },
+      });
+      expect(s.spy.count("ls-remote")).toBe(1);
+      expect(s.spy.count("push")).toBe(0);
+      expect(await s.f.remote.head("feature")).toBe(s.f.head);
+      // Then the batch's summary, its own effect, which claims neither a push nor none.
+      expect(await s.effects()).toEqual([
+        ["push", "failed"],
+        ["comment", "success"],
+      ]);
+      expect(s.comments).toHaveLength(1);
+      expect(s.comments[0]!.body).toContain("A push was stopped before Orrery could confirm it (`settled-by-person`).");
+      expect(s.comments[0]!.body).not.toContain("No commit was pushed");
+      await freed(s);
+      expect(s.asked()).toBe(2);
+    });
+
+  it("is what keeps that push from being sent: a sweep in its place sends it", async () => {
+    const s = await waiting();
+    await openPush(s, true);
+    expect(await s.publication.publish(s.end)).toMatchObject({ push: { state: "success" } });
+    expect(s.spy.count("push")).toBe(1);
+  });
+
+  it("lets a push that did land stand, by reading the remote", async () => {
+    const s = await waiting();
+    await openPush(s, true);
+    await exec("git", ["push", "-q", s.f.remote.url, `${s.f.candidate}:refs/heads/feature`], {
+      cwd: s.f.clone,
+      env: s.f.remote.env,
+    });
+    expect(await s.stop({ effectId: s.ids.push })).toMatchObject({
+      by: "read",
+      outcome: { outcome: "success", remoteHead: s.f.candidate },
+    });
+    expect(s.spy.count("push")).toBe(0);
+    await freed(s);
+  });
+
+  it("stops a push nobody can read: no token, no binding, or GitHub down", async () => {
+    const noToken = await waiting({ remoteUrl: "https://github.test/acme/widgets.git", git: async () => unreadable });
+    const unbound = await waiting();
+    unbound.current.binding = undefined;
+    const down = await waiting({ pullRequest: () => Promise.reject(new Error("GitHub is down")) });
+    for (const s of [noToken, unbound, down]) {
+      await openPush(s, true);
+      expect(await s.stop({ effectId: s.ids.push })).toMatchObject({
+        by: "person",
+        outcome: { outcome: "failed", reason: "settled-by-person" },
+      });
+      expect(s.spy.count("push")).toBe(0);
+      expect((await s.outbox.get("github-42", s.ids.push))?.state).toBe("failed");
+    }
+  });
+
+  it("stops nothing once the publisher's tenure ended", async () => {
+    const s = await waiting({ pullRequest: () => Promise.reject(new OrreryError("REVISION_STALE", "tenure ended")) });
+    await openPush(s, true);
+    await expect(s.stop({ effectId: s.ids.push })).rejects.toThrow("tenure ended");
+    expect(await s.effects()).toEqual([["push", "uncertain"]]);
+  });
+
+  it("reads exactly the comment it is asked about, and never posts it again", async () => {
+    const landed = await waiting();
+    landed.loseComment();
+    expect(await landed.publication.publish(landed.end)).toMatchObject({ comment: { state: "uncertain" } });
+    const pushes = landed.spy.count("push");
+    const reads = landed.spy.count("ls-remote");
+    expect(await landed.stop({ effectId: landed.ids.comment })).toMatchObject({
+      by: "read",
+      outcome: { kind: "comment", outcome: "success", commentId: 1 },
+    });
+    expect([landed.spy.count("push"), landed.spy.count("ls-remote")]).toEqual([pushes, reads]);
+    await freed(landed);
+
+    const gone = await waiting();
+    gone.loseComment();
+    await gone.publication.publish(gone.end);
+    gone.comments.length = 0;
+    expect(await gone.stop({ effectId: gone.ids.comment })).toMatchObject({
+      by: "person",
+      outcome: { kind: "comment", outcome: "failed", reason: "settled-by-person" },
+    });
+    expect(gone.comments).toEqual([]);
+    expect(await gone.effects()).toEqual([
+      ["push", "success"],
+      ["comment", "failed"],
+    ]);
+    await freed(gone);
+  });
+
+  it("refuses an effect that is not the one the batch waits for, before it reads or writes anything", async () => {
+    const pushOpen = await waiting();
+    await openPush(pushOpen, true);
+    const nothing = await waiting();
+    // The push settled and its successor waits, for the very reason the push was shown with.
+    const commentOpen = await waiting();
+    commentOpen.loseComment();
+    await commentOpen.publication.publish(commentOpen.end);
+    // The lane still carries the push's reason, which no comment is left open for.
+    const late = await waiting({ reason: "verify-provisional" });
+    late.loseComment();
+    await late.publication.publish(late.end);
+    const cases = [
+      [pushOpen, pushOpen.ids.comment],
+      [nothing, nothing.ids.push],
+      [nothing, nothing.ids.comment],
+      [commentOpen, commentOpen.ids.push],
+      [late, late.ids.comment],
+      [pushOpen, "push-unknown"],
+    ] as const;
+    for (const [s, effectId] of cases) {
+      const before = [s.spy.calls.length, s.lists(), await s.effects(), await s.lane()];
+      await expect(s.stop({ effectId })).rejects.toMatchObject({ code: "REVISION_STALE" });
+      expect([s.spy.calls.length, s.lists(), await s.effects(), await s.lane()]).toEqual(before);
+    }
+  });
+
+  it("writes no stop for a caller who loses the right to it, before the read or during it", async () => {
+    for (const passes of [0, 1]) {
+      const s = await waiting();
+      await openPush(s, true);
+      let left = passes;
+      const authorize = () => {
+        if (left-- === 0) throw new Error("revoked");
+      };
+      await expect(s.stop({ effectId: s.ids.push, authorize })).rejects.toThrow("revoked");
+      expect(s.spy.count("ls-remote")).toBe(passes);
+      expect(await s.effects()).toEqual([["push", "uncertain"]]);
+      expect(await s.lane()).toMatchObject({ state: "publishing", reason: "effect-uncertain" });
+    }
+  });
+});
 
 describe("feedback publication", () => {
   it("pushes the candidate, then posts one comment that says so; again publishes nothing twice", async () => {
@@ -472,28 +734,6 @@ describe("feedback publication", () => {
         items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
         inputsBound: false,
       });
-      /** A push intent for this batch left in the outbox (a crash after `recordIntent`), synthetic. */
-      const openPush = async (
-        s: Awaited<ReturnType<typeof setUp>>,
-        uncertain: boolean,
-      ): Promise<FeedbackPushIntent> => {
-        const intent: FeedbackPushIntent = {
-          ...pushIntent(s.f.head, s.f.candidate, feedbackEffectIds(s.end.batch.batchId).push),
-          batchId: s.end.batch.batchId,
-        };
-        await s.outbox.recordIntent("github-42", intent);
-        if (uncertain)
-          await s.outbox.recordOutcome("github-42", {
-            v: 1,
-            kind: "push",
-            effectId: intent.effectId,
-            outcome: "uncertain",
-            reason: "effect-uncertain",
-            at: "2026-12-10T00:00:01Z",
-          });
-        return intent;
-      };
-
       for (const uncertain of [false, true])
         it(`reconciles ${uncertain ? "an uncertain" : "a pending"} push read-only and never sends it: blocked verify-provisional`, async () => {
           const spy = spyGit();
@@ -511,34 +751,6 @@ describe("feedback publication", () => {
           expect(s.comments).toEqual([]);
           expect(await s.publication.openBatches()).toEqual([{ batchId: s.end.batch.batchId, runId: "run-1" }]);
         });
-
-      it("stops an open push for a person: never sent, and the comment claims neither push nor none (#454)", async () => {
-        const spy = spyGit();
-        const s = await setUp({ git: spy.git, evidence: provisional });
-        const { effectId } = await openPush(s, true);
-        expect(await s.publication.stopEffect(effectId)).toMatchObject({
-          kind: "push",
-          outcome: "failed",
-          reason: "settled-by-person",
-        });
-        expect(spy.calls).toEqual([]);
-        expect(await s.publication.publish(s.end)).toMatchObject({
-          complete: true,
-          push: { state: "failed" },
-          comment: { state: "success" },
-          reason: "settled-by-person",
-        });
-        expect(spy.count("push")).toBe(0);
-        expect(s.comments).toHaveLength(1);
-        expect(s.comments[0]!.body).toContain(
-          "A push was stopped before Orrery could confirm it (`settled-by-person`).",
-        );
-        expect(s.comments[0]!.body).not.toContain("No commit was pushed");
-        // Settled effects keep their outcome, and an effect never recorded is refused.
-        const { comment } = feedbackEffectIds(s.end.batch.batchId);
-        expect(await s.publication.stopEffect(comment)).toMatchObject({ outcome: "success" });
-        await expect(s.publication.stopEffect("push-unknown")).rejects.toMatchObject({ code: "INBOX_INVALID" });
-      });
 
       it("still reports an earlier push that did land, by reading the remote", async () => {
         const spy = spyGit();

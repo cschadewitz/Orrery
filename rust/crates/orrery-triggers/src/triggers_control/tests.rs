@@ -162,7 +162,7 @@ async fn an_effect_that_did_not_settle_is_refused() {
             Err(OrreryError::plain("nothing is changed here"))
         }
     }
-    let still_open: SettleEffect = Rc::new(|_, effect| {
+    let still_open: SettleEffect = Rc::new(|_, effect, _| {
         let outcome = orrery_model::FeedbackEffectOutcomePush::new(
             effect.effect_id,
             FeedbackEffectOutcomeKind::Uncertain,
@@ -197,7 +197,7 @@ async fn an_effect_that_did_not_settle_is_refused() {
             cancel_runs: None,
             settle_effect,
         });
-        let refused = control.settle_effect(&params).await.unwrap_err();
+        let refused = control.settle_effect(&params, Rc::new(|| Ok(()))).await.unwrap_err();
         assert_eq!((refused.code(), refused.message()), (&code, message));
         assert_eq!(refused.details().unwrap()["bindingId"], json!("fb_1"));
     }

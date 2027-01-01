@@ -205,9 +205,11 @@ export const OPEN_EFFECT_HINT = "Check the pull request on GitHub, then open it 
 /** What stopping an open effect says before it is confirmed. */
 export function stopOffer(effect: Pick<TriggerEffectView, "kind">): { label: string; consequence: string } {
   const what = effect.kind === "push" ? "push" : "comment";
+  // The batch's summary comment is another effect: stopping its push does not stop that.
+  const summary = effect.kind === "push" ? " Orrery can still post its summary comment." : "";
   return {
     label: `Stop trying this ${what}`,
-    consequence: `Orrery records this ${what} as not confirmed and never sends it again. Check the pull request on GitHub first: it may already be there. The pull request can then take new feedback.`,
+    consequence: `Orrery records this ${what} as not confirmed and never sends it again. Check the pull request on GitHub first: it may already be there. The pull request can then take new feedback.${summary}`,
   };
 }
 

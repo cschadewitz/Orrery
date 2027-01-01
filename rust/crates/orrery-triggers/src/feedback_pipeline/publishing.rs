@@ -10,9 +10,7 @@ use orrery_base::{ErrorCode, ExecFile, OrreryError, Result, json, node_path};
 use orrery_hosts::local_host::read_local_secret;
 use orrery_js::{regexp, string};
 use orrery_model::secrets::secret_source;
-use orrery_model::{
-    FeedbackBatch, FeedbackBinding, FeedbackDispatchIntent, FeedbackEffectOutcome, FeedbackLaneKey, HostSpec,
-};
+use orrery_model::{FeedbackBatch, FeedbackBinding, FeedbackDispatchIntent, HostSpec};
 use orrery_store::{InboxFence, InboxWriteOptions, feedback_effect_key, feedback_outbox_id};
 
 use super::Tenure;
@@ -22,8 +20,9 @@ use crate::publish::comment_publisher::{FeedbackCommentPort, FeedbackCommentRevi
 use crate::publish::gates::FeedbackGateLimits;
 use crate::publish::git_publisher::{EffectWriteOptions, spawn_git};
 use crate::publish::publication::{
-    FeedbackPublication, FeedbackPublicationOptions, FeedbackPublicationResult, FeedbackPublicationSource,
-    FeedbackPublisher, FeedbackPushPlace, FeedbackRunEnd, FeedbackRunEndStatus, FeedbackRunEvidence,
+    FeedbackAuthorize, FeedbackOpenEffect, FeedbackPublication, FeedbackPublicationOptions, FeedbackPublicationResult,
+    FeedbackPublicationSource, FeedbackPublisher, FeedbackPushPlace, FeedbackRunEnd, FeedbackRunEndStatus,
+    FeedbackRunEvidence, FeedbackSettled,
 };
 use crate::router::FeedbackPullRequestFacts;
 use crate::trigger_publication::TriggerPublicationRuns;
@@ -105,9 +104,14 @@ impl FeedbackPublisher for Publisher {
         publication.publish(end).await
     }
 
-    async fn stop_effect(&self, key: &FeedbackLaneKey, effect_id: &str) -> Result<FeedbackEffectOutcome> {
-        let publication = self.publication(key.repository_id).await?;
-        publication.stop_effect(key, effect_id).await
+    async fn settle_open(
+        &self,
+        batch: &FeedbackBatch,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        let publication = self.publication(batch.lane.repository_id).await?;
+        publication.settle_open(batch, effect, authorize).await
     }
 }
 

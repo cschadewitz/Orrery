@@ -6,7 +6,7 @@
 //! `triggers.manage` and nothing less, an audit record naming the binding, and provenance only from a
 //! dispatch intent. Synthetic ids only. (packages/daemon/test/triggers-control-1852.test.ts)
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -33,12 +33,13 @@ use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl, SessionFa
 use orrery_server::methods::TriggerSources;
 use orrery_store::{FileFeedbackBindingStore, memory_stores};
 use orrery_testkit::assert_includes;
-use orrery_triggers::publish::publishing_sweep::{FeedbackOpenEffect, FeedbackSettled, FeedbackSettledBy};
+use orrery_triggers::publish::publication::{FeedbackOpenEffect, FeedbackSettled, FeedbackSettledBy};
 use orrery_triggers::triggers_control::{
     CancelRuns, HeldRuns, SettleEffect, TriggerCancelOutcome, TriggerHeldRun, TriggerNotCancelled,
     TriggersControlSource,
 };
 use pretty_assertions::assert_eq;
+use tokio::sync::Notify;
 
 use crate::support::{TokenAuth, hello, rpc_as, run, sources};
 use crate::triggers_fixture::{
@@ -656,7 +657,8 @@ fn asks_the_source_to_settle_the_bindings_effect_answers_its_outcome_and_audits_
         let _flag = only_features(&["feedback-triggers"]);
         let asked: Rc<RefCell<Vec<(String, FeedbackOpenEffect)>>> = Rc::default();
         let asks = asked.clone();
-        let settle: SettleEffect = Rc::new(move |binding, effect| {
+        let settle: SettleEffect = Rc::new(move |binding, effect, authorize| {
+            authorize().unwrap();
             asks.borrow_mut().push((binding.binding_id, effect.clone()));
             let at = "2026-12-10T12:00:00.000Z".to_owned();
             let outcome = FeedbackEffectOutcomePush {
@@ -711,6 +713,47 @@ fn asks_the_source_to_settle_the_bindings_effect_answers_its_outcome_and_audits_
             reason: "effect-uncertain".to_owned(),
         };
         assert_eq!(*asked.borrow(), [("fb_widgets".to_owned(), shown)]);
+        ctx.close().await;
+    });
+}
+
+/// Behind a cycle in progress the caller's credential is revoked: the source's second check, on the
+/// credential as it stands then, refuses.
+#[test]
+fn asks_for_triggers_manage_again_when_the_source_does() {
+    run(async {
+        let _flag = only_features(&["feedback-triggers"]);
+        let (reached, turn) = (Rc::new(Notify::new()), Rc::new(Notify::new()));
+        let written = Rc::new(Cell::new(false));
+        let (at, opened, writes) = (reached.clone(), turn.clone(), written.clone());
+        let settle: SettleEffect = Rc::new(move |_, _, authorize| {
+            let (at, opened, writes) = (at.clone(), opened.clone(), writes.clone());
+            Box::pin(async move {
+                authorize()?;
+                at.notify_one();
+                opened.notified().await;
+                authorize()?;
+                writes.set(true);
+                Err(OrreryError::plain("written"))
+            })
+        });
+        let ctx = Setup::new(ControlOptions {
+            settle: Some(settle),
+            ..ControlOptions::default()
+        })
+        .await;
+        let grants = [Permission::TriggersRead, Permission::TriggersManage];
+        let manager = ctx.served.issue("manager", &grants).await;
+        let answer = ctx.served.call(&manager.token, SETTLE, settling("fb_widgets"));
+        let revoked = async {
+            reached.notified().await;
+            let credentials = &ctx.served.auth.credentials;
+            credentials.revoke(&manager.credential.id).await.unwrap();
+            turn.notify_one();
+        };
+        let (answer, ()) = tokio::join!(answer, revoked);
+        refused(&answer, "AUTH_FORBIDDEN");
+        assert!(!written.get());
         ctx.close().await;
     });
 }
