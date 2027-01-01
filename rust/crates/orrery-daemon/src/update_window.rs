@@ -201,9 +201,13 @@ pub fn update_existing_work_allowed(root: &str) -> bool {
 
 /// The loopback port that is `slot` of `root`.
 fn port(root: &FenceDirectory, slot: u16) -> Result<u16> {
+    port_in(&fence_boot()?.kernel_domain, root, slot)
+}
+
+fn port_in(kernel_domain: &str, root: &FenceDirectory, slot: u16) -> Result<u16> {
     // Include kernel domain: an unsupported/shared volume is refused, never given an alternate lock.
     // rename-keep: names a window the release being updated from opened
-    let identity = json::stringify(&("orca-update-window-v1", fence_boot()?.kernel_domain, root));
+    let identity = json::stringify(&("orca-update-window-v1", kernel_domain, root));
     let hash = u32::from_str_radix(&fence_hash(&identity)[..8], 16).map_err(OrreryError::foreign)?;
     let base = (hash % 5000) as u16;
     Ok(20000 + base * SLOTS + slot)
