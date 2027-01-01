@@ -143,7 +143,7 @@ rust = ["rust/crates/orrery-protocol/src/linked_daemons.rs"]
 [[source]]
 ts = "packages/protocol/src/remote-access.ts"
 state = "ported"
-blob = "2e26c9e951d1ac50257cd6daec28ce678c43eaef"
+blob = "453552635207ba50c6c5025c6021233d62babc97"
 rust = ["rust/crates/orrery-protocol/src/remote_access.rs"]
 note = "in src/remote_access/. Only what a delegating daemon uses: the app's loopback listener, uploads, followed commands, standard input for a command, approval in a browser, credential slots and taking back the credential of a failed sign-in stay in the app"
 
@@ -286,7 +286,7 @@ rust = ["rust/crates/orrery-delegation/tests/it/remotes_model.rs", "rust/crates/
 [[test]]
 ts = "packages/protocol/test/remote-access.test.ts"
 state = "ported"
-blob = "a84428d6155afea41a351c744610277bef1e7add"
+blob = "67f216eef8af6ff01d8a838eb654e6a1d1f997a2"
 rust = ["rust/crates/orrery-protocol/src/remote_access/tests.rs", "rust/crates/orrery-protocol/tests/remote_access.rs", "rust/crates/orrery-protocol/tests/ssh_tunnel_live.rs"]
 note = "without the cases of what stays in the app"
 
