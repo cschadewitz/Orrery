@@ -226,7 +226,10 @@ const [NOTED_MS, ENDS_MS] = [120, 1_000];
 const [NAMED_MS, UNNAMED_MS] = [20_000, 1_000];
 const LOGS = join(HERE, ".orrery", "runs");
 
-/** Whether the log of a run holds the update that told of this call. A permission names it too, and may come first. */
+/**
+ * Whether the log of this run holds the update that told of this call: no other run has a call of that name, which
+ * holds the seed. A permission names the call too, and may come first.
+ */
 const logNames = (id) =>
   readdirSync(LOGS)
     .filter((name) => name.endsWith(".jsonl"))
@@ -234,11 +237,15 @@ const logNames = (id) =>
 
 /**
  * Waits until the update that told of a call is in the run's log. A tool that writes there itself takes another way
- * than the updates do, and neither daemon promises which of two that close together is written first.
+ * than the updates do, and neither daemon promises which of two that close together is written first. An update that
+ * never comes is noted, and fails the play (`neverLogged` in scenarios/claude-made-up.mjs).
  */
 async function noted(id, told) {
   const until = Date.now() + (told ? NAMED_MS : UNNAMED_MS);
-  while (!logNames(id) && Date.now() < until) await pause(25);
+  while (!logNames(id)) {
+    if (Date.now() >= until) return void (told && log({ neverLogged: id }));
+    await pause(25);
+  }
 }
 
 /** Ask the SDK these things at once and resolve with the answers, which are logged. */

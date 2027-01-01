@@ -395,7 +395,8 @@ how = "process"
 env = ["ORRERY_TAILNET_MACHINES=1"]
 needs = "docker"
 node = 3
-rust = "untried"
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/coordinator-topology-1902.test.ts"

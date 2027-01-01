@@ -255,6 +255,8 @@ describe("a parent and a worker over SSH that goes down (#2606)", () => {
   let parent: TestDaemon;
 
   beforeAll(async () => {
+    // The far side is a script of `/bin/sh`.
+    if (process.platform === "win32") return;
     const bin = await tempDir("bin");
     const shell = join(bin, "shell");
     writeFileSync(
