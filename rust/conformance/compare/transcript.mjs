@@ -346,16 +346,25 @@ const killsIn = (transcript) =>
   transcript.filter(({ step }) => (process.platform === "win32" ? /^stopped by / : /^stopped by SIGKILL/).test(step))
     .length;
 
+/** The claim with which a process was just taking a lock: a directory beside the lock, and its token in there. */
+const CLAIM = /^.*\/\.orrery-(?:host|provable)-[0-9a-f]{16}-[0-9a-f-]{36}\.lock\/(?=$|owner\.[^/]+$)/;
+
 /**
  * `files` without those that a killed process was just writing, to rename each into its place, at most one for a
- * kill. Whether a kill meets such a moment is chance. They are told in `unfinished`, if there is one.
+ * kill, and a claim on a lock with its token is one. Whether a kill meets such a moment is chance. They are told in
+ * `unfinished`, if there is one.
  */
 function finished(files, { transcript }, unfinished) {
   let kills = unfinished ? killsIn(transcript) : 0;
+  const told = new Set();
   return files.filter(({ step }) => {
-    if (kills === 0 || !step.endsWith(".tmp")) return true;
+    const what = step.endsWith(".tmp") ? step : CLAIM.exec(step)?.[0];
+    if (what === undefined) return true;
+    if (told.has(what)) return false;
+    if (kills === 0) return true;
     kills--;
-    unfinished.push(step);
+    told.add(what);
+    unfinished.push(what);
     return false;
   });
 }
