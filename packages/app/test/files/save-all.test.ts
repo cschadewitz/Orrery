@@ -371,6 +371,30 @@ describe("Save all", () => {
     await daemon.comeBack();
   });
 
+  it("gives no file its name once the connection changed, not even one that is all here", async () => {
+    for (const id of ["a", "b", "c"]) add(id);
+    const open = files.grant.bind(files);
+    let watched = false;
+    vi.spyOn(files, "grant").mockImplementation((...args) => {
+      const found = open(...args);
+      if (found?.view.name !== "b.txt" || watched) return found;
+      watched = true;
+      const read = found.transfer.read.bind(found.transfer);
+      vi.spyOn(found.transfer, "read").mockImplementation(async (...at) => {
+        const bytes = await read(...at);
+        connection = { ...connection!, generation: "2:1" };
+        return bytes;
+      });
+      return found;
+    });
+    expect(await saved()).toMatchObject({
+      count: 1,
+      missing: 2,
+      stopped: "The connection changed, so the rest was not tried.",
+    });
+    expect(tree(chosen)).toEqual({ "a.txt": "a" });
+  });
+
   it("says how many files the system's mark could not be set on", async () => {
     await actions.close();
     start({ marks: refusedMarks("win32") });
