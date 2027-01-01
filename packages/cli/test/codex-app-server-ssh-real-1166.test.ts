@@ -6,11 +6,11 @@
  * process the remote side started can be checked gone. Skipped without ORRERY_CODEX_BIN, or without
  * `/usr/sbin/sshd` unless ORRERY_REQUIRE_SSHD=1 (the acceptance workflow sets both).
  */
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, HostSpecSchema, silentLogger } from "@orrery/core";
 import { CODEX_SSH_LAUNCH_VARIABLE, SshHost, openCodexAppServerSession } from "@orrery/agents";
 import { loopbackSshd, type LoopbackSshd } from "@orrery/testing/two-daemons";
@@ -79,10 +79,8 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
     if (root) await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
-  it("runs a scripted turn there on the person's own Codex login, and leaves nothing running", async () => {
-    // Without sshd there is nothing to run; the workflow requires it (ORRERY_REQUIRE_SSHD=1).
-    if (!sshd) return;
-    const session = await openCodexAppServerSession({
+  const open = () =>
+    openCodexAppServerSession({
       host,
       agent: AgentSpecSchema.parse({
         id: "codex",
@@ -94,6 +92,7 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
+        permissions: { default: "allow" },
       }),
       cwd: workspace,
       thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
@@ -102,6 +101,11 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
       protectedPaths: [join(root, "orrery-config")],
       logger: silentLogger,
     });
+
+  it("runs a scripted turn there on the person's own Codex login, and leaves nothing running", async () => {
+    // Without sshd there is nothing to run; the workflow requires it (ORRERY_REQUIRE_SSHD=1).
+    if (!sshd) return;
+    const session = await open();
     try {
       const texts: string[] = [];
       session.onUpdate((e) => {
@@ -116,5 +120,23 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
     }
     await session.terminated;
     expect(marked()).toEqual([]);
+  }, 120_000);
+
+  it("clears the workspace there of what a cancelled command's sandbox left (#1068)", async () => {
+    if (!sshd) return;
+    const files = async () => (await readdir(workspace)).sort();
+    const session = await open();
+    try {
+      const cmd = "echo started > started.txt; sleep 30";
+      const turn = session.prompt(script({ tool: "exec_command", args: { cmd, yield_time_ms: 25_000 } }));
+      void turn.catch(() => undefined);
+      await vi.waitFor(async () => expect(await files()).toContain("started.txt"), 30_000);
+      expect(await files()).toEqual(expect.arrayContaining([".agents", ".aws", ".codex", ".git"]));
+      await session.cancel();
+      await turn.catch(() => undefined);
+    } finally {
+      await session.close();
+    }
+    expect(await files()).toEqual(["started.txt"]);
   }, 120_000);
 });

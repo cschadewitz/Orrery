@@ -18,9 +18,9 @@ use orrery_base::child_process::{ProcessExit, Signal};
 use orrery_base::{AbortSignal, OrreryError, Promise, Resolver, Result, Subscription};
 use orrery_contracts::acp::MessageStream;
 use orrery_contracts::agents::{
-    AgentHost, AgentProcessHandle, AgentSession, AgentSpec, AgentStdio, HostLayer, LocalHost as LocalSpec,
-    LocalMcpCallContext, LocalMcpContent, LocalMcpServer, LocalMcpServerInfo, LocalMcpTool, LocalMcpToolResult,
-    PromptInput, PromptOptions, SpawnAgentOptions, TurnResult,
+    AgentHost, AgentProcessHandle, AgentSession, AgentSpec, AgentStdio, ExecOptions, ExecResult, HostLayer,
+    LocalHost as LocalSpec, LocalMcpCallContext, LocalMcpContent, LocalMcpServer, LocalMcpServerInfo, LocalMcpTool,
+    LocalMcpToolResult, PromptInput, PromptOptions, SpawnAgentOptions, TurnResult,
 };
 use orrery_hosts::local_host::LocalHost;
 use orrery_js::json::{parse, stringify, to_value};
@@ -325,12 +325,21 @@ pub(crate) struct Spawned {
     pub options: SpawnAgentOptions,
 }
 
+/// One look for what a stopped command's sandbox left in the workspace (#1068).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Cleared {
+    pub command: String,
+    /// Whether every process the host started had exited.
+    pub after_every_exit: bool,
+}
+
 /// A host whose every spawn is a scripted app-server.
 pub(crate) struct Scripted {
     local: Rc<dyn AgentHost>,
     procs: RefCell<Vec<Rc<Proc>>>,
     spawned: RefCell<Vec<Spawned>>,
     make: Box<dyn Fn(usize) -> Rc<Proc>>,
+    cleared: RefCell<Vec<Cleared>>,
 }
 
 impl Scripted {
@@ -352,6 +361,11 @@ impl Scripted {
         self.proc(0)
     }
 
+    /// Each look for what a sandbox left in the workspace.
+    pub fn cleared(&self) -> Vec<Cleared> {
+        self.cleared.borrow().clone()
+    }
+
     pub fn spawns(&self) -> Vec<Spawned> {
         self.spawned.borrow().clone()
     }
@@ -370,6 +384,22 @@ impl HostLayer for Scripted {
         self.procs.borrow_mut().push(proc.clone());
         Ok(Rc::new(Handle(proc)))
     }
+
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
+        // The one thing a session runs through a shell of `bash` (#1068). It is not run here: it
+        // would read the registry of a real Codex on this machine.
+        if !command.starts_with("bash -s -- ") {
+            return self.local.exec(command, options).await;
+        }
+        self.cleared.borrow_mut().push(Cleared {
+            command: command.to_owned(),
+            after_every_exit: self.procs.borrow().iter().all(|proc| proc.exited.is_settled()),
+        });
+        Ok(ExecResult {
+            code: Some(0),
+            ..ExecResult::default()
+        })
+    }
 }
 
 pub(crate) fn local_host() -> Rc<dyn AgentHost> {
@@ -383,6 +413,7 @@ pub(crate) fn scripted_with(make: impl Fn(usize) -> Rc<Proc> + 'static) -> Rc<Sc
         procs: RefCell::default(),
         spawned: RefCell::default(),
         make: Box::new(make),
+        cleared: RefCell::default(),
     })
 }
 
