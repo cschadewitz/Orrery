@@ -42,6 +42,8 @@ const STATUS_CHANGE_MS = 2_000;
 const LAST_HEARD_MS = 15_000;
 /** The hub's longest backoff and one read of the member: `HUB_BACKOFF_MAX_MS + HUB_READ_DEADLINE_MS`. */
 const RETURN_MS = 80_000;
+/** What one step of the set-up may take, so that a step that hangs says so before the whole set-up is over. */
+const STEP_MS = 45_000;
 
 const electronPath = createRequire(fileURLToPath(new URL("../../../app/package.json", import.meta.url)))(
   "electron",
@@ -84,8 +86,10 @@ function cli<T>(daemon: TestDaemon, args: string[]): T {
     cwd: daemon.dir,
     encoding: "utf8",
     env: { ...process.env, ORRERY_EXPERIMENTAL: FLAG },
+    timeout: STEP_MS,
   });
-  expect(out.status, out.stderr).toBe(0);
+  const late = out.signal ? `orrery ${args.slice(0, 2).join(" ")} did not end within ${STEP_MS} ms. ` : "";
+  expect(out.status, late + out.stderr).toBe(0);
   return JSON.parse(out.stdout) as T;
 }
 
@@ -141,6 +145,7 @@ test.beforeAll(async () => {
   const { token } = cli<{ token: string }>(hub, ["auth", "issue", "live-viewer", "--preset", "viewer"]);
   await writeFile(join(dir, "main.cjs"), MAIN);
   app = await electron.launch({
+    timeout: STEP_MS,
     executablePath: electronPath,
     args: [...osSandboxArgs, `--user-data-dir=${join(dir, "profile")}`, join(dir, "main.cjs"), `${hub.url}/dashboard/`],
   });

@@ -691,5 +691,5 @@
       "proves": "the deepest tree of the widest grids a spec may hold, a table in every cell, lays out within the budget"
     }
   ],
-  "recorded": [{ "file": "recorded/coordinator-views-1974.json" }]
+  "recorded": [{ "file": "recorded/coordinator-views-1974.json" }, { "file": "recorded/ui-injection-2253.json" }]
 }

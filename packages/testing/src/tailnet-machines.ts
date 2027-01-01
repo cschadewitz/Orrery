@@ -102,7 +102,12 @@ const HEADSCALE_CONFIG = JSON.stringify({
  */
 export async function startTailnet(
   names: readonly string[],
-  options: { ssh: readonly string[]; servers?: readonly string[] },
+  options: {
+    ssh: readonly string[];
+    servers?: readonly string[];
+    /** More of the machines' environment. Every process has it but a login over ssh, as on a real host. */
+    env?: Readonly<Record<string, string>>;
+  },
 ): Promise<Tailnet | undefined> {
   if (process.env[TAILNET_MACHINES_ENV] !== "1") return undefined;
   const work = await mkdtemp(join(tmpdir(), "orrery-tailnet-"));
@@ -120,6 +125,7 @@ export async function startTailnet(
         ...["--cap-add", "NET_ADMIN", "--device", "/dev/net/tun"],
         // As anyone with their own control plane sets it, for the daemon and the command line.
         ...["-e", `ORRERY_TAILNET_LOGIN_ORIGIN=${CONTROL_ORIGIN}`],
+        ...Object.entries(options.env ?? {}).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
       ],
       servers: {
         names: options.servers ?? [],

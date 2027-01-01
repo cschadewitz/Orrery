@@ -14,7 +14,8 @@
  * - a leak probe is zero under both Orrery arms, and a note the filter should have kept from
  *   another person or another repository makes it fail.
  */
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -227,6 +228,56 @@ describe("memory benchmark: the Orrery arms", () => {
         expect(use.volatile.briefs[0].entries).toHaveLength(2);
         expect(each.totals.briefBytes).toBe(state.briefBytes + use.briefBytes);
       }
+    },
+    RUN_TIMEOUT,
+  );
+
+  // Both sides of what is between two requests, held together: a cleaning that took too much
+  // would make an arm that carries something look like one that does not.
+  it(
+    "takes the earlier step's report away in every arm, and keeps what the arm is there to carry",
+    async () => {
+      const arms = ["no-memory", "agent-memory", "orrery-memory", "both"];
+      const reports = (dirs) => readdir(join(dirs.workspace, ".orrery/memory-bench"));
+      const marker = "kept-by-the-first-request.txt";
+      const after = [];
+      let first;
+      const report = await run(["rule-owner"], arms, {
+        scratch: join(scratch, "runs-between-requests"),
+        hooks: {
+          async requestFinished(dirs, index) {
+            const home = join(dirs.agentHome("stand-in"), marker);
+            const store = join(dirs.store, marker);
+            if (index === 0) {
+              first = await reports(dirs);
+              for (const file of [home, store]) await writeFile(file, "marker\n");
+              return;
+            }
+            const second = await reports(dirs);
+            after.push({
+              reports: [first.length, second.length],
+              earlierReport: second.some((name) => first.includes(name)),
+              agentHome: existsSync(home),
+              store: existsSync(store),
+              repository: existsSync(join(dirs.workspace, "a.txt")),
+            });
+          },
+        },
+      });
+      expect(report.runs.map((each) => [each.key.arm, each.status])).toEqual(arms.map((arm) => [arm, "complete"]));
+      // The agent's own memory is in its home, and Orrery's is in the daemon's store.
+      const kept = { reports: [1, 1], earlierReport: false, store: true, repository: true };
+      expect(after).toEqual([
+        { ...kept, agentHome: false },
+        { ...kept, agentHome: true },
+        { ...kept, agentHome: false },
+        { ...kept, agentHome: true },
+      ]);
+      // And what the store holds is still given: two notes, where Orrery's memory is on.
+      const entries = report.runs.map((each) =>
+        each.requests[1].volatile.briefs.reduce((n, brief) => n + brief.entries.length, 0),
+      );
+      expect(entries).toEqual([0, 0, 2, 2]);
     },
     RUN_TIMEOUT,
   );

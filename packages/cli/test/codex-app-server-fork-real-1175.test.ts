@@ -5,7 +5,9 @@
  * - a fork keeps the source's turns up to its fork point, and the fork and the source go on
  *   independently of each other;
  * - a rewind (`thread/revert`) drops the later turns from what the model sees next, and leaves
- *   the files those turns wrote as they are: Codex restores no files.
+ *   the files those turns wrote as they are: Codex restores no files;
+ * - a fork's token totals start from its source's at the fork point, which is what a run's usage
+ *   takes off so that nothing is counted twice (#345).
  */
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -107,6 +109,15 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
   it("forks a thread that goes on independently of its source", async () => {
     const source = await open(join(root, "work"));
     let point: string | undefined;
+    // The stand-in reports one input and one output token for each model call.
+    const calls = (session: typeof source) => {
+      const said: (number | undefined)[] = [];
+      session.onUpdate(({ summary }) => {
+        if (summary.tokens) said.push(summary.tokens.input);
+      });
+      return said;
+    };
+    const sourceCalls = calls(source);
     try {
       await source.prompt(say("orrery-1175-shared", escalated("true")), { timeoutMs: 60_000 });
       point = source.forkPoint;
@@ -122,7 +133,11 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
         expect(fork.acpSessionId).not.toBe(source.acpSessionId);
         expect(fork.forkedFrom).toEqual({ sessionId: source.acpSessionId, at: point });
         expect(fork.workspaceRoots).toEqual([join(root, "fork")]);
+        const forkCalls = calls(fork);
         await fork.prompt(say("orrery-1175-fork-only"), { timeoutMs: 60_000 });
+        // One call before the fork point (the marker keeps the script from playing), then one on each side.
+        expect(sourceCalls).toEqual([1, 2]);
+        expect(forkCalls).toEqual([2]);
         // The fork has the shared history up to its point, and not what the source did after it.
         expect(lastRequest()).toContain("orrery-1175-shared");
         expect(lastRequest()).not.toContain("orrery-1175-source-only");

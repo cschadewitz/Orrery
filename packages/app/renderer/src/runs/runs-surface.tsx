@@ -58,7 +58,7 @@ import { RunSearch } from "./search/run-search.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { StepDetail } from "../step/index.js";
 import { useOptionalPeerPanel } from "../peers/peer-panel-context.js";
-import { matchesText } from "./run-rows.js";
+import { matchesText, ONE_OFF } from "./run-rows.js";
 import { RunTree } from "./tree/run-tree.js";
 import { useRunTree } from "./tree/use-run-tree.js";
 import type { TreeRow } from "./tree/tree-rows.js";
@@ -300,7 +300,8 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
             id: selectedRun.id,
             label: selectedRun.name,
             counterpartIds: { workflow: selectedRun.workflowId },
-            version: `${selectedRun.workflowId} v${selectedRun.workflowVersion}`,
+            // A one-off run's workflow has an id Orrery made and no other version (#2446).
+            version: selectedRun.oneOff ? ONE_OFF : `${selectedRun.workflowId} v${selectedRun.workflowVersion}`,
           },
     );
     if (selectedStepRunId !== undefined && currentStep !== undefined) {
@@ -351,7 +352,10 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
     };
   }, []);
   const workflowItems = useMemo((): readonly MenuItem[] => {
-    const ids = new Set([...registered, ...runs.map((run) => run.workflowId)]);
+    // A one-off run's graph, and the graphs inside it, are not workflows to choose (#2446).
+    const oneOffs = new Set(runs.filter((run) => run.oneOff).map((run) => run.workflowId));
+    const held = runs.map((run) => run.workflowId).filter((id) => !oneOffs.has(id.split("::")[0]!));
+    const ids = new Set([...registered, ...held]);
     if (workflowId !== undefined) ids.add(workflowId);
     return [{ id: ALL_WORKFLOWS, label: "All workflows" }, ...[...ids].sort().map((id) => ({ id, label: id }))];
   }, [registered, runs, workflowId]);
@@ -625,7 +629,13 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
           {detail === undefined ? (
             <StateView kind="empty" title="Step detail" body="Select a run in the tree to see what it produced." />
           ) : (
-            <StepDetail detail={detail} stepRunId={selectedStepRunId} connection={connection} onOpenRun={openInTree} />
+            <StepDetail
+              detail={detail}
+              stepRunId={selectedStepRunId}
+              connection={connection}
+              onOpenRun={openInTree}
+              onOpen={onOpen}
+            />
           )}
         </aside>
       </div>

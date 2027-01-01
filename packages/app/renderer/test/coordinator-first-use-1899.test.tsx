@@ -56,6 +56,14 @@ describe("a first-use card (#1899)", () => {
     expect(actionQuestion({ tool: "cancel_run", daemon: "box", args: { runId: "r" } })).toBe("Cancel a run");
   });
 
+  it("says when it asks again because the daemon is not the one approved (#2255)", () => {
+    const replaces = { ...TARGET, instanceId: "5b4a3c2d-6f5e-4c7d-9b8a-3e2d1f0c5a4b" };
+    const again = firstUse({ args: { daemon: "box", firstUse: { target: TARGET, replaces } } });
+    expect(actionQuestion(again)).toBe("Let the coordinator use a linked daemon again: it restarted or changed");
+    render(<ActionCard action={again} announce={false} pending={false} onDecide={vi.fn()} />);
+    expect(screen.getByRole("region").textContent).toContain(replaces.instanceId);
+  });
+
   it("names the daemon and shows the store it would bind, and approves that digest", () => {
     const onDecide = vi.fn();
     render(<ActionCard action={firstUse()} announce={false} pending={false} onDecide={onDecide} />);

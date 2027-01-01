@@ -663,6 +663,39 @@ describe("board words", () => {
     expect(text({ counted: 0, childRuns: 2 })).toBe("not reported · child runs not included");
   });
 
+  it("says the tokens the agents reported, with or without a cost (#345)", () => {
+    const gate = RUNS.find((r) => r.id === "run-gate")!;
+    type Usage = NonNullable<RunOperationsView["usage"]>;
+    const text = (usage: Partial<Usage>, tokens: Partial<NonNullable<Usage["tokens"]>> = {}) =>
+      usageText({
+        ...gate,
+        operations: {
+          ...OPERATIONS,
+          usage: {
+            costs: [{ currency: "USD", amount: 0.42 }],
+            sessions: 3,
+            counted: 3,
+            childRuns: 0,
+            tokens: { input: 1_234_567, cachedInput: 1_000_000, output: 34_400, counted: 3, partial: 0, ...tokens },
+            ...usage,
+          },
+        },
+      });
+    expect(text({})).toBe("~$0.42 (agent estimate) · 1.2M tokens in, 34.4K out");
+    // A Codex session reports tokens and no cost.
+    expect(text({ costs: [], counted: 0 })).toBe("1.2M tokens in, 34.4K out · cost not reported");
+    // What is left out is said once when it holds for both, else beside its own figure.
+    expect(text({ counted: 2 }, { counted: 2 })).toBe(
+      "~$0.42 (agent estimate) · 1.2M tokens in, 34.4K out · 1 of 3 sessions not counted",
+    );
+    expect(text({ counted: 1 })).toBe(
+      "~$0.42 (agent estimate) · 2 of 3 sessions not counted · 1.2M tokens in, 34.4K out",
+    );
+    expect(text({ costs: [], counted: 0 }, { input: 900, output: 5, partial: 1 })).toBe(
+      "at least 900 tokens in, 5 out · cost not reported",
+    );
+  });
+
   it("keeps a followed run that finished, and starts from the active roots", () => {
     const finished = RUNS.find((r) => r.id === "run-old")!;
     expect(boardRuns(RUNS, [])).toEqual(["run-lost", "run-gate", "run-parent"]);

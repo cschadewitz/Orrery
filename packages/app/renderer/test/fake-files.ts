@@ -45,6 +45,9 @@ export interface FakeFiles {
   strayReleases: string[];
 }
 
+/** What a file is known by here: an artifact's id or a media id. */
+const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : ref.mediaId);
+
 /** `address` turns an artifact id and a counter into what goes in a `src`. */
 export function fakeFiles(address = (id: string, n: number): string => `orrery-file:${id}-${n}`): FakeFiles {
   const answers = new Map<string, FileAnswer>();
@@ -88,9 +91,6 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
     strayReleases,
   };
 }
-
-/** Only artifacts are asked about here. */
-const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : "");
 
 export interface FakeActions {
   bridge: FileActionsBridge;

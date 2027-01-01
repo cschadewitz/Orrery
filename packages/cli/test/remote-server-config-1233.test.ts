@@ -6,7 +6,7 @@
  *
  * Needs `pnpm run build` (it runs the compiled CLI), like the other two-daemon tests.
  */
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -24,16 +24,26 @@ afterAll(async () => {
   await server?.close();
 });
 
-/** The server's CLI, run in its workspace as the ssh login would run the managed launcher. */
+/**
+ * The server's CLI, run in its workspace as the ssh login would run the managed launcher. This process
+ * goes on meanwhile, as it does while ssh runs: stopped for six seconds, it would send its next request
+ * on the connection that the daemon has closed by then.
+ */
+const run = (server: TestDaemon, command: readonly string[]) =>
+  new Promise<RemoteResult>((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [CLI_ENTRY, ...command.slice(1)],
+      { cwd: server.dir, env: { PATH: process.env.PATH ?? "", HOME: join(server.dir, "..", "home") } },
+      (_error, stdout, stderr) =>
+        resolve({ code: child.exitCode ?? 1, stdout, serverLines: stderr.split("\n").filter(Boolean) }),
+    );
+  });
+
 const commands: string[][] = [];
 async function exec(command: readonly string[]): Promise<RemoteResult> {
   commands.push([...command]);
-  const out = spawnSync(process.execPath, [CLI_ENTRY, ...command.slice(1)], {
-    cwd: server.dir,
-    encoding: "utf8",
-    env: { PATH: process.env.PATH ?? "", HOME: join(server.dir, "..", "home") },
-  });
-  return { code: out.status ?? 1, stdout: out.stdout, serverLines: out.stderr.split("\n").filter(Boolean) };
+  return run(server, command);
 }
 
 function credentials(): { label?: string; revokedAt?: string; expiresAt?: string; permissions?: string[] }[] {
@@ -159,14 +169,7 @@ describe("an interrupted change on the server (#1233)", () => {
   afterAll(async () => {
     await server?.close();
   });
-  const exec = async (command: readonly string[]): Promise<RemoteResult> => {
-    const out = spawnSync(process.execPath, [CLI_ENTRY, ...command.slice(1)], {
-      cwd: server.dir,
-      encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "", HOME: join(server.dir, "..", "home") },
-    });
-    return { code: out.status ?? 1, stdout: out.stdout, serverLines: out.stderr.split("\n").filter(Boolean) };
-  };
+  const exec = (command: readonly string[]) => run(server, command);
   const copilot = {
     id: "copilot",
     name: "Copilot",

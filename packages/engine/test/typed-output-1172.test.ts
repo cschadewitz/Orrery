@@ -52,7 +52,8 @@ function setup(
   answer: string | undefined,
   structuredOutput = true,
   workflow = typed,
-  stopReason: "end_turn" | "refusal" | "max_tokens" = "end_turn",
+  stopReason: "end_turn" | "refusal" | "max_tokens" | "cancelled" = "end_turn",
+  timedOut?: true,
 ) {
   const config = parseOrreryConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
   const workflows = new WorkflowRegistry();
@@ -86,6 +87,7 @@ function setup(
           prompts.push({ text: typeof input === "string" ? input : JSON.stringify(input), options });
           return {
             stopReason: prompts.length === 1 ? stopReason : ("end_turn" as const),
+            ...(timedOut ? { timedOut } : {}),
             durationMs: 1,
             ...(options?.outputSchema && answer !== undefined ? { finalAnswer: answer } : {}),
           };
@@ -158,6 +160,20 @@ describe("a typed step result (#1172)", () => {
       expect(prompts).toHaveLength(1);
     },
   );
+
+  it("takes no answer from a turn over its time limit, also with a required deliverable (#2671)", async () => {
+    const withFile = typed.replace(
+      '    prompt: "judge it"\n',
+      '    prompt: "judge it"\n    produces: [{ kind: generic, name: notes, path: "never-written-2671.md" }]\n' +
+        "    completion: { mode: turn-end, maxFollowUps: 2, maxAttempts: 1, timeoutMs: 5000 }\n",
+    );
+    const { orchestrator, stores, prompts } = setup('{"approve":true}', true, withFile, "cancelled", true);
+    const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatchObject({ code: "STEP_TIMEOUT", details: { timeoutMs: 5000 } });
+    expect(prompts).toHaveLength(1);
+    expect(await stores.artifacts.list({ runId: run.id })).toEqual([]);
+  });
 
   it("stops at a refused typed turn: no collection, no follow-up prompt, no retry", async () => {
     // An ordinary deliverable the agent did not write, with room for follow-ups and retries:

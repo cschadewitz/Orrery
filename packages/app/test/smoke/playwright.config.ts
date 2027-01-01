@@ -13,9 +13,10 @@
  *
  * - **`smoke`** (`pnpm run app:smoke`) launches the *built* app against a real daemon and
  *   audits every surface. It runs on Linux only: what it is about is the app coming up at
- *   all, and three runners would be paying three times for one answer. `remote-files.spec.ts`
- *   shows a picture and a video of a run in the same window (#2537), from a small daemon,
- *   `kept-files.spec.ts` a picture whose daemon is gone (#2546), and
+ *   all, and three runners would be paying three times for one answer. `views.spec.ts` is the
+ *   same for the surfaces only a flag turns on, against a daemon of its own with the flags set.
+ *   `remote-files.spec.ts` shows a picture and a video of a run in the same window (#2537),
+ *   from a small daemon, `kept-files.spec.ts` a picture whose daemon is gone (#2546), and
  *   `remote-files-daemon.spec.ts` a finished run's files in the artifact panel (#2533), from a
  *   real one.
  * - **`upgrade-launch`** (`pnpm run app:upgrade-launch`) opens the built app on a store that
@@ -120,7 +121,13 @@ export default defineConfig({
   projects: [
     {
       name: "smoke",
-      testMatch: ["app-shell.spec.ts", "remote-files.spec.ts", "remote-files-daemon.spec.ts", "kept-files.spec.ts"],
+      testMatch: [
+        "app-shell.spec.ts",
+        "views.spec.ts",
+        "remote-files.spec.ts",
+        "remote-files-daemon.spec.ts",
+        "kept-files.spec.ts",
+      ],
     },
     { name: "upgrade-launch", testMatch: "upgrade-launch.spec.ts" },
     {
@@ -193,7 +200,17 @@ export default defineConfig({
       testDir: here("../native-linux"),
       testMatch: "*.spec.ts",
       outputDir: here("../../../../test-results/linux-native"),
-      // Screenshots of Orrery's own window only; never a profile, keyring or daemon store.
+      // Screenshots of Orrery's own window, and fixed start codes when it never connects; never a
+      // profile, keyring or daemon store.
+      use: { trace: "off", video: "off" },
+    },
+    {
+      // The installed Mac app on a macOS runner (#388, #1838).
+      name: "mac-native",
+      testDir: here("../native-mac"),
+      testMatch: "*.spec.ts",
+      outputDir: here("../../../../test-results/mac-native"),
+      // Screenshots of Orrery's own window only; never a profile, credential or daemon store.
       use: { trace: "off", video: "off" },
     },
   ],

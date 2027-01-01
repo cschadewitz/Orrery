@@ -104,6 +104,25 @@ describe("scripted agent: MCP over ACP", () => {
     expect(log[1]).toMatchObject({ server: "orrery-peers", json: { message_id: MSG, accepted: true } });
   });
 
+  it("asks peers_list again until the peer it waits for has the presence it waits for", async () => {
+    const calls: { tool: string; args: unknown }[] = [];
+    const stub = peersStub(calls);
+    const presences = ["disconnected", "busy", "listening"];
+    const server: LocalMcpServer = {
+      ...stub,
+      async call(tool, args, signal) {
+        if (tool !== "peers_list") return stub.call(tool, args, signal);
+        calls.push({ tool, args });
+        const peer = { id: BOB, label: "bob", receives: true, presence: presences.shift() ?? "listening" };
+        return { content: [{ type: "text", text: JSON.stringify({ peers: [peer] }) }] };
+      },
+    };
+    const turnCalls = [[{ tool: "peers_list", untilPeer: "bob", untilPresence: "listening" as const }, peerTurn[1]!]];
+    const session = await open({ mcpOverAcp: true, turnCalls }, [server]);
+    await session.prompt("work");
+    expect(calls.map((c) => c.tool)).toEqual(["peers_list", "peers_list", "peers_list", "peer_send"]);
+  });
+
   it("makes the next list's calls on the next turn, and none after the last", async () => {
     const calls: { tool: string; args: unknown }[] = [];
     const session = await open({ mcpOverAcp: true, turnCalls: [[{ tool: "peers_list" }], [{ tool: "inbox_read" }]] }, [

@@ -55,7 +55,7 @@ describe("app preferences", () => {
     const section = await screen.findByRole("region", { name: "App preferences" });
     expect(within(section).getByText("App")).toBeTruthy();
 
-    fireEvent.click(within(section).getByRole("button", { name: "Theme" }));
+    fireEvent.click(within(section).getByRole("button", { name: /^Theme/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "dark" }));
 
     // Straight to the app's own preference store, never to `config.set`: they are the
@@ -73,7 +73,7 @@ describe("app preferences", () => {
   it("follows ⌘⇧L rather than the snapshot it mounted with", async () => {
     renderConfig();
     const section = await screen.findByRole("region", { name: "App preferences" });
-    const theme = (): string | null => within(section).getByRole("button", { name: "Theme" }).textContent;
+    const theme = (): string | null => within(section).getByRole("button", { name: /^Theme/ }).textContent;
     expect(theme()).toBe("system");
 
     /* `findByRole` resolves on the DOM, which React commits before it runs the passive
@@ -142,7 +142,7 @@ describe("app preferences are a short list (#1359)", () => {
     const section = await screen.findByRole("region", { name: "App preferences" });
     await act(async () => {});
     expect(within(section).queryByRole("button", { name: /^Runs density/ })).toBeNull();
-    const density = (): HTMLElement => within(section).getByRole("button", { name: "Density" });
+    const density = (): HTMLElement => within(section).getByRole("button", { name: /^Density/ });
     expect(density().textContent).toBe("comfortable");
     fireEvent.click(density());
     fireEvent.click(await screen.findByRole("menuitem", { name: "compact" }));

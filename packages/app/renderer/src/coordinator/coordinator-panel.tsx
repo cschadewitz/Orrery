@@ -38,18 +38,7 @@
  *   thread list scrolls in list view, the conversation in thread view, and the composer stays put.
  *   The header's mandates, linked daemons and watches each keep to a share of it and scroll inside that.
  */
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FocusEvent as ReactFocusEvent,
-  type FormEvent,
-  type JSX,
-  type RefObject,
-} from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type JSX } from "react";
 import { CHROME_GLYPHS, CONNECTION_PRESENTATION } from "@orrery/design";
 import {
   CoordinatorSendParamsSchema,
@@ -61,9 +50,10 @@ import {
 /** The longest message the daemon takes, read off the protocol's own schema. */
 const MESSAGE_MAX = CoordinatorSendParamsSchema.shape.text.maxLength ?? undefined;
 import { useConnection } from "../chrome/use-connection.js";
-import { Button, ObjectId, StateView, Text, Time, counted, textClass } from "../ui/index.js";
+import { Button, ObjectId, StateView, Text, Time, counted, textClass, useRowAsk } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
 import {
+  agentAndModel,
   hostName,
   mandatesLeft,
   threadName,
@@ -76,7 +66,6 @@ import {
   type WatchRow,
 } from "./coordinator-model.js";
 import type { CoordinatorNotices } from "./use-coordinator-notices.js";
-import { useTransientLayer } from "../layers-context.js";
 import { useCoordinator, type Coordinator } from "./use-coordinator.js";
 import { gateUrl, settingsUrl } from "../route-table.js";
 import { ActionCard } from "./action-card.js";
@@ -164,9 +153,19 @@ export function CoordinatorPanel({
 
 /* ---------------------------------------------------------------- the header */
 
+/** What answers here: the thread on screen's agent and model, or the agent a new thread would have. */
+function hostAgentLine({ thread, threads }: Coordinator): string {
+  if (thread.phase === "ready") {
+    if (thread.thread.status === "closed") return "Closed thread, no agent answers";
+    return agentAndModel(thread.thread.host, true);
+  }
+  return agentAndModel(threads.phase === "ready" ? threads.answers : undefined, false);
+}
+
 function HostLine({ coordinator, state }: { coordinator: Coordinator; state: keyof typeof CONNECTION_PRESENTATION }) {
   const name = hostName(coordinator.host);
   const presentation = CONNECTION_PRESENTATION[state];
+  const agent = hostAgentLine(coordinator);
   return (
     <div className="orrery-coord__host">
       <Text style="label-strong" className="orrery-truncate" title={`Hosted by ${name}`}>
@@ -178,9 +177,9 @@ function HostLine({ coordinator, state }: { coordinator: Coordinator; state: key
         <span aria-hidden="true">{presentation.glyph}</span>
         <span>{presentation.word}</span>
       </span>
-      {/* Rule 12: the wire does not say which agent and model answer yet, so this says so. */}
-      <Text style="caption" className="orrery-faint orrery-coord__agent">
-        Host agent and model not reported
+      {/* Rule 12: what the daemon does not say is said to be missing, never guessed. */}
+      <Text style="caption" className="orrery-faint orrery-coord__agent" title={agent}>
+        {agent}
       </Text>
     </div>
   );
@@ -492,47 +491,6 @@ function WatchesSection({
       </ul>
     </section>
   );
-}
-
-/**
- * A thread header row that asks in place before it ends something: Keep is focused while it asks,
- * and `Esc`, Keep or focus leaving the row withdraws the question, the first two handing focus back
- * to the control that asked. The row marks them `data-row-keep` and `data-row-ask`.
- */
-function useRowAsk(
-  name: string,
-  asking: boolean,
-  onDisarm: () => void,
-): {
-  element: RefObject<HTMLLIElement | null>;
-  disarm: (refocus: boolean) => void;
-  onBlur: (event: ReactFocusEvent<HTMLLIElement>) => void;
-} {
-  const element = useRef<HTMLLIElement>(null);
-  const restore = useRef(false);
-  const disarm = (refocus: boolean) => {
-    restore.current = refocus;
-    onDisarm();
-  };
-  useTransientLayer(asking, { name: `${name}-confirm`, close: () => disarm(true) });
-  useLayoutEffect(() => {
-    if (asking) {
-      element.current?.querySelector<HTMLElement>("[data-row-keep]")?.focus();
-      return;
-    }
-    if (restore.current) {
-      restore.current = false;
-      element.current?.querySelector<HTMLElement>("[data-row-ask]")?.focus();
-    }
-  }, [asking]);
-  const onBlur = (event: ReactFocusEvent<HTMLLIElement>) => {
-    if (!asking) return;
-    const next = event.relatedTarget;
-    if (next !== null && event.currentTarget.contains(next)) return;
-    if (next === null && !document.hasFocus()) return;
-    disarm(false);
-  };
-  return { element, disarm, onBlur };
 }
 
 /**
