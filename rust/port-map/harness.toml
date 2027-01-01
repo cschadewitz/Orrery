@@ -1329,7 +1329,7 @@ note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 [[test]]
 ts = "packages/cli/test/peers-native-1856.test.ts"
 state = "covered"
-blob = "42202572e80e8256c681a021b4955210924061ed"
+blob = "d22cd8d707fd8c2d5945d5b87cd2b7be849d15ca"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
