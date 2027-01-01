@@ -452,8 +452,10 @@ async function take(
     }
     return (published = true);
   } catch (error) {
-    // Another process tidied the claim before its token was written (`sweep`): try again.
-    if (codeOf(error) === "ENOENT" && (await isDirectory(dirname(path)))) return false;
+    // Another process tidied the claim before its token was written (`sweep`): try again. Not every
+    // system says ENOENT when the directory goes while the token is being made: macOS has answered
+    // EINVAL. So a claim that is no longer there tells it as well.
+    if ((codeOf(error) === "ENOENT" || (await isGone(claim))) && (await isDirectory(dirname(path)))) return false;
     throw error;
   } finally {
     if (!published) discard(claim, token);
@@ -464,6 +466,12 @@ const isDirectory = async (path: string) =>
   await stat(path).then(
     (info) => info.isDirectory(),
     () => false,
+  );
+
+const isGone = async (path: string) =>
+  await lstat(path).then(
+    () => false,
+    (error: unknown) => codeOf(error) === "ENOENT",
   );
 
 /**
@@ -485,11 +493,7 @@ async function renameOnWindows(from: string, to: string, deadline: number): Prom
       return "moved";
     } catch (error) {
       if (!["EPERM", "EACCES", "EBUSY", "EEXIST", "ENOTEMPTY"].includes(codeOf(error) ?? "")) throw error;
-      const there = await lstat(to).then(
-        () => true,
-        (failure: unknown) => codeOf(failure) !== "ENOENT",
-      );
-      if (there) return "exists";
+      if (!(await isGone(to))) return "exists";
       const delay = WINDOWS_RENAME_DELAYS_MS[attempt];
       if (delay === undefined && Date.now() >= deadline) return "busy";
       await sleep(delay ?? WINDOWS_RENAME_DELAYS_MS.at(-1)!);
