@@ -37,7 +37,7 @@ rust = ["rust/crates/orrery-reads/src/files/list/cursor.rs"]
 [[source]]
 ts = "packages/daemon/src/files/list/folder.ts"
 state = "ported"
-blob = "42ad8278bfe2075a92ea6f98b3696454a99bcf15"
+blob = "939c5c8ab1ca854d69a97fad97ed3515d4e580db"
 rust = ["rust/crates/orrery-reads/src/files/list/folder.rs"]
 
 [[source]]
@@ -340,7 +340,7 @@ rust = ["rust/crates/orrery-server/tests/it/files_workspace_2539/current.rs"]
 [[test]]
 ts = "packages/daemon/test/files-list-2544.test.ts"
 state = "ported"
-blob = "f7a113490b89535d36841c7b36d2e50f1eff0bed"
+blob = "cf78a77017cb51e906adc8170f21088aea8be1e5"
 rust = ["rust/crates/orrery-server/tests/it/files_list_2544.rs"]
 
 [[test]]
