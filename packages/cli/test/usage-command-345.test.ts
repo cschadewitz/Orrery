@@ -67,7 +67,7 @@ describe("orrery usage", () => {
       "  total: tokens 1 turn not known, 1 turn a lower bound",
       "  total: cost 1 turn not known",
       "As set up now, Orrery cannot learn tokens from: x.",
-      "1 run may have used more: not recorded yet.",
+      "1 run may have used more: not recorded yet, or the log cannot be read or was replaced.",
     ]);
   });
 

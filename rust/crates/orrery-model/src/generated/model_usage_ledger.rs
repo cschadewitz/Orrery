@@ -264,8 +264,8 @@ pub struct UsageReceipt {
     /// The last event read of those that entries are made from. Its `id` tells this log from one that replaced it.
     pub seq: i64,
     pub event_id: String,
-    /// How many records of the run the ledger held, in all months. With fewer, some have gone since.
-    pub records: i64,
+    /// SHA-256 of the lines of the run's records, in the order of the months: with any other lines it does not hold.
+    pub digest: String,
     pub recorded_at: String,
 }
 
@@ -276,7 +276,7 @@ impl Serialize for UsageReceipt {
         map.serialize_entry("runId", &self.run_id)?;
         map.serialize_entry("seq", &self.seq)?;
         map.serialize_entry("eventId", &self.event_id)?;
-        map.serialize_entry("records", &self.records)?;
+        map.serialize_entry("digest", &self.digest)?;
         map.serialize_entry("recordedAt", &self.recorded_at)?;
         map.end()
     }

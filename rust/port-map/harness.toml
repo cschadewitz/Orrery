@@ -1680,7 +1680,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/usage-command-345.test.ts"
 state = "not-needed"
-blob = "0ae476a9ceac8bcdb78e7ba29f119612e843519e"
+blob = "cdecbe4f9fd070dbb673c80eba77fbc0bc46d68f"
 note = "The command line is its own, and no daemon runs; usage_summary.rs has what it asks."
 
 [[test]]

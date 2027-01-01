@@ -171,7 +171,8 @@ export type OrreryErrorCode =
    * A file of the usage ledger is damaged (#345). `details` has its `month` (none for the receipts) and
    * the first bad `line`, never what the line holds. The run logs it was read from are not affected.
    * Also an entry given to it that is not of the turn its `id` names, when `details` has the `id` and the
-   * `field`; nothing is written.
+   * `field`; and a run recorded before from another log than it has now, when `details` has its `runId`.
+   * Nothing is written.
    */
   | "USAGE_INVALID"
   /**

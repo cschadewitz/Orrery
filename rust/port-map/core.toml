@@ -253,7 +253,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/core/src/model/usage-ledger.ts"
 state = "ported"
-blob = "88e4569a2b92af708e1c111dd30a35562850764c"
+blob = "cddb8b748e7adc03a9c2dbb9d7da1def58c7bfcd"
 rust = ["rust/crates/orrery-model/src/generated/model_usage_ledger.rs", "rust/crates/orrery-model/src/refinements/model.rs"]
 
 [[source]]

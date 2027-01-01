@@ -36,7 +36,8 @@ pub struct UsageSummaryResult {
     pub groups: Vec<UsageSummaryResultGroups>,
     /// What each configured agent that has a turn here can say about its use.
     pub sources: Vec<UsageSummaryResultSources>,
-    /// Runs that may have used more than the sums say: not recorded yet, or their log cannot be read.
+    /// Runs that may have used more than the sums say: not recorded yet, or their log cannot be read or is not
+    /// the one they were recorded from. A caller limited to some runs gets nothing of these in the sums.
     pub missing_runs: i64,
 }
 

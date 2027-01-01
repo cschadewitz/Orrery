@@ -114,7 +114,7 @@ rust = ["rust/crates/orrery-reads/src/run_media.rs"]
 [[source]]
 ts = "packages/daemon/src/usage-model.ts"
 state = "ported"
-blob = "324b2805ffa836cfa2751f851ee1dea471abc681"
+blob = "59c1980170c369ea598d32cd908dd404166ce9f7"
 rust = ["rust/crates/orrery-reads/src/usage_model.rs"]
 
 [[source]]
@@ -263,7 +263,7 @@ blob = "e93f217c7fd9fe149f1a933d24842ac8547bd006"
 [[source]]
 ts = "packages/protocol/src/usage.ts"
 state = "ported"
-blob = "176c961e6e64c2c25b1d09cb0dba53cdad5fff08"
+blob = "d0979ea3a824c5320c1eacbee026e96301c6c6d3"
 rust = ["rust/crates/orrery-protocol/src/generated/usage.rs", "rust/crates/orrery-protocol/src/refinements/requests.rs"]
 
 [[source]]
@@ -347,7 +347,7 @@ rust = ["rust/crates/orrery-reads/tests/it/run_media.rs", "rust/crates/orrery-en
 [[test]]
 ts = "packages/daemon/test/usage-summary-345.test.ts"
 state = "ported"
-blob = "06f3c9cb1649f0233f4cd5f5261444acb3786d40"
+blob = "4a8bc56f1149a3a7a0cbc35e540e6ca0c538e531"
 rust = ["rust/crates/orrery-server/tests/it/usage_summary.rs"]
 
 [[test]]

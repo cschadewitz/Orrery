@@ -144,6 +144,8 @@ export function usageLines(summary: UsageSummaryResult, by?: UsageSummaryParams[
       if (never(kind).length) lines.push(`As set up now, Orrery cannot learn ${kind} from: ${never(kind).join(", ")}.`);
   }
   if (missingRuns)
-    lines.push(`${number(missingRuns)} run${missingRuns === 1 ? "" : "s"} may have used more: not recorded yet.`);
+    lines.push(
+      `${number(missingRuns)} run${missingRuns === 1 ? "" : "s"} may have used more: not recorded yet, or the log cannot be read or was replaced.`,
+    );
   return lines;
 }

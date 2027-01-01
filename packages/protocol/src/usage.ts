@@ -68,7 +68,10 @@ export const UsageSummaryResultSchema = z.object({
   groups: z.array(UsageTotalsViewSchema.extend({ key: z.string().optional() })),
   /** What each configured agent that has a turn here can say about its use. */
   sources: z.array(UsageSourceSchema.extend({ agentId: z.string() })),
-  /** Runs that may have used more than the sums say: not recorded yet, or their log cannot be read. */
+  /**
+   * Runs that may have used more than the sums say: not recorded yet, or their log cannot be read or is not
+   * the one they were recorded from. A caller limited to some runs gets nothing of these in the sums.
+   */
   missingRuns: Count,
 });
 export type UsageSummaryResult = z.infer<typeof UsageSummaryResultSchema>;

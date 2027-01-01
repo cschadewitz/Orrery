@@ -9,6 +9,7 @@ use futures_util::future::join;
 use orrery_base::{Clock, ErrorCode, FakeClock, Json, json};
 use orrery_core::events::RunUsageFold;
 use orrery_core::usage::{UsageGroup, UsageWindow, run_usage_entries, summarize_usage};
+use orrery_core::util::hash::sha256_bytes;
 use orrery_js::date;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::{OrreryEvent, OrreryEventInput, USAGE_ENTRY_SCHEMA, UsageEntry};
@@ -296,7 +297,7 @@ fn base() -> UsageEntry {
 async fn records_a_run_once_however_often_it_is_read_and_a_late_report_as_a_traceable_correction() {
     let dir = TempDir::new();
     let ledger = ledger(&dir);
-    let events = InMemoryEventStore::default();
+    let events = Rc::new(InMemoryEventStore::default());
     let add = async |said: Said| {
         let event = log([said]).remove(0);
         let input = OrreryEventInput::new(event.run_id, event.payload);
@@ -305,10 +306,14 @@ async fn records_a_run_once_however_often_it_is_read_and_a_late_report_as_a_trac
     for event in [created(), opened("a"), turn("a")] {
         add(event).await;
     }
-    assert_eq!(ledger.record_run(&events, RUN).await.unwrap(), 1);
-    assert_eq!(ledger.record_run(&events, RUN).await.unwrap(), 0);
+    assert_eq!(ledger.record_run(events.clone(), RUN).await.unwrap(), 1);
+    assert_eq!(ledger.record_run(events.clone(), RUN).await.unwrap(), 0);
     add(said("a", Some(1.0), Some(100))).await;
-    let (one, other) = join(ledger.record_run(&events, RUN), ledger.record_run(&events, RUN)).await;
+    let (one, other) = join(
+        ledger.record_run(events.clone(), RUN),
+        ledger.record_run(events.clone(), RUN),
+    )
+    .await;
     assert_eq!(one.unwrap() + other.unwrap(), 1);
 
     let entries = ledger.entries(&everything()).await.unwrap();
@@ -427,33 +432,33 @@ async fn has_a_receipt_for_how_far_a_run_was_read_which_holds_only_for_that_log_
         };
         ledger.recorded(events, receipt).await.unwrap()
     };
-    let events = InMemoryEventStore::default();
-    let none = ledger.record_run(&events, RUN).await.unwrap_err();
+    let events = Rc::new(InMemoryEventStore::default());
+    let none = ledger.record_run(events.clone(), RUN).await.unwrap_err();
     assert!(none.is(ErrorCode::RunNotFound), "{none:?}");
     // A run no agent has worked in uses nothing, and that is known too.
     add(&events, created()).await;
-    assert_eq!(ledger.record_run(&events, RUN).await.unwrap(), 0);
+    assert_eq!(ledger.record_run(events.clone(), RUN).await.unwrap(), 0);
     let receipt = ledger.receipts().await.unwrap().remove(RUN).unwrap();
-    assert_eq!((receipt.seq, receipt.records), (0, 0));
+    assert_eq!((receipt.seq, receipt.digest), (0, sha256_bytes(b"")));
     assert!(recorded(&events).await);
     add(&events, opened("a")).await;
     add(&events, turn("a")).await;
     assert!(!recorded(&events).await);
-    ledger.record_run(&events, RUN).await.unwrap();
+    ledger.record_run(events.clone(), RUN).await.unwrap();
     // What no entry is made from changes nothing.
     add(&events, ("run.completed", json!({ "outcome": "success" }))).await;
     assert!(recorded(&events).await);
     let file = dir.join("usage/runs.jsonl");
     let receipts = read(&file);
-    ledger.record_run(&events, RUN).await.unwrap();
+    ledger.record_run(events.clone(), RUN).await.unwrap();
     assert_eq!(read(&file), receipts);
     add(&events, said("a", Some(1.0), Some(100))).await;
     assert!(!recorded(&events).await);
-    ledger.record_run(&events, RUN).await.unwrap();
+    ledger.record_run(events.clone(), RUN).await.unwrap();
     assert!(recorded(&events).await);
 
     // A log that took the place of this one, just as long.
-    let other = InMemoryEventStore::default();
+    let other = Rc::new(InMemoryEventStore::default());
     for event in [
         created(),
         opened("a"),
@@ -464,17 +469,46 @@ async fn has_a_receipt_for_how_far_a_run_was_read_which_holds_only_for_that_log_
         add(&other, event).await;
     }
     assert!(!recorded(&other).await);
-    // A month that was moved away, or a part of it.
     let month = names_in(&dir.join("usage"))
         .into_iter()
         .find(|name| name.ends_with(".jsonl") && name != "runs.jsonl");
     let month = dir.join(&format!("usage/{}", month.unwrap()));
+    let all = read(&month);
+    let refused = async |log: &Rc<InMemoryEventStore>| {
+        let error = ledger.record_run(log.clone(), RUN).await.unwrap_err();
+        assert!(error.is(ErrorCode::UsageInvalid), "{error:?}");
+        assert_eq!(error.details().map(to_value), Some(json!({ "runId": RUN })));
+    };
+    refused(&other).await;
+    // Nor with no receipt to tell it by: a log with no turn, one that ends before the turn was last read.
+    let away = dir.join("usage/runs.jsonl.away");
+    std::fs::rename(&file, &away).unwrap();
+    let shorter = Rc::new(InMemoryEventStore::default());
+    add(&shorter, created()).await;
+    refused(&shorter).await;
+    add(&shorter, opened("a")).await;
+    add(&shorter, turn("a")).await;
+    refused(&shorter).await;
+    std::fs::rename(&away, &file).unwrap();
+    assert_eq!(read(&month), all);
+    assert!(recorded(&events).await);
+    // A row nobody read from the log, in the place of one that was.
+    let held = ledger.entries(&UsageWindow::default()).await.unwrap().remove(0);
+    let mut more = to_value(&held);
+    more["tokens"] = json!({ "state": "reported", "input": 7, "cachedInput": 0, "output": 7 });
+    ledger.record(&[USAGE_ENTRY_SCHEMA.read(&more).unwrap()]).await.unwrap();
+    assert!(!recorded(&events).await);
+    ledger.record_run(events.clone(), RUN).await.unwrap();
+    assert!(recorded(&events).await);
+    let again = ledger.entries(&UsageWindow::default()).await.unwrap().remove(0);
+    assert_eq!(to_value(&again)["tokens"], to_value(&held)["tokens"]);
+    // A month that was moved away, or a part of it.
     let first = read(&month).split_inclusive('\n').next().unwrap().to_owned();
     write(&month, first);
     assert!(!recorded(&events).await);
     std::fs::remove_file(&month).unwrap();
     assert!(!recorded(&events).await);
-    ledger.record_run(&events, RUN).await.unwrap();
+    ledger.record_run(events.clone(), RUN).await.unwrap();
     assert!(recorded(&events).await);
 
     append(&file, r#"{"v":1,"run"#);

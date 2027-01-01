@@ -193,6 +193,42 @@ describe("usage.summary", () => {
     expect(await after.summary()).toMatchObject({ total: { tokens: { input: 70 } }, missingRuns: 0 });
   });
 
+  it("takes nothing recorded from another log for a run's own, and shows it to no caller limited to some", async () => {
+    const { dir, fixture } = await place();
+    await run(fixture, "run-1", { workflowId: "secret", agentId: "codex", input: 7 });
+    const before = await serve(dir, fixture);
+    expect(await before.summary()).toMatchObject({ total: { turns: 1 }, missingRuns: 0 });
+    await before.close();
+
+    // The same run id with another log, of a workflow that `build` may read: no turn yet, then as many as before.
+    const replaced = emptyFixture();
+    for (const agent of fixture.orchestrator.agents.listAgents()) replaced.orchestrator.agents.addAgent(agent);
+    await run(replaced, "run-2", { input: 100 });
+    const payload = { workflowId: "build", workflowVersion: "1", workspace: { hostId: "local", cwd: "/w" }, vars: {} };
+    await replaced.stores.events.append({ type: "run.created", runId: "run-1", payload });
+    const told = async () => {
+      for (const readOnly of [false, true]) {
+        const { summary, close } = await serve(dir, replaced, { readOnly });
+        const seen = await summary({ by: "workflow" }, "build");
+        expect(seen).toMatchObject({ total: { turns: 1, tokens: { input: 100 } }, missingRuns: 1 });
+        expect(JSON.stringify(seen)).not.toMatch(/secret|codex/);
+        // Who may see every run still sees what the old one used.
+        expect(await summary()).toMatchObject({ total: { turns: 2, tokens: { input: 107 } }, missingRuns: 1 });
+        await close();
+      }
+    };
+    await told();
+    const at = { stepRunId: "s", sessionId: "b" };
+    for (const [type, more] of [
+      ["step.scheduled", { stepRunId: "s", nodeId: "code", nodeType: "agent", attempt: 1 }],
+      ["agent.session.opened", { ...at, agentId: "claude", hostId: "local", cwd: "/w" }],
+      ["agent.turn.started", { ...at, promptHash: "h", promptPreview: "p", followUp: 0 }],
+      ["run.completed", { outcome: "success" }],
+    ] as const)
+      await replaced.stores.events.append({ type, runId: "run-1", payload: more } as OrreryEventInput);
+    await told();
+  });
+
   it("finishes a run whose recording was cut short between two months, and says it is missing until then", async () => {
     const { dir, fixture } = await place();
     const { stores, clock } = fixture;

@@ -1480,5 +1480,5 @@
 [2503,"x",false,"620cde578665b95a"]
 [2504,{"v":1,"revision":5,"recordedAt":"7450-11-07T23:18:00.310Z","entry":{"id":"orrery-key","at":"3013-07-19T21:33:23.601Z","observedAt":"1254-02-06T20:12:32Z","throughSeq":0,"runId":"stub alone","workflowId":"pause","stepRunId":"b c","nodeId":"https://user:secret@example.com/","sessionId":"𝒳y","agentId":"sha256:abababababababababababababababababababababababababababababababab","hostId":"sha256:abababababababababababababababababababababababababababababababab","model":"stub","project":"a","tokens":{"state":"carried","to":"stub first"},"cost":{"state":"actual","costs":[{"currency":"orrery-key","amount":2}]}}},true,"b4ad3f9bed3378f1"]
 [2504,1.5,false,"bbd8a4d458f8f6d8"]
-[2505,{"v":1,"runId":"1.2.3","seq":9007199254740991,"eventId":"src/index.ts","records":60,"recordedAt":"9164-02-29T14:27:32.77Z"},true,"c08225b61af79b67"]
-[2505,{"v":{"length":"7"},"runId":"https://user:secret@example.com/","seq":2,"eventId":"owner/repo","records":0,"recordedAt":"2436-11-22T22:52:26.91Z"},false,"9c22ff780079985c"]
+[2505,{"v":1,"runId":"1.2.3","seq":9007199254740991,"eventId":"src/index.ts","digest":"1d02904fa11bd59f8e519ab0235793360de74ed53c68c8d4e2277bb0dd40cc30","recordedAt":"8240-02-29T21:06:33.912Z"},true,"e8ed70839f5f5ca8"]
+[2505,{},false,"1c1e2dc2815bc663"]

@@ -51,16 +51,17 @@ export class UsageModel {
     const { ledger, orchestrator } = this.options;
     const asOf = orchestrator.clock.isoNow();
     const receipts = await ledger.receipts();
-    const runs = new Set<string>();
+    /** The runs recorded from the log they have now, which is the one that says who may see them. */
+    const recorded = new Set<string>();
     let missingRuns = 0;
     for (const runId of await orchestrator.listRuns()) {
       if (visible && !(await visible(runId))) continue;
-      runs.add(runId);
-      if (!(await this.upToDate(runId, receipts.get(runId)))) missingRuns++;
+      if (await this.upToDate(runId, receipts.get(runId))) recorded.add(runId);
+      else missingRuns++;
     }
     const window = { from, to };
-    // A run whose log is gone still used what it used, but nobody can say who may see it.
-    const entries = (await ledger.entries(window)).filter((e) => !visible || runs.has(e.runId));
+    // A run whose log is gone or was replaced still used what it used, but nobody can say who may see it.
+    const entries = (await ledger.entries(window)).filter((e) => !visible || recorded.has(e.runId));
     return {
       asOf,
       ...summarizeUsage(entries, window, by),

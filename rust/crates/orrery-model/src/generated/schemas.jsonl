@@ -2503,7 +2503,7 @@
 {"k":"string","checks":[{"c":"min","n":1},{"c":"max","n":4096}]}
 {"k":"object","shape":[["id",2482],["at",2500],["observedAt",2500],["throughSeq",2481],["runId",2482],["workflowId",2482],["stepRunId",2482],["nodeId",2501],["sessionId",2482],["agentId",2482],["hostId",2482],["model",2501],["project",2502],["account",2501],["tokens",2493],["cost",2499]],"strict":1,"checks":[{"c":"issues","f":"core/src/model/usage-ledger.ts#UsageEntrySchema"}]}
 {"k":"object","shape":[["v",51],["revision",122],["recordedAt",2500],["entry",2503]],"strict":1}
-{"k":"object","shape":[["v",51],["runId",2482],["seq",2481],["eventId",2482],["records",2481],["recordedAt",2500]],"strict":1}
+{"k":"object","shape":[["v",51],["runId",2482],["seq",2481],["eventId",2482],["digest",65],["recordedAt",2500]],"strict":1}
 {"k":"enum","v":["string","number","integer","boolean","object","array","secret"]}
 {"k":"array","of":1663,"checks":[{"c":"min","n":1}]}
 {"k":"optional","of":2507,"oi":"optional","oo":1}

@@ -14,7 +14,7 @@ use orrery_base::{Clock, ErrorCode, FakeClock, Json, json, silent_logger};
 use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_core::features::{OnlyFeatures, only_features};
 use orrery_core::usage::UsageWindow;
-use orrery_model::{AGENT_SPEC_SCHEMA, OrreryEventInput};
+use orrery_model::AGENT_SPEC_SCHEMA;
 use orrery_protocol::generated::usage::USAGE_SUMMARY_RESULT_SCHEMA;
 use orrery_reads::ReadModel;
 use orrery_reads::usage_model::UsageModelOptions;
@@ -38,7 +38,10 @@ struct Place {
 
 impl Place {
     fn new() -> Self {
-        let _flags = only_features(&["usage-ledger"]);
+        Self::over(TempWorkspace::new(), only_features(&["usage-ledger"]))
+    }
+
+    fn over(dir: TempWorkspace, _flags: OnlyFeatures) -> Self {
         let clock = FakeClock::new();
         let shared: Rc<dyn Clock> = Rc::new(clock.clone());
         let stores = memory_stores(Some(shared.clone()));
@@ -53,7 +56,7 @@ impl Place {
         }
         let orchestrator = empty_engine_with(stores.clone(), shared, agents);
         Place {
-            dir: TempWorkspace::new(),
+            dir,
             clock,
             stores,
             orchestrator,
@@ -312,19 +315,74 @@ fn does_not_take_a_run_for_recorded_whose_prefix_was_written_after_it_had_ended(
     run(async {
         let place = Place::new();
         place.start("run-1", "build", "claude", 10, None).await;
-        // A summary read this much and stalled. The run went on and ended, and whoever should record that failed.
-        let prefix = memory_stores(Some(Rc::new(place.clock.clone()))).events;
-        for event in place.stores.events.read("run-1").await.unwrap() {
-            let input = OrreryEventInput::new(event.run_id, event.payload);
-            prefix.append(input).await.unwrap();
-        }
+        // A summary read this much and stalled: it is written at a time when the run had ended long ago. Whoever
+        // should record the end failed.
+        let later = place.clock.now() + 24 * 3600 * 1000;
+        let ledger = place.ledger(Rc::new(FakeClock::at(later)));
+        ledger.record_run(place.stores.events.clone(), "run-1").await.unwrap();
         place.report("run-1", 70, Some(0.5)).await;
         place.finish("run-1").await;
-        let ledger = place.ledger(Rc::new(place.clock.clone()));
-        ledger.record_run(&*prefix, "run-1").await.unwrap();
 
         let of = |input: i64, missing: i64| (json!(input), json!(1), json!(missing));
         assert_eq!(told_by_three(&place).await, [of(10, 1), of(70, 0), of(70, 0)]);
+    });
+}
+
+#[test]
+fn takes_nothing_recorded_from_another_log_for_a_runs_own_and_shows_it_to_no_caller_limited_to_some() {
+    run(async {
+        let place = Place::new();
+        place.run("run-1", "secret", "codex", 7).await;
+        let served = place.serve(false).await;
+        assert_eq!(told(&served).await, (json!(7), json!(1), json!(0)));
+        served.daemon.close().await.unwrap();
+
+        // The same run id with another log, of a workflow that `build` may read: no turn yet, then as many as
+        // before.
+        let place = Place::over(place.dir, place._flags);
+        place.run("run-2", "build", "claude", 100).await;
+        let created = json!({ "workflowId": "build", "workflowVersion": "1", "workspace": { "hostId": "local", "cwd": "/w" }, "vars": {} });
+        place.append("run-1", "run.created", created).await;
+        let all_told = async || {
+            for read_only in [false, true] {
+                let served = place.serve(read_only).await;
+                let seen = served.summary_as(&served.build, json!({ "by": "workflow" })).await;
+                assert_eq!(seen["total"]["turns"], 1);
+                assert_eq!(seen["total"]["tokens"]["input"], 100);
+                assert_eq!(seen["missingRuns"], 1);
+                let seen = seen.to_string();
+                assert!(!seen.contains("secret") && !seen.contains("codex"), "{seen}");
+                // Who may see every run still sees what the old one used.
+                assert_eq!(told(&served).await, (json!(107), json!(2), json!(1)));
+                served.daemon.close().await.unwrap();
+            }
+        };
+        all_told().await;
+        let at = json!({ "stepRunId": "s", "sessionId": "b" });
+        for (kind, more) in [
+            (
+                "step.scheduled",
+                json!({ "stepRunId": "s", "nodeId": "code", "nodeType": "agent", "attempt": 1 }),
+            ),
+            (
+                "agent.session.opened",
+                json!({ "agentId": "claude", "hostId": "local", "cwd": "/w" }),
+            ),
+            (
+                "agent.turn.started",
+                json!({ "promptHash": "h", "promptPreview": "p", "followUp": 0 }),
+            ),
+            ("run.completed", json!({ "outcome": "success" })),
+        ] {
+            let mut payload = more;
+            if kind.starts_with("agent.") {
+                for (name, value) in at.as_object().unwrap() {
+                    payload[name] = value.clone();
+                }
+            }
+            place.append("run-1", kind, payload).await;
+        }
+        all_told().await;
     });
 }
 
@@ -362,7 +420,7 @@ fn finishes_a_run_whose_recording_was_cut_short_between_two_months_and_says_it_i
             lock: lock.to_str().unwrap().to_owned(),
             asked: Cell::new(0),
         }));
-        let error = cut.record_run(&*place.stores.events, "run-1").await.unwrap_err();
+        let error = cut.record_run(place.stores.events.clone(), "run-1").await.unwrap_err();
         assert!(error.is(ErrorCode::StoreLockLost), "{error:?}");
 
         let of = |turns: i64, missing: i64| (json!(10), json!(turns), json!(missing));

@@ -1,8 +1,11 @@
 /**
  * The usage ledger (#345): what `usage.summary` says of runs that were there before the daemon, of one that ends under
  * it and of one that goes on; whose runs are summed; windows and groups; and a ledger that is damaged, or that a
- * read-only daemon may not write or has no receipt of a run in. The workspaces are compared, so the ledger's own files are too.
+ * read-only daemon may not write
+ * or has no receipt of a run in; and a run whose log is another than it was recorded from. The workspaces are
+ * compared, so the ledger's own files are too.
  */
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asking, prepareAgents } from "../acp-agents.mjs";
@@ -209,6 +212,31 @@ export async function session({ start, cli, workspace, record }) {
   daemon = await start();
   await daemon.call("usage.summary", { by: "agent" });
   await daemon.stop();
+
+  // Another log in the place of the one a run was recorded from, and of a workflow that the limited caller may read.
+  const replaced = join(workspace, ".orrery/runs/run-of-another.jsonl");
+  record("a log to replace", existsSync(replaced));
+  rmSync(replaced, { recursive: true });
+  const { events: anew } = storesOf(workspace);
+  await anew.append({ ...created("build"), runId: "run-of-another" });
+  for (const args of [[], ["--read-only"]]) {
+    daemon = await start({ args });
+    for (const as of [undefined, limited])
+      await daemon.call("usage.summary", { by: "workflow" }, as === undefined ? undefined : { as });
+    await daemon.stop();
+  }
+
+  // A digest is of ids and times that no two workspaces share: it is checked here, and left out of the comparison.
+  const latest = new Map();
+  for (const line of readFileSync(receipts, "utf8").trimEnd().split("\n")) latest.set(JSON.parse(line).runId, line);
+  const digestOf = (runId) => {
+    const hash = createHash("sha256");
+    for (const line of held()) if (JSON.parse(line).entry.runId === runId) hash.update(`${line}\n`);
+    return hash.digest("hex");
+  };
+  const wrong = [...latest].filter(([id, line]) => JSON.parse(line).digest !== digestOf(id));
+  record("receipts with another digest", wrong.length);
+
   // Runs are caught up in the order of their ids, which are random.
   const at = (line) => JSON.parse(line).entry.at;
   const sorted = held().toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
@@ -217,5 +245,8 @@ export async function session({ start, cli, workspace, record }) {
   const place = (line) => ((id) => began.get(id) ?? id)(JSON.parse(line).runId);
   const read = readFileSync(receipts, "utf8").trimEnd().split("\n");
   const inOrder = read.toSorted((a, b) => (place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : 0));
-  writeFileSync(receipts, inOrder.map((line) => `${line}\n`).join(""));
+  writeFileSync(
+    receipts,
+    inOrder.map((line) => `${line.replace(/"digest":"[0-9a-f]{64}"/, '"digest":""')}\n`).join(""),
+  );
 }

@@ -88,7 +88,8 @@ impl UsageModel {
         } = &self.options;
         let as_of = orchestrator.clock().iso_now();
         let receipts = ledger.receipts().await?;
-        let mut runs = HashSet::new();
+        // The runs recorded from the log they have now, which is the one that says who may see them.
+        let mut recorded = HashSet::new();
         let mut missing_runs = 0;
         for run_id in orchestrator.list_runs().await? {
             if let Some(visible) = visible
@@ -96,18 +97,19 @@ impl UsageModel {
             {
                 continue;
             }
-            if !self.up_to_date(&run_id, receipts.get(&run_id)).await {
+            if self.up_to_date(&run_id, receipts.get(&run_id)).await {
+                recorded.insert(run_id);
+            } else {
                 missing_runs += 1;
             }
-            runs.insert(run_id);
         }
         let window = UsageWindow {
             from: params.from,
             to: params.to,
         };
-        // A run whose log is gone still used what it used, but nobody can say who may see it.
+        // A run whose log is gone or was replaced still used what it used, but nobody can say who may see it.
         let mut entries = ledger.entries(&window).await?;
-        entries.retain(|entry| visible.is_none() || runs.contains(&entry.run_id));
+        entries.retain(|entry| visible.is_none() || recorded.contains(&entry.run_id));
         let summary = summarize_usage(&entries, &window, params.by.map(group_of));
         Ok(UsageSummaryResult {
             as_of,
@@ -142,7 +144,7 @@ impl UsageModel {
 
     async fn record(&self, run_id: &str) -> bool {
         let events = &self.options.orchestrator.stores().events;
-        match self.options.ledger.record_run(&**events, run_id).await {
+        match self.options.ledger.record_run(events.clone(), run_id).await {
             Ok(_) => true,
             Err(error) => {
                 self.warn(run_id, &error);

@@ -121,8 +121,8 @@ export const UsageReceiptSchema = z.strictObject({
   /** The last event read of those that entries are made from. Its `id` tells this log from one that replaced it. */
   seq: Count,
   eventId: Id,
-  /** How many records of the run the ledger held, in all months. With fewer, some have gone since. */
-  records: Count,
+  /** SHA-256 of the lines of the run's records, in the order of the months: with any other lines it does not hold. */
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
   recordedAt: z.iso.datetime(),
 });
 export type UsageReceipt = z.infer<typeof UsageReceiptSchema>;

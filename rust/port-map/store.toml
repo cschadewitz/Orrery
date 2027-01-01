@@ -211,7 +211,7 @@ rust = ["rust/crates/orrery-store/src/ui_view_store.rs"]
 [[source]]
 ts = "packages/store/src/usage-ledger-store.ts"
 state = "ported"
-blob = "2b9eff4266cde3b22c59af665f2c15063d1035dc"
+blob = "c4727aaa3e08a528e05e4c40ca5295e5cf75ad0c"
 rust = ["rust/crates/orrery-store/src/usage_ledger_store.rs"]
 
 [[source]]
@@ -688,7 +688,7 @@ rust = ["rust/crates/orrery-store/tests/store/ui_view_store.rs"]
 [[test]]
 ts = "packages/store/test/usage-ledger-345.test.ts"
 state = "ported"
-blob = "f5d79b5b7faacea62abbb7f4109a686d4e83028b"
+blob = "c2eb56fd83c9736b1eb39495e68f8e7fd51bede7"
 rust = ["rust/crates/orrery-store/tests/store/usage_ledger_store.rs"]
 
 [[test]]
