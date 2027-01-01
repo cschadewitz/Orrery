@@ -20,14 +20,20 @@ use orrery_auth::resources::{ResourceResolver, RunFacts};
 use orrery_auth::transport::{DaemonAuthOptions, TailnetIngressProfile, TokenAuthOptions, TransportGate};
 use orrery_auth::{Method, MethodContext, MethodTable, SubscriptionSource};
 use orrery_base::{Json, JsonObject, LocalBoxFuture, Result, Subscription, json};
+use orrery_core::util::hash::sha256_bytes;
+use orrery_js::buffer::to_base64;
 use orrery_js::{date, json as js};
 use orrery_model::OrreryEvent;
 use orrery_protocol::envelope::{Message, ResponseMessage, ResponseMessageNotOk, ResponseMessageOk};
-use orrery_protocol::{DASHBOARD_EVENTS_PATH, HELLO_PARAMS_SCHEMA, PROTOCOL_VERSION, parse_message, wire_error};
+use orrery_protocol::{
+    DASHBOARD_EVENTS_PATH, FILES_READ_PARAMS_SCHEMA, FILES_STAT_PARAMS_SCHEMA, HELLO_PARAMS_SCHEMA, PROTOCOL_VERSION,
+    parse_message, wire_error,
+};
+use orrery_reads::run_media::RunMediaList;
 use orrery_sys::crypto::sha256_hex;
 
 use super::daemon::{DashboardDaemon, DashboardDaemonOptions, mount_dashboard};
-use super::facade::DashboardIdentity;
+use super::facade::{DashboardIdentity, ListRunMedia};
 use super::facade_testing::{INSTANCE, WORKSPACE};
 use super::http::{BodyAborted, HttpResponse, RequestBody};
 use super::lan::{DashboardLanBind, DashboardLanOptions};
@@ -71,6 +77,8 @@ pub struct SiteOptions {
     pub writes: bool,
     /// It knows its workspace, so the reads are mounted.
     pub identity: bool,
+    /// The flag `remote-files` is on too, and the run [`FILED_RUN`] has one file (#2547).
+    pub files: bool,
     /// The credentials file; none keeps them in memory.
     pub file: Option<PathBuf>,
     pub revalidate_ms: u64,
@@ -83,6 +91,7 @@ impl Default for SiteOptions {
             sessions: GivenSessionLimits::default(),
             writes: true,
             identity: true,
+            files: false,
             file: None,
             revalidate_ms: 5000,
         }
@@ -108,8 +117,8 @@ impl ResourceResolver for Runs {
     async fn input_run(&self, _request_id: &str) -> Result<Option<String>> {
         Ok(None)
     }
-    async fn artifact_run(&self, _artifact_id: &str) -> Result<Option<String>> {
-        Ok(None)
+    async fn artifact_run(&self, artifact_id: &str) -> Result<Option<String>> {
+        Ok((artifact_id == FILED).then(|| FILED_RUN.to_owned()))
     }
     async fn claim_run(&self, _work_item_id: &str) -> Result<Option<String>> {
         Ok(None)
@@ -157,6 +166,46 @@ fn plain_methods() -> MethodTable {
         Ok(json!({ "protocol": PROTOCOL_VERSION, "orreryVersion": "0.0.0-test" }))
     });
     MethodTable::from_iter([("hello".to_owned(), hello)])
+}
+
+/// A daemon whose runs had no file returned to them.
+fn no_media() -> ListRunMedia {
+    Rc::new(|_, _| Box::pin(async { Ok(RunMediaList::default()) }))
+}
+
+/// The one file, and the run that made it.
+pub const FILED: &str = "art_filed";
+pub const FILED_RUN: &str = "run-filed";
+pub const FILED_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n, or so it says";
+
+/// `files.stat` and `files.read` of a daemon that has [`FILED`].
+fn file_methods() -> MethodTable {
+    let content_hash = sha256_bytes(FILED_BYTES);
+    let stat = {
+        let content_hash = content_hash.clone();
+        Method::json(&FILES_STAT_PARAMS_SCHEMA, move |params, _| {
+            let file = json!({
+                "ref": params["ref"],
+                "name": "plot.png",
+                "mediaType": "image/png",
+                "size": FILED_BYTES.len(),
+                "contentHash": content_hash,
+            });
+            async move { Ok(json!({ "file": file })) }
+        })
+    };
+    let read = Method::json(&FILES_READ_PARAMS_SCHEMA, move |params, _| {
+        let at = |name: &str| params[name].as_u64().unwrap() as usize;
+        let (offset, length) = (at("offset"), at("length"));
+        let answer = json!({
+            "contentHash": content_hash,
+            "offset": offset,
+            "data": to_base64(&FILED_BYTES[offset..offset + length]),
+            "size": FILED_BYTES.len(),
+        });
+        async move { Ok(answer) }
+    });
+    MethodTable::from_iter([("files.stat".to_owned(), stat), ("files.read".to_owned(), read)])
 }
 
 fn certificate() -> LanTls {
@@ -221,11 +270,15 @@ impl Site {
             source: Some(feed.clone()),
             agents: None,
             live_inputs: None,
+            run_media: options.files.then(no_media),
             revalidate_ms: options.revalidate_ms,
             clock: clock.clone(),
         })
         .unwrap();
         let mut table = plain_methods();
+        if options.files {
+            table.extend(file_methods());
+        }
         table.extend(dashboard.methods());
         let methods = Rc::new(authorizer.guard(&table));
         let dispatched = Rc::<RefCell<Vec<String>>>::default();

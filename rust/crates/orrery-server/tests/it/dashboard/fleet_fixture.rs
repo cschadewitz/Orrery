@@ -197,10 +197,14 @@ impl Started {
         self.issue(permissions, scope).await
     }
 
+    /// The token of a caller with these permissions over its own runs of the one workflow.
+    pub async fn restricted_to(&self, permissions: &[Permission]) -> String {
+        self.issue(permissions, harness::scope(Some(&["gated"]))).await
+    }
+
     /// The token of a caller who may read its own runs of the one workflow.
     pub async fn restricted(&self) -> String {
-        self.issue(&[Permission::RunsRead], harness::scope(Some(&["gated"])))
-            .await
+        self.restricted_to(&[Permission::RunsRead]).await
     }
 
     async fn issue(&self, permissions: &[Permission], scope: ResourceScope) -> String {
@@ -234,6 +238,7 @@ pub fn method_of(kind: DashboardPacketKind) -> &'static str {
         DashboardPacketKind::Attention => protocol::DASHBOARD_ATTENTION_METHOD,
         DashboardPacketKind::Agents => protocol::DASHBOARD_AGENTS_METHOD,
         DashboardPacketKind::Fleet => protocol::DASHBOARD_FLEET_METHOD,
+        DashboardPacketKind::Files => protocol::DASHBOARD_FILES_METHOD,
     }
 }
 
@@ -439,10 +444,20 @@ impl Fleet {
     /// A hub that carries the dashboard, and its enrolled members with this many runs each. Nothing is read
     /// of a member until the hub's clock moves.
     pub async fn of(members: &[(&'static str, usize)]) -> Self {
+        Self::of_started(Self::started(members).await).await
+    }
+
+    /// The members of [`Fleet::of`], under the flags of now.
+    pub async fn started(members: &[(&'static str, usize)]) -> Vec<(&'static str, Rc<Started>)> {
         let mut started = Vec::new();
         for &(id, runs) in members {
             started.push((id, daemon_for(MEMBER_WORKSPACE, runs, |_| {}).await));
         }
+        started
+    }
+
+    /// [`Fleet::of`] over members that run already.
+    pub async fn of_started(started: Vec<(&'static str, Rc<Started>)>) -> Self {
         let fleet = Self::over(started.clone(), Rc::default(), Rc::new(TempWorkspace::new())).await;
         for (id, member) in &started {
             fleet.wires.lead(id, member);

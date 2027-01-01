@@ -14,8 +14,10 @@
 //!   `DELETE` signs out.
 //! - `POST /dashboard/api/rpc` (#2006): one request envelope from a session, dispatched through
 //!   the daemon's guarded method table as the session's principal, after the read-only clamp
-//!   (`DASHBOARD_METHODS`: the seven `dashboard.*` reads in `methods.rs`). Nothing else of the
-//!   table is reachable from a browser.
+//!   (`DASHBOARD_METHODS`: the `dashboard.*` reads in `methods.rs`). Nothing else of the table is
+//!   reachable from a browser, but for the two file reads behind the next route.
+//! - `GET /dashboard/api/files/<file>` (#2547, `file_route.rs`): the bytes of one file of a run, as
+//!   the session's own `files.stat` and `files.read`. Only with the `remote-files` flag on.
 //! - `POST /dashboard/api/signin` and `POST /dashboard/api/signin/wait` (#2018): approve-in-app
 //!   sign-in. The first makes a waiting request and answers its code with a pre-session cookie;
 //!   the second answers `waiting` until the owner approves, then makes the session for the
@@ -64,6 +66,7 @@ use orrery_protocol::envelope::ResponseMessage;
 use orrery_protocol::*;
 
 use super::events::{DashboardEventStreams, EventStreamRequest};
+use super::file_route::DashboardFiles;
 use super::gate::{
     GateRefusal, cleared_cookie, cleared_pending_cookie, cookie_value, cross_site, dashboard_json, listener_host,
     pending_cookie, pending_cookie_value, refusal, session_cookie,
@@ -116,6 +119,9 @@ pub struct DashboardRuntime {
     /// The event streams (#2007), on a daemon that mounts the read facade. Absent: the events path
     /// is no route, and answers the ordinary 404.
     pub streams: Option<DashboardEventStreams>,
+    /// The bytes of a run's files (#2547), with the `remote-files` flag on. Absent: the files path is
+    /// no route and `dashboard.files` no method, for a session as for anyone.
+    pub files: Option<DashboardFiles>,
     pub dispatch: Rc<dyn DashboardDispatch>,
 }
 
@@ -148,6 +154,7 @@ enum Route {
     AwaitOwner,
     Rpc,
     Events,
+    File,
     Static,
 }
 
@@ -164,34 +171,37 @@ impl Route {
             ("POST", DASHBOARD_SIGNIN_WAIT_PATH) if approvals => Some(Route::AwaitOwner),
             ("POST", RPC_PATH) => Some(Route::Rpc),
             ("GET", DASHBOARD_EVENTS_PATH) if runtime.streams.is_some() => Some(Route::Events),
+            ("GET" | "HEAD", path) if runtime.files.is_some() && path.starts_with(DASHBOARD_FILES_PATH) => {
+                Some(Route::File)
+            }
             (_, path) => (!is_api_path(path)).then_some(Route::Static),
         }
     }
 }
 
 /// A request as the routes read it, its body apart.
-struct Request {
-    mount: Rc<DashboardMount>,
-    runtime: Rc<DashboardRuntime>,
-    listener: DashboardListener,
-    meta: RequestMeta,
-    head: IncomingRequest,
+pub(super) struct Request {
+    pub mount: Rc<DashboardMount>,
+    pub runtime: Rc<DashboardRuntime>,
+    pub listener: DashboardListener,
+    pub meta: RequestMeta,
+    pub head: IncomingRequest,
 }
 
 /// What a check gives, or the refusal that answers the request.
-type Checked<T = ()> = std::result::Result<T, Box<HttpResponse>>;
+pub(super) type Checked<T = ()> = std::result::Result<T, Box<HttpResponse>>;
 
 /// The session a request's cookie names, its credential read again.
-struct Signed {
-    principal: Principal,
-    session: Rc<DashboardSession>,
+pub(super) struct Signed {
+    pub principal: Principal,
+    pub session: Rc<DashboardSession>,
     /// The cookie's value.
     value: String,
 }
 
 impl Request {
     /// Refuse the request and audit why. The caller sees only the code.
-    fn refuse(&self, refused: GateRefusal, credential_id: Option<&str>) -> Box<HttpResponse> {
+    pub(super) fn refuse(&self, refused: GateRefusal, credential_id: Option<&str>) -> Box<HttpResponse> {
         self.refuse_auth(refused.status, refused.code, refused.reason, credential_id)
     }
 
@@ -239,11 +249,15 @@ impl Request {
                 self.api_guard()?;
                 self.signed_in().map(|_| ())
             }
+            Route::File => {
+                self.file_guard()?;
+                self.signed_in().map(|_| ())
+            }
         }
     }
 
     /// Answer the request. Runs only for a request the gate admitted and `guard` let through.
-    async fn handle(&self, route: Route, body: RequestBody) -> Checked<HttpResponse> {
+    async fn handle(self: &Rc<Self>, route: Route, body: RequestBody) -> Checked<HttpResponse> {
         match route {
             Route::SignIn => self.sign_in(body).await,
             Route::Rpc => self.rpc(body).await,
@@ -255,6 +269,7 @@ impl Request {
                     Route::AskOwner => self.ask_owner(),
                     Route::AwaitOwner => self.await_owner(),
                     Route::Events => self.events(),
+                    Route::File => self.file().await,
                     _ => Ok(serve_static(self.static_request())),
                 }
             }
@@ -267,6 +282,7 @@ impl Request {
             listener: self.listener,
             request: &self.head,
             path: self.head.path(),
+            files: self.runtime.files.is_some(),
         }
     }
 
@@ -297,7 +313,7 @@ impl Request {
 
     /// The session this request's cookie names, its credential re-read now; or the refusal. A session
     /// whose credential is revoked, expired or gone ends here.
-    fn signed_in(&self) -> Checked<Signed> {
+    pub(super) fn signed_in(&self) -> Checked<Signed> {
         let Request { runtime, listener, .. } = self;
         let Some(value) = cookie_value(&self.head, *listener) else {
             return Err(self.refuse_auth(401, AuthFailureCode::Required, "dashboard-no-session", None));
@@ -320,6 +336,14 @@ impl Request {
                 Err(self.refuse_cookie(reason, Some(&session.credential_id), &cleared_cookie(*listener)))
             }
         }
+    }
+
+    /// The principal of `signed`'s session now, for an answer that goes on after its request: `None`
+    /// once the session or its credential ended. It never touches the session, so a stream or a
+    /// download left open does not keep it from going idle.
+    pub(super) fn still_signed_in(&self, signed: &Signed) -> Option<Principal> {
+        let Signed { session, value, .. } = signed;
+        still_signed_in(&self.runtime, session, value, &self.meta, self.listener)
     }
 
     /// Audit that `session` ended.
@@ -525,7 +549,7 @@ impl Request {
         let current = self.signed_in()?;
         let principal = &current.principal;
         let clamp = |method: &str| {
-            if is_dashboard_method(method) {
+            if is_dashboard_method(method) && (method != DASHBOARD_FILES_METHOD || self.runtime.files.is_some()) {
                 return Ok(());
             }
             let authorizer = &self.runtime.authorizer;
@@ -547,26 +571,19 @@ impl Request {
     /// credential still grants at least what it did when the read was dispatched; otherwise the
     /// refusal. A narrowed grant keeps the session (its next request runs under the narrower grant)
     /// but withholds this answer, which was computed under the wider one.
-    fn still_current(&self, before: &Signed) -> Checked {
+    pub(super) fn still_current(&self, before: &Signed) -> Checked {
         let after = self.signed_in()?;
         let held = &before.session.credential_id;
         if !Rc::ptr_eq(&after.session, &before.session) {
             let reason = "dashboard-session-replaced";
             return Err(self.refuse_auth(401, AuthFailureCode::Invalid, reason, Some(held)));
         }
-        let (was, now) = (&before.principal, &after.principal);
-        let same = now.id == was.id
-            && now.credential_id == was.credential_id
-            && was
-                .permissions
-                .iter()
-                .all(|permission| now.permissions.contains(permission))
-            && js::stringify(&now.scope) == js::stringify(&was.scope);
-        if same {
+        if grants_as_much(&before.principal, &after.principal) {
             return Ok(());
         }
         let reason = "dashboard-grant-changed-during-read";
-        Err(self.refuse_auth(403, AuthFailureCode::Forbidden, reason, was.credential_id.as_deref()))
+        let credential_id = before.principal.credential_id.as_deref();
+        Err(self.refuse_auth(403, AuthFailureCode::Forbidden, reason, credential_id))
     }
 
     /// `GET /dashboard/api/events`: the session's stream of invalidations (`events.rs`). The same
@@ -586,24 +603,10 @@ impl Request {
         let current = {
             let (runtime, meta, listener) = (Rc::downgrade(&self.runtime), self.meta.clone(), self.listener);
             let session = session.clone();
-            // Asked before every frame and on the revalidation interval. It never touches the
-            // session, so a stream left open does not keep it from going idle.
+            // Asked before every frame and on the revalidation interval.
             move || {
                 let runtime = runtime.upgrade()?;
-                if !runtime.sessions.alive(&session) {
-                    return None;
-                }
-                match runtime.credentials.current(&session.credential_id) {
-                    Ok(principal) => Some(Rc::new(principal)),
-                    // As on any request: a credential that lapsed ends the session it made.
-                    Err(lapsed) => {
-                        if runtime.sessions.close(Some(&value)).is_some() {
-                            let reason = format!("credential-{}", lapsed.reason.as_str());
-                            session_closed(&runtime.authorizer, &session, &meta, listener, &reason);
-                        }
-                        None
-                    }
-                }
+                still_signed_in(&runtime, &session, &value, &meta, listener).map(Rc::new)
             }
         };
         let opened = streams.start(EventStreamRequest {
@@ -641,6 +644,38 @@ impl Request {
     }
 }
 
+/// The principal of `session` now, whose cookie is `value`; `None` once it or its credential ended.
+fn still_signed_in(
+    runtime: &DashboardRuntime,
+    session: &Rc<DashboardSession>,
+    value: &str,
+    meta: &RequestMeta,
+    listener: DashboardListener,
+) -> Option<Principal> {
+    if !runtime.sessions.alive(session) {
+        return None;
+    }
+    match runtime.credentials.current(&session.credential_id) {
+        Ok(principal) => Some(principal),
+        // As on any request: a credential that lapsed ends the session it made.
+        Err(lapsed) => {
+            if runtime.sessions.close(Some(value)).is_some() {
+                let reason = format!("credential-{}", lapsed.reason.as_str());
+                session_closed(&runtime.authorizer, session, meta, listener, &reason);
+            }
+            None
+        }
+    }
+}
+
+/// Whether `now` is the credential `was` is, with at least its permissions and exactly its scope.
+pub(super) fn grants_as_much(was: &Principal, now: &Principal) -> bool {
+    now.id == was.id
+        && now.credential_id == was.credential_id
+        && was.permissions.iter().all(|held| now.permissions.contains(held))
+        && js::stringify(&now.scope) == js::stringify(&was.scope)
+}
+
 /// Audit that `session` ended, for `reason`.
 pub(super) fn session_closed(
     authorizer: &Authorizer,
@@ -657,7 +692,7 @@ pub(super) fn session_closed(
 }
 
 /// The envelope of a request that no method was asked for.
-fn failure(error: orrery_base::Json) -> orrery_base::Json {
+pub(super) fn failure(error: orrery_base::Json) -> orrery_base::Json {
     json!({ "kind": "response", "id": 0, "ok": false, "error": error })
 }
 
@@ -707,13 +742,13 @@ pub async fn route_dashboard(request: DashboardRequest) -> Option<HttpResponse> 
         head,
         body,
     } = request;
-    let request = Request {
+    let request = Rc::new(Request {
         mount,
         runtime,
         listener,
         meta,
         head,
-    };
+    });
     let route = Route::of(&request)?;
     if let Err(refused) = request.guard(route) {
         resume(body);

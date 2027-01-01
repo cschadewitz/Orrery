@@ -16,6 +16,7 @@ pub mod config_presentation;
 pub mod coordinator;
 pub mod coordinator_relay;
 pub mod dashboard;
+pub mod dashboard_files;
 pub mod dashboard_sessions;
 pub mod dashboard_signin;
 pub mod devices;

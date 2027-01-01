@@ -100,6 +100,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
 | 2.195 | remote files, behind the `remote-files` flag: a `workspace` file ref (`runId`, optional `stepRunId`, `path`) names a file in the folder a run works in, for `files.stat` and `files.read`. It needs the new permission `files.read` beside `runs.read`, and what is not served is refused with the new error code `FILE_NOT_FOUND` (#2539). `operator.discover` gains the optional `scope.allPermissions`: `scope.permissions` holds at most 32 and leaves out what was added since. 2.180-2.194 are assigned to other changes |
 | 2.196 | remote files, behind the `remote-files` flag: `files.list`, the files of a run or of one of its steps, a page at a time: what it delivered, what its agents returned, and the files in the folder it worked in that its file tools wrote or git calls changed (#2544). Names and refs, never contents. `artifacts.read` and the run; without what a `workspace` ref needs the last kind is left out with `withheld: true`. 2.180-2.195 are assigned to other changes: ask `hello.methods` |
+| 2.197 | the files of a run on the daemon dashboard, behind both the `daemon-dashboard` and the `remote-files` flag: `dashboard.files` and its `files` packet (packet schema minor 5), a run's deliverables and the pictures and audio its agents returned, under `artifacts.read`, each with an opaque `file` or the sentence that says why it is not sent; a hub relays the list without `file`; and optional `files: true` on the `session` packet of a daemon that answers it. The bytes come from `GET /dashboard/api/files/<file>` under the session cookie, not over RPC (#2547). 2.195 and 2.196 are assigned to other changes |
 | 2.199 | remote files, behind the `remote-files` flag: optional `knownHash` on `files.stat`, the version the caller has, answered `{ unchanged: true, contentHash }` while the daemon would send that very one (#2545). The params are strict, so a daemon that takes it lists `knownHash` in the new `hello.fileFields`; ask that list and not the minor. 2.180-2.198 are assigned to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 | 2.201 | hooks, behind the `hooks` flag: `hooks.test` may answer `containment: "job-object"`, the Windows route, and its answer, a delivery of `hooks.deliveries.list` and `hook.ran` may carry `assurance: "job"` beside `completion: "observed"` (the hook's Job Object was shown empty; accepted, but not `verified`). The two answers' schemas are strict, so both values go only to a client that sends the new optional `assurance: true`; anyone else, and any `hook.ran` reader without the field, sees the bare `observed`. A daemon without the parameter refuses it, so a client sends it only to one whose `hello.hookFields` lists `assurance`, whatever its minor (#2073). 2.172–2.178, 2.180–2.182 and 2.184–2.199 are assigned to other work |
@@ -460,6 +461,7 @@ The conditions use these words:
 | `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
 | `dashboard.session`, `dashboard.overview` | any authenticated principal; each section checks its own grant | flag `daemon-dashboard`, token, identity |
 | `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` | any authenticated principal; each part checks its own grant | flag `daemon-dashboard`, token, identity |
+| `dashboard.files` | any authenticated principal; its part checks `artifacts.read` | flags `daemon-dashboard` and `remote-files`, token, identity |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -2398,7 +2400,7 @@ limit, the run id), the rows and each part's state. It holds no clock. A status 
 because time passed is a row field (a run whose lease lapsed turns `stale`, a live ask whose
 turn is gone turns `expired`), so it moves the revision with no new event.
 
-**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over the six methods
+**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over all the methods
 together, counted in memory per daemon process. Past it the answer is the error
 `RATE_LIMITED` with `details: { retryable: true, retryAfterMs, limit: 120, windowMs: 60000 }`
 and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
@@ -2552,6 +2554,42 @@ methods a browser session may call.
 "While someone watches" is counted, not guessed (2.97): it is while at least one `dashboard.watch`
 is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
 Reading the fleet without watching it does not speed the reads up.
+
+### The files of a run: `dashboard.files` (2.197)
+
+Only with the incubating flag `remote-files` on beside `daemon-dashboard` (#2547). A daemon that
+answers it says `files: true` in its `session` packet; without that the page asks nothing.
+
+```
+dashboard.files      params: { runId; since?; daemon? }
+                     result: packet "files" — data: { files: { items; completeness } }
+```
+
+The part `files` needs `artifacts.read`. Its rows are the run's deliverables, from the caller's own
+`artifacts.list { runId }`, and the pictures and audio its agents returned (2.194), newest first, at
+most 100. A run the caller may not see, one that does not exist and a dry run answer the one
+`RUN_NOT_FOUND`. A row (`DashboardFileSchema` in [`dashboard-files.ts`](src/dashboard-files.ts)) has a
+name, a type, a size, when it was made, its step and, for a deliverable, its version; `redacted` when
+protected values were replaced in it; and either `file` or `omitted`, the sentence that says why the
+file is not sent. It carries no path and no content. `revision` is opaque and changes when the bytes
+this caller would be sent change, as when a value in a text becomes protected: a page then drops the
+text it shows. Every row with `preview: "text"` has one.
+
+Name, type, size and `omitted` are what `files.stat` answers the caller, for the newest files up to
+64 MiB together. A file past that is listed as it was recorded, because describing one means reading
+it whole; its address then has the last word, and a text there has no `preview`. What an agent returned and the daemon did not keep
+(`mediaOmitted`) is not listed.
+
+**The bytes are not RPC.** `GET /dashboard/api/files/<file>` answers them to a browser session, on
+the daemon's own origin, with byte ranges: [Daemon security](../../docs/daemon-security.md) says who
+is let through and with which headers. `file` is opaque and grants nothing. Only a deliverable and
+what an agent returned have such an address; a file of the workspace has none.
+
+With `daemon`, a hub relays the list as it does the other rows, and leaves out `file`, `preview` and
+`revision`: a relay carries
+one packet of at most 256 KiB, not a file. A member that does not answer `dashboard.files` makes the
+part `unavailable` with `no-source`. A caller without `runs.read` and `artifacts.read` on the hub gets
+`forbidden`, and the member is not asked.
 
 ### Reading one member's rows through a hub: `daemon` (2.97)
 

@@ -82,6 +82,8 @@ export async function run(daemon) {
     ["dashboard.attention", {}],
     ["dashboard.agents", {}],
     ["dashboard.fleet", {}],
+    ["dashboard.files", { runId: runs[0].id }],
+    ["dashboard.files", { runId: "run_none" }],
     ["runs.list", {}],
     ["runs.cancel", { runId: runs[0].id }],
   ]) {

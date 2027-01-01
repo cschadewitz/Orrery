@@ -2,9 +2,11 @@
  * A daemon whose dashboard shows other daemons too: what it says of each member as they answer, fall silent,
  * are replaced or take their credential back, and what it relays of one to whom.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { storesOf } from "../stores.mjs";
 import { replaced } from "../workspace.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
 import { pageOf } from "./wire-dashboard-browser.mjs";
@@ -146,6 +148,23 @@ async function watching({ start, attempt, workspace, near }) {
     return result.runId;
   };
   const runId = await begin();
+  const body = Buffer.from("GIF89a and more");
+  await storesOf(builder.dir).artifacts.put(
+    {
+      id: "of-the-builder",
+      kind: "generic",
+      name: "shot",
+      mediaType: "image/gif",
+      contentHash: createHash("sha256").update(body).digest("hex"),
+      size: body.length,
+      version: 1,
+      producedBy: { runId },
+      parents: [],
+      data: {},
+      createdAt: new Date(0).toISOString(),
+    },
+    body,
+  );
   const wait = (count) => (member) => member.overview?.data.runs.value?.counts.waiting === count;
   await until("a run waits there", "builder", wait(1), ["viewer", "runs only", "agents only"]);
   await told("a run waits there");
@@ -158,6 +177,7 @@ async function watching({ start, attempt, workspace, near }) {
       ["dashboard.run", { ...at, runId }],
       ["dashboard.attention", at],
       ["dashboard.agents", at],
+      ["dashboard.files", { ...at, runId }],
     ])
       await as(name, method, params);
   for (const params of [
@@ -165,8 +185,10 @@ async function watching({ start, attempt, workspace, near }) {
     { daemon: "builder", runId: "run_none" },
     { daemon: "older", runId },
     { daemon: 7, runId },
-  ])
+  ]) {
     await as("viewer", "dashboard.run", params);
+    await as("viewer", "dashboard.files", params);
+  }
   await as("viewer", "dashboard.overview", at);
   await begin();
   await until("two runs wait there", "builder", wait(2));
@@ -190,6 +212,7 @@ async function watching({ start, attempt, workspace, near }) {
       ["dashboard.runs", at],
       ["dashboard.agents", at],
       ["dashboard.run", { ...at, runId }],
+      ["dashboard.files", { ...at, runId }],
       ["dashboard.runs", { daemon: "none" }],
       ["dashboard.runs", { ...at, x: 1 }],
     ]) {

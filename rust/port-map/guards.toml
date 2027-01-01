@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-guards/src/codex_exec_gate_session.rs"]
 [[source]]
 ts = "packages/agents/src/codex-exec-gate.ts"
 state = "todo"
-blob = "f3b5e2f2ebc6a6fa93a675ba1a955bd43f05ffa6"
+blob = "4b71dbc9205c6cf7936f94b5cfdbc1c63e93cc2d"
 
 [[source]]
 ts = "packages/agents/src/codex-exec-isolation.ts"
@@ -535,7 +535,7 @@ blob = "38b9b4fc8615016ac78cb3533c66f6e5d31e1722"
 [[test]]
 ts = "packages/agents/test/synthetic-read-boundary.test.ts"
 state = "todo"
-blob = "8ab1db37f0a7c9b02661b31fc9e288c8dea44853"
+blob = "3c437b13771f6151a67d51125e6778278d771f8e"
 
 [[test]]
 ts = "packages/agents/test/tool-hooks-1939.test.ts"

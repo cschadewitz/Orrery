@@ -395,8 +395,9 @@ fn answers_the_contracts_own_reads_for_a_session_as_its_principal() {
         for listener in DASHBOARD_LISTENERS {
             let cookie = site.sign_in(listener, &viewer).await;
             for method in DASHBOARD_METHODS {
-                // Only a hub answers the fleet, and this daemon holds no run.
-                if ["dashboard.fleet", "dashboard.run"].contains(method) {
+                // Only a hub answers the fleet, only a daemon with `remote-files` on the files of a run, and
+                // this one holds no run.
+                if ["dashboard.fleet", "dashboard.files", "dashboard.run"].contains(method) {
                     continue;
                 }
                 let reply = site.send(rpc(listener, &cookie, method)).await;
@@ -605,6 +606,7 @@ impl Parked {
             authorizer,
             sign_in_requests: None,
             streams: None,
+            files: None,
             dispatch: calls.clone(),
         });
         let mount = Rc::new(DashboardMount {

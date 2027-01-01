@@ -134,7 +134,7 @@ rust = ["rust/crates/orrery-coordinator/src/watches.rs"]
 [[source]]
 ts = "packages/integrations/src/mcp/backend.ts"
 state = "todo"
-blob = "789acf5ce5be2ad26fa8e88f9f0a12f4e43aaa12"
+blob = "9c432ec91d7574782026a8522acc34e45ef3bfbd"
 
 [[source]]
 ts = "packages/integrations/src/mcp/contracts.ts"

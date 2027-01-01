@@ -24,6 +24,7 @@ orrery_schema::string_enum! {
         Attention = "attention",
         Agents = "agents",
         Fleet = "fleet",
+        Files = "files",
     }
 }
 
@@ -53,6 +54,10 @@ impl DashboardPacketKind {
                 Some(&DASHBOARD_AGENTS_UNCHANGED_PACKET_SCHEMA),
             ),
             Self::Fleet => (&DASHBOARD_FLEET_PACKET_SCHEMA, None),
+            Self::Files => (
+                &DASHBOARD_FILES_FULL_PACKET_SCHEMA,
+                Some(&DASHBOARD_FILES_UNCHANGED_PACKET_SCHEMA),
+            ),
         }
     }
 }

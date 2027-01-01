@@ -25,6 +25,13 @@ export const DASHBOARD_CSP = [
 ].join("; ");
 
 /**
+ * The page's policy while it can show the files of a run (#2547): audio and video from its own
+ * origin too. Pictures it could always load from there. What a file itself is sent with is
+ * `FILE_CSP` (`file-route.ts`).
+ */
+export const DASHBOARD_CSP_WITH_FILES = `${DASHBOARD_CSP}; media-src 'self'`;
+
+/**
  * Every response under `/dashboard/` carries these. `Cache-Control: no-store` is the default: a
  * route that serves an immutable, content-hashed file replaces it for that response. No
  * `Access-Control-Allow-*` header is ever among them.

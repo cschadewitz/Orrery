@@ -168,7 +168,7 @@ rust = ["rust/crates/orrery-reads/src/operator_workspace_collections.rs"]
 [[source]]
 ts = "packages/daemon/src/run-media.ts"
 state = "ported"
-blob = "d3f1557177ca4bcaf8b2e00a0373b8987e8b13f7"
+blob = "55ceb6828cc2ef1785823f445ca395e612dada1e"
 rust = ["rust/crates/orrery-reads/src/run_media.rs"]
 
 [[source]]
@@ -215,12 +215,12 @@ blob = "bfbdf8fa9b1f3029bcd58716f06d32084a0bf203"
 [[source]]
 ts = "packages/protocol/src/host-agents-lock-windows.ts"
 state = "todo"
-blob = "0235ca08aa405587d98a076c187fe2b900dff845"
+blob = "2eb6797124e89a22e81eb790b971e61a962a2dd2"
 
 [[source]]
 ts = "packages/protocol/src/host-agents-lock.ts"
 state = "todo"
-blob = "1e978693ab17f8d80c512972228c77a8a8947bb5"
+blob = "9fc42b4a305dc22411b42bcf612b87448d4a5401"
 
 [[source]]
 ts = "packages/protocol/src/host-config-plans.ts"
@@ -230,7 +230,7 @@ blob = "f41d9735b0021978033d4499a697f870eb761a27"
 [[source]]
 ts = "packages/protocol/src/host-resource-fixtures.ts"
 state = "todo"
-blob = "235a80d9817bed63b780477ac5c97f0f6026aac1"
+blob = "a563ba3629e09c4f609fc00c1324956cdb0ac706"
 
 [[source]]
 ts = "packages/protocol/src/host-setup.ts"
@@ -240,7 +240,7 @@ blob = "382ee2be73989c6dd9bf5458132db9ca2c4bf3a2"
 [[source]]
 ts = "packages/protocol/src/index.ts"
 state = "not-needed"
-blob = "131a7786e48b24f2593b693b36a5f5fcb0583c7a"
+blob = "811935d4fad8e22e356d5e2268c6f96fe59c86cb"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]
@@ -270,7 +270,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/operator_boundary_projection.
 [[source]]
 ts = "packages/protocol/src/operator-reads.ts"
 state = "ported"
-blob = "0894e43d733e2c709d1e74cab7612ce0a2b47bfa"
+blob = "d66fa7d920409fc6d16b8358ea5fad111770a46a"
 rust = ["rust/crates/orrery-protocol/src/operator_reads.rs", "rust/crates/orrery-protocol/src/generated/operator_reads.rs"]
 
 [[source]]
@@ -288,7 +288,7 @@ note = "Only the desktop app uses it."
 [[source]]
 ts = "packages/protocol/src/run-follower.ts"
 state = "todo"
-blob = "88cc557d3243dc9ba4608c8214d2cb0e266963b3"
+blob = "2fb352d1e54d4878060101651667a181a1f13c10"
 
 [[source]]
 ts = "packages/protocol/src/server-agents.ts"

@@ -262,7 +262,8 @@ describe("the event stream's wire", () => {
 /**
  * A synthetic daemon, one credential, two ways in. The browser session's rpc allowlist reads
  * `dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
- * `dashboard.attention`, `dashboard.agents` (#2009) and `dashboard.fleet` (#2013), so its stream names `session`,
+ * `dashboard.attention`, `dashboard.agents` (#2009), `dashboard.fleet` (#2013) and `dashboard.files`
+ * (#2547, which no collection of its own announces), so its stream names `session`,
  * `overview`, `runs`, `attention`, `agents` and, on a hub, `fleet`. The bearer connection
  * beside it reaches every read and is told of every collection.
  */
@@ -271,6 +272,7 @@ describe("a stream names only what its session can reread", () => {
     expect([...DASHBOARD_METHODS].sort()).toEqual([
       "dashboard.agents",
       "dashboard.attention",
+      "dashboard.files",
       "dashboard.fleet",
       "dashboard.overview",
       "dashboard.run",
@@ -292,6 +294,7 @@ describe("a stream names only what its session can reread", () => {
     expect(Object.keys(DASHBOARD_COLLECTION_READS).sort()).toEqual([...DASHBOARD_COLLECTIONS].sort());
     for (const method of Object.values(DASHBOARD_COLLECTION_READS)) expect(CONTRACT_METHODS).toContain(method);
     expect(collectionsReadBy(["dashboard.fleet"])).toEqual(["fleet"]);
+    expect(collectionsReadBy(["dashboard.files"])).toEqual([]);
   });
 
   it("invalidates runs, attention and agents, newly read, as the socket does, beside the overview", async () => {

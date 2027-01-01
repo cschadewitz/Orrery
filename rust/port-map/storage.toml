@@ -49,12 +49,12 @@ blob = "b198c9487db2082c85eab645ef23e18cd95fd21f"
 [[source]]
 ts = "packages/store/src/recovery-manifest.ts"
 state = "todo"
-blob = "b637f2aa985657146f7803a313d4400649e386cb"
+blob = "75f0d3893991886d2dd9408419958d423176e04d"
 
 [[source]]
 ts = "packages/store/src/recovery-validation.ts"
 state = "todo"
-blob = "ff969cedd902ee3a193cca10b574a96313674bb4"
+blob = "2ad5ffb972b7669b352884d0e25f003c7010447f"
 
 [[source]]
 ts = "packages/store/src/sqlite/artifacts.ts"
