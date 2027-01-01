@@ -88,6 +88,12 @@ function sampled(left, right) {
   return isBusy(right) ? left.state === "ok" : left.status !== right.status;
 }
 
+/**
+ * When a process started, in ticks of the clock since the computer did, in the record of a Claude Code that a daemon
+ * left running. Each daemon has its own, in whatever number of digits.
+ */
+const STARTED = /\/claude-launches\/[^/]+\.json\b.*\.(claude|owner)\.start$/;
+
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
 const IDS = {
   // A tool's input may have a field called `toString`.
@@ -238,6 +244,7 @@ class Comparison {
   values(path, left, right, key = undefined) {
     if (HOST.test(path) && left && right && sampled(left, right)) return;
     if (typeof left === "string" && typeof right === "string") {
+      if (STARTED.test(path) && [left, right].every((ticks) => /^\d+$/.test(ticks))) return;
       const kind = kindOf(key, left);
       const same =
         kind && kind === kindOf(key, right)

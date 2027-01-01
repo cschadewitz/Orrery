@@ -228,6 +228,14 @@ const refusals = (one, other) =>
       : [];
   });
 
+/** The first `--show` differences, each with what both daemons have there. */
+function tell(differences) {
+  for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
+    console.log(
+      `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
+    );
+}
+
 /** Plays the scenario `name` on both daemons and tells what differs. Whether nothing did. */
 async function compared(name) {
   const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
@@ -300,6 +308,9 @@ async function compared(name) {
     const [ofFirst, why] = another(tries) ?? [];
     if (!why) break;
     console.log(`once more ${name}, by ${ofFirst ? "the first daemon" : "the second"}: ${why}`);
+    // That reason may not be the only one, so all that differed is said too. The next two plays are compared whole again.
+    console.log(`  ${differences.length} differences before that:`);
+    tell(differences);
     // What did not agree stays beside what is compared in the end.
     if (flags.dir) for (const [side, seen] of Object.entries({ left, right })) keep(name, `${side}-${tries + 1}`, seen);
     keepReceipt(name, { why, left, right, differences });
@@ -332,10 +343,7 @@ async function compared(name) {
   for (const refused of refusals(right, left).slice(0, 5))
     console.log(`  refused by ${other === "node" ? "the second" : "Rust"} alone: ${refused}`);
   for (const refused of refusals(left, right).slice(0, 5)) console.log(`  refused by TypeScript alone: ${refused}`);
-  for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
-    console.log(
-      `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
-    );
+  tell(differences);
   return same;
 }
 
