@@ -340,6 +340,27 @@ describe("guided launch exact review and admission", () => {
       expect(ports.navigate).not.toHaveBeenCalled();
     },
   );
+  it("shows a refusal the daemon recorded for good and lets the person change the launch (#2682)", async () => {
+    const ports = launchPorts();
+    const message = "A hook refused this launch and no run was created: run.admit gate daemon/hg refused the run.";
+    ports.submit.mockResolvedValue({
+      state: "recoverable-failure",
+      operationId: "op",
+      admissionId: "ad",
+      failure: { code: "HOOK_REFUSED", message, recovery: "reconcile" },
+    });
+    const controller = new GuidedLaunchController(launchContext(), launchDraft(), ports);
+    await controller.preview();
+    await controller.submit();
+    expect(controller.read()).toMatchObject({ phase: "blocked", message: `${message} Your draft is retained.` });
+    expect(controller.read().intent).toBeUndefined();
+    expect(controller.read().unresolvedReview).toBeUndefined();
+    const changed = { ...launchDraft(), vars: { task: "replacement" } };
+    controller.edit(changed);
+    expect(controller.read().draft).toEqual(changed);
+    await controller.preview();
+    expect(controller.read().phase).toBe("review");
+  });
   it("preserves in-progress recovery envelope", async () => {
     const ports = launchPorts();
     ports.submit.mockRejectedValue(new Error("lost"));

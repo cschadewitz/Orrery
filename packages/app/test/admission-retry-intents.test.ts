@@ -365,6 +365,27 @@ it.each(["prepared", "recoverable-failure"] as const)(
   },
 );
 
+it("says why a hook refused a start and keeps nothing of it (#2682)", async () => {
+  const f = fixture();
+  const keys: string[] = [];
+  const controller = new AdmissionIntentController(f.journal, async () => ({
+    scope: f.scope,
+    assertCurrent() {},
+    admit: async (params: { idempotencyKey: string }) => {
+      keys.push(params.idempotencyKey);
+      const failure = { code: "HOOK_REFUSED", message: "run.admit gate daemon/hg refused the run" };
+      return { state: "recoverable-failure", operationId: "operation", admissionId: "admission", failure } as const;
+    },
+  }));
+  for (let i = 0; i < 2; i++)
+    await expect(controller.start("workflow")).rejects.toThrow(
+      "A hook refused this launch and no run was created: run.admit gate daemon/hg refused the run.",
+    );
+  expect(await f.journal.list(f.scope)).toEqual([]);
+  // The second start is new work, not the refused one again.
+  expect(new Set(keys).size).toBe(2);
+});
+
 describe("intents started over SSH (#2396)", () => {
   const profile = { id: "prof-1", name: "lab", destination: "orrery@build-host" };
   const endpoint = { id: "prof-1", server: "orrery@build-host:22", remotePort: 6722, pins: "pins-v1" };
