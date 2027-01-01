@@ -23,7 +23,8 @@ use orrery_store::{EventRange, EventStore, LeaseStore, RunMemo, lapsed, of_each_
 use serde_json::Value;
 
 use super::{
-    AllowsRun, OperatorCollections, OperatorRows, OperatorSnapshot, open_collection, read_rows, revision_digest,
+    AllowsRun, OperatorCollections, OperatorRows, OperatorSnapshot, RevisionOf, open_collection, read_rows,
+    revision_digest,
 };
 use crate::eval_trials::EvalTrials;
 use crate::read_model::asked_revision;
@@ -434,7 +435,7 @@ impl RunLogs {
 
     fn inputs_revision(&self, records: &[(String, String, i64)]) -> String {
         let runs: Vec<_> = records.iter().map(|(run_id, revision, _)| (run_id, revision)).collect();
-        revision_digest("operator-input-revision", &json!([runs, self.live_revision()]))
+        revision_digest(RevisionOf::Input, &json!([runs, self.live_revision()]))
     }
 
     /// The inputs still open in these runs, run after run.
@@ -597,7 +598,7 @@ impl RunLogs {
 
     async fn runs(self: Rc<Self>, params: OperatorPageParams, principal: Principal) -> Result<OperatorSnapshot> {
         let records = self.visible_runs(&params, &principal).await?;
-        let revision = revision_digest("operator-run-revision", &records);
+        let revision = revision_digest(RevisionOf::Run, &records);
         let runs = VecDeque::from(records);
         let params = Rc::new(params);
         let rows = {
@@ -617,7 +618,7 @@ impl RunLogs {
             let (sources, params, principal) = (self.clone(), params.clone(), principal.clone());
             async move {
                 let records = sources.visible_runs(&params, &principal).await?;
-                Ok(revision_digest("operator-run-revision", &records))
+                Ok(revision_digest(RevisionOf::Run, &records))
             }
         }))
     }

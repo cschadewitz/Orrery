@@ -3,6 +3,7 @@
 //! every effect is settled; calling again (the sweep) publishes nothing twice.
 
 use std::cell::{Cell, RefCell};
+use std::sync::LazyLock;
 
 use orrery_base::{OrreryError, system_clock};
 use orrery_model::{FeedbackBindingState, FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackEventKind};
@@ -24,7 +25,8 @@ use crate::testing::publishing::{OUTBOX, PublishFixture, SpyGit, enrolled, memor
 
 use FeedbackReasonCode as Reason;
 
-const KEY: [u8; 32] = [5; 32];
+/// The key that marks an effect as this daemon's: a new one in each run.
+static KEY: LazyLock<[u8; 32]> = LazyLock::new(orrery_sys::crypto::random_bytes);
 const PUBLISHER: i64 = 6002;
 
 type TokenReader = Rc<dyn Fn(&Source) -> Option<String>>;
@@ -391,7 +393,7 @@ async fn pushes_the_candidate_then_posts_one_comment_that_says_so_and_again_publ
         repository_id: 42,
         pr_number: 7,
     };
-    assert_eq!(verified_effect(&KEY, scope, &body).unwrap(), Some(t.ids().comment));
+    assert_eq!(verified_effect(&*KEY, scope, &body).unwrap(), Some(t.ids().comment));
 
     let pushes = t.spy.count("push");
     assert!(t.publish().await.complete);

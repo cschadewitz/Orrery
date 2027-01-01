@@ -243,7 +243,10 @@ fn never_sends_the_members_credential_workspace_principal_or_address_to_a_caller
         }
         for answer in answers {
             for secret in f.secrets("build-box") {
-                assert!(!stringify(&answer).contains(&secret), "{secret} in {answer}");
+                assert!(
+                    !stringify(&answer).contains(&secret),
+                    "what only the hub may hold is in {answer}"
+                );
             }
         }
         f.close().await;

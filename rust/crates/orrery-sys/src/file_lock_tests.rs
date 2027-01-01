@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use orrery_base::Promise;
 use tempfile::TempDir;
 
-use super::claim::{UNFILLED_MODE, marked};
+use super::claim::marked;
 use super::*;
 use crate::fs::faults;
 use crate::identity::{boot_tag, machine_tag_of, windows_boot_tag};
@@ -1060,8 +1060,8 @@ mod renames {
         for umask in 0..=0o777 {
             for inherited in [0, 0o2000] {
                 let mode = (0o777 & !umask) | inherited;
-                for (uid, platform) in [(0, "linux"), (1000, "linux"), (0, "darwin")] {
-                    assert!(!marked(mode, uid, platform), "{mode:o} {uid} {platform}");
+                for (owner, platform) in [(0, "linux"), (1000, "linux"), (0, "darwin")] {
+                    assert!(!marked(mode, owner, platform), "{mode:o} {owner} {platform}");
                 }
             }
         }
@@ -1230,6 +1230,7 @@ mod an_empty_lock_directory {
 mod a_lock_made_anew_under_a_contender {
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+    use super::claim::UNFILLED_MODE;
     use super::*;
 
     fn held_by(pid: impl Into<i64>) -> Dir {
