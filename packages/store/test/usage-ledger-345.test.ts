@@ -3,6 +3,7 @@
  * again adds nothing, a late report corrects an entry and leaves the old one in the file, what a
  * provider charged stands over an estimate, and windows share no turn.
  */
+import { readdirSync, rmSync } from "node:fs";
 import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -286,6 +287,43 @@ describe("UsageLedger", () => {
     expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(await l.entries()).toHaveLength(2);
     expect((await readFile(file, "utf8")).startsWith(before)).toBe(true);
+  });
+
+  it("writes nothing more once the ledger's lock is another's, though it holds the month's own", async () => {
+    const { dir } = await ledger();
+    const usage = join(dir, "usage");
+    // Asked for the time under both locks, after the ledger was searched for the turns and before a write.
+    let asked = 0;
+    let loseAt = 0;
+    class Losing extends FakeClock {
+      override isoNow(): string {
+        if (++asked === loseAt) {
+          const lock = join(usage, "record.lock");
+          for (const token of readdirSync(lock)) rmSync(join(lock, token));
+          expect(readdirSync(usage).filter((n) => /^\d.*\.lock$/.test(n))).toHaveLength(1);
+        }
+        return super.isoNow();
+      }
+    }
+    const l = new UsageLedger(dir, { clock: new Losing(Date.parse("2027-01-02T00:00:00.000Z")), features: on });
+    await l.record([base]);
+    const file = join(usage, "2026-12.jsonl");
+    await appendFile(file, '{"v":1,"revi');
+    const before = await readFile(file, "utf8");
+    const batch = [entry({ id: `${RUN}#8` }), entry({ id: `${RUN}#9`, at: "2027-01-01T00:00:00.000Z" })];
+    const lost = { code: "STORE_LOCK_LOST", details: { path: join(usage, "record.lock") } };
+
+    loseAt = asked + 1;
+    await expect(l.record(batch)).rejects.toMatchObject(lost);
+    expect(await readFile(file, "utf8")).toBe(before);
+    await rm(join(usage, "record.lock"), { recursive: true, force: true });
+    // Between two months: the first stands, and the second is not written.
+    loseAt = asked + 2;
+    await expect(l.record(batch)).rejects.toMatchObject(lost);
+    expect((await l.entries()).map((e) => e.id)).toEqual([base.id, `${RUN}#8`]);
+    await rm(join(usage, "record.lock"), { recursive: true, force: true });
+    // Recorded again, the rest follows.
+    expect(await l.record(batch)).toBe(1);
   });
 
   it("sums a window by its first and last instant, across months, by group", async () => {

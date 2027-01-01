@@ -100,10 +100,10 @@ export class UsageLedger {
     const next = this.recording.then(async () => {
       await mkdir(this.logs.dir, { recursive: true });
       // One lock over all months: no month's own could keep a turn out of two of them.
-      return withFileLock(join(this.logs.dir, "record.lock"), async () => {
+      return withFileLock(join(this.logs.dir, "record.lock"), async (stillHeld) => {
         await this.checkTurns(starts);
         let written = 0;
-        for (const [month, of] of months) written += await this.append(month, of);
+        for (const [month, of] of months) written += await this.append(month, of, stillHeld);
         return written;
       });
     });
@@ -124,7 +124,8 @@ export class UsageLedger {
     }
   }
 
-  private append(month: string, entries: readonly UsageEntry[]): Promise<number> {
+  /** `ledgerHeld`: throws once the ledger's lock is another's, whose writer may have put a turn elsewhere. */
+  private append(month: string, entries: readonly UsageEntry[], ledgerHeld: () => Promise<void>): Promise<number> {
     return this.logs.withLockedLog(month, async (log) => {
       const { records, end } = replay(month, log.bytes);
       const current = currentUsage(records);
@@ -141,8 +142,15 @@ export class UsageLedger {
         if (next.revision !== held?.revision) changed++;
       }
       if (lines.length === 0) return 0;
-      await log.stillHeld();
-      if (end < log.bytes.length) await log.truncate(end);
+      const stillHeld = async () => {
+        await ledgerHeld();
+        await log.stillHeld();
+      };
+      if (end < log.bytes.length) {
+        await stillHeld();
+        await log.truncate(end);
+      }
+      await stillHeld();
       await log.append(lines.join(""));
       await log.sync();
       return changed;
