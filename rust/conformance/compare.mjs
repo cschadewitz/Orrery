@@ -311,6 +311,10 @@ async function compared(name) {
     // That reason may not be the only one, so all that differed is said too. The next two plays are compared whole again.
     console.log(`  ${differences.length} differences before that:`);
     tell(differences);
+    // Past `--show`, where they are is said of each, without what is there.
+    const more = differences.slice(Number(flags.show));
+    if (more.length > 0) console.log(`  and ${more.length} more, of which the values are left out:`);
+    for (const { path } of more) console.log(`  ${path}`);
     // What did not agree stays beside what is compared in the end.
     if (flags.dir) for (const [side, seen] of Object.entries({ left, right })) keep(name, `${side}-${tries + 1}`, seen);
     keepReceipt(name, { why, left, right, differences });
