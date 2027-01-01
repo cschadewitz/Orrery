@@ -3,14 +3,15 @@
  * not at all. An SSH host writes through one command, here an `ssh` stand-in that runs it in a local
  * shell, as sshd does; `ssh-file-bytes-native-2535.test.ts` has it over a real sshd.
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HostSpecSchema } from "@orrery/core";
-import { LocalHost, SshHost, type AgentHost } from "@orrery/agents";
+import { LocalHost, shellQuote, SshHost, type AgentHost } from "@orrery/agents";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const everyByte = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
@@ -91,6 +92,14 @@ describe.each(kinds)("writeFileBytes on %s", (_, make) => {
     await host.fs.writeFileBytes(p("out", "link.bin"), { size: 256, pieces: pieces(everyByte) });
     expect(await readFile(p("elsewhere"), "utf8")).toBe("not to be touched");
     expect(sha(await readFile(p("out", "link.bin")))).toBe(sha(everyByte));
+    // Nor is the file put into a folder that the link leads to.
+    await mkdir(p("folder"));
+    await symlink(p("folder"), p("out", "to-folder.bin"));
+    await host.fs.writeFileBytes(p("out", "to-folder.bin"), { size: 256, pieces: pieces(everyByte) });
+    expect((await lstat(p("out", "to-folder.bin"))).isFile()).toBe(true);
+    expect(sha(await readFile(p("out", "to-folder.bin")))).toBe(sha(everyByte));
+    expect(await inFolder("folder")).toEqual([]);
+    expect(await inFolder("out")).toEqual(["a.bin", "link.bin", "to-folder.bin"]);
   });
 
   it("leaves the old file, and another write's staging file, when the pieces fail, come short or are too many", async () => {
@@ -165,6 +174,64 @@ describe.skipIf(windows)("writeFileBytes over an SSH connection that fails", () 
       "more than the 256 bytes",
     );
     await expect.poll(() => existsSync(p("over"))).toBe(true);
+    expect(await readFile(p("out", "a.bin"), "utf8")).toBe("old");
+    expect(await inFolder("out")).toEqual(["a.bin"]);
+  });
+
+  /**
+   * An SSH host whose commands are those named and no others. The last thing that is asked of `renamer`
+   * finds `swap` done: what stands at the target changed after the script looked.
+   */
+  async function hostWith(renamer: "mv" | "perl" | "python3" | undefined, swap = ":"): Promise<SshHost> {
+    const bin = p("bin");
+    await mkdir(bin);
+    // The system's own first: what else is in this process's path may need more than is in that folder.
+    const which = (name: string) =>
+      ["/bin", "/usr/bin", ...process.env.PATH!.split(":")].map((at) => join(at, name)).find((at) => existsSync(at))!;
+    for (const name of ["sh", "mkdir", "cat", "wc", "rm", "sync"]) await symlink(which(name), join(bin, name));
+    const command = async (name: string, body: string) => {
+      await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`);
+      await chmod(join(bin, name), 0o755);
+    };
+    // As on macOS: a `mv` that does not know the option does nothing.
+    if (renamer !== "mv") await command("mv", `echo "mv: illegal option -- T" >&2; exit 64`);
+    if (renamer) {
+      const aside = `PATH=${process.env.PATH} /bin/sh -c ${shellQuote(swap)}`;
+      const last = `for last; do :; done; if [ "$last" = ${shellQuote(p("out", "a.bin"))} ]; then ${aside}; fi`;
+      await command(renamer, `${last}; exec ${which(renamer)} "$@"`);
+    }
+    return sshHost(`PATH=${shellQuote(bin)} /bin/sh -c "$*"`);
+  }
+  const write = (host: AgentHost) =>
+    host.fs.writeFileBytes(p("out", "a.bin"), { size: 256, pieces: pieces(everyByte) });
+
+  // A machine without GNU's `mv` renames with Perl, and one without that with Python.
+  const renamers = (["mv", "perl", "python3"] as const).filter(
+    (name) => spawnSync(name, [name === "mv" ? "--help" : "--version"]).status === 0,
+  );
+  it.each(renamers)("puts the file at its very name with %s, whatever stands there by then", async (renamer) => {
+    await mkdir(p("out"));
+    await mkdir(p("folder"));
+    const link = `ln -s ${shellQuote(p("folder"))} ${shellQuote(p("out", "a.bin"))}`;
+    await write(await hostWith(renamer, link));
+    expect((await lstat(p("out", "a.bin"))).isFile()).toBe(true);
+    expect(sha(await readFile(p("out", "a.bin")))).toBe(sha(everyByte));
+    expect(await inFolder("folder")).toEqual([]);
+    expect(await inFolder("out")).toEqual(["a.bin"]);
+  });
+
+  it.each(renamers)("fails with %s when a folder stands there by then, and puts nothing in it", async (renamer) => {
+    await mkdir(p("out"));
+    const host = await hostWith(renamer, `mkdir ${shellQuote(p("out", "a.bin"))}`);
+    await expect(write(host)).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    expect(await inFolder("out/a.bin")).toEqual([]);
+    expect(await inFolder("out")).toEqual(["a.bin"]);
+  });
+
+  it("writes nothing on a host that has no way to rename to an exact name", async () => {
+    await mkdir(p("out"));
+    await writeFile(p("out", "a.bin"), "old");
+    await expect(write(await hostWith(undefined))).rejects.toThrow("no mv -T, perl or python3");
     expect(await readFile(p("out", "a.bin"), "utf8")).toBe("old");
     expect(await inFolder("out")).toEqual(["a.bin"]);
   });

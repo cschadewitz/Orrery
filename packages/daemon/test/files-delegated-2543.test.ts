@@ -4,7 +4,16 @@
  * audit log, over real HTTP. `packages/cli/test/delegation-files-2543.test.ts` has two processes, and
  * SSH between them.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { connect, type Socket } from "node:net";
@@ -597,14 +606,28 @@ describe("which run an attempt followed", () => {
     expect(steps.find("run_a", "step_1", "step_1")).toMatchObject({ remoteRunId: "run_there" });
   });
 
+  it("is written once: the same again changes nothing, and nothing else takes its place", () => {
+    const folder = join(receipts("parent"), "steps");
+    const [name] = readdirSync(folder);
+    const was = readFileSync(join(folder, name!), "utf8");
+    const { ino } = statSync(join(folder, name!));
+    record();
+    for (const other of [{ remoteRunId: "run_later" }, { profile: "another" }, { principalId: "bob" }])
+      expect(() => record(other)).toThrow("on record with another remote run");
+    expect(readFileSync(join(folder, name!), "utf8")).toBe(was);
+    expect(statSync(join(folder, name!)).ino).toBe(ino);
+    expect(readdirSync(folder)).toEqual([name]);
+  });
+
   it("is kept beside the receipts, where nothing that counts them looks, whatever a crash left there", () => {
     const folder = join(receipts("parent"), "steps");
     const [name] = readdirSync(folder);
     const leftover = join(folder, `${name}.0.tmp`);
     writeFileSync(leftover, "half a rec");
-    record({ remoteRunId: "run_later" });
+    rmSync(join(folder, name!));
+    record();
     expect(new StepRuns(receipts("parent")).find(parent.runs.alice, stepRunId, stepRunId)).toMatchObject({
-      remoteRunId: "run_later",
+      remoteRunId,
     });
     expect(readdirSync(folder).sort()).toEqual([name, `${name}.0.tmp`]);
     expect(readFileSync(leftover, "utf8")).toBe("half a rec");
