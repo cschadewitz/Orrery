@@ -9,6 +9,7 @@ import {
   secretPurpose,
   secretSource,
   type OrreryConfig,
+  secretDefinition,
 } from "@orrery/core";
 import {
   availablePresetNames,
@@ -64,7 +65,7 @@ function secretGrant(ctx: CommandContext, config: OrreryConfig): SecretGrant | u
       throw new OrreryError("CONFIG_INVALID", `--secret takes <id>@<host> or '*', not '${value}'`);
     const secret = value.slice(0, at);
     const host = value.slice(at + 1);
-    const bound = config.secrets?.[secret];
+    const bound = secretDefinition(config.secrets, secret);
     if (!bound) throw new OrreryError("CONFIG_INVALID", `--secret names '${secret}', which is not a configured secret`);
     if (bound.host !== host)
       throw new OrreryError("CONFIG_INVALID", `--secret '${secret}' is bound to host '${bound.host}', not '${host}'`);

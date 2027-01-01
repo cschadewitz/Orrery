@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/core/src/model/secrets.ts"
 state = "ported"
-blob = "4fdeeccabf36f732bc531b194fead1277bbbafcf"
+blob = "ab0a3d3414ff30839aa0a2d314c0fc132c579565"
 rust = ["rust/crates/orrery-model/src/secrets.rs"]
 
 [[source]]
@@ -207,7 +207,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/workflows.rs"]
 [[test]]
 ts = "packages/core/test/secrets.test.ts"
 state = "ported"
-blob = "0f69972e351c8869c930897e7699e1928040eeb1"
+blob = "9cdad52d57e9266cf0e6f47a8da2000b8318b1f5"
 rust = ["rust/crates/orrery-model/tests/secrets.rs", "rust/crates/orrery-model/tests/secrets_vectors.rs"]
 
 [[test]]

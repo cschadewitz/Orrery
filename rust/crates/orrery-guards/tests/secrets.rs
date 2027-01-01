@@ -159,13 +159,15 @@ fn refuses_a_reference_it_cannot_plan() {
             "secret 'remote' is unavailable: it is bound to host 'build-box', and this session runs on 'local'"
         )
     );
-    assert_eq!(
-        refused(&here(), "nope", &secrets()),
-        said(
-            "undefined",
-            "secret 'nope' is unavailable: no such secret is configured"
-        )
-    );
+    for id in ["nope", "constructor"] {
+        assert_eq!(
+            refused(&here(), id, &secrets()),
+            said(
+                "undefined",
+                &format!("secret '{id}' is unavailable: no such secret is configured")
+            )
+        );
+    }
     let bare = Host {
         delivers: false,
         ..here()

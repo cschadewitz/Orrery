@@ -5197,7 +5197,7 @@ rust = ["rust/crates/orrery-guards/src/peer_tools.rs"]
 [[source]]
 ts = "packages/agents/src/secrets.ts"
 state = "ported"
-blob = "6902d7bb00161fa37020997c0287ee2ae9b7dc16"
+blob = "59cb0df39485d006cc9c2047b026e43ff24ccfdd"
 rust = ["rust/crates/orrery-guards/src/secrets.rs"]
 
 [[source]]
@@ -5327,7 +5327,7 @@ rust = ["rust/crates/orrery-guards/tests/peer_tools.rs"]
 [[test]]
 ts = "packages/agents/test/secrets-336.test.ts"
 state = "ported"
-blob = "9227179721efa5de3ca5771d5184148095ab5ef6"
+blob = "f4010396157a78c9941738986853dae0fea1d98b"
 rust = ["rust/crates/orrery-guards/tests/secrets.rs", "rust/crates/orrery-hosts/tests/it/secret_delivery.rs", "rust/crates/orrery-acp/tests/it/secrets_336.rs"]
 
 [[test]]
