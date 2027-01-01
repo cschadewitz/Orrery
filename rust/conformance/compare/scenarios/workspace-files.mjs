@@ -2,7 +2,8 @@
  * Files in the folders that runs work in, as a client on another machine reads them (`files.stat` and
  * `files.read` with a workspace ref, flag `remote-files`): every kind of file, name and way to spell a path, links
  * and Orrery's own files, who may read, what a protected value does, and what is answered once a file or its copy
- * changed between two pieces. Then the folder of a step, of another machine, and one that is not there.
+ * changed between two pieces; and what somebody is told who has a version already (`knownHash`). Then the
+ * folder of a step, of another machine, and one that is not there.
  *
  * A refusal is given a quarter of a second after the call at the earliest, so most of the time goes there.
  * `ORRERY_COMPARE_SEED=<n>` makes up other files, `FILES=<n>` more of them.
@@ -289,6 +290,11 @@ async function play({ start, cli, workspace, home, record }) {
   const shown = ({ path }, named = "") => `${named} ${JSON.stringify(path)?.slice(0, 90)}`;
   const stat = async (ref, someone = owner, named) =>
     (await ask(someone, "files.stat", { ref }, shown(ref, named))).result?.file;
+  /** `files.stat` for somebody who has the version `known`: the file, or that it is still that one. */
+  const again = async (ref, known, someone = alice, named = "") => {
+    const has = `${named} for who has ${JSON.stringify(known)?.slice(0, 9)} of it:`;
+    return (await ask(someone, "files.stat", { ref, knownHash: known }, shown(ref, has))).result?.file;
+  };
   const piece = (file, offset, length, someone = owner, named) =>
     ask(
       someone,
@@ -429,6 +435,31 @@ async function play({ start, cli, workspace, home, record }) {
     await ask(someone, "files.stat", { ref: 7 });
   }
 
+  // ---------------------------------------------------------------- who has it already
+
+  for (const [named, target] of Object.entries(targets)) {
+    for (const someone of everyone) await again(target, main.contentHash, someone, named);
+    await again(target, "0".repeat(64), alice, named);
+  }
+  const phrase = await stat(ref("src/notes.md"), alice);
+  await again(phrase.ref, phrase.contentHash);
+  await again(phrase.ref, sha256(FILES["notes.md"]), alice, "with the value in it,");
+  await again(ref("src/shot.png"), sha256(PICTURE), alice, "never asked for by name,");
+  await again(ref("src/spill.png"), sha256(FILES["spill.png"]), alice, "a picture with a value in it,");
+  for (const known of ["", "abc", main.contentHash.toUpperCase(), `${main.contentHash}0`, 7, null, [main.contentHash]])
+    await again(main.ref, known, alice, "no hash,");
+  await ask(
+    alice,
+    "files.read",
+    { ref: main.ref, contentHash: main.contentHash, offset: 0, length: 8, knownHash: main.contentHash },
+    "a piece, for who has it",
+  );
+  for (const target of [
+    { kind: "artifact", artifactId: "file-none" },
+    { kind: "media", runId, digest: "0".repeat(64) },
+  ])
+    await ask(alice, "files.stat", { ref: target, knownHash: "0".repeat(64) });
+
   // ---------------------------------------------------------------- one version, whatever becomes of the file
 
   const copies = () => {
@@ -452,6 +483,8 @@ async function play({ start, cli, workspace, home, record }) {
   await piece({ ...first, ref: ref("./src/changes.txt") }, 0, 8, alice, "the first version by another path of");
   await piece({ ...first, ref: ref("src/changes.txt", { stepRunId: hers.steps.one }) }, 0, 8, alice, "for a step");
   await piece({ ...first, ref: { ...first.ref, runId: his.runId } }, 0, 8, bob, "the first version for his run of");
+  await again(first.ref, first.contentHash);
+  await again(first.ref, second.contentHash);
   // The same bytes again, a copy of them, and another file in its place with its times.
   writeFileSync(path, after);
   await stat(ref("src/changes.txt"), alice, "written again:");
@@ -462,11 +495,13 @@ async function play({ start, cli, workspace, home, record }) {
   await stat(ref("src/changes.txt"), alice, "replaced:");
   writeFileSync(path, after.toUpperCase());
   utimesSync(path, 1, 1);
+  await again(first.ref, second.contentHash, alice, "changed, with its old time,");
   await stat(ref("src/changes.txt"), alice, "changed, with its old time:");
   truncateSync(path, 10);
   await stat(ref("src/changes.txt"), alice, "cut:");
   rmSync(path);
   await stat(ref("src/changes.txt"), alice, "removed:");
+  await again(first.ref, second.contentHash, alice, "removed,");
   await piece(second, 120, 40, alice, "the second version of one removed:");
   await piece(first, 120, 40, alice, "the first version of one removed:");
   symlinkSync("/etc/passwd", path);
@@ -477,6 +512,31 @@ async function play({ start, cli, workspace, home, record }) {
   await stat(ref("src/changes.txt"), alice, "a folder now:");
   rmSync(path, { recursive: true });
 
+  // Written again and again: the last versions can be read to their end, and no more of them are kept.
+  const often = [];
+  for (let i = 0; i < 8; i++) {
+    writeFileSync(path, `version ${i} `.repeat(30));
+    if (i === 6) await piece(often[1], 8, 8, alice, "one that is being read,");
+    often.push(await again(first.ref, often.at(-1)?.contentHash ?? "0".repeat(64), alice, `version ${i},`));
+  }
+  await stat(ref("src/empty"), alice, "once more:");
+  recorded("after eight versions");
+  for (const [i, file] of often.entries()) await piece(file, 16, 8, alice, `version ${i} of`);
+  writeFileSync(path, "version 3 ".repeat(30));
+  await again(first.ref, often[3].contentHash, alice, "an old version again,");
+  // Ten at once, while it stays as it is.
+  writeFileSync(path, "for many ".repeat(100_000));
+  const many = await daemon.socket("many at once", { headers: { authorization: `Bearer ${alice.token}` } });
+  const heard = await Promise.all(
+    Array.from({ length: 10 }, (_, i) => {
+      const knownHash = i % 2 ? sha256(readFileSync(path)) : often[3].contentHash;
+      return many.request(i + 1, "files.stat", { ref: first.ref, knownHash });
+    }),
+  );
+  heard.forEach((answer, i) => record(`answer ${i} of ten at once`, legible(answer)));
+  many.close();
+  rmSync(path);
+
   // The daemon's copies, meddled with.
   const kept = "src/kept.txt";
   writeFileSync(inside(kept), "kept ".repeat(100));
@@ -485,6 +545,7 @@ async function play({ start, cli, workspace, home, record }) {
   record("the copy is private", { bytes: readFileSync(copy).length });
   const meddled = async (named, does, back = () => {}) => {
     does();
+    await again(version.ref, version.contentHash, alice, `its copy ${named},`);
     await piece(version, 5, 8, alice, `its copy ${named}:`);
     await stat(ref(kept), alice, `its copy ${named}:`);
     back();
@@ -537,8 +598,10 @@ async function play({ start, cli, workspace, home, record }) {
   await protect(hers, "a value of later");
   for (const file of late) {
     await piece(file, 8, 8, alice, "once a value in it is protected:");
+    await again(file.ref, file.contentHash, alice, "once a value in it is protected,");
     const now = await stat(file.ref, alice, "once a value in it is protected:");
     if (now) await piece(now, 8, 20, alice, "once a value in it is protected:");
+    if (now) await again(now.ref, now.contentHash, alice, "once a value in it is protected,");
   }
   await protect(his, { key: ["abcabc", 4711, true, null, ""], "a.b*c": { deep: "ab" } }, "abcab", "é", "😀", "x\ny");
   const { below, one, maybe } = chance();
@@ -604,6 +667,7 @@ async function play({ start, cli, workspace, home, record }) {
     for (const path of Object.keys(FILES)) {
       const file = await stat(ref(`src/${path}`, { stepRunId: hers.steps.three }), alice, "far away:");
       if (file) await piece(file, 0, 200, alice, "far away:");
+      if (file) await again(file.ref, file.contentHash, alice, "far away,");
     }
 
   // ---------------------------------------------------------------- a run that cannot be read
@@ -615,6 +679,7 @@ async function play({ start, cli, workspace, home, record }) {
     for (const someone of [owner, alice]) {
       await stat(ref("src/main.rs"), someone, named);
       await piece(held, 0, 8, someone, named);
+      await again(held.ref, held.contentHash, someone, named);
     }
   };
   writeFileSync(inputs, "{}");
@@ -648,7 +713,9 @@ async function play({ start, cli, workspace, home, record }) {
       const { result } = await ask(someone, "hello", HELLO, named);
       record(`its methods for ${someone.name}`, result.methods);
       await piece(held, 0, 8, someone, named);
+      await again(held.ref, held.contentHash, someone, named);
       await stat(ref("src/main.rs"), someone, named);
+      await again(held.ref, held.contentHash, someone, named);
       await stat(ref("src/nothing"), someone, named);
     }
     if (named.includes("elsewhere")) {

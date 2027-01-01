@@ -481,6 +481,12 @@ const TURNS = {
     for (const name of [...there, "out/secret.txt", "none.txt", "folder"]) await read(name);
     for (const name of [...there, "out/made.txt", "fresh.txt", "made/deep/file.txt"]) await put(name);
     for (const name of ["plain.txt", "fresh.txt"]) await read(name);
+    // As a file tool tells it, for who asks which files the run has.
+    const locations = [...there, "out/secret.txt", "made/deep/file.txt", "none.txt"].map((name) => ({
+      path: at(name),
+    }));
+    const tool = { toolCallId: "written", title: "Wrote files", kind: "edit", status: "completed", locations };
+    await update({ sessionUpdate: "tool_call", ...tool });
     for (const answer of answers) await say(`${JSON.stringify(answer)}\n`);
     return { result: { stopReason: "end_turn" } };
   },

@@ -45,6 +45,7 @@ pub(crate) use inputs::asked_revision;
 pub(crate) use views::step_run_id_of;
 
 use crate::eval_trials::EvalTrials;
+use crate::files::list::FileList;
 use crate::files::{FilesModel, WorkspaceFileOptions};
 use crate::run_usage::RunUsageReader;
 use pass::Pass;
@@ -64,6 +65,8 @@ pub struct ReadModel {
     trials: Rc<EvalTrials>,
     /// The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on.
     pub files: Rc<FilesModel>,
+    /// `files.list` (#2544), asked under the same flag.
+    pub file_list: Rc<FileList>,
 }
 
 impl ReadModel {
@@ -79,6 +82,7 @@ impl ReadModel {
         let clock = clock.unwrap_or_else(|| orc.clock().clone());
         ReadModel {
             files: Rc::new(FilesModel::new(orc.clone(), None)),
+            file_list: Rc::new(FileList::new(orc.clone(), None)),
             orc,
             clock,
             usage,
@@ -91,8 +95,10 @@ impl ReadModel {
     /// Without it no workspace file is served.
     #[must_use]
     pub fn with_workspace_files(self, options: WorkspaceFileOptions) -> Self {
+        let options = Some(Rc::new(options));
         ReadModel {
-            files: Rc::new(FilesModel::new(self.orc.clone(), Some(options))),
+            files: Rc::new(FilesModel::new(self.orc.clone(), options.clone())),
+            file_list: Rc::new(FileList::new(self.orc.clone(), options)),
             ..self
         }
     }

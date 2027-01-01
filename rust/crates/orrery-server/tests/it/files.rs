@@ -293,6 +293,23 @@ fn of_a_whole_piece_fit_in_one_answer_on_rpc_and_in_one_frame_on_the_socket() {
 }
 
 #[test]
+fn the_caller_has_already_are_not_described_again_and_any_others_are() {
+    run(async {
+        let f = Files::new().await;
+        f.put("shot", picture(1_000), json!({ "mediaType": "image/png" })).await;
+        let file = f.described("shot").await;
+        let ask = async |known: &str| {
+            let params = json!({ "ref": file["ref"], "knownHash": known });
+            f.alice("files.stat", params).await["result"].clone()
+        };
+        let known = file["contentHash"].as_str().unwrap();
+        assert_eq!(ask(known).await, json!({ "unchanged": true, "contentHash": known }));
+        assert_eq!(ask(&sha256("another")).await, json!({ "file": file }));
+        f.h.close().await;
+    });
+}
+
+#[test]
 fn of_text_come_as_stored_and_an_empty_file_is_one_empty_piece() {
     run(async {
         let f = Files::new().await;

@@ -14,8 +14,11 @@ pub mod ssh_host;
 pub mod ssh_owned_fs;
 pub mod ssh_owned_helper;
 pub mod ssh_owned_helper_script;
+mod ssh_workspace_look;
 mod ssh_workspace_read;
 mod until_aborted;
+pub mod workspace_changes;
+pub mod workspace_look;
 pub mod workspace_read;
 
 use std::rc::Rc;

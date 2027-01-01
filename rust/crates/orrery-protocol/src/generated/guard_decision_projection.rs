@@ -1405,25 +1405,25 @@ pub struct InputObservations {
 }
 
 /// `safeReference`
-pub static SAFE_REFERENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1836);
+pub static SAFE_REFERENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1844);
 /// `privateRef`
-pub static PRIVATE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1837);
+pub static PRIVATE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1845);
 /// `timestamp`
-pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1838);
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1846);
 /// `authorityStamp`
-pub static AUTHORITY_STAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1839);
+pub static AUTHORITY_STAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1847);
 /// `binding`
-pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1840);
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1848);
 /// `verdict`
-pub static VERDICT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1851);
+pub static VERDICT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1859);
 /// `review`
-pub static REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1854);
+pub static REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1862);
 /// `coverage`
-pub static COVERAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1863);
+pub static COVERAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1871);
 /// `observedFact`
-pub static OBSERVED_FACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1868);
+pub static OBSERVED_FACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1876);
 /// `inputSchema`
-pub static INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1895);
+pub static INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1903);
 orrery_schema::parsed!(GuardSafeReference, SAFE_REFERENCE_SCHEMA);
 orrery_schema::parsed!(AuthorityStamp, AUTHORITY_STAMP_SCHEMA);
 orrery_schema::parsed!(Binding, BINDING_SCHEMA);

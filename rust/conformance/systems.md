@@ -79,8 +79,8 @@ still play. A new scenario that needs something of the lists below says it too: 
 - `claude-left-running` too: a launch of Claude Code is marked and written down there alone.
 - `two-windows` (`needsOtherThanMac`): the update window is provisioned with `diskutil info`, which answers for a
   volume's own folder and no other. The TypeScript does the same and is refused.
-- `workspace-files-random` plays on Linux alone (`needsLinux`): only there can a host show that what it opened is in
-  the workspace.
+- `workspace-files-random` and `workspace-files-history` play on Linux alone (`needsLinux`): only there can a host
+  show that what it opened is in the workspace. `file-list` too, whose runs each have a checkout of their own.
 - `wire-dashboard-browser`, `wire-dashboard-sessions`, `wire-dashboard-signin`, `wire-deployment` and `wire-session`
   have clients at other addresses of this machine, and macOS has only 127.0.0.1 until somebody adds more
   (`needsAddresses`). They are played after

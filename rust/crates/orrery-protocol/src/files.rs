@@ -14,8 +14,13 @@ pub(crate) static FUNCTIONS: &[Function] = &[
     ),
     Function::is(
         "protocol/src/files.ts#FilesStatResultSchema",
-        "47e76e4e0e09293c",
-        described_or_omitted,
+        "d742ae98228892c8",
+        named_when_unchanged,
+    ),
+    Function::is(
+        "protocol/src/files.ts#FilesStatResultSchema.2",
+        "61b77e8c8016832f",
+        one_answer,
     ),
 ];
 
@@ -26,6 +31,13 @@ fn without_control_characters(path: &Value) -> bool {
         .is_some_and(|path| string::is_well_formed(path) && !path.contains(char::is_control))
 }
 
-fn described_or_omitted(answer: &Value) -> bool {
-    answer.get("file").is_none() != answer.get("omitted").is_none()
+/// A file is either described, omitted or unchanged.
+fn one_answer(answer: &Value) -> bool {
+    let given = ["file", "omitted", "unchanged"].map(|field| answer.get(field).is_some());
+    given.into_iter().filter(|given| *given).count() == 1
+}
+
+/// An unchanged file is named by its hash, and only that one.
+fn named_when_unchanged(answer: &Value) -> bool {
+    answer.get("unchanged").is_none() == answer.get("contentHash").is_none()
 }

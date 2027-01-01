@@ -2015,6 +2015,7 @@ dependencies = [
 name = "orrery-reads"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
  "async-trait",
  "base64",
  "futures-util",
@@ -2029,6 +2030,7 @@ dependencies = [
  "orrery-core",
  "orrery-engine",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-model",
  "orrery-plan",

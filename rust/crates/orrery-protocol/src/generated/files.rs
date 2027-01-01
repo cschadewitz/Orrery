@@ -21,6 +21,11 @@ pub const FILE_PIECE_MAX_BYTES: i64 = 1_048_576;
 /// The largest file a daemon serves. A bigger one is `omitted` (`tooLarge`).
 pub const FILE_MAX_BYTES: i64 = 268_435_456;
 
+/// The optional `files.*` parameters of this build, as `hello.fileFields` names them (2.199, #2545).
+/// The params are strict, so a caller sends one only to a daemon that lists it. `knownHash`: of
+/// `files.stat`.
+pub const FILE_FIELDS: &[&str] = &["knownHash"];
+
 /// The media type of bytes that are not what their name or producer says they are.
 pub const OPAQUE_MEDIA_TYPE: &str = "application/octet-stream";
 
@@ -202,17 +207,38 @@ impl FileView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FilesStatParams {
     pub r#ref: FileRef,
+    /// The version the caller has (2.199, #2545). While the daemon would send that very one, the answer
+    /// is `unchanged` and not `file`. Only for a daemon whose `hello.fileFields` lists `knownHash`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_hash: Option<String>,
 }
 
-/// Exactly one of `file` and `omitted`.
+impl FilesStatParams {
+    /// The fields without a default. The others have theirs.
+    pub fn new(r#ref: FileRef) -> Self {
+        Self {
+            r#ref,
+            known_hash: None,
+        }
+    }
+}
+
+/// Exactly one of `file`, `omitted` and `unchanged`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FilesStatResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<FileView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub omitted: Option<FileOmitted>,
+    /// The file is still the version of `knownHash`, which `contentHash` repeats (2.199).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unchanged: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,13 +289,13 @@ pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1826);
 /// `FileViewSchema`
 pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1827);
 /// `FilesStatParamsSchema`
-pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1828);
+pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1829);
 /// `FilesStatResultSchema`
-pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1831);
+pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1832);
 /// `FilesReadParamsSchema`
-pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1833);
+pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1834);
 /// `FilesReadResultSchema`
-pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1835);
+pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1836);
 orrery_schema::parsed!(ArtifactFileRef, ARTIFACT_FILE_REF_SCHEMA);
 orrery_schema::parsed!(MediaFileRef, MEDIA_FILE_REF_SCHEMA);
 orrery_schema::parsed!(WorkspaceFileRef, WORKSPACE_FILE_REF_SCHEMA);

@@ -112,7 +112,8 @@ fn refuses_a_file_or_a_folder_swapped_for_a_link_out_while_it_is_opened() {
     }
 }
 
-fn on_every_way(case: impl AsyncFn(&dyn WorkspaceReads)) {
+/// This machine, and an SSH host's helper.
+pub fn on_every_way(case: impl AsyncFn(&dyn WorkspaceReads)) {
     for way in [this_machine as fn() -> Files, || helper("")] {
         local(async { case(reads(&way())).await });
     }

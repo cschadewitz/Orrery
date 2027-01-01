@@ -34,7 +34,7 @@ impl From<NodeError> for Stop {
     }
 }
 
-type Looked<T> = std::result::Result<T, Stop>;
+pub(crate) type Looked<T> = std::result::Result<T, Stop>;
 /// Device and inode.
 type Id = (u64, u64);
 
@@ -113,7 +113,7 @@ impl OpenFolder {
 
     /// The ordinary file `path` leads to from the open folder, found and shown to be in it, not
     /// opened.
-    pub(crate) fn locate(&self, path: &str, seam: &Seam) -> Looked<Located> {
+    pub(crate) fn locate(&self, path: &str, seam: &Seam) -> Looked<(Located, Held)> {
         let refused = |reason| Err(Stop::Refused(reason));
         let root = buffer::to_utf8(&read_link(&self.at)?);
         let Some(name) = posix_workspace_path(&[&self.asked, &root], path) else {
@@ -141,13 +141,11 @@ impl OpenFolder {
         if !stat.is_file() {
             return refused(WorkspaceRefusal::NotAFile);
         }
-        Ok(Located {
-            root,
-            real,
-            stat,
+        let held = Held {
             at: at_file,
-            _found: found,
-        })
+            _file: found,
+        };
+        Ok((Located { root, real, stat }, held))
     }
 }
 
@@ -156,9 +154,13 @@ pub(crate) struct Located {
     root: Vec<u8>,
     real: Vec<u8>,
     pub(crate) stat: Stat,
-    /// The name by which this very file is opened, while it is held.
+}
+
+/// Keeps the file that was found from becoming another, as its number could.
+pub(crate) struct Held {
+    /// The name by which this very file is opened, while this is kept.
     pub(crate) at: String,
-    _found: File,
+    _file: File,
 }
 
 impl Located {
@@ -241,9 +243,9 @@ async fn open_for_copy(request: &WorkspaceCopyRequest, seam: &Seam) -> Looked<Op
     let (asked, acting) = (request.clone(), seam.clone());
     let (mut found, file) = blocking(move || {
         let folder = OpenFolder::open(&asked.root, asked.root_may_be_link)?;
-        let found = folder.locate(&asked.path, &acting)?;
+        let (found, held) = folder.locate(&asked.path, &acting)?;
         let flags = OpenFlags::RDONLY | OpenFlags::NONBLOCK | OpenFlags::NOCTTY;
-        let file = sync::open(&found.at, flags).map_err(lookup_refusal)?;
+        let file = sync::open(&held.at, flags).map_err(lookup_refusal)?;
         if id_of(&file.stat()?) != id_of(&found.stat) {
             return Err(Stop::Refused(WorkspaceRefusal::Swapped));
         }
@@ -294,9 +296,10 @@ async fn settled(file: &FileHandle) -> std::result::Result<Stat, NodeError> {
     let mut attempt = 0;
     loop {
         let stat = file.stat().await?;
-        let latest = (stat.ctime_ns.max(stat.mtime_ns) / 1_000_000) as i64;
+        // A file system may hold a time that is past what 64 bits of milliseconds do.
+        let age = i128::from(system_clock().now()) - stat.ctime_ns.max(stat.mtime_ns) / 1_000_000;
         // A file that never rests is copied all the same; if it changes under the copy, that shows.
-        if system_clock().now() - latest > SETTLE_MS || attempt == 3 {
+        if age > i128::from(SETTLE_MS) || attempt == 3 {
             return Ok(stat);
         }
         attempt += 1;
