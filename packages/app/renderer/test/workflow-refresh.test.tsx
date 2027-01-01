@@ -212,16 +212,14 @@ it("unmounts the old editor on an actual target epoch change before activating t
     source: "saved",
     environmentOverride: false,
   };
-  let listener: ((value: DaemonTargetSnapshot) => void) | undefined;
+  const listeners = new Set<(value: DaemonTargetSnapshot) => void>();
   const activations: { epoch: number; oldInputConnected: boolean }[] = [];
   const pendingInput: { current?: HTMLTextAreaElement } = {};
   const bridge: DaemonConnectionBridge = {
     read: () => target,
     subscribe: (fn) => {
-      listener = fn;
-      return () => {
-        listener = undefined;
-      };
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
     },
     onShow: () => () => {},
     show: () => {},
@@ -251,8 +249,15 @@ it("unmounts the old editor on an actual target epoch change before activating t
   // The existing connection boundary owns target replacement, not definition refresh state.
   await act(async () => {
     target = { ...target, epoch: 2 };
-    listener?.(target);
+    for (const listener of listeners) listener(target);
   });
+  // The text is only in the field, so the person is asked first and the new target waits (#2684).
+  expect(input.isConnected).toBe(true);
+  expect(input.closest("[inert]")).not.toBeNull();
+  expect(activations).toHaveLength(1);
+  // Losing the focus hands the text over, still under the old epoch, which the main process refuses.
+  const beforeActivation = drafts.ops().length;
+  fireEvent.click(screen.getByRole("button", { name: "Discard pending edits and load this daemon" }));
   expect(input.isConnected).toBe(false);
   expect(activations).toEqual([
     { epoch: 1, oldInputConnected: false },
@@ -260,7 +265,7 @@ it("unmounts the old editor on an actual target epoch change before activating t
   ]);
   await act(async () => answer(definition("ai-sdlc", "99")));
   expect(screen.queryByText("ai-sdlc v99")).toBeNull();
-  expect(drafts.ops()).toEqual([]);
+  expect(drafts.ops()).toHaveLength(beforeActivation);
 });
 
 it.each(["review", "publish"] as const)(

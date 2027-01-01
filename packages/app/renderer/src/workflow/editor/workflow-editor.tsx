@@ -46,6 +46,7 @@ import { stepPrompts } from "./step-prompt-preview.js";
 import { useWorkflowDraft } from "./use-workflow-draft.js";
 import { readDaemon, sameDaemon, writeConnection, type Daemon } from "../create-offer.js";
 import { registerWorkflowFolder } from "../new-workflow.js";
+import { useTypedTextHeld, useTypedTextOwner } from "../../typed-text.js";
 import "./editor.css";
 
 export interface WorkflowEditorProps {
@@ -119,6 +120,8 @@ function Editor({
 }): JSX.Element {
   const writable = useWritability();
   const announce = useAnnounce();
+  const typed = useTypedTextHeld();
+  useTypedTextOwner(controller.settled);
   const root = useRef<HTMLDivElement>(null);
   const returnReviewFocus = useCallback(() => {
     // The draft bar survives review invalidation, including a switch to read-only.
@@ -563,7 +566,9 @@ function Editor({
               ? writable.reason
               : controller.busy
                 ? "Saving…"
-                : "Saved in the draft";
+                : typed
+                  ? "Not in the draft yet. Leave the field to save it."
+                  : "Saved in the draft";
 
   const draftName = draft.created
     ? `New workflow ${draft.workflowId}, not published`

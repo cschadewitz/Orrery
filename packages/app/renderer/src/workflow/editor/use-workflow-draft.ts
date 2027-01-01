@@ -101,6 +101,8 @@ export interface WorkflowDraftController {
     current: () => boolean,
   ): Promise<{ kind: "result"; result: WorkflowDraftDryRunResult } | { kind: "moved" } | undefined>;
   reload(): Promise<void>;
+  /** Resolves when everything sent so far has been answered. */
+  settled(this: void): Promise<unknown>;
   /** Mark the findings as not current and re-read the draft, which validates it again. */
   revalidate(this: void): Promise<void>;
   clearMessage(): void;
@@ -550,6 +552,8 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     [enqueue, workflowId, ask, refused],
   );
 
+  const settled = useCallback(() => queue.current, []);
+
   return {
     state,
     busy,
@@ -564,6 +568,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     discard,
     dryRun,
     reload,
+    settled,
     revalidate,
     clearMessage: () => {
       setMessage(undefined);

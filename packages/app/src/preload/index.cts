@@ -465,6 +465,19 @@ const bridge: OrreryBridge = {
       };
     },
   },
+  typedText: {
+    hold: (held) => ipcRenderer.send("orrery:typedText.hold", held),
+    onHandOver: (listener) => {
+      const forward = () => {
+        const done = () => ipcRenderer.send("orrery:typedText.handedOver");
+        void listener().then(done, done);
+      };
+      ipcRenderer.on("orrery:typedText.handOver", forward);
+      return () => {
+        ipcRenderer.off("orrery:typedText.handOver", forward);
+      };
+    },
+  },
   hello: () => call("orrery:hello"),
   runs: {
     list: (params = {}) => call("orrery:runs.list", params),

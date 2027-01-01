@@ -60,6 +60,7 @@ import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
 import { isUpdateAction, prepareDrafts } from "./update-ipc.js";
 import { Updates, type UpdateGuards } from "./updates.js";
+import { TypedText } from "./typed-text.js";
 import { AutoUpdates, idleThreshold } from "./auto-updates.js";
 import { MacUpdateWindows } from "./mac-update-windows.js";
 import { MacUpdateGuards } from "./mac-update-guards.js";
@@ -3218,9 +3219,19 @@ function createWindow(): void {
     advanceDiagnosticDocument();
     diagnostics.rendererDisposed();
   });
+  win.webContents.on("did-start-loading", () => typedText.forget(diagnosticsWindowId));
+  win.webContents.on("render-process-gone", () => typedText.forget(diagnosticsWindowId));
   // Closing the last window installs a downloaded update first, when automatic updates are on
   // and the same guards as an idle install pass (#566). Refused, the window closes as usual.
   win.on("close", (event) => {
+    // Text still in a field is handed over first (#2684).
+    if (typedText.waits(diagnosticsWindowId)) {
+      event.preventDefault();
+      void handOverTypedText([win]).finally(() => {
+        if (!win.isDestroyed()) win.close();
+      });
+      return;
+    }
     if (BrowserWindow.getAllWindows().length !== 1 || !autoUpdates.installsOnClose) return;
     event.preventDefault();
     win.hide();
@@ -3234,6 +3245,7 @@ function createWindow(): void {
     );
   });
   win.on("closed", () => {
+    typedText.forget(diagnosticsWindowId);
     diagnosticWindowGenerations.delete(diagnosticsWindowId);
     diagnostics.revokeExportAuthority();
     diagnostics.rendererDisposed();
@@ -3349,12 +3361,37 @@ if (!primary) {
   });
 }
 
+const typedText = new TypedText();
+ipcMain.on("orrery:typedText.hold", (event, held: unknown) => {
+  if (event.senderFrame === event.sender.mainFrame) typedText.hold(event.sender.id, held === true);
+});
+ipcMain.on("orrery:typedText.handedOver", (event) => {
+  if (event.senderFrame === event.sender.mainFrame) typedText.handedOver(event.sender.id);
+});
+function handOverTypedText(windows: readonly BrowserWindow[]): Promise<void> {
+  return typedText.handOver(
+    windows.map((win) => ({
+      id: win.webContents.id,
+      ask: () => win.webContents.send("orrery:typedText.handOver"),
+    })),
+  );
+}
+
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-// Stop pushing at a process that is going.
-app.on("before-quit", () => {
+// Stop pushing at a process that is going. Text still in a field needs the connection this
+// closes, so it is handed over first and the quit is started again (#2684).
+app.on("before-quit", (event) => {
+  const windows = BrowserWindow.getAllWindows().filter(
+    (win) => !win.isDestroyed() && typedText.waits(win.webContents.id),
+  );
+  if (windows.length > 0) {
+    event.preventDefault();
+    void handOverTypedText(windows).finally(() => app.quit());
+    return;
+  }
   stopDiagnosticObservations();
   targets.cancel();
   linuxReleases?.stop();
