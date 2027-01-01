@@ -1569,7 +1569,8 @@ async function issueOver(
   }
   if (result.code !== 0) {
     const refusal = fail(issueRefusal(purpose, command[0]!, result.code, result.serverLines));
-    answeredRefusals.add(refusal);
+    // 255 is ssh's own: the connection may be lost, and the command still issue.
+    if (result.code !== 255) answeredRefusals.add(refusal);
     throw refusal;
   }
   let parsed: z.infer<typeof IssuedSchema>;

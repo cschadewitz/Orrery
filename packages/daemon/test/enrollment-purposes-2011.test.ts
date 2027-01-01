@@ -112,6 +112,8 @@ class Member {
   issuesAs: keyof typeof PRESETS | undefined;
   /** What the ssh user's shell prints before every command's output. */
   shellNoise = "";
+  /** The connection is lost under `auth issue`, before the member has issued anything. */
+  losesIssue = false;
   /** Refuse `auth revoke`. */
   refusesRevoke = false;
   /** Every `auth` command its CLI was run with. */
@@ -307,6 +309,7 @@ function tunnelTo(member: Member) {
       },
       connect: () => connect(member.port, "127.0.0.1"),
       exec: async (command: readonly string[]) => {
+        if (member.losesIssue && command[2] === "issue") return { code: 255, stdout: "", serverLines: [] };
         const result = await member.cli(command);
         return { ...result, stdout: member.shellNoise + result.stdout };
       },
@@ -724,6 +727,26 @@ describe("enrolling a member for the dashboard", () => {
       expect(at.files().filter((name) => name.endsWith(".pending-revoke"))).toEqual([]);
     },
   );
+
+  it("keeps looking for a credential whose issue was lost, as the member may still issue it", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    const journal = () => readPendingRevokes(purposeEnrollmentFile(at.dir, "member", "dashboard"), "dashboard");
+    const warnings: string[] = [];
+    member.losesIssue = true;
+    await expect(enroll(at, member, "dashboard", { warnings })).rejects.toThrow(/exited 255/);
+    const [lost, ...more] = journal();
+    expect(more).toEqual([]);
+    expect(warnings.join("\n")).toContain("holds nothing under its label");
+    // The command there goes on, and ends after the member's list was read.
+    const { principal, label } = lost!;
+    const late = await member.credentials.issue({ principal, preset: "dashboard", label });
+    member.losesIssue = false;
+    const enrolled = await enroll(at, member, "dashboard");
+    expect(member.issuedTo(late.credential.id)?.revokedAt).toBeTruthy();
+    expect(member.issuedTo(enrolled.credentialId)?.revokedAt).toBeUndefined();
+    expect(journal()).toEqual([]);
+  });
 
   it("renews before the expiry by enrolling again, and reuses the credential until then", async () => {
     const at = hub();
@@ -1724,7 +1747,9 @@ describe("what an enrollment that was killed leaves behind", () => {
     const member = await new Member().start();
     await enroll(at, member, "delegation");
     const left = [`member.AAAAAAAAAAAA.token.${ASIDE}`, `member.dashboard.json.${ASIDE}`];
-    const kept = [`member-2.AAAAAAAAAAAA.token.${ASIDE}`, "member.notes.tmp"];
+    // A credential id may begin like a purpose.
+    left.push(`member.dashboardABC.token.${ASIDE}`, `member.dashboard.delegationAB.token.${ASIDE}`);
+    const kept = [`member-2.AAAAAAAAAAAA.token.${ASIDE}`, "member.notes.tmp", `member.dashboardABC.json.${ASIDE}`];
     for (const name of [...left, ...kept]) writeFileSync(join(at.remotes, name), "secret");
     await enroll(at, member, "delegation", { hostKeys: [] });
     for (const name of left) expect(at.files()).not.toContain(name);
