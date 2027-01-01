@@ -32,7 +32,7 @@ rust = ["rust/crates/orrery-coordinator/src/coordinator_model.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/admit-field.ts"
 state = "ported"
-blob = "4a21fcd18a1f244c66b3ef45dcc761bf27d90879"
+blob = "881b1d3d3c1397303275dd4c5fbcf216696342f3"
 rust = ["rust/crates/orrery-control/src/admit_field.rs"]
 
 [[source]]
