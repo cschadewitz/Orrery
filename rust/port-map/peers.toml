@@ -432,7 +432,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/memory.rs"]
 [[source]]
 ts = "packages/protocol/src/peers.ts"
 state = "ported"
-blob = "23983297fc661ffe90a1c78274dda05c26bd1cbc"
+blob = "061fed11297e4890b8a107c0725176e39611ef52"
 rust = ["rust/crates/orrery-protocol/src/generated/peers.rs", "rust/crates/orrery-protocol/src/peers.rs"]
 
 [[test]]
@@ -569,7 +569,7 @@ note = "'is listed in hello.admitFields' tests the server's method list"
 [[test]]
 ts = "packages/daemon/test/peers-bridge-wire-376.test.ts"
 state = "ported"
-blob = "5416ad79233a561c0c00982f17a2d5f45cb2ba92"
+blob = "6dc2fc5b5390a84748df98884146e8195740aa93"
 rust = ["rust/crates/orrery-server/tests/it/peer_bridge.rs", "rust/crates/orrery-delegation/tests/it/peer_bridge_remote.rs"]
 
 [[test]]
@@ -581,7 +581,7 @@ rust = ["rust/crates/orrery-server/tests/it/peers_five_agents.rs", "rust/crates/
 [[test]]
 ts = "packages/daemon/test/peers-five-agents-durable-1856.test.ts"
 state = "ported"
-blob = "046501bdb04a69a8e586d939e34afe609389cc6f"
+blob = "70fb3f022e16dd3500beb9559a77ae823f75deca"
 rust = ["rust/crates/orrery-server/tests/it/peers_five_agents.rs", "rust/crates/orrery-server/tests/it/five_agents.rs"]
 
 [[test]]

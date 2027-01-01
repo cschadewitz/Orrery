@@ -172,7 +172,6 @@ fn home_end(home: &Side) -> LocalPeerBridgeEnd {
         binding: PeerBindingStep::new(home.root.into(), "step_delegate".into(), "delegate".into()),
         attempt: PeerAttempt::new("step_delegate".into()),
         owner_principal_id: "operator".into(),
-        own_copies_only: false,
     }
 }
 

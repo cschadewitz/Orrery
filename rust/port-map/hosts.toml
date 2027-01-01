@@ -107,13 +107,13 @@ rust = ["rust/crates/orrery-delegation/src/links.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/peer-bridge-remote.ts"
 state = "ported"
-blob = "086ca7018ed1092e5db9e9ffa61d3f73b3065e75"
+blob = "1cd0b9e002f0d3186c3ed912faa6ba371b03fc6a"
 rust = ["rust/crates/orrery-delegation/src/peer_bridge_remote.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/peer-bridge.ts"
 state = "ported"
-blob = "7c0d7250b3661f4bc1fbaca155b3d691eebfa016"
+blob = "eff4293c7134a1553386451770be73f83a8ad024"
 rust = ["rust/crates/orrery-delegation/src/peer_bridge.rs"]
 
 [[source]]

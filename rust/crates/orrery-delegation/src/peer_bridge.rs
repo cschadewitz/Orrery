@@ -23,10 +23,11 @@
 //!   any other. The bridge claims it there, sends it on the other side as the sender's mirror to the real
 //!   recipient, and confirms the claim. Each end admits it under its own rules and grants, so authority is
 //!   checked at both ends (the remote under its enrolled principal, the home under the parent run owner).
-//! - **Idempotent both ways.** The forwarded copy's idempotency key is the original message's id, so a pass
-//!   that forwarded and then lost its confirmation (a dropped connection, a delegating session recovered
-//!   from its receipt) sends it again and is answered `replayed`: one message, never two. A claim that is
-//!   never confirmed lapses and comes back by the service's own rules.
+//! - **Idempotent both ways.** The forwarded copy's idempotency key is the original message's id and the
+//!   recipient's, so a pass that forwarded and then lost its confirmation (a dropped connection, a
+//!   delegating session recovered from its receipt) sends it again and is answered `replayed`: one message
+//!   for each recipient, never two. A claim that is never confirmed lapses and comes back by the service's
+//!   own rules.
 //! - **Refusals come back.** When the far end refuses a forward (the recipient closed, a limit, a grant),
 //!   the sender gets a `status` message from the recipient's mirror saying so. That message is the
 //!   refusal's durable record: the original is settled only once it is written, and a write that fails
@@ -36,7 +37,8 @@
 //!   and the body says how many. `in_reply_to` and `thread_id` are translated to the other side's ids when
 //!   this bridge forwarded the message they name; otherwise they are left out. The translation is read back
 //!   from the journals when memory does not have it (a forwarded copy's key names its original,
-//!   `counterparts`), so it survives a recovered delegating session.
+//!   `counterparts`), so it survives a recovered delegating session. Only what a bridge's own mirrors sent
+//!   is a copy: every other participant chooses its keys itself.
 //!
 //! Transport: a [`PeerBridgeEnd`] is what one side offers the pump, in the types of the bridge methods
 //! (protocol 2.102). [`LocalPeerBridgeEnd`] serves it over a `PeerService`; the remote end over the
@@ -44,7 +46,7 @@
 //! [`PeerBridge::pump`] on its poll.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -57,8 +59,9 @@ use orrery_core::peers::{
     is_peer_error_code,
 };
 use orrery_model::{
-    PeerAction, PeerAttempt, PeerBinding, PeerBindingStep, PeerBridgedOrigin, PeerCloseReason, PeerDeliveredVia,
-    PeerDeliveryMode, PeerMessageKind, PeerParticipant, PeerParticipantState, PeerScope, RunCollaboration,
+    PEER_MESSAGE_ID_SCHEMA, PEER_PARTICIPANT_ID_SCHEMA, PeerAction, PeerAttempt, PeerBinding, PeerBindingStep,
+    PeerBridgedOrigin, PeerCloseReason, PeerDeliveredVia, PeerDeliveryMode, PeerMessageKind, PeerParticipant,
+    PeerParticipantState, PeerScope, RunCollaboration,
 };
 use orrery_protocol::{
     HelloResult, PeerBridgeCaller, PeerBridgeHandedMessage, PeerBridgeHandedMessageSender, PeerBridgeParticipant,
@@ -118,9 +121,9 @@ pub trait PeerBridgeEnd {
     async fn confirm(&self, r#as: &PeerBridgeCaller, claim_id: &str) -> Result<()>;
     async fn release(&self, r#as: &PeerBridgeCaller, claim_id: &str, may_have_reached: bool) -> Result<()>;
     async fn send(&self, r#as: &PeerBridgeCaller, input: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult>;
-    /// Every forwarded copy this side admitted, as `(copy id, original id)`, read from its journal (the
-    /// copy's key is `bridged_idempotency_key(original)`). An end that has none leaves the translation to
-    /// memory.
+    /// Every forwarded copy this bridge's mirrors sent on this side, as `(copy id, what it copies)`, read
+    /// from its journal ([`bridged_copy`], [`BridgedOrigin::read`]). An end that has none leaves the
+    /// translation to memory.
     async fn counterparts(&self) -> Result<Vec<(String, String)>> {
         Ok(Vec::new())
     }
@@ -128,13 +131,38 @@ pub trait PeerBridgeEnd {
 
 /// The prefix of a forwarded copy's idempotency key; `refused:` follows it for a refusal's status.
 const BRIDGE_KEY_PREFIX: &str = "bridge:";
-const REFUSED: &str = "refused:";
 
-/// The original a forwarded copy's key names, or `None` for any other key (a refusal's included).
-pub fn bridged_original(idempotency_key: &str) -> Option<&str> {
+/// What a forwarded copy copies: the original message, for one of its recipients.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BridgedOrigin<'a> {
+    pub message_id: &'a str,
+    /// `None` of a copy that a release before 0.12 sent: its key names the message only.
+    pub recipient_id: Option<&'a str>,
+}
+
+impl<'a> BridgedOrigin<'a> {
+    /// What `copied` says, as `counterparts` gives it: `<message id>:<recipient id>`. `None` when it names
+    /// no message.
+    pub fn read(copied: &'a str) -> Option<Self> {
+        let (message_id, recipient_id) = match copied.split_once(':') {
+            Some((message, recipient)) => (message, Some(recipient)),
+            None => (copied, None),
+        };
+        let named = PEER_MESSAGE_ID_SCHEMA.accepts(&message_id.into())
+            && recipient_id.is_none_or(|id| PEER_PARTICIPANT_ID_SCHEMA.accepts(&id.into()));
+        named.then_some(BridgedOrigin {
+            message_id,
+            recipient_id,
+        })
+    }
+}
+
+/// What a forwarded copy's key says it copies, or `None` for any other key (a refusal's included). Says
+/// nothing of who sent it: only a bridge's own mirror sends copies.
+pub fn bridged_copy(idempotency_key: &str) -> Option<&str> {
     idempotency_key
         .strip_prefix(BRIDGE_KEY_PREFIX)
-        .filter(|original| !original.starts_with(REFUSED))
+        .filter(|copied| BridgedOrigin::read(copied).is_some())
 }
 
 /// A role that is not empty: an empty one is left out of what crosses the bridge.
@@ -142,9 +170,15 @@ fn named(role: Option<String>) -> Option<String> {
     role.filter(|role| !role.is_empty())
 }
 
-/// The key a forwarded copy is admitted under: the original's id, so a repeat is a replay.
-pub fn bridged_idempotency_key(message_id: &str) -> String {
-    format!("{BRIDGE_KEY_PREFIX}{message_id}")
+/// The key a forwarded copy is admitted under: the original and the recipient, so a repeat is a replay, and
+/// a message to several agents of the far end is copied for each of them.
+pub fn bridged_idempotency_key(message_id: &str, recipient_id: &str) -> String {
+    format!("{BRIDGE_KEY_PREFIX}{message_id}:{recipient_id}")
+}
+
+/// The key of the `status` that tells a sender what was refused; the refused recipient's mirror sends it.
+fn refusal_key(message_id: &str) -> String {
+    format!("{BRIDGE_KEY_PREFIX}refused:{message_id}")
 }
 
 /// A bridge end over this daemon's own `PeerService`.
@@ -161,9 +195,6 @@ pub struct LocalPeerBridgeEnd {
     pub attempt: PeerAttempt,
     /// Whose `peers.use` the mirrors run under on this side.
     pub owner_principal_id: String,
-    /// Only the copies sent by the mirrors this end [holds](Self::holds) count as `counterparts`: on a
-    /// remote end served to one bridge among several. False: every copy in the scope.
-    pub own_copies_only: bool,
 }
 
 impl LocalPeerBridgeEnd {
@@ -362,14 +393,11 @@ impl PeerBridgeEnd for LocalPeerBridgeEnd {
     }
 
     async fn counterparts(&self) -> Result<Vec<(String, String)>> {
-        let from: Option<Vec<String>> = match self.own_copies_only {
-            true => {
-                let mut mirrors = self.everyone().await?;
-                mirrors.retain(|participant| self.holds(participant));
-                Some(mirrors.into_iter().map(|mirror| mirror.participant_id).collect())
-            }
-            false => None,
-        };
+        // Only what this bridge's own mirrors sent is a copy: any other participant chooses its keys
+        // itself, so one that looks like a copy's says nothing.
+        let mut mirrors = self.everyone().await?;
+        mirrors.retain(|participant| self.holds(participant));
+        let mirrors: HashSet<String> = mirrors.into_iter().map(|mirror| mirror.participant_id).collect();
         let mut pairs = Vec::new();
         let mut cursor = None;
         for _ in 0..50 {
@@ -381,15 +409,11 @@ impl PeerBridgeEnd for LocalPeerBridgeEnd {
             let found = self.service.messages(self.scope_id(), filter).await?;
             for message in found.items {
                 let envelope = &message.envelope;
-                if from
-                    .as_ref()
-                    .is_some_and(|from| !from.contains(&envelope.sender.participant_id))
-                {
+                if !mirrors.contains(&envelope.sender.participant_id) {
                     continue;
                 }
-                let original = bridged_original(&envelope.idempotency_key);
-                if let Some(original) = original.filter(|original| !original.is_empty()) {
-                    pairs.push((envelope.message_id.clone(), original.to_owned()));
+                if let Some(copied) = bridged_copy(&envelope.idempotency_key) {
+                    pairs.push((envelope.message_id.clone(), copied.to_owned()));
                 }
             }
             cursor = found.next_cursor;
@@ -510,11 +534,44 @@ struct Inner {
     /// The delegated run's side.
     remote: Rc<dyn PeerBridgeEnd>,
     limits: TurnCollaborationLimits,
-    /// Message ids across the bridge, both ways: a copy's id to its original's, and back.
-    counterpart: RefCell<HashMap<String, String>>,
+    crossed: RefCell<Crossed>,
     /// Whether this pass already read the journals' copies (once per pass, only when memory misses).
     recalled: Cell<bool>,
     running: RefCell<Option<Promise<PeerBridgePass>>>,
+}
+
+/// What crossed the bridge, either way.
+#[derive(Default)]
+struct Crossed {
+    /// A copy's id to its original's.
+    originals: HashMap<String, String>,
+    /// An original's id to its copies' ids, by recipient (`None` when the key named none).
+    copies: HashMap<String, IndexMap<Option<String>, String>>,
+}
+
+impl Crossed {
+    fn add(&mut self, copy: &str, origin: BridgedOrigin<'_>) {
+        self.originals.insert(copy.to_owned(), origin.message_id.to_owned());
+        let copies = self.copies.entry(origin.message_id.to_owned()).or_default();
+        copies.insert(origin.recipient_id.map(str::to_owned), copy.to_owned());
+    }
+
+    /// The original of `message_id`, or its copy for `recipient`.
+    fn exact(&self, message_id: &str, recipient: &str) -> Option<String> {
+        let copy = || self.copies.get(message_id)?.get(&Some(recipient.to_owned()));
+        self.originals.get(message_id).or_else(copy).cloned()
+    }
+
+    fn latest_copy(&self, message_id: &str) -> Option<String> {
+        self.copies.get(message_id)?.values().last().cloned()
+    }
+
+    /// Whether a copy of `message_id` went under the key of a release before 0.12.
+    fn under_old_key(&self, message_id: &str) -> bool {
+        self.copies
+            .get(message_id)
+            .is_some_and(|copies| copies.contains_key(&None))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -606,7 +663,7 @@ impl PeerBridge {
             home,
             remote,
             limits,
-            counterpart: RefCell::default(),
+            crossed: RefCell::default(),
             recalled: Cell::new(false),
             running: RefCell::default(),
         }))
@@ -649,31 +706,34 @@ impl Inner {
         }
     }
 
-    fn crossed(&self, copy: &str, original: &str) {
-        let mut counterpart = self.counterpart.borrow_mut();
-        counterpart.insert(copy.to_owned(), original.to_owned());
-        counterpart.insert(original.to_owned(), copy.to_owned());
+    /// Read the journals' copies, once in a pass.
+    async fn recall(&self) -> Result<()> {
+        if self.recalled.replace(true) {
+            return Ok(());
+        }
+        for end in [&self.home, &self.remote] {
+            for (copy, copied) in end.counterparts().await? {
+                // Read here again: a remote of an older release lists any key that looks like a copy's.
+                if let Some(origin) = BridgedOrigin::read(&copied) {
+                    self.crossed.borrow_mut().add(&copy, origin);
+                }
+            }
+        }
+        Ok(())
     }
 
-    fn known(&self, message_id: &str) -> Option<String> {
-        self.counterpart.borrow().get(message_id).cloned()
-    }
-
-    /// The other side's id for `message_id`: from memory, else from what the journals record.
-    async fn translate(&self, message_id: Option<&str>) -> Result<Option<String>> {
+    /// The other side's id for `message_id`, in a message to `recipient`: from memory, else from what the
+    /// journals record. Of several copies the recipient's own, else the latest.
+    async fn translate(&self, message_id: Option<&str>, recipient: &str) -> Result<Option<String>> {
         let Some(message_id) = message_id.filter(|id| !id.is_empty()) else {
             return Ok(None);
         };
-        let known = self.known(message_id);
-        if known.is_some() || self.recalled.replace(true) {
-            return Ok(known);
+        let exact = || self.crossed.borrow().exact(message_id, recipient);
+        if let Some(known) = exact() {
+            return Ok(Some(known));
         }
-        for end in [&self.home, &self.remote] {
-            for (copy, original) in end.counterparts().await? {
-                self.crossed(&copy, &original);
-            }
-        }
-        Ok(self.known(message_id))
+        self.recall().await?;
+        Ok(exact().or_else(|| self.crossed.borrow().latest_copy(message_id)))
     }
 
     /// The mirrors `side` holds of the other side's participants: by the verified workspace and origin.
@@ -801,8 +861,8 @@ impl Inner {
             tally.refused += 1;
             return Ok(());
         }
-        let in_reply_to = self.translate(message.in_reply_to.as_deref()).await?;
-        let thread_id = self.translate(message.thread_id.as_deref()).await?;
+        let in_reply_to = self.translate(message.in_reply_to.as_deref(), recipient).await?;
+        let thread_id = self.translate(message.thread_id.as_deref(), recipient).await?;
         let dropped = message.artifact_refs.len() as i64 + message.dropped_refs;
         let body = match dropped {
             0 => message.body.clone(),
@@ -819,13 +879,21 @@ impl Inner {
             intent: Some(message.intent),
             in_reply_to,
             thread_id,
-            idempotency_key: bridged_idempotency_key(&message.message_id),
+            idempotency_key: bridged_idempotency_key(&message.message_id, recipient),
         };
         // The far end checks the sender's grant there.
-        let far = self.end(crossing.side.other());
-        match far.send(&caller_of(sender_mirror), copy).await {
+        let (far, sender_mirror) = (self.end(crossing.side.other()), caller_of(sender_mirror));
+        let sent = match self.replay_under_old_key(far, &sender_mirror, message, &copy).await {
+            Some(replayed) => replayed,
+            None => far.send(&sender_mirror, copy).await,
+        };
+        match sent {
             Ok(sent) => {
-                self.crossed(&sent.message_id, &message.message_id);
+                let origin = BridgedOrigin {
+                    message_id: &message.message_id,
+                    recipient_id: Some(recipient),
+                };
+                self.crossed.borrow_mut().add(&sent.message_id, origin);
                 match sent.replayed {
                     true => tally.replayed += 1,
                     false => tally.forwarded += 1,
@@ -848,7 +916,7 @@ impl Inner {
                     intent: None,
                     in_reply_to: Some(message.message_id.clone()),
                     thread_id: None,
-                    idempotency_key: bridged_idempotency_key(&format!("{REFUSED}{}", message.message_id)),
+                    idempotency_key: refusal_key(&message.message_id),
                 };
                 self.end(crossing.side).send(mirror, status).await?;
                 tally.refused += 1;
@@ -856,6 +924,34 @@ impl Inner {
             Err(error) => return Err(error),
         }
         Ok(())
+    }
+
+    /// A copy that a release before 0.12 sent, whose confirmation was lost before this daemon was updated,
+    /// has a key without its recipient: sent again under that key it is a replay, not a second copy. `None`
+    /// when there is none, or the one there is went to another recipient.
+    async fn replay_under_old_key(
+        &self,
+        far: &dyn PeerBridgeEnd,
+        sender_mirror: &PeerBridgeCaller,
+        message: &PeerBridgeHandedMessage,
+        copy: &PeersBridgeSendParamsInput,
+    ) -> Option<Result<PeersBridgeSendResult>> {
+        if !message.redelivery {
+            return None;
+        }
+        if let Err(error) = self.recall().await {
+            return Some(Err(error));
+        }
+        if !self.crossed.borrow().under_old_key(&message.message_id) {
+            return None;
+        }
+        let old = PeersBridgeSendParamsInput {
+            idempotency_key: format!("{BRIDGE_KEY_PREFIX}{}", message.message_id),
+            ..copy.clone()
+        };
+        let sent = far.send(sender_mirror, old).await;
+        let elsewhere = |error: &OrreryError| error.is(ErrorCode::PeerIdempotencyConflict);
+        (!sent.as_ref().is_err_and(elsewhere)).then_some(sent)
     }
 
     async fn close_side(&self, side: Side, closing: &RefCell<PeerBridgeClosing>) {

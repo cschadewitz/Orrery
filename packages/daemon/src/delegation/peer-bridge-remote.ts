@@ -151,14 +151,6 @@ export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeMode
       binding: bindingFor(target.runId),
       attempt: { stepRunId: `bridge:${target.runId}` },
       ownerPrincipalId: principalId,
-      // The copies this bridge forwarded were sent as its own mirrors.
-      copiesFrom: async () =>
-        new Set(
-          (await service.participants(scope.scopeId))
-            .map((s) => s.participant)
-            .filter((p) => ownedBy(p, target.runId, principalId))
-            .map((p) => p.participantId),
-        ),
     });
     return { scope, end, visible, recorded };
   };

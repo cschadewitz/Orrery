@@ -16,8 +16,8 @@ use orrery_core::peers::{
     PeerSendResult, PeerService, derived_peer_idempotency_key, peer_run_scope_id,
 };
 use orrery_delegation::peer_bridge::{
-    BoundedPeerBridgeEnd, LocalPeerBridgeEnd, PeerBridge, PeerBridgeClosing, PeerBridgeEnd, PeerBridgePass,
-    bridged_idempotency_key, bridged_original, collaboration_to_record, takes_collaboration,
+    BoundedPeerBridgeEnd, BridgedOrigin, LocalPeerBridgeEnd, PeerBridge, PeerBridgeClosing, PeerBridgeEnd,
+    PeerBridgePass, bridged_copy, bridged_idempotency_key, collaboration_to_record, takes_collaboration,
 };
 use orrery_model::{
     PeerAction, PeerArtifactRef, PeerAttempt, PeerBinding, PeerBindingStep, PeerCloseReason, PeerDeliveredVia,
@@ -39,12 +39,17 @@ pub const LIMITS: TurnCollaborationLimits = TurnCollaborationLimits {
 };
 
 pub fn peer_service() -> Rc<JournalPeerService> {
-    let clock = Rc::new(FakeClock::new());
+    // What a stopped pass gave back can be claimed again at once.
+    peer_service_after(0, FakeClock::new())
+}
+
+/// One whose claims come back `backoff_ms` after a stopped pass gave them back.
+fn peer_service_after(backoff_ms: i64, clock: FakeClock) -> Rc<JournalPeerService> {
+    let clock = Rc::new(clock);
     let journal = Rc::new(InMemoryMailboxJournal::new(clock.clone()));
     Rc::new(JournalPeerService::new(JournalPeerServiceOptions {
         clock,
-        // What a stopped pass gave back can be claimed again at once.
-        backoff_ms: Some(0),
+        backoff_ms: Some(backoff_ms),
         artifact_visible: Some(Rc::new(|_, _| Box::pin(async { Ok(true) }))),
         ..JournalPeerServiceOptions::new(journal)
     }))
@@ -120,7 +125,6 @@ impl Daemon {
             binding: PeerBindingStep::new(self.root.clone(), "step_delegated".into(), "delegated".into()),
             attempt: PeerAttempt::new("step_delegated".into()),
             owner_principal_id: self.owner.clone(),
-            own_copies_only: false,
         }
     }
 
@@ -196,7 +200,11 @@ struct TwoDaemons {
 }
 
 async fn two_daemons() -> TwoDaemons {
-    let home = Daemon::new(peer_service(), "run_HOME", "home-owner", "ws-home");
+    two_daemons_from(peer_service()).await
+}
+
+async fn two_daemons_from(home: Rc<dyn PeerService>) -> TwoDaemons {
+    let home = Daemon::new(home, "run_HOME", "home-owner", "ws-home");
     let remote = Daemon::new(peer_service(), "run_REMOTE", "remote-owner", "ws-remote");
     TwoDaemons {
         lead: home.join("lead").await,
@@ -220,6 +228,8 @@ struct Changed {
     sees: Option<Box<dyn Fn(&mut Vec<PeerBridgeParticipant>)>>,
     /// Fails a send.
     on_send: Option<OnSend>,
+    /// Hands over what this makes of a send, and fails: the connection drops before the answer.
+    drops: Option<fn(&mut PeersBridgeSendParamsInput)>,
     /// Fails the next confirmation.
     loses_confirm: Cell<bool>,
 }
@@ -230,6 +240,7 @@ impl Changed {
             end,
             sees: None,
             on_send: None,
+            drops: None,
             loses_confirm: Cell::new(false),
         }
     }
@@ -328,7 +339,16 @@ impl PeerBridgeEnd for Changed {
     async fn release(&self, r#as: &PeerBridgeCaller, claim_id: &str, may_have_reached: bool) -> Result<()> {
         self.end.release(r#as, claim_id, may_have_reached).await
     }
-    async fn send(&self, r#as: &PeerBridgeCaller, input: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult> {
+    async fn send(
+        &self,
+        r#as: &PeerBridgeCaller,
+        mut input: PeersBridgeSendParamsInput,
+    ) -> Result<PeersBridgeSendResult> {
+        if let Some(change) = self.drops {
+            change(&mut input);
+            let _ = self.end.send(r#as, input).await;
+            return Err(lost());
+        }
         match self.on_send.as_ref().and_then(|on_send| on_send()) {
             Some(error) => Err(error),
             None => self.end.send(r#as, input).await,
@@ -856,24 +876,91 @@ fn reads_every_copy_a_side_admitted() {
         }
         t.bridge.pump().await;
         let mut originals: Vec<_> = t.remote.end().counterparts().await.unwrap();
-        originals.sort_by_key(|(_, original)| sent.iter().position(|id| id == original));
+        let named = |copied: &str| {
+            sent.iter()
+                .position(|id| copied == format!("{id}:{}", t.worker.participant_id))
+        };
+        originals.sort_by_key(|(_, copied)| named(copied));
         let scope = t.remote.scope_id();
         let admitted = t.remote.service.messages(&scope, PeerMessageFilter::default()).await;
         assert_eq!(admitted.unwrap().items.len(), 3);
-        assert_eq!(
-            originals.into_iter().map(|(_, original)| original).collect::<Vec<_>>(),
-            sent
-        );
+        let order: Vec<_> = originals.iter().map(|(_, copied)| named(copied)).collect();
+        assert_eq!(order, [Some(0), Some(1), Some(2)]);
         assert!(t.home.end().counterparts().await.unwrap().is_empty());
     });
 }
 
 #[test]
 fn a_copys_key_names_its_original_and_a_refusals_does_not() {
-    assert_eq!(bridged_idempotency_key("pmsg_1"), "bridge:pmsg_1");
-    assert_eq!(bridged_original("bridge:pmsg_1"), Some("pmsg_1"));
-    assert_eq!(bridged_original("bridge:refused:pmsg_1"), None);
-    assert_eq!(bridged_original("pmsg_1"), None);
+    let (message_id, recipient) = ("msg_0000000000000000000000000Z", "ppt_0000000000000000000000000Z");
+    let key = bridged_idempotency_key(message_id, recipient);
+    assert_eq!(key, format!("bridge:{message_id}:{recipient}"));
+    // The second is a copy's of a release before 0.12.
+    for (key, recipient_id) in [(key, Some(recipient)), (format!("bridge:{message_id}"), None)] {
+        let origin = BridgedOrigin {
+            message_id,
+            recipient_id,
+        };
+        assert_eq!(bridged_copy(&key).and_then(BridgedOrigin::read), Some(origin), "{key}");
+    }
+    for other in [
+        message_id,
+        &format!("bridge:refused:{message_id}"),
+        &format!("bridge:{message_id}:"),
+        &format!("bridge:{message_id}:step"),
+        &format!("bridge:{message_id}:{recipient}:"),
+        "bridge:",
+        "bridge:msg_1",
+        "bridge:not-a-message",
+    ] {
+        assert_eq!(bridged_copy(other), None, "{other}");
+    }
+}
+
+/// A message to two agents, each of whose copies lost its confirmation under the key that `change` made of
+/// it: what the next pass did. Each agent has it once.
+async fn forwarded_again(change: fn(&mut PeersBridgeSendParamsInput)) -> PeerBridgePass {
+    let clock = FakeClock::new();
+    let t = two_daemons_from(peer_service_after(1_000, clock.clone())).await;
+    let tester = t.remote.join("tester").await;
+    t.bridge.pump().await;
+    let mut to = Vec::new();
+    for agent in [&t.worker, &tester] {
+        to.push(t.home.mirror_of(agent).await.participant_id);
+    }
+    let sent = t.home.try_send(&t.lead, "", "once", |input| input.to = to).await;
+    sent.unwrap();
+    let cut = Changed {
+        drops: Some(change),
+        ..Changed::new(t.remote.end())
+    };
+    let cut = bridge(t.home.end(), cut);
+    for _ in 0..2 {
+        assert_eq!(cut.pump().await.interrupted, interrupted());
+    }
+    clock.advance(10_000);
+    let again = bridge(t.home.end(), t.remote.end()).pump().await;
+    for agent in [&t.worker, &tester] {
+        assert_eq!(t.remote.bodies(agent).await, ["once"]);
+    }
+    assert!(t.home.inbox(&t.lead).await.is_empty());
+    again
+}
+
+#[test]
+fn a_message_whose_confirmations_were_lost_reaches_each_of_two_agents_once() {
+    local(async {
+        let again = forwarded_again(|_| {}).await;
+        assert_eq!(again, PeerBridgePass { replayed: 2, ..pass() });
+        // A release before 0.12 wrote no recipient into the key, and could not copy it for the second agent.
+        let again = forwarded_again(|copy| copy.idempotency_key.truncate("bridge:msg_".len() + 26)).await;
+        let expected = PeerBridgePass {
+            replayed: 1,
+            forwarded: 1,
+            ..pass()
+        };
+        assert_eq!(again, expected);
+    });
 }
 
 #[test]

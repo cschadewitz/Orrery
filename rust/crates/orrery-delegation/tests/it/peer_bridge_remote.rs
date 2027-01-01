@@ -212,6 +212,108 @@ fn carries_a_question_and_its_threaded_answer_and_again_after_a_parent_restart()
 }
 
 #[test]
+fn a_key_that_a_participant_chose_stops_no_other_participants_messages() {
+    local(async {
+        let remote = Remote::new(peer_service()).await;
+        let (home, lead) = home(HOME_ROOT).await;
+        let scribe = home.join("scribe").await;
+        let bridge = bridge(home.end(), remote.end("parent"));
+        bridge.pump().await;
+        let worker_here = home.mirror_of(&remote.worker).await.participant_id;
+        // `scribe` marks a message of its own as a forwarded copy of nothing, then refers to it.
+        let mark = |input: &mut PeerSendInput| input.idempotency_key = "bridge:not-a-message".into();
+        let marked = home.try_send(&scribe, &lead.participant_id, "marked", mark).await;
+        let marked = marked.unwrap().message_id;
+        let refer = |input: &mut PeerSendInput| input.in_reply_to = Some(marked);
+        let sent = home.try_send(&scribe, &worker_here, "refers to it", refer).await;
+        sent.unwrap();
+        home.send(&lead, &worker_here, "from the lead").await;
+        for _ in 0..8 {
+            assert_eq!(bridge.pump().await.interrupted, None);
+        }
+        let received = remote.daemon.bodies(&remote.worker).await;
+        assert_eq!(received, ["refers to it", "from the lead"]);
+    });
+}
+
+#[test]
+fn a_reply_to_a_message_that_a_chosen_key_claims_to_have_copied_is_delivered() {
+    local(async {
+        let remote = Remote::new(peer_service()).await;
+        let (home, lead) = home(HOME_ROOT).await;
+        let scribe = home.join("scribe").await;
+        let bridge = bridge(home.end(), remote.end("parent"));
+        bridge.pump().await;
+        let worker_here = home.mirror_of(&remote.worker).await.participant_id;
+        let note = home.send(&scribe, &lead.participant_id, "a note between us").await;
+        let mark = |input: &mut PeerSendInput| input.idempotency_key = format!("bridge:{note}");
+        let marked = home.try_send(&scribe, &lead.participant_id, "marked", mark).await;
+        marked.unwrap();
+        let refer = |input: &mut PeerSendInput| input.in_reply_to = Some(note.clone());
+        let sent = home.try_send(&lead, &worker_here, "about that note", refer).await;
+        sent.unwrap();
+        let pass = bridge.pump().await;
+        assert_eq!((pass.forwarded, pass.refused), (1, 0));
+        // The remote never had the note, so the copy names no message there.
+        let copy = remote.daemon.inbox(&remote.worker).await.remove(0);
+        assert_eq!((copy.body.as_str(), copy.in_reply_to), ("about that note", None));
+    });
+}
+
+#[test]
+fn a_message_to_two_agents_of_the_other_end_is_copied_for_each_and_each_answer_names_it() {
+    local(async {
+        let remote = Remote::new(peer_service()).await;
+        let (home, lead) = home(HOME_ROOT).await;
+        let tester = remote.daemon.join("tester").await;
+        let first = bridge(home.end(), remote.end("parent"));
+        first.pump().await;
+        let agents = [&remote.worker, &tester];
+        let mut both = Vec::new();
+        for agent in agents {
+            both.push(home.mirror_of(agent).await.participant_id);
+        }
+        let to = both.clone();
+        let asked = home.try_send(&lead, "", "both of you", |input| input.to = to).await;
+        let asked = asked.unwrap().message_id;
+        let pass = first.pump().await;
+        assert_eq!((pass.forwarded, pass.refused), (2, 0));
+        let mut copies = Vec::new();
+        for agent in agents {
+            let [copy] = <[_; 1]>::try_from(remote.daemon.inbox(agent).await).unwrap();
+            assert_eq!(copy.body, "both of you");
+            copies.push(copy.message_id.clone());
+            let refer = |input: &mut PeerSendInput| input.in_reply_to = Some(copy.message_id);
+            let sent = remote
+                .daemon
+                .try_send(agent, &copy.sender.participant_id, "done", refer);
+            sent.await.unwrap();
+        }
+        assert_ne!(copies[0], copies[1]);
+        let pass = first.pump().await;
+        assert_eq!((pass.forwarded, pass.refused), (2, 0));
+        // No refusal among them: the sender hears both answers, each to the message it sent.
+        for answer in home.inbox(&lead).await {
+            assert_eq!(
+                (answer.body.as_str(), answer.in_reply_to),
+                ("done", Some(asked.clone()))
+            );
+        }
+        // A recovered session reads the copies from the journals; each agent is pointed at its own.
+        for to in &both {
+            let refer = |input: &mut PeerSendInput| input.in_reply_to = Some(asked.clone());
+            home.try_send(&lead, to, "more", refer).await.unwrap();
+        }
+        let pass = bridge(home.end(), remote.end("parent")).pump().await;
+        assert_eq!((pass.forwarded, pass.refused), (2, 0));
+        for (agent, copy) in agents.into_iter().zip(copies) {
+            let more = remote.daemon.inbox(agent).await.remove(0);
+            assert_eq!(more.in_reply_to, Some(copy));
+        }
+    });
+}
+
+#[test]
 fn lets_the_caller_act_only_as_a_registered_mirror() {
     local(async {
         let remote = Remote::new(peer_service()).await;

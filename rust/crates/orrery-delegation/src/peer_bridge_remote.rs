@@ -111,8 +111,6 @@ impl PeerBridgeModel {
                 workspace_id: None,
             },
             owner_principal_id: principal_id.to_owned(),
-            // The copies this bridge forwarded were sent as its own mirrors.
-            own_copies_only: true,
         };
         Ok((end, recorded))
     }
