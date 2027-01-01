@@ -57,6 +57,10 @@ pub enum ResolvedFile {
     Unchanged(String),
 }
 
+/// Called right before a body is read, hashed and searched whole for this caller, and not when the one
+/// held for everybody answers. It may fail, which ends the call before any of that work.
+pub type BeforePrepare<'a> = Option<&'a dyn Fn() -> Result<()>>;
+
 /// What is protected in the files of `run_id`.
 async fn protected_values(stores: &Stores, run_id: &str) -> Result<Vec<String>> {
     let inputs = stores.execution.get_inputs(run_id).await?;
@@ -73,7 +77,7 @@ fn redactor_of(needles: Vec<String>) -> Redactor {
 
 /// What the call around a ref says, for a resolver that needs it.
 #[derive(Clone, Default)]
-pub struct FileCall {
+pub struct FileCall<'a> {
     /// The version a piece is asked of; absent when the file is being described.
     pub content_hash: Option<String>,
     /// The version the caller has, when it asks whether there is another (#2545). Never with
@@ -81,6 +85,8 @@ pub struct FileCall {
     pub known_hash: Option<String>,
     /// Writes a workspace read to the audit log as this call's caller. The guard gives it.
     pub record_workspace_read: Option<RecordWorkspaceRead>,
+    /// For an artifact and a returned media, the kinds a paired phone may ask for (#2548).
+    pub before_prepare: BeforePrepare<'a>,
 }
 
 fn unchanged(content_hash: String) -> FilesStatResult {
@@ -113,16 +119,16 @@ impl FilesModel {
     /// Finds what a ref names as this daemon would send it now, or, for a piece of a version it kept
     /// (`FileCall::content_hash`), that version. A ref that names nothing fails with the not-found of its
     /// kind, the one the guard gives a caller who may not see it.
-    async fn resolve(&self, r#ref: &FileRef, call: &FileCall) -> Result<ResolvedFile> {
-        let stores = self.orc.stores();
+    async fn resolve(&self, r#ref: &FileRef, call: &FileCall<'_>) -> Result<ResolvedFile> {
+        let (stores, before) = (self.orc.stores(), call.before_prepare);
         match r#ref {
-            FileRef::Artifact(found) => artifact::resolve(stores, &self.prepared, &found.artifact_id).await,
-            FileRef::Media(found) => media::resolve(stores, &self.prepared, found).await,
+            FileRef::Artifact(found) => artifact::resolve(stores, &self.prepared, &found.artifact_id, before).await,
+            FileRef::Media(found) => media::resolve(stores, &self.prepared, found, before).await,
             FileRef::Workspace(found) => self.workspace.resolve(found, call).await,
         }
     }
 
-    pub async fn stat(&self, r#ref: FileRef, call: FileCall) -> Result<FilesStatResult> {
+    pub async fn stat(&self, r#ref: FileRef, call: FileCall<'_>) -> Result<FilesStatResult> {
         Ok(match self.resolve(&r#ref, &call).await? {
             ResolvedFile::Omitted(omitted) => FilesStatResult {
                 omitted: Some(omitted),
@@ -146,7 +152,7 @@ impl FilesModel {
         })
     }
 
-    pub async fn read(&self, params: FilesReadParams, call: FileCall) -> Result<FilesReadResult> {
+    pub async fn read(&self, params: FilesReadParams, call: FileCall<'_>) -> Result<FilesReadResult> {
         let FilesReadParams {
             r#ref,
             content_hash,

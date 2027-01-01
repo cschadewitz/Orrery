@@ -634,43 +634,43 @@ pub struct TriggersSetEnabledResultNotCancelled {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2302);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2345);
 /// `ProviderId`
-pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2303);
+pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2346);
 /// `ObjectId`
-pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2304);
+pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2347);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2305);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2348);
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2306);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2349);
 /// `Reason`
-pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2307);
+pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2350);
 /// `TriggerSourceHealthViewSchema`
-pub static TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2310);
+pub static TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2353);
 /// `TriggerEventCountsViewSchema`
-pub static TRIGGER_EVENT_COUNTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2311);
+pub static TRIGGER_EVENT_COUNTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2354);
 /// `TriggerSummaryViewSchema`
-pub static TRIGGER_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2315);
+pub static TRIGGER_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2358);
 /// `TriggerEffectViewSchema`
-pub static TRIGGER_EFFECT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2321);
+pub static TRIGGER_EFFECT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2364);
 /// `TriggerBatchViewSchema`
-pub static TRIGGER_BATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2328);
+pub static TRIGGER_BATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2371);
 /// `TriggerLaneViewSchema`
-pub static TRIGGER_LANE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2331);
+pub static TRIGGER_LANE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2374);
 /// `TriggerDetailViewSchema`
-pub static TRIGGER_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2336);
+pub static TRIGGER_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2379);
 /// `TriggersListParamsSchema`
-pub static TRIGGERS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2337);
+pub static TRIGGERS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2380);
 /// `TriggersListResultSchema`
-pub static TRIGGERS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2339);
+pub static TRIGGERS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2382);
 /// `TriggersGetParamsSchema`
-pub static TRIGGERS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2342);
+pub static TRIGGERS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2385);
 /// `TriggersGetResultSchema`
-pub static TRIGGERS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2343);
+pub static TRIGGERS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2386);
 /// `TriggersSetEnabledParamsSchema`
-pub static TRIGGERS_SET_ENABLED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2344);
+pub static TRIGGERS_SET_ENABLED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2387);
 /// `TriggersSetEnabledResultSchema`
-pub static TRIGGERS_SET_ENABLED_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2348);
+pub static TRIGGERS_SET_ENABLED_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2391);
 orrery_schema::parsed!(TriggerSourceHealthView, TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA);
 orrery_schema::parsed!(TriggerEventCountsView, TRIGGER_EVENT_COUNTS_VIEW_SCHEMA);
 orrery_schema::parsed!(TriggerSummaryView, TRIGGER_SUMMARY_VIEW_SCHEMA);

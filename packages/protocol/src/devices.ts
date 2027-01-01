@@ -211,7 +211,9 @@ export const DevicePolicySchema = z
      * is a format, not a disclosure decision: a note or a log can hold user data no secret catalog
      * knows. `none` (the default, and what an absent value means) keeps every body on the desktop
      * and the phone sees artifact metadata only. `allowlisted` is the owner's explicit grant to
-     * send the text of allowlisted prose types (plain text, Markdown) to this one enrollment.
+     * send the text of allowlisted prose types (plain text, Markdown) to this one enrollment. On
+     * a daemon with the `remote-files` flag on it is also the grant to send the pictures, sounds,
+     * videos and PDFs of a run (`MOBILE_FILE_TYPES`, protocol 2.198).
      */
     artifactBodies: z.enum(DEVICE_ARTIFACT_BODIES).optional(),
     launch: z.array(DeviceLaunchEntrySchema).max(DEVICE_LAUNCH_CATALOG_MAX).optional(),

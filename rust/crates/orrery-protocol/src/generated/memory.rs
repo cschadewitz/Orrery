@@ -360,43 +360,43 @@ pub type MemoryDeclinePinParams = MemoryGetParams;
 /// `MemoryEntryViewSchema`
 pub static MEMORY_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 2219);
 /// `EntryId`
-pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2128);
+pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2147);
 /// `MemoryListParamsSchema`
-pub static MEMORY_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2131);
+pub static MEMORY_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2150);
 /// `MemoryListResultSchema`
-pub static MEMORY_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2133);
+pub static MEMORY_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2152);
 /// `MemoryGetParamsSchema`
-pub static MEMORY_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2134);
+pub static MEMORY_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2153);
 /// `MemoryEntryResultSchema`
-pub static MEMORY_ENTRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2135);
+pub static MEMORY_ENTRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2154);
 /// `MemoryPlaceKindParamSchema`
-pub static MEMORY_PLACE_KIND_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2136);
+pub static MEMORY_PLACE_KIND_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2155);
 /// `MemoryAddParamsSchema`
-pub static MEMORY_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2145);
+pub static MEMORY_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2164);
 /// `MemorySupersedeParamsSchema`
-pub static MEMORY_SUPERSEDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2146);
+pub static MEMORY_SUPERSEDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2165);
 /// `MemoryLevelParamsSchema`
-pub static MEMORY_LEVEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2149);
+pub static MEMORY_LEVEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2168);
 /// `MemoryForgetParamsSchema`
-pub static MEMORY_FORGET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2150);
+pub static MEMORY_FORGET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2169);
 /// `MemoryForgetResultSchema`
-pub static MEMORY_FORGET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2151);
+pub static MEMORY_FORGET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2170);
 /// `IsoTime`
-pub static ISO_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2152);
+pub static ISO_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2171);
 /// `MemoryDigestParamsSchema`
-pub static MEMORY_DIGEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2154);
+pub static MEMORY_DIGEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2173);
 /// `MemoryDigestResultSchema`
-pub static MEMORY_DIGEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2164);
+pub static MEMORY_DIGEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2183);
 /// `MemoryAcceptParamsSchema`
-pub static MEMORY_ACCEPT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2166);
+pub static MEMORY_ACCEPT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2185);
 /// `MemoryRejectParamsSchema`
-pub static MEMORY_REJECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2167);
+pub static MEMORY_REJECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2186);
 /// `MemoryUndoParamsSchema`
-pub static MEMORY_UNDO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2168);
+pub static MEMORY_UNDO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2187);
 /// `MemoryDeclinePinParamsSchema`
-pub static MEMORY_DECLINE_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2169);
+pub static MEMORY_DECLINE_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2188);
 /// `MemoryDeclinePinResultSchema`
-pub static MEMORY_DECLINE_PIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2170);
+pub static MEMORY_DECLINE_PIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2189);
 orrery_schema::parsed!(MemoryListParams, MEMORY_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(MemoryListResult, MEMORY_LIST_RESULT_SCHEMA);
 orrery_schema::parsed!(MemoryGetParams, MEMORY_GET_PARAMS_SCHEMA);

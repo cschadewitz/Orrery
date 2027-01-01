@@ -11,7 +11,7 @@ use orrery_reads::files::{FileCall, FilesModel};
 
 use super::row;
 
-fn call_of(ctx: MethodContext) -> FileCall {
+fn call_of(ctx: MethodContext) -> FileCall<'static> {
     FileCall {
         record_workspace_read: ctx.record_workspace_read,
         ..FileCall::default()

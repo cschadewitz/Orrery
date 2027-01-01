@@ -111,8 +111,8 @@ orrery_schema::string_enum! {
 }
 
 /// `DashboardFileSchema`
-pub static DASHBOARD_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 875);
+pub static DASHBOARD_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 877);
 /// `DashboardFileListSchema`
-pub static DASHBOARD_FILE_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 878);
+pub static DASHBOARD_FILE_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 880);
 orrery_schema::parsed!(DashboardFile, DASHBOARD_FILE_SCHEMA);
 orrery_schema::parsed!(DashboardFileList, DASHBOARD_FILE_LIST_SCHEMA);

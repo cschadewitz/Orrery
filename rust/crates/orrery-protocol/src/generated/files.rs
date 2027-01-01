@@ -275,27 +275,27 @@ orrery_schema::string_enum! {
 }
 
 /// `ArtifactFileRefSchema`
-pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1817);
+pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1836);
 /// `MediaFileRefSchema`
-pub static MEDIA_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1819);
+pub static MEDIA_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1838);
 /// `WorkspaceFileRefSchema`
-pub static WORKSPACE_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1822);
+pub static WORKSPACE_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1841);
 /// `FileRefSchema`
-pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1823);
+pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1842);
 /// `FileContentHashSchema`
-pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1824);
+pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1843);
 /// `FileOmittedSchema`
-pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1826);
+pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1845);
 /// `FileViewSchema`
-pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1827);
+pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1846);
 /// `FilesStatParamsSchema`
-pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1829);
+pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1848);
 /// `FilesStatResultSchema`
-pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1832);
+pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1851);
 /// `FilesReadParamsSchema`
-pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1834);
+pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1853);
 /// `FilesReadResultSchema`
-pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1836);
+pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
 orrery_schema::parsed!(ArtifactFileRef, ARTIFACT_FILE_REF_SCHEMA);
 orrery_schema::parsed!(MediaFileRef, MEDIA_FILE_REF_SCHEMA);
 orrery_schema::parsed!(WorkspaceFileRef, WORKSPACE_FILE_REF_SCHEMA);

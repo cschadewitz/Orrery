@@ -359,35 +359,35 @@ impl DashboardSignInWaitApproved {
 }
 
 /// `DashboardSignInChangedParamsSchema`
-pub static DASHBOARD_SIGN_IN_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1104);
+pub static DASHBOARD_SIGN_IN_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1124);
 /// `DashboardSignInPresetSchema`
-pub static DASHBOARD_SIGN_IN_PRESET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1105);
+pub static DASHBOARD_SIGN_IN_PRESET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1125);
 /// `DashboardSignInCodeSchema`
-pub static DASHBOARD_SIGN_IN_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1106);
+pub static DASHBOARD_SIGN_IN_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1126);
 /// `DashboardSignInShownCodeSchema`
-pub static DASHBOARD_SIGN_IN_SHOWN_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1107);
+pub static DASHBOARD_SIGN_IN_SHOWN_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1127);
 /// `CredentialIdSchema`
-pub static CREDENTIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1108);
+pub static CREDENTIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1128);
 /// `DashboardSignInPendingParamsSchema`
-pub static DASHBOARD_SIGN_IN_PENDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1109);
+pub static DASHBOARD_SIGN_IN_PENDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1129);
 /// `DashboardSignInRequestSchema`
-pub static DASHBOARD_SIGN_IN_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1110);
+pub static DASHBOARD_SIGN_IN_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1130);
 /// `DashboardSignInPendingResultSchema`
-pub static DASHBOARD_SIGN_IN_PENDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1112);
+pub static DASHBOARD_SIGN_IN_PENDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1132);
 /// `DashboardSignInApproveParamsSchema`
-pub static DASHBOARD_SIGN_IN_APPROVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1114);
+pub static DASHBOARD_SIGN_IN_APPROVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1134);
 /// `DashboardSignInApproveResultSchema`
-pub static DASHBOARD_SIGN_IN_APPROVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1117);
+pub static DASHBOARD_SIGN_IN_APPROVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1137);
 /// `DashboardSignInDenyParamsSchema`
-pub static DASHBOARD_SIGN_IN_DENY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1118);
+pub static DASHBOARD_SIGN_IN_DENY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1138);
 /// `DashboardSignInDenyResultSchema`
-pub static DASHBOARD_SIGN_IN_DENY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1119);
+pub static DASHBOARD_SIGN_IN_DENY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1139);
 /// `DashboardSignInStartSchema`
-pub static DASHBOARD_SIGN_IN_START_SCHEMA: Schema = Schema::at(&super::GRAPH, 1121);
+pub static DASHBOARD_SIGN_IN_START_SCHEMA: Schema = Schema::at(&super::GRAPH, 1141);
 /// `DashboardSignedInSchema`
-pub static DASHBOARD_SIGNED_IN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1123);
+pub static DASHBOARD_SIGNED_IN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1143);
 /// `DashboardSignInWaitSchema`
-pub static DASHBOARD_SIGN_IN_WAIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1128);
+pub static DASHBOARD_SIGN_IN_WAIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1148);
 orrery_schema::parsed!(DashboardSignInChangedParams, DASHBOARD_SIGN_IN_CHANGED_PARAMS_SCHEMA);
 orrery_schema::parsed!(DashboardSignInPendingParams, DASHBOARD_SIGN_IN_PENDING_PARAMS_SCHEMA);
 orrery_schema::parsed!(DashboardSignInRequest, DASHBOARD_SIGN_IN_REQUEST_SCHEMA);

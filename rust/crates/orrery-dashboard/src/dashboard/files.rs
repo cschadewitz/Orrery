@@ -31,6 +31,15 @@ use orrery_schema::Parse as _;
 pub use crate::generated::DashboardFileRef;
 use crate::generated::dashboard_files::{ArtifactsListed, DASHBOARD_FILE_REF_SCHEMA};
 
+impl From<DashboardFileRef> for FileRef {
+    fn from(reference: DashboardFileRef) -> Self {
+        match reference {
+            DashboardFileRef::Artifact(found) => FileRef::Artifact(found),
+            DashboardFileRef::Media(found) => FileRef::Media(found),
+        }
+    }
+}
+
 /// The token of `reference`, or `None` for ids too long for an address. It is no secret.
 pub fn file_token(reference: &DashboardFileRef) -> Option<String> {
     let token = buffer::to_base64url(js::stringify(reference).as_bytes());

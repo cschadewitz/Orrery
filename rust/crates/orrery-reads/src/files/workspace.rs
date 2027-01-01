@@ -212,7 +212,7 @@ impl WorkspaceFiles {
         }
     }
 
-    pub async fn resolve(self: &Rc<Self>, named: &WorkspaceFileRef, call: &FileCall) -> Result<ResolvedFile> {
+    pub async fn resolve(self: &Rc<Self>, named: &WorkspaceFileRef, call: &FileCall<'_>) -> Result<ResolvedFile> {
         // Every read of a workspace is recorded, so one that cannot be is not made.
         let Some(record) = &call.record_workspace_read else {
             return Err(workspace_file_not_found());

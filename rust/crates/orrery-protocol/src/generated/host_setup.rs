@@ -74,8 +74,8 @@ impl HostSetupJournal {
 }
 
 /// `HostSetupBindingSchema`
-pub static HOST_SETUP_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2045);
+pub static HOST_SETUP_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2064);
 /// `HostSetupJournalSchema`
-pub static HOST_SETUP_JOURNAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2051);
+pub static HOST_SETUP_JOURNAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2070);
 orrery_schema::parsed!(HostSetupBinding, HOST_SETUP_BINDING_SCHEMA);
 orrery_schema::parsed!(HostSetupJournal, HOST_SETUP_JOURNAL_SCHEMA);

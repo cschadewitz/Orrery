@@ -51,6 +51,12 @@ export interface WorkspaceRead {
   reason?: string | undefined;
 }
 
+/**
+ * Called right before a body is read, hashed and searched whole for this caller, and not when the
+ * one held for everybody answers. It may throw, which ends the call before any of that work.
+ */
+export type BeforePrepare = () => void;
+
 /** What the call around a ref says, for a resolver that needs it. */
 export interface FileCall {
   /** The version a piece is asked of; absent when the file is being described. */
@@ -59,6 +65,8 @@ export interface FileCall {
   knownHash?: string | undefined;
   /** Writes a workspace read to the audit log as this call's caller. The guard gives it. */
   recordWorkspaceRead?: ((read: WorkspaceRead) => void) | undefined;
+  /** For an artifact and a returned media, the kinds a paired phone may ask for (#2548). */
+  beforePrepare?: BeforePrepare | undefined;
 }
 
 /**

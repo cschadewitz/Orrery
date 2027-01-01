@@ -21,7 +21,7 @@ use orrery_store::Stores;
 use super::name::{Named, safe_file_name};
 use super::prepare::{prepare_bytes, too_large};
 use super::prepared_bodies::{Prepared, PreparedBodies};
-use super::{ResolvedFile, ServedFile, protected_values, redactor_of};
+use super::{BeforePrepare, ResolvedFile, ServedFile, protected_values, redactor_of};
 use crate::read_model::require_artifact_readable;
 
 fn gone() -> FileOmitted {
@@ -72,7 +72,12 @@ async fn now(artifact: &Artifact, stores: &Stores) -> Result<Now> {
     })
 }
 
-pub(super) async fn resolve(stores: &Rc<Stores>, prepared: &PreparedBodies, artifact_id: &str) -> Result<ResolvedFile> {
+pub(super) async fn resolve(
+    stores: &Rc<Stores>,
+    prepared: &PreparedBodies,
+    artifact_id: &str,
+    before: BeforePrepare<'_>,
+) -> Result<ResolvedFile> {
     let Some(artifact) = stores.artifacts.get(artifact_id).await? else {
         return Err(artifact_not_found(&json!({ "artifactId": artifact_id })));
     };
@@ -90,7 +95,10 @@ pub(super) async fn resolve(stores: &Rc<Stores>, prepared: &PreparedBodies, arti
         }
         let Now { needles, revision, .. } = current;
         let made = prepared
-            .get(&key, &revision, || prepare(&artifact, needles.clone(), stores))
+            .get(&key, &revision, async || {
+                before.map_or(Ok(()), |before| before())?;
+                prepare(&artifact, needles.clone(), stores).await
+            })
             .await?;
         // A large body takes a while to prepare, and in it a value may be added or the store lose the body.
         current = now(&artifact, stores).await?;

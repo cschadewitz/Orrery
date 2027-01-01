@@ -114,6 +114,8 @@ struct ApprovalSummaryScreen: View {
                         }
                     }
                 }
+                // What the question is about, to look at before it is answered (#2548).
+                ApprovalFilesCard(item: item)
                 CardSection(header: "Where") {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     if let step = item.stepRunId {

@@ -167,8 +167,8 @@ const fn needs(permission: Permission, resource: ResourceKind) -> OperationSpec 
 /// grant each needs. A device principal is refused every method that is not here, before its
 /// params are read, whatever its record says; a principal that is not a device is refused every
 /// method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
-/// and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
-/// the four command methods (2.124).
+/// and renewal methods that came with protocol 2.122, the two push address methods (2.123), the
+/// four command methods (2.124) and the two file methods (2.198).
 pub const MOBILE_OPERATIONS: &[(&str, MobilePermission)] = &[
     ("devices.pairClaim", MobilePermission::Pair),
     ("devices.pairStatus", MobilePermission::Pair),
@@ -191,6 +191,9 @@ pub const MOBILE_OPERATIONS: &[(&str, MobilePermission)] = &[
     ("mobile.commandPrepare", MobilePermission::Read),
     ("mobile.commandSubmit", MobilePermission::Read),
     ("mobile.commandGet", MobilePermission::Read),
+    // A run's files (#2548, protocol 2.198). The facade decides about each file and each piece.
+    ("mobile.fileStat", MobilePermission::Read),
+    ("mobile.filePiece", MobilePermission::Read),
 ];
 
 /// `MOBILE_OPERATIONS[method]`.
@@ -469,6 +472,9 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("mobile.commandPrepare", anyone(R::Nothing).mobile(MobilePermission::Read)),
     ("mobile.commandSubmit", anyone(R::Nothing).mutation().mobile(MobilePermission::Read)),
     ("mobile.commandGet", anyone(R::Nothing).mobile(MobilePermission::Read)),
+    // A run's files on a phone (#2548, protocol 2.198): reads, checked by the facade on every piece.
+    ("mobile.fileStat", anyone(R::Nothing).mobile(MobilePermission::Read)),
+    ("mobile.filePiece", anyone(R::Nothing).mobile(MobilePermission::Read)),
     // Peer collaboration's operator reads (#377, experimental flag `peer-collaboration`): answered
     // only with the flag on. `runId` names any run of the scope; access is its root run's, so a
     // hidden run answers RUN_NOT_FOUND and a message outside the scope PEER_NOT_FOUND, as missing ones.

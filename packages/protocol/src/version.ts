@@ -1321,6 +1321,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * other changes, so a daemon at 2.197 does not by that alone have them. An addition.
  */
 /**
+ * 2.198 (#2548, incubating flags `mobile-companion` and `remote-files`, both on) lets a paired phone
+ * see the pictures and files of a run: `mobile.fileStat` and `mobile.filePiece` (`mobile-files.ts`)
+ * for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional
+ * `files` (names, types and sizes) on the run of `mobile.run` and on a `mobile.attention` item. A
+ * phone that does not know the fields drops them. 2.195-2.197 are assigned to other remote files
+ * work, so a daemon at 2.198 does not by that alone have them: ask `hello.methods`. Additions.
+ */
+/**
  * 2.199 (#2545, remote files; incubating flag `remote-files`) adds optional `knownHash` to the params
  * of `files.stat`: the version the caller has. While the daemon would send that very version it
  * answers `{ unchanged: true, contentHash }` in place of `file`, for a workspace file without copying

@@ -7,7 +7,7 @@ pub static TYPES: &[(&str, u32, Again)] = &[
     (
         "DashboardFileRefSchema",
         1,
-        again::<orrery_protocol::generated::files::FileRef>,
+        again::<super::dashboard_files::DashboardFileRef>,
     ),
     ("ArtifactsListed", 7, again::<super::dashboard_files::ArtifactsListed>),
     ("HelloFacts", 10, again::<super::dashboard_facade::HelloFacts>),

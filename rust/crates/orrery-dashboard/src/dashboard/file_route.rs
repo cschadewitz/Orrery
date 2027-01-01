@@ -278,7 +278,7 @@ impl Sending {
         let request = &self.opened.request;
         let principal = caller(request, &self.signed).ok_or(NoPiece::Ended)?;
         let params = FilesReadParams {
-            r#ref: self.reference.clone(),
+            r#ref: self.reference.clone().into(),
             content_hash: self.file.content_hash.clone(),
             offset,
             length: FILE_PIECE_MAX_BYTES.min(self.end - offset),
@@ -331,7 +331,8 @@ impl Request {
             return Ok(refused);
         };
         let asked = FilesStatParams {
-            r#ref: reference.clone(),
+            r#ref: reference.clone().into(),
+            known_hash: None,
         };
         let reads = files.reads.clone();
         let described = reads.stat(asked, signed.principal.clone(), self.meta.clone()).await;

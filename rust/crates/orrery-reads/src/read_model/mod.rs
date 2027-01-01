@@ -46,6 +46,7 @@ pub(crate) use views::step_run_id_of;
 
 use crate::eval_trials::EvalTrials;
 use crate::files::list::FileList;
+use crate::files::run_files::RunFileIndex;
 use crate::files::{FilesModel, WorkspaceFileOptions};
 use crate::run_usage::RunUsageReader;
 use pass::Pass;
@@ -67,6 +68,8 @@ pub struct ReadModel {
     pub files: Rc<FilesModel>,
     /// `files.list` (#2544), asked under the same flag.
     pub file_list: Rc<FileList>,
+    /// Which files a run's log names (#2548), for the mobile facade under the same flag.
+    pub run_files: RunFileIndex,
 }
 
 impl ReadModel {
@@ -83,6 +86,7 @@ impl ReadModel {
         ReadModel {
             files: Rc::new(FilesModel::new(orc.clone(), None)),
             file_list: Rc::new(FileList::new(orc.clone(), None)),
+            run_files: RunFileIndex::new(orc.clone()),
             orc,
             clock,
             usage,

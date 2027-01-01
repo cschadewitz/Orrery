@@ -9,6 +9,7 @@ use orrery_auth::principal::Permission;
 use orrery_auth::resources::RunAccessKind;
 use orrery_auth::{Authorizer, DaemonAuthOptions};
 use orrery_base::{Clock, system_clock};
+use orrery_core::features::feature_enabled;
 use orrery_dashboard::devices_model::{DeviceRenewAuthority, DevicesModel, DevicesModelOptions};
 use orrery_dashboard::mobile_commands::{
     MobileCommands, MobileCommandsOptions, OperatorMobileCommandOptions, device_command_principal,
@@ -18,6 +19,7 @@ use orrery_dashboard::mobile_facade::{
     MobileDeviceAuthorityOptions, MobileFacade, MobileFacadeOptions, MobilePhoneGates, MobileRenew,
     OperatorMobileSourceOptions, mobile_device_authority, operator_mobile_source,
 };
+use orrery_dashboard::mobile_files::{MobileFileMethods, MobileFilesOptions};
 use orrery_dashboard::mobile_outbox::{
     AllowsRun, AtBoundary, MOBILE_OUTBOX_FILE, MobileOutbox, MobileOutboxOptions, read_push_health,
 };
@@ -171,14 +173,21 @@ pub(super) fn mount(
             })
         })
     };
+    // A run's files on a phone (#2548) need both flags.
+    let files_served = feature_enabled("remote-files");
     let facade = Rc::new(MobileFacade::new(MobileFacadeOptions {
         // The feed needs somewhere to push to: the socket, which exists only with an event feed.
         watch: sources.source.is_some(),
         commands: commands_served,
         phone_gates: Some(phone_gates),
         renew: Some(renew),
+        files: files_served.then(|| reads.clone() as _),
         ..MobileFacadeOptions::new(identity, source.clone(), authorizer.clone())
     }));
+    let files = files_served.then(|| {
+        let options = MobileFilesOptions::new(facade.clone(), reads.clone(), authorizer.clone());
+        Rc::new(MobileFileMethods::new(options))
+    });
     let commands = commanding.map(|(control, workspace_id, commands)| {
         Rc::new(MobileCommands::new(MobileCommandsOptions {
             facade: facade.clone(),
@@ -205,6 +214,7 @@ pub(super) fn mount(
     sources.mobile = Some(Mobile {
         facade,
         commands,
+        files,
         authority: mobile_device_authority(MobileDeviceAuthorityOptions::new(credentials.clone(), registry.clone())),
         push: addresses.clone().map(registration),
     });

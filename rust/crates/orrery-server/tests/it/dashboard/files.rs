@@ -28,7 +28,7 @@ use orrery_js::buffer::to_base64url;
 use orrery_js::json::{from_value, parse, stringify};
 use orrery_model::features::only_features;
 use orrery_protocol::{
-    ArtifactFileRef, DASHBOARD_FILES_PATH, DashboardPacketKind, FILE_PIECE_MAX_BYTES, FileRef, MediaFileRef,
+    ArtifactFileRef, DASHBOARD_FILES_PATH, DashboardPacketKind, FILE_PIECE_MAX_BYTES, MediaFileRef,
     PROJECTION_MAX_PAGE_SIZE, PROTOCOL_VERSION,
 };
 use orrery_server::TailnetIngressOptions;
@@ -248,12 +248,12 @@ fn ask_for(to: DashboardListener, cookie: &str, file: &str) -> Ask {
 
 fn token_of_artifact(id: &str) -> String {
     let artifact_id = id.to_owned();
-    file_token(&FileRef::Artifact(ArtifactFileRef { artifact_id })).unwrap()
+    file_token(&ArtifactFileRef { artifact_id }.into()).unwrap()
 }
 
 fn token_of_media(run_id: &str, media_id: &str) -> String {
     let (run_id, media_id) = (run_id.to_owned(), media_id.to_owned());
-    file_token(&FileRef::Media(MediaFileRef { run_id, media_id })).unwrap()
+    file_token(&MediaFileRef { run_id, media_id }.into()).unwrap()
 }
 
 fn made_by(run_id: &str, step_run_id: &str) -> Json {

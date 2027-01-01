@@ -52,7 +52,7 @@ fn declared() -> Vec<&'static str> {
         "continuations.reconcile",
         WORKFLOWS_VALIDATE_INPUTS_OPERATION,
     ];
-    let lists: [&[&str]; 17] = [
+    let lists: [&[&str]; 18] = [
         &singles,
         protocol::operator_reads::OPERATOR_METHODS,
         protocol::dashboard::DASHBOARD_METHODS,
@@ -68,6 +68,7 @@ fn declared() -> Vec<&'static str> {
         protocol::secrets::SECRET_METHODS,
         protocol::devices::DEVICE_METHODS,
         protocol::mobile::MOBILE_METHODS,
+        protocol::mobile_files::MOBILE_FILE_METHODS,
         protocol::mobile_push::MOBILE_PUSH_METHODS,
         protocol::handshake::SUBSCRIPTION_METHODS,
     ];

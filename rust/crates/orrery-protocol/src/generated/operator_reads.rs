@@ -161,6 +161,7 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "files.stat",
     "files.read",
     "files.list",
+    "dashboard.files",
 ];
 
 /// Permissions added after protocol 2.194, which `scope.permissions` leaves out. Every new one goes here.

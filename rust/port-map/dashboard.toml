@@ -168,8 +168,14 @@ rust = ["rust/crates/orrery-dashboard/src/mobile_commands.rs"]
 [[source]]
 ts = "packages/daemon/src/mobile-facade.ts"
 state = "ported"
-blob = "d81f969a54de6c275c9c53db6260edb5fbfc0989"
+blob = "f5d68b649779129a4ede2ed798193bd1b4b038a2"
 rust = ["rust/crates/orrery-dashboard/src/mobile_facade.rs"]
+
+[[source]]
+ts = "packages/daemon/src/mobile-files.ts"
+state = "ported"
+blob = "1a291f74d8e97012484673ec61dbaa15e3a246ed"
+rust = ["rust/crates/orrery-dashboard/src/mobile_files.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-outbox.ts"
@@ -269,7 +275,7 @@ rust = ["rust/crates/orrery-protocol/src/dashboard.rs"]
 [[source]]
 ts = "packages/protocol/src/devices.ts"
 state = "ported"
-blob = "f3ca1b3a266618c852320d85b54d6cbbf94f8239"
+blob = "897ed5799dcbf2cf170cdaa280d1ca49fd7d427f"
 rust = ["rust/crates/orrery-protocol/src/devices.rs"]
 
 [[source]]
@@ -277,6 +283,12 @@ ts = "packages/protocol/src/host-resources.ts"
 state = "ported"
 blob = "1f81c0199b35003244dc77f0d23466ba7fa80891"
 rust = ["rust/crates/orrery-protocol/src/host_resources.rs"]
+
+[[source]]
+ts = "packages/protocol/src/mobile-files.ts"
+state = "ported"
+blob = "8f21d8d5b940bb7bc9d06329ffb36fd5c16149be"
+rust = ["rust/crates/orrery-protocol/src/generated/mobile_files.rs"]
 
 [[source]]
 ts = "packages/protocol/src/mobile-push.ts"
@@ -287,7 +299,7 @@ rust = ["rust/crates/orrery-protocol/src/mobile_push.rs"]
 [[source]]
 ts = "packages/protocol/src/mobile.ts"
 state = "ported"
-blob = "ab8e86824ac257f5552bfaa5a291edd91621a1dd"
+blob = "e8494230d875c77d8d0f4ec598e198aa97939cad"
 rust = ["rust/crates/orrery-protocol/src/mobile.rs"]
 
 [[source]]
@@ -473,8 +485,14 @@ rust = ["rust/crates/orrery-server/tests/it/mobile/commands.rs", "rust/crates/or
 [[test]]
 ts = "packages/daemon/test/mobile-facade.test.ts"
 state = "ported"
-blob = "eb184b3cb9804192aa78fa4e6e73ae7cee37d85f"
+blob = "906a614561565970670d05ebfba4ffb353b7e06d"
 rust = ["rust/crates/orrery-server/tests/it/mobile/facade.rs", "rust/crates/orrery-dashboard/src/mobile_facade_test.rs"]
+
+[[test]]
+ts = "packages/daemon/test/mobile-files.test.ts"
+state = "ported"
+blob = "ac5b4eedb42146f116705dfbb4584554bbd32f9a"
+rust = ["rust/crates/orrery-server/tests/it/mobile/files.rs", "rust/crates/orrery-server/tests/it/mobile/push.rs", "rust/crates/orrery-dashboard/src/mobile_files_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/mobile-outbox.test.ts"
@@ -559,6 +577,12 @@ ts = "packages/protocol/test/mobile-contract.test.ts"
 state = "ported"
 blob = "447d0db4be8018b61b51e337da2bb4556d6ac9d1"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs", "rust/crates/orrery-model/tests/mobile_companion.rs"]
+
+[[test]]
+ts = "packages/protocol/test/mobile-files-contract.test.ts"
+state = "ported"
+blob = "224271f7005935097e0f54d61fddf66a77f5055e"
+rust = ["rust/crates/orrery-protocol/tests/it/mobile_files_contract.rs", "rust/crates/orrery-protocol/tests/projections.rs"]
 
 [[test]]
 ts = "packages/protocol/test/mobile-phone-gates-476.test.ts"
