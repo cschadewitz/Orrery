@@ -16,6 +16,7 @@
 # Windows runs once, with the job-object route: the native addon is built from source, and every case
 # starts its program in a Job Object of its own, `observed` with `assurance: job` once Windows shows the job empty. The suite
 # also shows that a breakaway request stays in the job, and the one documented way out of it.
+# On every host one case also runs the runner on Electron acting as Node, as the desktop app's daemon does (#2736).
 # ORRERY_HOOK_TEST_CONTAINMENT names the routes each host must have;
 # the suite fails if it has others or fewer, and the job fails if any case is skipped.
 #
@@ -116,9 +117,12 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # With Electron's binary, which the desktop app's daemon runs on (#2736). The pnpm store may hold an
+      # electron installed without it (app-smoke.yml says how), so requiring it fetches a missing one here.
       - run: pnpm install --frozen-lockfile
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Put the Electron binary on disk
+        working-directory: packages/app
+        run: node -e "console.log(require('electron'))"
 
       # Stock Ubuntu 24.04 keeps unprivileged user namespaces behind AppArmor; the image may not.
       # Every Linux job sets it, so that only what each job grants is there.
@@ -161,7 +165,7 @@ jobs:
           ORRERY_HOOK_TEST_CONTAINMENT: ${{ matrix.containment }}
         run: |
           set -euo pipefail
-          run=(pnpm exec vitest run packages/agents/test/hook-runner-
+          run=(pnpm exec vitest run packages/agents/test/hook-runner- packages/app/test/hook-holder-electron-2736.test.ts
             --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/hooks.json")
           if [ "${{ matrix.containment }}" = cgroup ]; then
             # A transient service with Delegate=yes, as this account: its cgroup is the account's.
