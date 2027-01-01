@@ -14,6 +14,7 @@ pub mod media_type;
 pub mod name;
 pub mod prepared_bodies;
 pub mod protected_bytes;
+pub mod run_files;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,6 +44,10 @@ pub enum ResolvedFile {
     File(ServedFile),
     Omitted(FileOmitted),
 }
+
+/// Called right before a body is read, hashed and searched whole for this caller, and not when the one
+/// held for everybody answers. It may fail, which ends the call before any of that work.
+pub type BeforePrepare<'a> = Option<&'a dyn Fn() -> Result<()>>;
 
 /// What is protected in the files of `run_id`.
 async fn protected_values(stores: &Stores, run_id: &str) -> Result<Vec<String>> {
@@ -75,16 +80,16 @@ impl FilesModel {
 
     /// Finds what a ref names as this daemon would send it now. A ref that names nothing fails with the
     /// not-found of its kind, the one the guard gives a caller who may not see it.
-    async fn resolve(&self, r#ref: &FileRef) -> Result<ResolvedFile> {
+    async fn resolve(&self, r#ref: &FileRef, before: BeforePrepare<'_>) -> Result<ResolvedFile> {
         let stores = self.orc.stores();
         match r#ref {
-            FileRef::Artifact(found) => artifact::resolve(stores, &self.prepared, &found.artifact_id).await,
-            FileRef::Media(found) => media::resolve(stores, &self.prepared, found).await,
+            FileRef::Artifact(found) => artifact::resolve(stores, &self.prepared, &found.artifact_id, before).await,
+            FileRef::Media(found) => media::resolve(stores, &self.prepared, found, before).await,
         }
     }
 
-    pub async fn stat(&self, r#ref: FileRef) -> Result<FilesStatResult> {
-        Ok(match self.resolve(&r#ref).await? {
+    pub async fn stat(&self, r#ref: FileRef, before: BeforePrepare<'_>) -> Result<FilesStatResult> {
+        Ok(match self.resolve(&r#ref, before).await? {
             ResolvedFile::Omitted(omitted) => FilesStatResult {
                 file: None,
                 omitted: Some(omitted),
@@ -103,14 +108,14 @@ impl FilesModel {
         })
     }
 
-    pub async fn read(&self, params: FilesReadParams) -> Result<FilesReadResult> {
+    pub async fn read(&self, params: FilesReadParams, before: BeforePrepare<'_>) -> Result<FilesReadResult> {
         let FilesReadParams {
             r#ref,
             content_hash,
             offset,
             length,
         } = params;
-        let file = match self.resolve(&r#ref).await? {
+        let file = match self.resolve(&r#ref, before).await? {
             ResolvedFile::File(file) => file,
             ResolvedFile::Omitted(FileOmitted { detail, .. }) => {
                 let message = format!("this file is not sent any more: {detail}");

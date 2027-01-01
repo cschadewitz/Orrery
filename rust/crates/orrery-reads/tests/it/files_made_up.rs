@@ -298,7 +298,7 @@ async fn walk(disk: bool, steps: Vec<Step>) -> Vec<Json> {
                 stores.put(artifact(id, &step, &body), body).await?;
                 Ok(Json::Null)
             } else if let Some(id) = &step.stat {
-                let found = files.stat(artifact_ref(id)).await?;
+                let found = files.stat(artifact_ref(id), None).await?;
                 if let Some(file) = &found.file {
                     described.insert(id.clone(), file.content_hash.clone());
                 }
@@ -311,7 +311,7 @@ async fn walk(disk: bool, steps: Vec<Step>) -> Vec<Json> {
                     offset: step.offset.unwrap(),
                     length: step.length.unwrap(),
                 };
-                Ok(json!(files.read(read).await?))
+                Ok(json!(files.read(read, None).await?))
             } else {
                 stores.change(&step).await;
                 Ok(Json::Null)

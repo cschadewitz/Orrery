@@ -7,13 +7,14 @@ use orrery_auth::operations::{MOBILE_OPERATIONS, OPERATIONS, mobile_operation, o
 use orrery_auth::principal::MobilePermission;
 use orrery_protocol::generated::devices::{DEVICE_METHODS, DEVICE_PAIRING_METHODS};
 use orrery_protocol::generated::mobile::MOBILE_METHODS;
+use orrery_protocol::generated::mobile_files::MOBILE_FILE_METHODS;
 use orrery_protocol::generated::mobile_push::MOBILE_PUSH_METHODS;
 use pretty_assertions::assert_eq;
 
 #[test]
 fn names_only_inventoried_device_audience_methods_and_the_inventory_agrees_with_it() {
     let names: BTreeSet<&str> = MOBILE_OPERATIONS.iter().map(|(name, _)| *name).collect();
-    let reads = [MOBILE_METHODS, MOBILE_PUSH_METHODS].concat();
+    let reads = [MOBILE_METHODS, MOBILE_FILE_METHODS, MOBILE_PUSH_METHODS].concat();
     let expected: BTreeSet<&str> = DEVICE_PAIRING_METHODS.iter().chain(&reads).copied().collect();
     assert_eq!(names, expected);
     assert_eq!(names.len(), MOBILE_OPERATIONS.len());

@@ -3,6 +3,7 @@
 
 mod commands;
 mod facade;
+mod files;
 mod push;
 mod watch;
 
@@ -93,6 +94,15 @@ impl World {
 
     /// `change` is given the daemon's options last.
     pub async fn with(push: Option<DevicePush>, change: impl FnOnce(&mut DaemonOptions) + 'static) -> World {
+        World::over(None, push, change).await
+    }
+
+    /// The same over `stores`, or over empty ones in memory.
+    pub async fn over(
+        stores: Option<Stores>,
+        push: Option<DevicePush>,
+        change: impl FnOnce(&mut DaemonOptions) + 'static,
+    ) -> World {
         let dir = tempfile::Builder::new().prefix("orrery-mobile-").tempdir().unwrap();
         #[cfg(unix)]
         {
@@ -107,6 +117,7 @@ impl World {
             push,
         };
         let extra = Extra {
+            stores,
             revalidate_ms: Some(25),
             options: Some(Box::new(move |stores: &Stores, reads: &Rc<ReadModel>, options| {
                 options.workspace_id = Some(WORKSPACE.to_owned());

@@ -12,10 +12,10 @@ use super::row;
 pub(super) fn add(table: &mut MethodTable, model: &Rc<FilesModel>) {
     let schema = &FILES_STAT_PARAMS_SCHEMA;
     row!(table, with schema, model, "files.stat", |files, FilesStatParams { r#ref }, _ctx| {
-        files.stat(r#ref).await
+        files.stat(r#ref, None).await
     });
     let schema = &FILES_READ_PARAMS_SCHEMA;
     row!(table, with schema, model, "files.read", |files, params, _ctx| {
-        files.read(params).await
+        files.read(params, None).await
     });
 }

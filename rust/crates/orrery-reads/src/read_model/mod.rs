@@ -46,6 +46,7 @@ pub(crate) use views::step_run_id_of;
 
 use crate::eval_trials::EvalTrials;
 use crate::files::FilesModel;
+use crate::files::run_files::RunFileIndex;
 use crate::run_usage::RunUsageReader;
 use pass::Pass;
 
@@ -64,6 +65,8 @@ pub struct ReadModel {
     trials: Rc<EvalTrials>,
     /// The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on.
     pub files: Rc<FilesModel>,
+    /// Which files a run's log names (#2548), for the mobile facade under the same flag.
+    pub run_files: RunFileIndex,
 }
 
 impl ReadModel {
@@ -79,6 +82,7 @@ impl ReadModel {
         let clock = clock.unwrap_or_else(|| orc.clock().clone());
         ReadModel {
             files: Rc::new(FilesModel::new(orc.clone())),
+            run_files: RunFileIndex::new(orc.clone()),
             orc,
             clock,
             usage,

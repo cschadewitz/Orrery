@@ -1023,6 +1023,11 @@ how = "inside"
 node = 24
 
 [[suite]]
+file = "packages/daemon/test/mobile-files.test.ts"
+how = "inside"
+node = 19
+
+[[suite]]
 file = "packages/daemon/test/mobile-push.test.ts"
 how = "inside"
 node = 8

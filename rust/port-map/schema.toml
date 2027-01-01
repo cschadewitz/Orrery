@@ -25,7 +25,7 @@ rust = ["rust/crates/orrery-reads/src/eval_trials.rs"]
 [[source]]
 ts = "packages/daemon/src/files/artifact.ts"
 state = "ported"
-blob = "791caeceea89e46b475bec6873c18c02fbf7b509"
+blob = "82ebf7945a45b9beedc6e4e27f698459e7768c2c"
 rust = ["rust/crates/orrery-reads/src/files/artifact.rs"]
 
 [[source]]
@@ -37,7 +37,7 @@ rust = ["rust/crates/orrery-reads/src/files/media_type.rs"]
 [[source]]
 ts = "packages/daemon/src/files/media.ts"
 state = "ported"
-blob = "2d743c7e332d2f6944650f70e6519deb0b45a506"
+blob = "134ef3c1c40c82f34825d251d9bec0783f8b3638"
 rust = ["rust/crates/orrery-reads/src/files/media.rs"]
 
 [[source]]
@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-server/src/methods/files.rs"]
 [[source]]
 ts = "packages/daemon/src/files/model.ts"
 state = "ported"
-blob = "996611c9f8b36af8e1f2e696ee3e9757b50d7baf"
+blob = "b12dc0dfccba0a697e81df60c9f66409428ef85a"
 rust = ["rust/crates/orrery-reads/src/files/mod.rs"]
 
 [[source]]
@@ -69,6 +69,12 @@ ts = "packages/daemon/src/files/protected-bytes.ts"
 state = "ported"
 blob = "8af38efcf52a81596392ce8d08d92b4ac5404a3d"
 rust = ["rust/crates/orrery-reads/src/files/protected_bytes.rs"]
+
+[[source]]
+ts = "packages/daemon/src/files/run-files.ts"
+state = "ported"
+blob = "3ddfa1df39cd623f7c574611f2a7348baf5d7ac8"
+rust = ["rust/crates/orrery-reads/src/files/run_files.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-operator.ts"
@@ -108,7 +114,7 @@ rust = ["rust/crates/orrery-reads/src/operator_workspace_collections.rs"]
 [[source]]
 ts = "packages/daemon/src/run-media.ts"
 state = "ported"
-blob = "003d1a7eaf6e6f4bf0077839314116c4aae11171"
+blob = "d3f1557177ca4bcaf8b2e00a0373b8987e8b13f7"
 rust = ["rust/crates/orrery-reads/src/run_media.rs"]
 
 [[source]]
@@ -174,7 +180,7 @@ blob = "382ee2be73989c6dd9bf5458132db9ca2c4bf3a2"
 [[source]]
 ts = "packages/protocol/src/index.ts"
 state = "not-needed"
-blob = "2a4edc83aba0881d205a05c59dafa9f91d07dbd7"
+blob = "598f0cfdbdbc1cd2d2571c93cd7efb63f5277900"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]

@@ -133,6 +133,17 @@ base(ofGate("attention"), "MobileAttentionPacketSchema", gates.attention);
 for (const id of ["presentation-continue", "presentation-stop"])
   base(ofGate(id), "MobileCommandPresentationSchema", gates[id]);
 
+// A run's files on a phone. What is refused or asked is no packet and no answer.
+const files = read("mobile-v1/files.json");
+const FILE_SCHEMAS = { stat: "MobileFileStatResultSchema", piece: "MobileFilePieceResultSchema" };
+const ofFile = (id) => `mobile file ${id}`;
+for (const [id, value] of Object.entries(files)) {
+  if (value.kind) base(ofFile(id), `Mobile${value.kind[0].toUpperCase()}${value.kind.slice(1)}PacketSchema`, value);
+  else if (id === "stat-request") base(ofFile(id), "MobileFileStatParamsSchema", value);
+  else if (id === "piece-request") base(ofFile(id), "MobileFilePieceParamsSchema", value);
+  else if (value.context) base(ofFile(id), FILE_SCHEMAS[id.split("-")[0]], value);
+}
+
 /** `value` with each edit made: `[path, value]` sets a value, `[path]` removes one. */
 function edited(value, edits) {
   const box = { value: structuredClone(value) };
@@ -267,6 +278,8 @@ export default {
       }
       for (const entry of gates.cases)
         yield { name: entry.id, input: { base: ofGate(entry.base), edits: editsOf(gates[entry.base], entry.changes) } };
+      for (const entry of read("mobile-v1/file-cases.json"))
+        yield { name: entry.id, input: { base: ofFile(entry.base), edits: editsOf(files[entry.base], entry.changes) } };
       // Its step's name is counted in characters, not in what they take.
       for (const length of [80, 81])
         yield {
@@ -318,6 +331,8 @@ export default {
       for (const { id, base, changes } of gates.cases)
         if (base === "attention")
           yield { name: id, input: { base: ofGate(base), edits: editsOf(gates[base], changes) } };
+      for (const { id, base, changes } of read("mobile-v1/file-cases.json"))
+        if (files[base].kind) yield { name: id, input: { base: ofFile(base), edits: editsOf(files[base], changes) } };
     },
   },
   invalidated: {

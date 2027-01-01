@@ -65,6 +65,9 @@ use orrery_js::number::MAX_SAFE_INTEGER;
 use orrery_js::{buffer, date, string};
 use orrery_protocol::artifacts::is_text_media_type;
 use orrery_protocol::mobile::*;
+use orrery_protocol::mobile_files::{
+    MOBILE_FILE_BODIES_CAPABILITY, MOBILE_FILE_PIECES_PER_MINUTE, MOBILE_FILES_CAPABILITY,
+};
 use orrery_protocol::{
     ARTIFACT_TEXT_LIMIT_BYTES, ArtifactOmittedReason, ArtifactsGetResult, DisplayStatus, HelloResultIdentity,
     InputKind, InputsListParams, InputsListResult, LiveInputViewState, OpenInputView, OpenInputViewPhoneGate,
@@ -79,6 +82,8 @@ use orrery_store::EventStore;
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
+
+use crate::mobile_files::MobileFileLists;
 
 // ------------------------------------------------------------------ refusals
 
@@ -126,6 +131,7 @@ pub fn sanitize_mobile_error(error: &OrreryError) -> OrreryError {
 pub enum MobileBucket {
     Reads,
     Artifacts,
+    Pieces,
     Renewals,
     Prepares,
     Commands,
@@ -137,6 +143,7 @@ impl MobileBucket {
         match self {
             MobileBucket::Reads => MOBILE_READS_PER_MINUTE,
             MobileBucket::Artifacts => MOBILE_ARTIFACT_READS_PER_MINUTE,
+            MobileBucket::Pieces => MOBILE_FILE_PIECES_PER_MINUTE,
             MobileBucket::Renewals => MOBILE_RENEWALS_PER_MINUTE,
             MobileBucket::Prepares => MOBILE_COMMAND_PREPARES_PER_MINUTE,
             MobileBucket::Commands => MOBILE_COMMANDS_PER_MINUTE,
@@ -803,6 +810,8 @@ pub struct MobileFacadeOptions {
     pub renew: Option<MobileRenew>,
     /// Whether this daemon serves the command methods (protocol 2.124, mobile_commands.rs).
     pub commands: bool,
+    /// The files to name in `mobile.run` and `mobile.attention` (protocol 2.198). Absent: none.
+    pub files: Option<Rc<dyn MobileFileLists>>,
     /// Whether a device may answer a phone gate of a run now (protocol 2.172): commands served, the
     /// policy `commands`, a confirmation key, the command grant, and the run in the scope it acts in.
     /// Absent: no device is sent a `phone_gate`.
@@ -823,13 +832,14 @@ impl MobileFacadeOptions {
             watch: false,
             renew: None,
             commands: false,
+            files: None,
             phone_gates: None,
         }
     }
 }
 
-/// Whether the owner granted this enrollment the text of allowlisted artifact types.
-fn bodies_granted(viewer: &MobileViewer) -> bool {
+/// Whether the owner granted this enrollment the bodies of allowlisted artifact types.
+pub(crate) fn bodies_granted(viewer: &MobileViewer) -> bool {
     viewer.artifact_bodies == Some(ArtifactBodies::Allowlisted)
 }
 
@@ -848,6 +858,17 @@ fn summary(source: MobileAttentionItemSource) -> &'static str {
     }
 }
 
+/// [`MobileAttentionData`] with each item as it was put together: its `files` come last, and the
+/// packet's revision is a digest of this text.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttentionRows {
+    items: Vec<Json>,
+    waiting: i64,
+    next_cursor: Option<String>,
+    truncated: bool,
+}
+
 /// An admitted `mobile.watch`: who the feed is for, and what the call answers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MobileWatchAdmission {
@@ -856,14 +877,15 @@ pub struct MobileWatchAdmission {
 }
 
 /// One read in progress: who asked, and where to ask whether they still may.
-struct Reading<'a> {
-    viewer: MobileViewer,
-    authority: &'a dyn MobileReadAuthority,
+pub(crate) struct Reading<'a> {
+    pub(crate) viewer: MobileViewer,
+    pub(crate) authority: &'a dyn MobileReadAuthority,
 }
 
 impl Reading<'_> {
-    /// Refuses the read once the device's authority is not the one it was begun with.
-    fn check(&self) -> Result<()> {
+    /// Refuses the read once the device's authority is not the one it was begun with: asked after
+    /// every wait.
+    pub(crate) fn check(&self) -> Result<()> {
         let latest = self.authority.current()?;
         let begun = &self.viewer;
         if latest.principal.id != begun.principal.id
@@ -880,7 +902,7 @@ impl Reading<'_> {
 }
 
 /// A call's parameters: none at all is an empty object, and a refusal says nothing about them.
-fn params_of<P: Parse>(raw: &Json) -> Result<P> {
+pub(crate) fn params_of<P: Parse>(raw: &Json) -> Result<P> {
     let parsed = if raw.is_null() {
         P::parse(&json!({}))
     } else {
@@ -934,6 +956,10 @@ impl MobileFacade {
         // Listed only when the owner enabled commands and this daemon serves them.
         let commands = self.options.commands && mode == DeviceMode::Commands;
         let capabilities = capabilities.chain(commands.then_some(MOBILE_COMMANDS_CAPABILITY));
+        let files = self.options.files.is_some();
+        let capabilities = capabilities
+            .chain(files.then_some(MOBILE_FILES_CAPABILITY))
+            .chain((files && bodies_granted(viewer)).then_some(MOBILE_FILE_BODIES_CAPABILITY));
         // Its `mode` is the v1 floor, whatever the policy: a schema minor 0 reader stays a correct
         // reader. Its `limits` are the contract's own.
         Ok(MobileSessionData {
@@ -1046,6 +1072,10 @@ impl MobileFacade {
             Some(_) => source.detail(run_id, MAX_PAGE_SIZE).await?,
             None => None,
         };
+        let files = match &self.options.files {
+            Some(files) if detail.is_some() => Some(files.run(run_id, MAX_PAGE_SIZE).await?),
+            _ => None,
+        };
         // Visibility again, after the reads: ownership may have moved while they ran.
         visible().await?;
         let (Some(row), Some(detail)) = (row.filter(|row| row.run_id == run_id), detail) else {
@@ -1053,7 +1083,8 @@ impl MobileFacade {
         };
         let mut keep = MAX_PAGE_SIZE;
         loop {
-            let item = run_row(&row, &detail.head, Some(&detail), keep).ok_or_else(missing)?;
+            let mut item = run_row(&row, &detail.head, Some(&detail), keep).ok_or_else(missing)?;
+            item.files = files.as_ref().map(|files| latest_files(files, keep));
             let data = MobileRunsData::new(vec![item], false, false);
             if keep == 0 || fits(&data) {
                 return Ok(data);
@@ -1068,7 +1099,7 @@ impl MobileFacade {
         self.answer(MobilePacketKind::Attention, raw, authority, read).await
     }
 
-    async fn attention_data(&self, read: &Reading<'_>, params: MobileAttentionParams) -> Result<MobileAttentionData> {
+    async fn attention_data(&self, read: &Reading<'_>, params: MobileAttentionParams) -> Result<AttentionRows> {
         let principal = &read.viewer.principal;
         let binding = self.binding(&read.viewer, "attention", Json::Null);
         let mut next = 0;
@@ -1089,7 +1120,12 @@ impl MobileFacade {
             waiting += found.waiting;
         }
         let limit = page_size(params.limit);
-        let mut data = MobileAttentionData::new(Vec::new(), waiting, false);
+        let mut data = AttentionRows {
+            items: Vec::new(),
+            waiting,
+            next_cursor: None,
+            truncated: false,
+        };
         while let Some(row) = rows.get(next)
             && data.items.len() < limit
         {
@@ -1102,7 +1138,10 @@ impl MobileFacade {
                 _ => false,
             };
             read.check()?;
-            if allowed && let Some(item) = attention_row(row, answerable) {
+            let found = if allowed { attention_row(row, answerable) } else { None };
+            if let Some(found) = found
+                && let Some(item) = self.with_files(read, row, &found).await?
+            {
                 data.items.push(item);
                 if !fits(&data) {
                     data.items.pop();
@@ -1116,6 +1155,30 @@ impl MobileFacade {
             data.truncated = true;
         }
         Ok(data)
+    }
+
+    /// `found` with the files of `row`, or `None` when the run is out of the scope by now.
+    async fn with_files(
+        &self,
+        read: &Reading<'_>,
+        row: &MobileSourceAttention,
+        found: &MobileAttentionDataItems,
+    ) -> Result<Option<Json>> {
+        let files = match &self.options.files {
+            Some(files) => files.attention(row).await?,
+            None => None,
+        };
+        // Visibility again, after the names were read: ownership may have moved meanwhile.
+        let access = &self.options.access;
+        if files.is_some() && !access.allows_run(&read.viewer.principal, &row.run_id).await? {
+            return Ok(None);
+        }
+        read.check()?;
+        let mut item = to_value(found);
+        if let (Some(files), Some(members)) = (files, item.as_object_mut()) {
+            members.insert("files".to_owned(), to_value(&files));
+        }
+        Ok(Some(item))
     }
 
     /// One artifact of one run. The artifact must belong to the run named and the run must be in
@@ -1182,7 +1245,7 @@ impl MobileFacade {
             step_run_id,
             artifact_id,
             revision,
-            media_type: media_type(&view.media_type),
+            media_type: mobile_media_type(&view.media_type),
             state,
             text,
             truncated,
@@ -1265,6 +1328,17 @@ impl MobileFacade {
         Ok(viewer)
     }
 
+    /// Who an answer is for: what a phone compares with its own enrollment.
+    pub(crate) fn context(&self, viewer: &MobileViewer) -> MobileContext {
+        MobileContext {
+            workspace_id: self.options.identity.workspace_id.clone(),
+            instance_id: self.options.identity.instance_id.clone(),
+            principal_id: viewer.principal.id.clone(),
+            enrollment_id: viewer.enrollment_id.clone(),
+            policy_revision: viewer.policy_revision.clone(),
+        }
+    }
+
     /// One read, start to finish: who is asking and how often, then the parameters, then the data with
     /// authority rechecked along the way and once more at the end, then the packet, validated by the
     /// contract and measured. Every failure leaves as its fixed error.
@@ -1296,18 +1370,10 @@ impl MobileFacade {
         let data = to_value(&produce(&read, params).await?);
         authority.seen(&read.viewer).await;
         read.check()?;
-        let viewer = read.viewer;
-        let context = MobileContext {
-            workspace_id: self.options.identity.workspace_id.clone(),
-            instance_id: self.options.identity.instance_id.clone(),
-            principal_id: viewer.principal.id,
-            enrollment_id: viewer.enrollment_id,
-            policy_revision: viewer.policy_revision,
-        };
         let packet = json!({
             "schema": { "major": MOBILE_SCHEMA_MAJOR, "minor": MOBILE_SCHEMA_MINOR },
             "kind": kind,
-            "context": to_value(&context),
+            "context": to_value(&self.context(&read.viewer)),
             "asOf": self.options.clock.iso_now(),
             "revision": digest(&stringify(&data)),
             "data": data,
@@ -1392,7 +1458,7 @@ fn run_row(row: &MobileSourceRun, head: &RunHead, detail: Option<&RunDetailIndex
     let artifacts = artifacts.map(|artifact| MobileRunArtifacts {
         artifact_id: artifact.artifact_id.clone(),
         step_run_id: artifact.step_run_id.clone(),
-        media_type: media_type(&artifact.media_type),
+        media_type: mobile_media_type(&artifact.media_type),
         revision: artifact_revision(
             &artifact.artifact_id,
             artifact.version,
@@ -1428,6 +1494,7 @@ fn run_row(row: &MobileSourceRun, head: &RunHead, detail: Option<&RunDetailIndex
                 artifacts: completeness(detail.artifacts.len(), detail.artifacts_truncated),
             },
         },
+        files: None,
     };
     MobileRun::parse(&to_value(&run)).ok()
 }
@@ -1492,6 +1559,7 @@ fn attention_row(row: &MobileSourceAttention, phone_gate: bool) -> Option<Mobile
         },
         evidence,
         phone_gate: gate,
+        files: None,
     };
     let item = MobileAttentionItem::parse(&to_value(&item)).ok()?;
     Some(item.into())
@@ -1524,6 +1592,17 @@ fn last<T>(rows: Option<&[T]>, count: usize) -> &[T] {
     &rows[rows.len().saturating_sub(count)..]
 }
 
+/// The latest `keep` files, and that some are missing when that is so.
+fn latest_files(files: &MobileFiles, keep: usize) -> MobileFiles {
+    if files.items.len() <= keep {
+        return files.clone();
+    }
+    MobileFiles {
+        completeness: MobileCompleteness::Truncated,
+        items: last(Some(&files.items), keep).to_vec(),
+    }
+}
+
 /// A timestamp as the contract wants it: UTC with exactly three fraction digits, or `None` when it is
 /// not a time at all.
 fn utc(value: &str) -> Option<String> {
@@ -1531,7 +1610,7 @@ fn utc(value: &str) -> Option<String> {
 }
 
 /// A media type the contract can hold. One it cannot is reported as bytes of no known type.
-fn media_type(value: &str) -> String {
+pub(crate) fn mobile_media_type(value: &str) -> String {
     if (1..=255).contains(&string::len(value)) {
         value.to_owned()
     } else {
