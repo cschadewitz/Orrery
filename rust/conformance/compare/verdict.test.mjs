@@ -378,3 +378,38 @@ test("a line is cut at the same place however long its trial took, and what beca
   assert.equal(differ(left, journal(before, after)), true, "the fragment is gone");
   assert.equal(differ(left, journal(before, JSON.parse(line(999)), after)), true, "the line is whole again");
 });
+
+test("one kill excuses one claim on a lock, as a daemon makes it, and nothing else that is left of one", () => {
+  const claim = () => `store: .orrery/runs/.orrery-host-9bd6f3b7d67e0c15-${randomUUID()}.lock/`;
+  const token = () => `owner.73474.${randomUUID()}.json`;
+  const killed = { step: "stopped by SIGKILL", value: { code: null } };
+  const left = (steps, { kills = 1, before = [] } = {}) => {
+    const transcript = Array.from({ length: kills }, () => killed);
+    const files = steps.map((step) => ({ step, value: { mode: "755" } }));
+    const unfinished = [];
+    const plays = [
+      { transcript, files: [] },
+      { transcript, files },
+    ];
+    const both = plays.map((_, i) => compareRuns(plays[i], plays[1 - i], new Set(before), (unfinished[i] = [])));
+    const many = both.map(({ differences }) => differences.length);
+    assert.equal(many[0], many[1], "whichever daemon it is");
+    return [many[0], unfinished[0]];
+  };
+  const [one, two] = [claim(), claim()];
+  const [mine, other] = [token(), token()];
+  assert.deepEqual(left([one]), [0, [one]], "it had not written its token");
+  assert.deepEqual(left([one, one + mine]), [0, [one]]);
+  assert.deepEqual(left([one + mine, one]), [0, [one]], "in any order");
+  assert.deepEqual(left([one, one + mine], { kills: 0 }), [2, []], "nobody was killed");
+  assert.deepEqual(left([one, one + mine, one + other]), [3, []], "two owners");
+  assert.deepEqual(left([one, `${one}owner.mine.json`]), [2, []], "no such token");
+  assert.deepEqual(left([one, one + mine, `${one}more`]), [3, []], "something beside the token");
+  assert.deepEqual(left([one, `${one}${mine}/`, `${one}${mine}/deep`]), [3, []], "a folder for a token");
+  assert.deepEqual(left([one, one + mine, two, two + other]), [2, [one]], "two claims, one kill");
+  assert.deepEqual(left([one, one + mine, two, two + other], { kills: 2 }), [0, [one, two]]);
+  assert.deepEqual(left([one, one + mine, "store: a.json.x.tmp"]), [1, [one]], "a claim and a file, one kill");
+  assert.deepEqual(left([one, one + mine], { before: [one] }), [2, []], "it was there before");
+  assert.deepEqual(left([one + mine]), [1, []], "a token without its claim");
+  assert.deepEqual(left(["store: .orrery/runs/run_1.lock/"]), [1, []], "the lock itself");
+});
