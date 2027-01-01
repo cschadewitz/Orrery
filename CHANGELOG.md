@@ -41,20 +41,22 @@ No change.
 
 - enrolling a server for the dashboard again sends the saved credential over the same
   connection on which the server proved itself, so nothing that takes its port in between gets it.
-- an enrollment that is cut off or fails no longer leaves a copy of a credential behind:
-  a failed write removes it, and the next enrollment of that server clears what a crash left.
+- an enrollment that fails while it saves a credential on this computer tries to remove the
+  unfinished file, which could hold a copy of it. The next enrollment of that server tries to clear what a
+  crash left.
 - the lock that keeps enrollments of one server apart is put in place whole, with its
   owner's name, where the file system has hard links. A lock that can't be read, or can't be proven
   left by a crash, counts as in use, and the message names the file to remove.
 - when a remote server's shell start-up files print text, or the answer that issued a
-  credential is lost, Orrery looks for that credential in the server's own list and revokes it. If
-  that can't be confirmed, it says so: an enrollment keeps it listed and tries again, and setting up
+  credential is lost, Orrery looks for that credential in the server's own list and tries to revoke
+  it. If that can't be confirmed, it can still be valid and Orrery says so: an enrollment keeps it listed and tries again, and setting up
   a server says when its short-lived credential expires.
 
 #### hooks
 
-- command hooks run in the Linux desktop app. Every one was refused before it started, with
-  the wrong reason that the computer could not contain it (#2736).
+- command hooks now start in the Linux desktop app when the supported containment is
+  available. Before, every one was refused, with the wrong reason that the computer could not contain it
+  (#2736).
 
 #### protocol
 
