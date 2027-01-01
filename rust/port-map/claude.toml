@@ -345,7 +345,7 @@ rust = ["rust/crates/orrery-claude/tests/it/launches/mod.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-launches-unreadable-1954.test.ts"
 state = "ported"
-blob = "e92f18870089444fd3e58c1763e8ab852549f3a6"
+blob = "58b274f13fb71b564264fa5a1dce592cf2d302b6"
 rust = ["rust/crates/orrery-claude/tests/it/launches/unreadable.rs"]
 
 [[test]]

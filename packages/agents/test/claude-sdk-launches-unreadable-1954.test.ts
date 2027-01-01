@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { silentLogger } from "@orrery/core";
 import { confirmClaudeSdkStopped } from "../src/claude-sdk/host-grants.js";
 import { claudeLaunchProcesses, recordClaudeLaunch, stopLeftClaudeCode } from "../src/claude-sdk/launches.js";
-import { ownedClaudeProcess } from "../src/claude-sdk/process.js";
+import { ownedClaudeProcess, type OwnedClaudeProcess } from "../src/claude-sdk/process.js";
 import { CLAUDE_SDK_LAUNCH_VARIABLE } from "../src/claude-sdk/remote.js";
 
 /** The paths whose reads fail now, and with what. */
@@ -89,6 +89,17 @@ async function sweepsNothing(claude: ChildProcess): Promise<void> {
   expect(exited(claude)).toBe(false);
 }
 
+/**
+ * Whether the launch is seen to be gone, and its stop confirmed, before long. One look can answer
+ * `unknown`: other test files start and end processes meanwhile, and a list during which one exited is
+ * read again, ten times at most. What only these tests make unreadable stays so, however often one looks.
+ */
+async function seenGone(launch: { proc: OwnedClaudeProcess; confirmed: () => Promise<boolean> }): Promise<void> {
+  const often = { timeout: 15_000, interval: 10 };
+  await vi.waitFor(() => expect(launch.proc.probeTree()).toBe("gone"), often);
+  await vi.waitFor(async () => expect(await launch.confirmed()).toBe(true), often);
+}
+
 describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, never gone (#1953, #1954)", () => {
   it("signals nothing while the owner cannot be read, whether it runs or not", async () => {
     const claude = await waiting();
@@ -161,7 +172,6 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
     });
     proc.killTree();
     await proc.exited;
-    expect(proc.probeTree()).toBe("gone");
     /** The answer a revoked host grant waits for: without it no replacement starts. */
     const confirmed = () =>
       confirmClaudeSdkStopped({
@@ -171,6 +181,7 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
         kill: () => proc.killTree(),
         probe: () => proc.probeTree(),
       });
+    await seenGone({ proc, confirmed });
     return { proc, confirmed };
   }
 
@@ -183,7 +194,7 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
       expect(await confirmed()).toBe(false);
       failing.clear();
     }
-    expect(await confirmed()).toBe(true);
+    await seenGone({ proc, confirmed });
   });
 
   /** A process with a child on demand, as a shell or a service has: `child()` starts one, unmarked. */
@@ -216,8 +227,7 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
       // Newer than the launch, but started by one that is older and that never adopts.
       const newer = await older.child();
       denied(older.proc.pid!, newer);
-      expect(proc.probeTree()).toBe("gone");
-      expect(await confirmed()).toBe(true);
+      await seenGone({ proc, confirmed });
       // Which of the two evidences it was: without the parent's, the newer one is not excluded.
       fail(`/proc/${older.proc.pid}/stat`);
       expect(proc.probeTree()).toBe("unknown");
@@ -230,8 +240,7 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
     const session = await parent({ [CLAUDE_SDK_LAUNCH_VARIABLE]: "c".repeat(32) });
     try {
       denied(await session.child());
-      expect(proc.probeTree()).toBe("gone");
-      expect(await confirmed()).toBe(true);
+      await seenGone({ proc, confirmed });
     } finally {
       session.proc.kill("SIGTERM");
     }
@@ -261,8 +270,7 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
     const exit = new Promise((r) => orphan.once("exit", r));
     orphan.kill("SIGKILL");
     await exit;
-    await vi.waitFor(() => expect(proc.probeTree()).toBe("gone"));
-    expect(await confirmed()).toBe(true);
+    await seenGone({ proc, confirmed });
   });
 
   it("does not take a /proc that hides other users' processes for a complete list", () => {
