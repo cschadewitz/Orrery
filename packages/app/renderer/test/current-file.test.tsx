@@ -206,16 +206,46 @@ describe("asking", () => {
     expect(newer.asked).toEqual([]);
   });
 
-  it("goes by the step for a file of its own folder", async () => {
+  it("goes on after the step a file is named through, for as long as the run writes in the same folder", async () => {
     await show("plot.png", "image/png", { stepRunId: STEP });
     await pass(2_000);
     expect(newer.asked).toHaveLength(1);
     await notify("step.changed", { stepRunId: "another", status: "succeeded", event: "step.completed" });
-    await pass(4_000);
-    expect(newer.asked).toHaveLength(2);
+    await pass(300);
+    expect(newer.asked).toHaveLength(1);
+    // What the step wrote last is there at once.
+    next("plot-2.png", "image/png");
     await notify("step.changed", { stepRunId: STEP, status: "succeeded", event: "step.completed" });
+    await pass(300);
+    expect(newer.asked).toHaveLength(2);
+    expect(src()).toBe("orrery-file:newer-1");
+    expect(note()).toBe(NOTES.live);
+    // The next step writes the same file, once by a tool that names it and once without a word.
+    await notify("step.changed", { stepRunId: "another", status: "running", event: "step.started" });
+    next("plot-3.png", "image/png");
+    await tool({ toolCallId: "b", title: "Write plot.png" });
+    await pass(300);
+    expect(src()).toBe("orrery-file:newer-2");
+    next("plot-4.png", "image/png");
+    await pass(2_000);
+    expect(src()).toBe("orrery-file:newer-3");
+    // Out of view nothing is asked, and the run's end is asked about once, when somebody looks.
+    await look(false);
+    const before = newer.asked.length;
+    await runIs("succeeded", "run.completed");
     await pass(100_000);
-    expect(newer.asked).toHaveLength(3);
+    expect(newer.asked).toHaveLength(before);
+    await look(true);
+    await pass(100_000);
+    expect(newer.asked).toHaveLength(before + 1);
+    expect(note()).toBeUndefined();
+  });
+
+  it("goes on for a file of a step that had ended before it was opened", async () => {
+    running("running", "succeeded");
+    await show("plot.png", "image/png", { stepRunId: STEP });
+    await pass(2_000);
+    expect(newer.asked).toHaveLength(1);
   });
 
   it("comes soon after a tool call that names the file, and not after another", async () => {

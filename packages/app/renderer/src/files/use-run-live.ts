@@ -2,9 +2,10 @@
  * Whether anything may still write a file of a run's workspace (#2545), and when a tool call names it.
  *
  * The run is read once, and again when the push stream was lost for a while; its notifications say
- * the rest. A file of a step's own folder goes by that step, whose folder ends with it, and any other
- * by the run. A run that waits for a person counts as going on; one whose daemon stopped renewing its
- * lease (`stale`) does not, because nobody is known to work on it.
+ * the rest. A file that is named through a step goes by the run all the same: that says which step it
+ * came from, and the folder may be the one that every step of the run writes in. The step's end is
+ * only one more moment to ask. A run that waits for a person counts as going on; one whose daemon
+ * stopped renewing its lease (`stale`) does not, because nobody is known to work on it.
  *
  * A tool call names the file when the file's own name is in its title, its locations, or what was
  * kept of its arguments and result. That is a hint about when to ask and nothing more: a call that
@@ -34,18 +35,16 @@ export function useRunLive(file: WorkspaceFileRef, onNamed: () => void): boolean
   const stream = useNotifications();
   const generation = useSubscriptionGeneration();
   const { runId, stepRunId, path } = file;
-  const key = JSON.stringify([runId, stepRunId]);
-  const [read, setRead] = useState<{ key: string; live: boolean }>();
+  const [read, setRead] = useState<{ runId: string; live: boolean }>();
   const named = useRef(onNamed);
   named.current = onNamed;
 
   useEffect(() => {
     let here = true;
     let run: DisplayStatus | undefined;
-    let step: DisplayStatus | undefined;
     const calls = new Set<string>();
     const tell = () => {
-      if (here) setRead({ key, live: working(run) && (stepRunId === undefined || working(step)) });
+      if (here) setRead({ runId, live: working(run) });
     };
     const offs = [
       stream.on(
@@ -59,9 +58,7 @@ export function useRunLive(file: WorkspaceFileRef, onNamed: () => void): boolean
       stream.on(
         "step.changed",
         (change) => {
-          if (change.stepRunId !== stepRunId) return;
-          step = change.status;
-          tell();
+          if (change.stepRunId === stepRunId && isTerminal(change.status)) named.current();
         },
         { runId },
       ),
@@ -77,14 +74,13 @@ export function useRunLive(file: WorkspaceFileRef, onNamed: () => void): boolean
       if (!answer.ok) return;
       // What was pushed since is newer than what was read.
       run ??= answer.result.run.status;
-      step ??= answer.result.steps.find(({ id }) => id === stepRunId)?.status;
       tell();
     });
     return () => {
       here = false;
       for (const off of offs) off();
     };
-  }, [stream, generation, key, runId, stepRunId, path]);
+  }, [stream, generation, runId, stepRunId, path]);
 
-  return read?.key === key && read.live;
+  return read?.runId === runId && read.live;
 }
