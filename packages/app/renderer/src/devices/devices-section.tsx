@@ -1,5 +1,5 @@
 /**
- * Settings › Devices (#472, protocol 2.120, incubating flag `mobile-companion`): pair a phone,
+ * Settings › Devices (#472, protocol 2.120, experimental flag `mobile-companion`): pair a phone,
  * see what is paired, rename it and revoke it.
  *
  * Pairing is four steps, and the section shows whichever one the pairing is at:
@@ -8,6 +8,8 @@
  *    calls `devices.pairBegin`. Its payload is drawn as a QR code for the Orrery app's own
  *    scanner. The payload carries a bearer token, so it lives in this component's state only:
  *    never in text on screen, a log, a preference or the clipboard.
+ *    The code is drawn only until the payload's `expiresAt`: past it, the row says the code expired
+ *    even before the next `devices.list` drops the pairing.
  * 2. The phone scans it and claims the pairing. `devices.list` then shows the pairing claimed,
  *    with the six-digit code the daemon derived from the phone's key.
  * 3. The owner compares that code with the one on the phone and presses **Codes match**, which
@@ -193,8 +195,8 @@ export function DevicesSection(): JSX.Element | null {
       </div>
       <Text style="caption">
         Phones paired with this daemon. A paired phone reads runs and what needs attention over your tailnet, with its
-        own credential. Allow commands and it can also answer waiting decisions and cancel runs. Revoke it here at any
-        time.
+        own credential. Allow commands and it can also cancel runs and answer continue-or-stop gates; other gates stay
+        on the desktop. Revoke it here at any time.
       </Text>
       {forbidden ? (
         <Text style="caption" className="orrery-config__none" data-devices-forbidden="">
@@ -494,7 +496,13 @@ function PairingItem({
         <Chip glyph={state.glyph}>{state.word}</Chip>
       </div>
       {pairing.state === "open" &&
-        (begun ? (
+        (now >= expires.getTime() ? (
+          // Past its expiry the code is refused by the daemon, so it is not shown while the next
+          // list read catches up: one that fails (the daemon gone) would otherwise keep it here.
+          <Text style="caption" data-devices-expired="">
+            This pairing code expired at {formatAbsolute(expires, new Date(now))}. Cancel it and pair again.
+          </Text>
+        ) : begun ? (
           <div className="orrery-devices__pairing">
             <PairingCode begun={begun} label={pairing.label} />
             <Text style="body">
@@ -637,7 +645,7 @@ function DeviceItem({
       }
       announce(
         result.result.device.policy.mode === "commands"
-          ? `${device.label} can now answer waiting decisions and cancel runs.`
+          ? `${device.label} can now cancel runs and answer continue-or-stop gates. Other gates stay on the desktop.`
           : `${device.label} is read-only now.`,
       );
       onChanged(result.result.device);

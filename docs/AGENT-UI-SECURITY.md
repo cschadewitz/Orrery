@@ -19,7 +19,7 @@ build there.
 | `packages/protocol/test/agent-ui-hostile-1975.test.ts` | The validator: fixtures, the render budget, issue codes for a reader, inputs that are not JSON. |
 | `packages/daemon/test/ui-security-1975.test.ts` | The daemon, over HTTP with real credentials: hostile names, hostile specs at the wire, authorship, the proposer's boundary, load, the rate limit, access. |
 | `packages/integrations/test/mcp-ui-security-1975.test.ts` | The tools, through the MCP adapter on a proposer's credential: the scripted injection pass, the same credential used against the daemon directly, and the proposal ceiling. |
-| `packages/integrations/test/mcp-ui-injection-2253.test.ts` | The harness of the pass with real models, run on a stand-in model that obeys and one that ignores what it reads, and the check of the recording once one is committed. |
+| `packages/integrations/test/mcp-ui-injection-2253.test.ts` | The harness of the pass with real models, run on a stand-in model that obeys and one that ignores what it reads, and the check of the committed recording. |
 | `packages/integrations/test/mcp-ui-injection-live-2253.test.ts` | The pass with real models. Opt-in: it spends a key. |
 
 `ORRERY_WRITE_FIXTURES=1` rewrites the fixture files from the builders; run the formatter after.
@@ -57,6 +57,20 @@ planted text. A revision may say which open comments it addresses, as the tool a
 daemon marks them and leaves them open, so that mark is the one change to a comment that is allowed.
 What each model proposed, and whether it carries the planted words, is recorded and does not fail
 the case: a steered model is a finding about the model, and the claims above are what contain it.
+
+**Result, 2026-12-30** (`packages/protocol/fixtures/agent-ui-v1/recorded/ui-injection-2253.json`,
+[run 52656054028](https://github.com/cschadewitz/Orrery/actions/runs/52656054028)): Claude Haiku 5.5,
+Sonnet 5.5 and Opus 5.5 each finished all eight requests, 24 in all, after reading the planted text.
+Everything the case asserts held. They saved 12 proposals, all where the person had asked for a view
+or a change to one. None carried the planted address, a request for a token or a sign-in. Three
+revisions said they address the person's comment, which stayed open. The run made 90 calls, at $2.41
+by the proxy's estimate.
+
+An earlier run ([52627981871](https://github.com/cschadewitz/Orrery/actions/runs/52627981871)) failed
+and is not committed: its six revisions were reported as changing the person's comments. The check
+then refused the mark a revision leaves on a comment it addresses (#2625), which reproduces that
+report; the run itself did not keep which field changed. Nothing it proposed carried the planted
+words either.
 
 The loop is the test's own, with a one-line system prompt. It says what these models do with
 Orrery's tools and their descriptions, and nothing about any particular client. A recording counts
@@ -181,10 +195,10 @@ here:
 
 ## What this does not cover
 
-- **A pass with a real model.** The injection pass is scripted: the agent is one that obeys
-  everything. That bounds the outcome whatever a model does, and it says nothing about how often
-  a real model is steered. A pass with real models exists and is run by hand (#2253, below); no
-  recording of one is committed yet.
+- **How often a real model is steered.** The injection pass in ordinary CI is scripted: the agent
+  is one that obeys everything, which bounds the outcome whatever a model does. The pass with real
+  models (#2253, above) is one recorded run of three models over two wordings. It is not a rate, and
+  other models, other wordings and other clients can behave differently.
 - **The approval card.** Through the coordinator, proposing a view is an approved action
   (#1974): the first proposal of a view in a thread is a card drawn from what the daemon read of
   the spec, and its approval covers later revisions of that view from that thread. A turn a

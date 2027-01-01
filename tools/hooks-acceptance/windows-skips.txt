@@ -35,6 +35,8 @@ packages/daemon/test/hook-trust-1934.test.ts > hooks.trust (#1934) > a credentia
 packages/daemon/test/hook-trust-1934.test.ts > hooks.trust (#1934) > trust and revoke lines in audit.jsonl hold ids and digests only
 packages/daemon/test/hook-trust-1934.test.ts > untrusted hook attention (#1934) > re-hashes originals on each load; an edited program is an attention item, logged once
 packages/engine/test/hooks-http-1942.test.ts > trust is bound to the send at the outbound boundary (#1942) > the trust store itself: a re-trust of another definition under the same reference sends nothing
+packages/store/test/hook-trust-store-1934.test.ts > an mcp hook's trust covers its server's definition (#1943) > a server defined otherwise ends trust until it is reviewed again; the old review trusts nothing
+packages/store/test/hook-trust-store-1934.test.ts > an mcp hook's trust covers its server's definition (#1943) > a store that is not told how servers are defined trusts no mcp hook
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > a damaged or loosened pinned copy is not run
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > an untrusted hook never starts a process; a trusted one runs its pinned copy
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > editing the original after trust makes the hook untrusted; the pinned copy is what would have run

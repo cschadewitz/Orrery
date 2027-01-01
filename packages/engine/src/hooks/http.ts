@@ -111,6 +111,8 @@ export type HookBoundLaunch =
       readonly confirmTrust: () => HookHttpTrustConfirmation;
       /** The principal recorded as granting the trust (`HookTrustRecord.by`). */
       readonly principalId: string;
+      /** The digest of the `mcp` hook's server that the trust covers. */
+      readonly serverDefinition?: string | undefined;
     }
   | { readonly ok: false; readonly skip: HookSkipReason }
   | { readonly ok: false; readonly failure: "trust-check-failed" };
@@ -147,6 +149,7 @@ export async function bindHookTrust(
   return {
     ok: true,
     principalId: held.by,
+    ...(check.serverDefinition !== undefined ? { serverDefinition: check.serverDefinition } : {}),
     confirmTrust: () => {
       let now: HookTrustRecord | undefined;
       try {

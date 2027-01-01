@@ -69,6 +69,20 @@ edges:
   - { from: edit, to: done }
 `;
 
+/** One command step: its result is its own node's name in a fixture (#1809). */
+const COMMANDED = `id: commanded
+name: Commanded
+version: "1"
+start: s
+nodes:
+  s: { type: start }
+  test: { type: agent, agent: { id: writer }, command: { run: [pnpm, test] } }
+  done: { type: end }
+edges:
+  - { from: s, to: test }
+  - { from: test, to: done }
+`;
+
 function orchestratorOver(stores = memoryStores(new FakeClock())) {
   const clock = new FakeClock();
   const sessionFactory = vi.fn(() => Promise.reject(new Error("a dry run opened a session")));
@@ -77,7 +91,10 @@ function orchestratorOver(stores = memoryStores(new FakeClock())) {
     agents: new AgentRegistry(clock)
       .addHost(new LocalHost({ id: "local", type: "local" }))
       .addAgent(AgentSpecSchema.parse({ id: "writer", command: "x", hostId: "local" })),
-    workflows: new WorkflowRegistry().register(parseWorkflow(GATED)).register(parseWorkflow(AGENTED)),
+    workflows: new WorkflowRegistry()
+      .register(parseWorkflow(GATED))
+      .register(parseWorkflow(AGENTED))
+      .register(parseWorkflow(COMMANDED)),
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider("/tmp"),
     humanInput: new PausingHumanInput(),
@@ -95,6 +112,7 @@ async function harness() {
   await writeFile(join(dir, "orrery.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
   await writeFile(join(dir, "workflows", "gated.yaml"), GATED);
   await writeFile(join(dir, "workflows", "agented.yaml"), AGENTED);
+  await writeFile(join(dir, "workflows", "commanded.yaml"), COMMANDED);
   const config = new ConfigModel({ configDir: dir });
   const readConfig = async () => {
     const view = await config.get();
@@ -138,6 +156,27 @@ async function call(ctx: MethodContext, method: string, params?: unknown) {
 }
 
 describe("workflowDrafts.dryRun", () => {
+  it("takes a command's result by its name, and refuses a name it does not know before any run exists (#1809)", async () => {
+    const h = await harness();
+    const access = { principalId: "local", read: async () => {}, write: async () => {} };
+    const draft = await h.drafts.open("commanded", access);
+    const dryRun = (name: string) =>
+      call(h.ctx, "workflowDrafts.dryRun", {
+        workflowId: "commanded",
+        expectedRevision: draft.revision,
+        fixtures: { agents: { test: { artifacts: { [name]: '{ "exitCode": 0 }' } } } },
+      });
+    // A daemon from before #1809 answers this way to `test` itself, the name it did not know.
+    const refused = await dryRun("unknown");
+    expect(refused).toMatchObject({ ok: false, error: { code: "DRY_RUN_FIXTURE_INVALID" } });
+    expect(await h.stores.events.listRuns()).toEqual([]);
+
+    const taken = await dryRun("test");
+    expect(taken.ok, JSON.stringify(taken.error)).toBe(true);
+    expect(await h.stores.events.listRuns()).toHaveLength(1);
+    expect(h.sessionFactory).not.toHaveBeenCalled();
+  });
+
   it("simulates the caller's draft at the revision named, and answers with the report", async () => {
     const h = await harness();
     const draft = await h.drafts.open("gated", { principalId: "local", read: async () => {}, write: async () => {} });

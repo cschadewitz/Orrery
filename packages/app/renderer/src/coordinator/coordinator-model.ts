@@ -17,6 +17,7 @@ import {
   COORDINATOR_WATCHES_CANCEL_METHOD,
   type CoordinatorNotificationView,
   type CoordinatorThreadSummaryView,
+  type CoordinatorHostView,
   type CoordinatorThreadView,
   type CoordinatorUpdateParams,
   type CoordinatorWatchState,
@@ -108,6 +109,19 @@ export function mergeThreadPage(
     toolCalls: upsert(held.toolCalls, page.toolCalls).sort((a, b) => a.calledAt.localeCompare(b.calledAt)),
     actions: upsert(held.actions, page.actions).sort((a, b) => a.proposedAt.localeCompare(b.proposedAt)),
   };
+}
+
+/* ------------------------------------------------------------------ what answers */
+
+/**
+ * The agent that answers and its model (2.189, #2255), in one line. An older daemon says nothing,
+ * which reads as not reported; a model is named only once a thread's session has reported one.
+ */
+export function agentAndModel(host: CoordinatorHostView | undefined, inThread: boolean): string {
+  if (host === undefined) return "Host agent and model not reported";
+  if (host.agentId === undefined) return "No coordinator agent configured";
+  if (host.model !== undefined) return `${host.agentId} · ${host.model}`;
+  return inThread ? `${host.agentId} · model not reported yet` : host.agentId;
 }
 
 /* ------------------------------------------------------------------ streamed output */

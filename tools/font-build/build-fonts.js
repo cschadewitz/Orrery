@@ -102,6 +102,7 @@ const SYMBOLS = chars(
   0x2750, // ❐ surface machines (#882): one screen in front of others
   0x25f0, // ◰ surface views · object kind view (#1971): a frame with one tile set in it
   0x25ed, // ◭ surface evals · object kind experiment (#2475): one shape in two halves
+  0x2761, // ❡ surface memory · object kind note (#1407): a passage marked to keep
   /* The object kinds an id token leads with (semantics.json `objectKind`). ☰ and ⬡ above
      are the run's and the work item's, reused from the rail on purpose; these are the rest,
      and the gate's ⊓ is in the Math face below. None of them is a status glyph. */
@@ -140,7 +141,7 @@ const FACES = [
   },
   {
     out: "NotoSansMath-Regular.woff2",
-    src: fontsource("noto-sans-math", "noto-sans-math-latin-400-normal"),
+    src: fontsource("noto-sans-math", "noto-sans-math-math-400-normal"),
     cover: SYMBOLS_MATH,
     symbolsOnly: true,
   },

@@ -188,6 +188,7 @@ import {
   turnLimitStopped,
   type TurnLimitState,
 } from "./turn-limit.js";
+import { runMediaKeeper } from "./run-media.js";
 import type { HookToolGate } from "./hooks/tool-gate.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
@@ -746,14 +747,17 @@ export interface AnswerGuard {
 /**
  * What a caller of `Orchestrator.cancel` adds (#474): a check of its current authority at the
  * mutation boundary, and the retry journal operation recorded on the run's `run.cancelled` so
- * a retried command can find its own cancellation. Applies to the named run only, never to the
- * children a cancel reaches.
+ * a retried command can find its own cancellation.
  */
 export interface CancelGuard {
+  /** Recorded on the named run only, never on the children a cancel reaches. */
   commandId?: string | undefined;
   /**
    * Runs immediately before the cancellation takes effect: under the run's lease before
    * `run.cancelled` is appended for a parked run, and before the abort of a run driven here.
+   * A parked run's children are cancelled before it, so the check runs before each of them too: a
+   * refusal stops the cancel there. Aborting a run driven here decides its whole tree at once, so
+   * what follows that abort is not checked again.
    */
   beforeCancel?: (() => Promise<void>) | undefined;
 }
@@ -988,13 +992,17 @@ export class Orchestrator {
   private halted: OrreryError | undefined;
   /** Whoever waits for a run this process drives, to refuse when it halts. */
   private readonly awaitingRuns = new Set<(error: OrreryError) => void>();
+  /** Closes each agent session whose process may still run, for `halt`. */
+  private readonly openAgents = new Set<() => Promise<void>>();
 
   /**
    * Stop driving every run where it stands (#2597): the process is about to end. From here on no
    * interpreter writes to its run's log or starts a step, so a turn that ends only because the
    * process is closing is never recorded as finished work. The logs then read as after a kill, and
    * the runs are recovered the same way. Whoever waits for a run is refused, so none of them holds
-   * the shutdown up. For good: an orchestrator that halted drives nothing again.
+   * the shutdown up. The agents end too: one left running would go on changing the workspace with
+   * nobody to answer to, also beside the run's next attempt. For good: an orchestrator that halted
+   * drives nothing again.
    */
   halt(): void {
     if (this.halted) return;
@@ -1002,6 +1010,8 @@ export class Orchestrator {
     for (const rc of this.live.values()) rc.halted = true;
     for (const refuse of [...this.awaitingRuns]) refuse(this.halted);
     this.awaitingRuns.clear();
+    // Last: what a closing session still reports finds its run halted. A failed close is logged by the session.
+    for (const close of this.openAgents) void close().catch(() => undefined);
   }
 
   private untilHalted<T>(work: Promise<T>): Promise<T> {
@@ -1679,8 +1689,11 @@ export class Orchestrator {
     } else {
       const state = await this.getState(runId);
       if (isTerminal(state)) return;
-      // A parked run tree: cancel the children it is waiting on, then close its own open step.
-      for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await this.cancel(c, reason, actor);
+      // A parked run tree: cancel the children it is waiting on, then close its own open step. The
+      // children go first, so each is guarded as this run is.
+      const childGuard = guard?.beforeCancel ? { beforeCancel: guard.beforeCancel } : undefined;
+      for (const s of Object.values(state.steps))
+        for (const c of s.childRunIds) await this.cancel(c, reason, actor, childGuard);
       // Closing a run we are not driving is still writing to its log, so it goes through the
       // same lease: cancelling a run another process is interpreting has to be refused there,
       // not raced into the log (that process would keep appending afterwards).
@@ -3345,6 +3358,9 @@ export class Orchestrator {
                 return undefined;
               }),
           }
+        : {}),
+      ...(this.stores.media && featureEnabled("remote-files")
+        ? { keepMedia: runMediaKeeper(rc, this.stores.media, this.clock) }
         : {}),
       // The `step.completing` gate (#1941), only when a gate is registered there.
       ...(this.lifecycleGates?.has("step.completing")
@@ -5147,6 +5163,11 @@ export class Orchestrator {
     // slot until the process does exit, rather than letting a queued open start beside it.
     let closing: Promise<void> | undefined;
     const closeOnce = () => (closing ??= session.close());
+    this.openAgents.add(closeOnce);
+    const ended = () => void this.openAgents.delete(closeOnce);
+    void (session.terminated ?? session.closed).then(ended, ended);
+    // It was still opening when the process began to stop.
+    if (this.halted) void closeOnce().catch(() => undefined);
     let returning: Promise<void> | undefined;
     const returnSlot = () =>
       (returning ??= (async () => {

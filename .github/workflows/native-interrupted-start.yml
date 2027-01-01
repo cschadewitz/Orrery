@@ -35,7 +35,7 @@ jobs:
             os: windows-latest
             tests: packages/store/test/interrupted-start-2491.test.ts
             # The empty-directory takeover is POSIX only; every other case must run here.
-            least: 6
+            least: 8
           - name: macOS
             os: macos-15
             tests: packages/store/test/interrupted-start-2491.test.ts packages/store/test/file-lock

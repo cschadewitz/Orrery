@@ -24,6 +24,7 @@
 import { featureEnabled, type OrreryConfig, type WorkflowDefinition, type Logger } from "@orrery/core";
 import { HookTrustAttention, type HooksModel, type HooksModelOptions, type HooksTestSource } from "@orrery/daemon";
 import { openHookJournal, openHookTrustStore, type HookJournal, type HookTrustStore } from "@orrery/store";
+import { hookServerDefinition } from "./hook-mcp-serve.js";
 import { storePrivacy } from "./store-privacy.js";
 
 interface ServedApp {
@@ -57,7 +58,11 @@ export interface DaemonHookTrust {
 export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTrust | undefined {
   if (!featureEnabled("hooks")) return undefined;
   const privacy = storePrivacy();
-  const store = openHookTrustStore(storeDir, privacy ? { privacy } : {});
+  const store = openHookTrustStore(storeDir, {
+    ...(privacy ? { privacy } : {}),
+    // As the active generation defines it: a server changed since ends trust in the hooks that use it.
+    serverDefinition: (server) => hookServerDefinition(app.generations.current.snapshot.config, server),
+  });
   const attention = new HookTrustAttention({ store, configDir: app.configDir, logger: app.logger });
   const review = () => {
     const { snapshot, workflows } = app.generations.current;

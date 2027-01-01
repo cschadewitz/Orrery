@@ -1,6 +1,7 @@
 /** Immutable launch generations. Persistence uses the existing protected execution store. */
 import { collaborationChecker } from "./peers/collaboration.js";
 import { capabilityChecker } from "./capabilities.js";
+import type { StartProblem } from "./configuration-start.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -171,6 +172,8 @@ export class ConfigurationGenerations {
        * (no plugins), as `validateCustomNode` stands in for its checks (#1376).
        */
       nodeTypes?: () => readonly string[];
+      /** What would stop a daemon from starting with a configuration (#2603); absent, nothing is checked. */
+      startProblem?: (config: OrreryConfig) => Promise<StartProblem | undefined>;
       /** Trusted loader: isolated candidate, only recorded non-secret inputs, never current registrations. */
       restorePluginExecutors?: (snapshot: GenerationSnapshot) => Promise<NodeExecutorRegistry>;
     },
@@ -259,6 +262,16 @@ export class ConfigurationGenerations {
       restartRequired: restart,
     };
   }
+  /**
+   * Why a daemon could not start with this candidate, for a save that waits for a restart (#2603). A change that
+   * applies without one is checked by `apply`, and undefined here.
+   */
+  async restartProblem(raw: unknown): Promise<StartProblem | undefined> {
+    const parsed = OrreryConfigSchema.safeParse(raw);
+    if (!parsed.success || !this.options.startProblem) return undefined;
+    if (!this.status(raw, "").restartRequired.length && !parsed.data.plugins.length) return undefined;
+    return this.options.startProblem(OrreryConfigSchema.parse(parsed.data));
+  }
   /** Called under the config file writer's lock; recheck() also detects noncooperating external edits. */
   async apply(
     raw: unknown,
@@ -285,11 +298,14 @@ export class ConfigurationGenerations {
       );
       return result("invalid");
     }
-    if (status.restartRequired.length) return result("restart-required");
-    if (parsed.data.plugins.length) {
+    if (parsed.data.plugins.length && !status.restartRequired.length) {
       status.state = "restart-required";
       status.restartRequired = ["plugins"];
-      return result("restart-required");
+    }
+    if (status.restartRequired.length) {
+      const problem = await this.options.startProblem?.(parsed.data);
+      if (problem) errors.push(problem);
+      return result(problem ? "invalid" : "restart-required");
     }
     let candidate: GenerationMaterial;
     try {

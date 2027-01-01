@@ -38,6 +38,8 @@ fs.renameSync = (...args) => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 };
 syncBuiltinESMExports();
+// A daemon that is no Node program (#2519) loads none of this. It stops itself at the same place.
+process.env.ORRERY_TEST_LOCK_BARRIER = ${JSON.stringify(JSON.stringify({ arm: armFile, ready: readyFile }))};
 `;
   return {
     preload,
@@ -65,13 +67,25 @@ syncBuiltinESMExports();
     },
     async ownerPresent() {
       if (!ownerPath) throw new Error("Journal owner has not been observed");
-      try {
-        await access(ownerPath);
-        return true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-        throw error;
-      }
+      const path = ownerPath;
+      // On macOS the folder that the lock's next holder makes is closed to its owner too, until the token is in it
+      // (`UNFILLED_MODE` in the store's file-lock.ts). For that moment nobody can say what is inside.
+      const present = await until(
+        async () => {
+          try {
+            await access(path);
+            return true;
+          } catch (error) {
+            const { code } = error as NodeJS.ErrnoException;
+            if (code === "ENOENT") return false;
+            if (code === "EACCES" && process.platform === "darwin") return undefined;
+            throw error;
+          }
+        },
+        (value) => value !== undefined,
+        "the journal lock's folder to open",
+      );
+      return present!;
     },
   };
 }

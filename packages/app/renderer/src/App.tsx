@@ -47,9 +47,11 @@ import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
+import { SuiteDraftsGuard } from "./evals/suite-drafts.js";
 import { EvalsSurface, type EvalsHeader, type EvalsPanel, type EvalsRequest } from "./evals/evals-surface.js";
 import { PaletteViews } from "./views/palette-views.js";
 import { ViewsSurface, type ViewsPanel } from "./views/views-surface.js";
+import { MemorySurface } from "./memory/memory-surface.js";
 import {
   describeRoute,
   configUrl,
@@ -117,8 +119,15 @@ export function App(): JSX.Element {
       route?.kind === "eval"
         ? { experimentId: route.experimentId }
         : route?.kind === "evals"
-          ? { ...(route.suiteId === undefined ? {} : { suiteId: route.suiteId }) }
+          ? "edit" in route
+            ? { edit: route.edit }
+            : { ...(route.suiteId === undefined ? {} : { suiteId: route.suiteId }) }
           : undefined,
+    [route],
+  );
+  /* And for a note (#1407). */
+  const openNoteRoute = useMemo(
+    () => (route?.kind === "memory" && route.entryId !== undefined ? { entryId: route.entryId } : undefined),
     [route],
   );
   /* What a link could not do, said out loud rather than dropped — see `LinkNotice`. Held
@@ -178,6 +187,10 @@ export function App(): JSX.Element {
   const onViewsHeader = useCallback(
     (reported: { crumbs: readonly Crumb[]; actions: ReactNode }) =>
       setHeader({ surface: "views", crumbs: reported.crumbs, actions: reported.actions }),
+    [],
+  );
+  const onMemoryHeader = useCallback(
+    (reported: readonly Crumb[]) => setHeader({ surface: "memory", crumbs: reported, actions: null }),
     [],
   );
   /* What Views has put in the dock: the comments on the open view, while Comment is on
@@ -292,8 +305,11 @@ export function App(): JSX.Element {
   const selectSurface = useCallback((id: SurfaceId) => {
     setActive(id);
     if (id === "workflows") setRoute((current) => (current?.kind === "workflow" ? undefined : current));
-    // And the Evals nav item means the suites, not the experiment a link last opened (#2475).
-    if (id === "evals") setRoute((current) => (current?.kind === "eval" ? undefined : current));
+    // And the Evals nav item means the suites, not the experiment or the editor a link last opened (#2475, #2476).
+    if (id === "evals")
+      setRoute((current) =>
+        current?.kind === "eval" || (current?.kind === "evals" && "edit" in current) ? undefined : current,
+      );
     // Any rail choice leaves Launch work, so no launch route outlives it: its draft is the provider's (#1366).
     setRoute((current) => (current?.kind === "launch" ? undefined : current));
   }, []);
@@ -636,6 +652,10 @@ export function App(): JSX.Element {
               onHeader={onEvalsHeader}
               onPanel={showEvalsPanel}
             />
+          ) : activeSurface.id === "memory" ? (
+            /* Project memory (#1407), here only while the daemon offers it; `orrery://memory/<id>`
+               lands with that note open. */
+            <MemorySurface connection={connection} open={openNoteRoute} onOpen={navigate} onHeader={onMemoryHeader} />
           ) : (
             <StateView kind="empty" title={activeSurface.label} body="This surface has not been built yet." />
           )}
@@ -734,7 +754,10 @@ export function App(): JSX.Element {
             onOpen={navigate}
             preselect={launchLink}
           >
-            <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
+            <InlineAsksProvider feed={attention}>
+              <SuiteDraftsGuard />
+              {chrome}
+            </InlineAsksProvider>
           </GuidedLaunchProvider>
         </ConfigProvider>
       </PeerPanelProvider>

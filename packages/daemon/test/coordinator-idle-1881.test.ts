@@ -34,7 +34,8 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function service(journal = new InMemoryCoordinatorJournal(), maxLiveSessions = 1) {
+function service(journal = new InMemoryCoordinatorJournal(), maxLiveSessions = 1, model?: string) {
+  const configured: { agent: string | undefined } = { agent: AGENT.id };
   const records: ScriptedCoordinatorRecord[] = [];
   const slots = new SessionSlots();
   const svc = new CoordinatorService({
@@ -46,13 +47,17 @@ function service(journal = new InMemoryCoordinatorJournal(), maxLiveSessions = 1
       },
     }),
     host: new CoordinatorHost({
-      sessionFactory: scriptedCoordinatorFactory({ turns: [[{ say: "ok" }]], onOpen: (r) => records.push(r) }),
+      sessionFactory: scriptedCoordinatorFactory({
+        turns: [[{ say: "ok" }]],
+        onOpen: (r) => records.push(r),
+        ...(model ? { model } : {}),
+      }),
       agents: () => new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(AGENT),
       slots,
       scratchRoot: dir,
       transport: inProcessToolTransport(),
     }),
-    config: () => ({ agent: AGENT.id, maxLiveSessions, idleCloseMinutes: 10 }),
+    config: () => ({ ...(configured.agent ? { agent: configured.agent } : {}), maxLiveSessions, idleCloseMinutes: 10 }),
     updateIntervalMs: 1,
   });
   const turn = async (threadId: string) => {
@@ -65,7 +70,7 @@ function service(journal = new InMemoryCoordinatorJournal(), maxLiveSessions = 1
     expect((await journal.state(threadId)).thread!.runningTurn).toBeUndefined();
   };
   const open = async () => (await svc.open({}, me)).thread.id;
-  return { svc, records, slots, turn, open, journal };
+  return { svc, configured, records, slots, turn, open, journal };
 }
 
 it("closes a session idle for idleCloseMinutes and keeps its thread", async () => {
@@ -84,6 +89,30 @@ it("closes a session idle for idleCloseMinutes and keeps its thread", async () =
   await s.turn(threadId);
   expect(s.records).toHaveLength(2);
   expect((await s.journal.state(threadId)).thread!.status).toBe("open");
+  await s.svc.shutdown();
+});
+
+it("reports the configured agent and the model its session named, kept after the session closes (#2255)", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const s = service(undefined, 1, "model-a");
+  const threadId = await s.open();
+  const host = async () => (await s.svc.get({ threadId, limit: 1 }, me)).thread.host;
+  // Nothing has opened yet: the agent is known, its model is not.
+  expect(await host()).toEqual({ agentId: "coord" });
+  expect((await s.svc.list({ limit: 10 }, me)).host).toEqual({ agentId: "coord" });
+  await s.turn(threadId);
+  expect(await host()).toEqual({ agentId: "coord", model: "model-a" });
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(s.records[0]!.closed).toBe(true);
+  expect(await host()).toEqual({ agentId: "coord", model: "model-a" });
+  // Another agent configured: the last one's model is not its.
+  s.configured.agent = "other";
+  expect(await host()).toEqual({ agentId: "other" });
+  s.configured.agent = undefined;
+  expect(await host()).toEqual({});
+  // A closed thread has nothing that answers.
+  expect((await s.svc.close({ threadId }, me)).thread.host).toBeUndefined();
+  expect(await host()).toBeUndefined();
   await s.svc.shutdown();
 });
 

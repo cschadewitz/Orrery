@@ -8,10 +8,11 @@ import { describe, expect, it } from "vitest";
 import {
   FIVE_AGENT_FAULTS,
   FakePeerService,
+  peerCheck,
   runFiveAgents,
   writeFiveAgentEvidence,
 } from "../../packages/testing/src/index.js";
-import { REQUIRED_CASES, renderPeerEvidence } from "../peer-evidence-report.js";
+import { COMBINED_PARTS, REQUIRED_CASES, combinePeerEvidence, renderPeerEvidence } from "../peer-evidence-report.js";
 
 async function evidence(seeds, hooks = false) {
   const runs = [];
@@ -184,5 +185,77 @@ describe("the peer evidence report", () => {
     expect(() => renderPeerEvidence({ kind: "orrery.peer-five-agents.report-input", version: 1, runs: [] })).toThrow(
       /version 2/,
     );
+  });
+});
+
+describe("the combined peer evidence report (#2368)", () => {
+  const check = (name, held = true) => {
+    const c = peerCheck(name, "A check in a test.");
+    c.holds("a rule | with a pipe", held, "what broke");
+    return c.evidence({ participants: 8 }, { mailboxDepth: 64 });
+  };
+  /** The shape the live tests record, cut to what the report reads. */
+  const live = (five = false) => ({
+    issue: 1856,
+    format: 1,
+    ...(five
+      ? { case: "peers-five", remoteMessages: [], steer: { to: "scribe", outcome: "steered" }, restart: {} }
+      : {}),
+    recordedAt: "2026-12-23T00:00:00.000Z",
+    mode: "live",
+    model: "claude-haiku",
+    participants: [{ label: "asker", deliveryMode: "tools", state: "closed", closeReason: "step-completed" }],
+    messages: [{ deliveries: [{ to: "answerer", state: "acknowledged" }] }],
+    usage: { usdAtOpusRates: 0.069 },
+    outcome: { runStatus: "succeeded", passed: true },
+  });
+  const level = async (name) => {
+    const doc = await evidence([2], true);
+    doc.runs[0].level = name;
+    if (name === "native") doc.runs[0].route = { driver: "sdk", agent: "Claude Code", model: "a stand-in" };
+    return doc;
+  };
+  const whole = async () => [
+    await level("durable"),
+    await level("native"),
+    live(),
+    live(true),
+    check("load"),
+    check("reconnect"),
+  ];
+
+  it("passes only with every kind of evidence, each in its own row", async () => {
+    const { status, report } = combinePeerEvidence(await whole());
+    expect(status).toBe("passed");
+    for (const name of Object.keys(COMBINED_PARTS))
+      expect(report).toMatch(new RegExp(`\\| ${name} \\| .* \\| passed \\|`));
+    expect(report).toContain("### Required cases");
+    expect(report).toContain("$0.069");
+  });
+
+  it("is incomplete while a kind is absent, and names it", async () => {
+    const { status, report } = combinePeerEvidence((await whole()).slice(1));
+    expect(status).toBe("incomplete");
+    expect(report).toContain("Not given: durable.");
+    expect(report).toMatch(/\| durable \| .* \| \*not given\* \|/);
+  });
+
+  it("fails on a broken invariant, an untaken delivery or a run that did not succeed", async () => {
+    const broken = combinePeerEvidence([check("load", false)]);
+    expect(broken.status).toBe("failed");
+    expect(broken.report).toContain("(what broke)");
+    const untaken = live();
+    untaken.messages[0].deliveries[0].state = "pending";
+    expect(combinePeerEvidence([untaken]).status).toBe("failed");
+    const stopped = live(true);
+    stopped.outcome.runStatus = "failed";
+    expect(combinePeerEvidence([stopped]).status).toBe("failed");
+  });
+
+  it("refuses a stand-in recording as real-model evidence, two of one kind, and what is no evidence", () => {
+    expect(() => combinePeerEvidence([{ ...live(), mode: "stand-in" }])).toThrow(/with no real model/);
+    expect(() => combinePeerEvidence([check("load"), check("load", false)])).toThrow(/more than once: load/);
+    expect(() => combinePeerEvidence([{ kind: "something-else" }])).toThrow(/unknown kind/);
+    expect(() => combinePeerEvidence([{ ...check("load"), invariants: [] }])).toThrow(/no invariants/);
   });
 });

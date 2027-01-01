@@ -2,8 +2,9 @@
 # Headscale control plane beside them, and this checkout's server bundle. It proves what a fake
 # `tailscale status` cannot: the host keys Tailscale advertises are the ones its SSH server
 # presents, a renamed, offline, rebuilt or replaced machine is handled as documented, and a login
-# held in check mode is refused with the reason. It also sets a server up from nothing, with the
-# signed bundle of a published release that the test pins (#2448).
+# held in check mode is refused with the reason. It also has a coordinator read a linked daemon there
+# (#1902), and sets a server up from nothing, with the signed bundle of a published release that the
+# test pins (#2448).
 #
 # It needs no Tailscale account and no secret. Pull requests run two pinned releases. The weekly
 # run takes whatever Tailscale publishes as stable that day, so a release that breaks this shows
@@ -18,7 +19,11 @@ on:
       - packages/testing/src/tailnet-machines.ts
       - packages/testing/src/two-machines.ts
       - packages/cli/test/tailnet-*.test.ts
+      - packages/cli/test/coordinator-tailnet-*.test.ts
+      - packages/daemon/src/coordinator/**
+      - tools/coordinator-topology/**
       - packages/cli/src/commands/remote*.ts
+      - packages/cli/src/commands/coordinator.ts
       - packages/daemon/src/delegation/**
       - packages/engine/src/session-slots.ts
       - packages/protocol/src/remote-access.ts
@@ -79,6 +84,13 @@ jobs:
           ORRERY_MACHINE_BASE: orrery-machine-base:ci
           ORRERY_TAILSCALE_IMAGE: ${{ matrix.tailscale.image }}
         run: pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts
+      # A coordinator reading another machine's runs, with a stand-in for its agent (#1902).
+      - name: The coordinator over a real tailnet
+        env:
+          ORRERY_TAILNET_MACHINES: "1"
+          ORRERY_MACHINE_BASE: orrery-machine-base:ci
+          ORRERY_TAILSCALE_IMAGE: ${{ matrix.tailscale.image }}
+        run: pnpm exec vitest run packages/cli/test/coordinator-tailnet-1902.test.ts
       # `orrery remote add` on a machine with systemd, from a published release's signed bundle.
       - name: Setting up a server over a real tailnet
         env:

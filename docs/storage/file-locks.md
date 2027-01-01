@@ -105,7 +105,8 @@ waits, and at its deadline it fails with nothing published.
 
 `packages/store/test/interrupted-start-2491.test.ts` ends a first start before each of its file
 changes and starts again, and contends one lock among this build, an older one and processes that
-are being ended. `.github/workflows/native-interrupted-start.yml` runs it on Windows and macOS. The Windows
+are being ended. It also starts with a disk that is full from each of those changes on (#2607), and
+then again with space. `.github/workflows/native-interrupted-start.yml` runs it on Windows and macOS. The Windows
 power-cut test checks that a token left by the interrupted start is cleared, and that an empty
 directory is refused.
 

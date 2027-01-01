@@ -142,6 +142,11 @@ export class NativeSession {
       XDG_CURRENT_DESKTOP: "GNOME",
       XDG_SESSION_TYPE: "x11",
     };
+    // Which daemon the app's `serve` becomes (incubating flag `rust-daemon`, #2519) is a choice of
+    // this run, not something of the caller's desktop.
+    if (process.env.ORRERY_DAEMON_IMPL === "rust")
+      for (const name of ["ORRERY_DAEMON_IMPL", "ORRERY_DAEMON_BIN", "ORRERY_INCUBATING"])
+        if (process.env[name]) env[name] = process.env[name];
     const session = new NativeSession(root, env);
     try {
       await session.startDisplay();

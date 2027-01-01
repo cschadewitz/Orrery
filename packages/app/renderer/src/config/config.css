@@ -303,6 +303,11 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
 
+/* A row asking "sign out?" (#2017) carries the danger tone, as an armed claim does. */
+.orrery-config__remote--armed {
+  border-bottom-color: var(--status-failed);
+}
+
 .orrery-config__remote-form {
   display: flex;
   flex-direction: column;

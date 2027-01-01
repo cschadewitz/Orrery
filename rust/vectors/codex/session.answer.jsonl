@@ -1,0 +1,6 @@
+{"case":"a result","input":{"exitCode":0,"stdout":"","stderr":""},"output":null}
+{"case":"a negative exit code","input":{"exitCode":-1,"stdout":"","stderr":""},"output":null}
+{"case":"half an exit code","input":{"exitCode":0.5,"stdout":"","stderr":""},"output":"a command/exec answer without its exit code and output"}
+{"case":"a null exit code","input":{"exitCode":null,"stdout":"","stderr":""},"output":"a command/exec answer without its exit code and output"}
+{"case":"no output","input":{"exitCode":0,"stdout":""},"output":"a command/exec answer without its exit code and output"}
+{"case":"null","input":null,"output":"a command/exec answer without its exit code and output"}

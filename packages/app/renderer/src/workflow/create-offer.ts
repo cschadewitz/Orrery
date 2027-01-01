@@ -12,6 +12,9 @@
  * (`main/expected-connection.ts`). While the same daemon is away, or its offer is being read again,
  * Create is held back and what was typed stays. When another daemon is in front, or this one
  * restarted, the sheet can only be closed and opened again.
+ *
+ * What is drawn from something else than `listNew` - the New template sheet's catalog, the
+ * editor's draft - keeps the daemon it came from, and asks `writeConnection` at the press.
  */
 import { useEffect, useRef, useState } from "react";
 import type { WorkflowCreateTarget } from "@orrery/protocol";
@@ -28,6 +31,20 @@ export const sameDaemon = (a: Daemon, b: Daemon): boolean =>
   a.identity && b.identity
     ? a.identity.workspaceId === b.identity.workspaceId && a.identity.instanceId === b.identity.instanceId
     : a.epoch === b.epoch;
+
+/** The daemon in front right now, read from the bridge. */
+export function readDaemon(): Daemon {
+  const target = window.orrery.daemonConnection?.read();
+  return { epoch: target?.epoch ?? 0, identity: target?.identity };
+}
+
+/**
+ * The connection a write must name when what asks for it came from `from`: the one of this moment,
+ * under the app's access now, or undefined once another daemon is in front. The main process
+ * refuses the write if it has moved on already.
+ */
+export const writeConnection = (from: Daemon): string | undefined =>
+  sameDaemon(from, readDaemon()) ? readConnectionScope() : undefined;
 
 /** While what is offered, or what can be copied, is still being read. */
 export const CHECKING = "Checking whether a workflow can be created here.";

@@ -577,7 +577,9 @@ test holds each row.
   keeps the common mistake from passing silently; it cannot prevent a program from calling the
   daemon directly with it.
 - **How often a real model is steered.** The injection tests use a scripted agent that obeys
-  everything. That bounds the outcome and says nothing about a model's rate.
+  everything. That bounds the outcome and says nothing about a model's rate. One recorded pass
+  with three Claude models (#2253) had none of them put the planted text in a view; it is one run,
+  not a rate ([AGENT-UI-SECURITY.md](AGENT-UI-SECURITY.md)).
 - **The approval card is the coordinator's only gate.** Through the coordinator, the first
   proposal of a view in a thread is a card the person approves (#1974), and that approval covers
   later revisions of the same view from the same thread. Nothing reads a `threadId` or any other

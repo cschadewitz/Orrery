@@ -96,7 +96,7 @@ import {
 } from "./permissions.js";
 import { gateToolPre, type ToolHooks, type ToolPreGated } from "./tool-hooks.js";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentSession,
   type PromptOptions,
@@ -529,6 +529,19 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 
 /** Longest display reference recorded for a file operation; longer ones keep their end. */
 const FS_DISPLAY_MAX = 200;
+
+/**
+ * Updates only a client that advertises `plan` or `subagents` should be sent. SDK 2.16's stable
+ * parser accepts them from any agent, and Orrery advertises neither, so they are dropped here
+ * rather than recorded as updates nothing in Orrery reads.
+ */
+const UNADVERTISED_UPDATES: ReadonlySet<acp.SessionUpdate["sessionUpdate"]> = new Set([
+  "plan_update",
+  "plan_removed",
+  "subagent_update",
+  "session_message",
+  "session_message_chunk",
+] as const);
 
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
 export function fsDisplay(path: string, roots: readonly string[]): string {
@@ -1514,15 +1527,11 @@ async function openPlanned(
     .onNotification(acp.methods.client.session.update, (ctx) => {
       const p = ctx.params;
       if (p.sessionId !== acpSessionId && acpSessionId !== "") return;
+      if (UNADVERTISED_UPDATES.has(p.update.sessionUpdate)) return;
       if (p.update.sessionUpdate === "config_option_update") {
         configOptions = p.update.configOptions.map(normalizeConfigOption);
       }
-      const e: SessionUpdateEvent = {
-        sessionId: p.sessionId,
-        raw: p.update,
-        summary: summarizeUpdate(p.update),
-        at: clock.now(),
-      };
+      const e = sessionUpdateEvent(p.sessionId, p.update, clock.now());
       for (const l of listeners) l(e);
     })
     .onRequest(acp.methods.client.session.requestPermission, async (ctx) => {
@@ -1983,6 +1992,8 @@ async function openPlanned(
     failure?: Error;
     /** Why cancellation was requested; set once, by the first requester. */
     cancelReason?: string;
+    /** The cancel was for the turn's own time limit. */
+    timedOut?: true;
     /** Armed when `session/cancel` is sent; fires if the agent never ends the turn. */
     grace?: ReturnType<typeof setTimeout>;
     /** Rejects the turn from outside the ACP request (the agent is wedged). */
@@ -1995,10 +2006,11 @@ async function openPlanned(
    * transport) never answers it, and the prompt request would otherwise hang
    * forever, taking the step, the run and `orchestrator.cancel()` with it.
    */
-  const requestCancel = (reason: string): void => {
+  const requestCancel = (reason: string, timedOut = false): void => {
     const turn = activeTurn;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     turn.abort.abort(reason);
     logger.debug("cancelling turn", { reason, graceMs: cancelGraceMs });
     void conn.agent
@@ -2049,14 +2061,17 @@ async function openPlanned(
       const onAbort = () => requestCancel(`aborted: ${String(options.signal?.reason ?? "cancelled")}`);
       options.signal?.addEventListener("abort", onAbort, { once: true });
       const timer = options.timeoutMs
-        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`), options.timeoutMs)
+        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`, true), options.timeoutMs)
         : undefined;
       try {
         const res = await Promise.race([
           conn.agent.request(acp.methods.agent.session.prompt, { sessionId: acpSessionId, prompt: blocks }),
           failed,
         ]);
-        return { stopReason: res.stopReason, durationMs: clock.now() - started };
+        const durationMs = clock.now() - started;
+        // An answer after the time limit is a stopped turn's, also one that says it ended normally.
+        if (turn.timedOut) return { stopReason: "cancelled", durationMs, timedOut: true };
+        return { stopReason: res.stopReason, durationMs };
       } catch (e) {
         if (turn.failure) throw turn.failure;
         if (wedged) throw wedged;

@@ -1,0 +1,27 @@
+{"case":"1","input":["workflows/*.yaml"],"output":{"workflow":{"folder":"workflows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"2","input":["first-run/workflow.yaml","flows/**/*.{yaml,yml}"],"output":{"workflow":{"folder":"flows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"3","input":["*.yaml"],"output":{"workflow":{"folder":".","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"4","input":["**/*.yaml"],"output":{"workflow":{"folder":".","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"5","input":["first-run/workflow.yaml"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"6","input":["../elsewhere/*.yaml","flows/*.json"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"7","input":["${ORRERY_RELEASE}/workflows/*.yaml"],"output":{"workflow":{"reason":"Workflows from a managed release are read-only here."},"template":{"reason":"Workflows from a managed release are read-only here."}}}
+{"case":"8","input":["${ORCA_RELEASE}/workflows/*.yaml","workflows/*.yaml"],"output":{"workflow":{"reason":"Workflows from a managed release are read-only here."},"template":{"reason":"Workflows from a managed release are read-only here."}}}
+{"case":"9","input":["workflows/new.yaml"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"10","input":["./workflows/*.yaml"],"output":{"workflow":{"folder":"workflows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"11","input":["./workflows/../flows/*.yaml"],"output":{"workflow":{"folder":"flows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"12","input":["/c/flows/*.yaml"],"output":{"workflow":{"folder":"flows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"13","input":["/c/*.yaml"],"output":{"workflow":{"folder":".","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"14","input":["/c"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"15","input":["/elsewhere/flows/*.yaml"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"16","input":["/cc/flows/*.yaml"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"17","input":["workflows/new-*.yaml"],"output":{"workflow":{"folder":"workflows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"18","input":["workflows/[mn]ew.yaml","workflows/?ew.yaml"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"19","input":["templates/**/*.md"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":true}}}
+{"case":"20","input":["templates/*/*.md"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":true}}}
+{"case":"21","input":["templates/*.md"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"22","input":["work flows/é/*.yaml"],"output":{"workflow":{"folder":"work flows/é","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"23","input":["workflows//*.yaml"],"output":{"workflow":{"folder":"workflows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"24","input":["workflows/{a,b}/*.yaml"],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"25","input":["!workflows/*.yaml"],"output":{"workflow":{"folder":"!workflows","covered":true},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"26","input":[""],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
+{"case":"27","input":[],"output":{"workflow":{"folder":"workflows","covered":false,"pattern":"workflows/*.yaml"},"template":{"folder":"templates","covered":false,"pattern":"templates/**/*.md"}}}
