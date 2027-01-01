@@ -113,7 +113,9 @@ function seen(home, name) {
   return lines.map((line) => {
     const { started, cwd, env: its, ...rest } = JSON.parse(line);
     if (started === undefined) return rest;
-    const scratch = (text) => (cwd && text.includes(cwd) ? text.replaceAll(cwd, "the scratch directory") : text);
+    // macOS says of its `/tmp` that it is `/private/tmp`, where the daemon gave the name without that.
+    const names = cwd ? [cwd, cwd.replace(/^\/private(?=\/)/, "")] : [];
+    const scratch = (text) => names.reduce((said, name) => said.replaceAll(name, "the scratch directory"), text);
     return {
       started: true,
       env: Object.fromEntries(
