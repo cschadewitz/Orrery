@@ -76,7 +76,9 @@ async fn keeps_every_document_two_real_child_processes_write() {
         child(name, &format!("{prefix} {file}")).output()
     };
     let (a, b) = futures_util::join!(run("a"), run("b"));
-    assert!(a.unwrap().status.success() && b.unwrap().status.success());
+    for writer in [a.unwrap(), b.unwrap()] {
+        assert!(writer.status.success(), "{writer:?}");
+    }
     let mut expected: Vec<_> = (0..15).flat_map(|i| [format!("a{i}"), format!("b{i}")]).collect();
     expected.sort();
     assert_eq!(ids(docs_on_disk(&file)), expected);
