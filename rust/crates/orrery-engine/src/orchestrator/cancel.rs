@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{ErrorCode, LocalBoxFuture, Promise, Resolver, Result, describe_error, json};
+use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Resolver, Result, describe_error, json};
 use orrery_core::events::{is_terminal, reduce_run};
 use orrery_core::ids::IdPrefix;
 use orrery_model::{MutationActor, RunCancelled, RunState, StepCancelled, StepRun, StepStatus};
@@ -147,10 +147,9 @@ impl Orchestrator {
             let again = async {
                 loop {
                     let cancelled = own.cancel_run(&child, Some(&reason), actor.as_ref(), None).await;
-                    // An attachment that hangs may still get on, and nobody would cancel the child then.
-                    let attaching = own.running.borrow().contains_key(&child) && own.halted.get().is_none();
                     match cancelled {
-                        Err(error) if error.is(ErrorCode::RunLeased) && attaching => {}
+                        // An attachment that hangs may still get on, and nobody would cancel the child then.
+                        Err(error) if own.attaches_still(&child, &error) => {}
                         ended => return ended,
                     }
                 }
@@ -184,7 +183,7 @@ impl Orchestrator {
     }
 
     /// Have a cancel of a run stand for as long as `work` takes: a context the run gets in that time is
-    /// aborted by `hear_cancels` before the run goes on, whatever `work` is waiting for just then.
+    /// aborted by `begin_driving` before the run goes on, whatever `work` is waiting for just then.
     async fn cancel_standing(
         &self,
         run_id: &str,
@@ -210,10 +209,11 @@ impl Orchestrator {
         }
     }
 
-    /// Abort a run that is about to be driven for every cancel of it that stands (#2665), however short
+    /// The run is driven from here on. Abort it for every cancel of it that stands (#2665), however short
     /// the run is. Only here, with nothing awaited before the run goes on: an attachment that is refused
     /// or has lost its lease before it gets this far writes no `run.cancelled`, so its cancel must go on.
-    pub(super) fn hear_cancels(&self, rc: &Rc<RunContext>) {
+    pub(super) fn begin_driving(&self, rc: &Rc<RunContext>) {
+        rc.driven.set(true);
         if self.halted.get().is_some() {
             return;
         }
@@ -238,7 +238,8 @@ impl Orchestrator {
 
     /// The context of a run that is driven here, and whose lease was not taken away.
     fn driven_here(&self, run_id: &str) -> Option<Rc<RunContext>> {
-        self.live_run(run_id).filter(|rc| !rc.lease_lost.get())
+        self.live_run(run_id)
+            .filter(|rc| rc.driven.get() && !rc.lease_lost.get())
     }
 
     async fn cancel_once_free(
@@ -266,13 +267,28 @@ impl Orchestrator {
         }
     }
 
+    fn attaches_still(&self, run_id: &str, refused: &OrreryError) -> bool {
+        let details = refused.details();
+        let holder = details.as_ref().and_then(|details| details.get("holder")?.as_str());
+        let held = refused.is(ErrorCode::RunLeased) && self.attachment_holding(run_id, holder).is_some();
+        held && self.halted.get().is_none()
+    }
+
+    /// The attachment here whose lease, of `holder`, refused a cancel of a run. Not one whose lease
+    /// somebody else has by now.
+    fn attachment_holding(&self, run_id: &str, holder: Option<&str>) -> Option<Promise<Result<RunState>>> {
+        let lost = self.live_run(run_id).is_some_and(|rc| rc.lease_lost.get());
+        if lost && holder != Some(self.lease_holder.as_str()) {
+            return None;
+        }
+        self.running.borrow().get(run_id).cloned()
+    }
+
     /// Wait for the lease that refused a cancel of a run, if this process holds it only for now: it is
     /// attaching to the run, or another cancel here is closing it. False when that took too long, or
     /// when it is held elsewhere and was not given back since.
     async fn held_for_now(&self, run_id: &str, holder: Option<&str>) -> Result<bool> {
-        let attachment = self.running.borrow().get(run_id).cloned();
-        // One that has a context here lost its lease: it is whoever holds that now.
-        if let Some(attachment) = attachment.filter(|_| self.live_run(run_id).is_none()) {
+        if let Some(attachment) = self.attachment_holding(run_id, holder) {
             let (loaded, told) = Promise::with_resolver();
             let _listed = Listed::new(&self.awaiting_context, run_id, told);
             let settled = async {
@@ -310,7 +326,7 @@ impl Orchestrator {
             if let Some(before_cancel) = guard.and_then(|guard| guard.before_cancel.as_ref()) {
                 before_cancel().await?;
                 // The context may have moved on while the check was awaited: start again from it.
-                let same = self.live_run(run_id).is_some_and(|now| Rc::ptr_eq(&now, &rc));
+                let same = self.driven_here(run_id).is_some_and(|now| Rc::ptr_eq(&now, &rc));
                 if !same || rc.abort.signal().aborted() {
                     return self.cancel_now(run_id, reason, actor, guard).await;
                 }

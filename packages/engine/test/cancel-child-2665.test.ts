@@ -34,6 +34,8 @@ type Hook = (runId: string) => Promise<void> | void;
 interface Hooks {
   /** After a lease on a run was asked for, with whether it was given. */
   acquired?: (runId: string, note: string | undefined, given: boolean) => Promise<void> | void;
+  /** Before something is written under a lease. */
+  owned?: () => Promise<void>;
   read?: Hook;
   appended?: (runId: string, type: string) => Promise<void> | void;
 }
@@ -52,6 +54,10 @@ function hooked(inner: Stores, hooks: Hooks): Stores {
       const lease = await inner.leases.acquire(request);
       await hooks.acquired?.(request.resource.replace(/^run:/, ""), request.note, lease.holder === request.holder);
       return lease;
+    },
+    withOwnership: async (lease, write) => {
+      await hooks.owned?.();
+      return inner.leases.withOwnership(lease, write);
     },
   });
   const events = wrap<EventStore>(inner.events, {
@@ -256,6 +262,79 @@ describe("cancelling a run with a child in between (#2665)", () => {
     working.release();
     await running;
     expect(await shared.events.read(runId)).toEqual(log);
+  });
+
+  it("gives up a child that was taken over while its step still ends here", async () => {
+    const shared = memoryStores();
+    const working = stop();
+    const asked = vi.fn();
+    const made = app({ acquired: asked }, { stores: shared, work: working.here, leaseRenewMs: 5 });
+    const parent = await made.orchestrator.startRun({ workflowId: "parent" });
+    const running = made.orchestrator.run(parent);
+    await working.reached;
+    const child = await made.childOf(parent);
+    await takeOver(shared, child);
+    asked.mockClear();
+    await expect(made.orchestrator.cancel(parent, "enough")).rejects.toMatchObject({
+      code: "RUN_LEASED",
+      details: { runId: child, holder: "elsewhere" },
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    // Once for the cancel of the parent, once for the step that waits for the child.
+    expect(asked.mock.calls.filter(([runId]) => runId === child)).toHaveLength(2);
+    working.release();
+    expect((await running).run.status).toBe("cancelled");
+  });
+
+  it("asks for the lease again when a run was taken over during the check of a cancel", async () => {
+    const shared = memoryStores();
+    const working = stop();
+    const { orchestrator } = app({}, { stores: shared, work: working.here, leaseRenewMs: 5 });
+    const runId = await orchestrator.startRun({ workflowId: "child" });
+    const running = orchestrator.run(runId).catch(() => undefined);
+    await working.reached;
+    const beforeCancel = vi.fn(() => takeOver(shared, runId));
+    await expect(orchestrator.cancel(runId, "enough", undefined, { beforeCancel })).rejects.toMatchObject({
+      code: "RUN_LEASED",
+      details: { runId, holder: "elsewhere" },
+    });
+    expect(beforeCancel).toHaveBeenCalledTimes(1);
+    working.release();
+    await running;
+  });
+
+  it.each([
+    ["is refused", true],
+    ["goes on", false],
+  ])("ends a run cancelled while it is prepared, when that %s", async (_how, refused) => {
+    const preparing = stop();
+    let first = false;
+    const { orchestrator, worked } = app({
+      owned: async () => {
+        if (!first) return;
+        first = false;
+        await preparing.here();
+        if (refused) throw new Error("cannot prepare");
+      },
+    });
+    const runId = await orchestrator.startRun({ workflowId: "child" });
+    first = true;
+    const running = orchestrator.run(runId).catch((error: unknown) => error);
+    await preparing.reached;
+    // The run has a context by now, and nothing that would read an abort of it.
+    const ended = vi.fn();
+    const cancelled = orchestrator.cancel(runId, "enough").then(ended);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(ended).not.toHaveBeenCalled();
+    preparing.release();
+    await cancelled;
+    const outcome = await running;
+    if (refused) expect(outcome).toMatchObject({ message: "cannot prepare" });
+    const events = await orchestrator.events(runId);
+    expect(events.filter((event) => event.type === "run.cancelled").map((event) => event.payload)).toEqual([
+      { reason: "enough" },
+    ]);
+    expect(worked).not.toHaveBeenCalled();
   });
 
   it("ends a run whose attachment was refused after the run was loaded", async () => {

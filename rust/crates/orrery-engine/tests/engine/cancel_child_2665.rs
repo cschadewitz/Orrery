@@ -87,7 +87,10 @@ async fn told(hooks: &Hooks, at: At) {
     }
 }
 
-struct HookedLeases(Rc<dyn LeaseStore>, Hooks);
+/// Where the next thing to be written under a lease waits, and whether it fails then.
+type Preparing = Rc<RefCell<Option<(Rc<Stop>, bool)>>>;
+
+struct HookedLeases(Rc<dyn LeaseStore>, Hooks, Preparing);
 
 #[async_trait(?Send)]
 impl LeaseStore for HookedLeases {
@@ -96,6 +99,13 @@ impl LeaseStore for HookedLeases {
     }
 
     async fn with_ownership(&self, lease: &Lease, write: Work<'_>) -> Result<()> {
+        let preparing = self.2.take();
+        if let Some((stop, refused)) = preparing {
+            stop.here().await;
+            if refused {
+                return Err(OrreryError::plain("cannot prepare"));
+            }
+        }
         self.0.with_ownership(lease, write).await
     }
 
@@ -171,6 +181,7 @@ struct App {
     engine: Engine,
     stores: Stores,
     hooks: Hooks,
+    preparing: Preparing,
     /// How often the child's own step ran.
     worked: Rc<Cell<usize>>,
     /// Where that step waits, if it does.
@@ -186,8 +197,9 @@ impl App {
 
     async fn over(inner: Stores, signal: Option<AbortSignal>) -> Self {
         let hooks = Hooks::default();
+        let preparing = Preparing::default();
         let stores = Stores {
-            leases: Rc::new(HookedLeases(inner.leases.clone(), hooks.clone())),
+            leases: Rc::new(HookedLeases(inner.leases.clone(), hooks.clone(), preparing.clone())),
             events: Rc::new(HookedEvents(inner.events.clone(), hooks.clone())),
             ..inner.clone()
         };
@@ -240,6 +252,7 @@ impl App {
             engine,
             stores: inner,
             hooks,
+            preparing,
             worked,
             work: stopped,
             parent,
@@ -307,16 +320,7 @@ impl App {
 
     /// Take a run away from whoever drives it, for an interpreter that is not here.
     async fn take_over(&self, run_id: &str) {
-        let resource = run_lease_resource(run_id);
-        self.stores.leases.force_release(&resource).await.unwrap();
-        let request = LeaseRequest {
-            resource,
-            holder: "elsewhere".to_owned(),
-            ttl_ms: Some(60_000),
-            note: Some("child".to_owned()),
-        };
-        assert_eq!(self.stores.leases.acquire(request).await.unwrap().holder, "elsewhere");
-        a_moment().await;
+        take_over(&self.stores, run_id).await;
     }
 
     fn cancelling_run(&self, run_id: &str) -> Promise<Result<()>> {
@@ -337,6 +341,19 @@ impl App {
             })
         });
     }
+}
+
+async fn take_over(stores: &Stores, run_id: &str) {
+    let resource = run_lease_resource(run_id);
+    stores.leases.force_release(&resource).await.unwrap();
+    let request = LeaseRequest {
+        resource,
+        holder: "elsewhere".to_owned(),
+        ttl_ms: Some(60_000),
+        note: Some("child".to_owned()),
+    };
+    assert_eq!(stores.leases.acquire(request).await.unwrap().holder, "elsewhere");
+    a_moment().await;
 }
 
 /// Long enough for every refusal there is to happen.
@@ -486,6 +503,95 @@ fn does_not_say_a_run_was_cancelled_that_was_taken_over_while_its_step_still_end
         let _ = running.await;
         assert_eq!(app.stores.events.read(&run_id).await.unwrap(), log);
     });
+}
+
+#[test]
+fn gives_up_a_child_that_was_taken_over_while_its_step_still_ends_here() {
+    local(async {
+        let app = App::new(None).await;
+        let working = Stop::new();
+        app.work.replace(Some(working.clone()));
+        let running = app.driving();
+        working.reached.clone().await;
+        app.take_over(&app.child().await.run.id).await;
+        let asked = Rc::<Cell<usize>>::default();
+        let count = asked.clone();
+        app.when(move |at| {
+            if matches!(at, At::Asked) {
+                count.set(count.get() + 1);
+            }
+            Box::pin(async {})
+        });
+        assert_driven_elsewhere(app.cancelling().await);
+        a_moment().await;
+        // Once for the cancel of the parent, once for the step that waits for the child.
+        assert_eq!(asked.get(), 2);
+        working.release.resolve(());
+        assert_eq!(running.await.unwrap().run.status, RunStatus::Cancelled);
+    });
+}
+
+#[test]
+fn asks_for_the_lease_again_when_a_run_was_taken_over_during_the_check_of_a_cancel() {
+    local(async {
+        let app = App::new(None).await;
+        let working = Stop::new();
+        app.work.replace(Some(working.clone()));
+        let run_id = app.engine.open("child").await;
+        let running = app.driving_run(&run_id);
+        working.reached.clone().await;
+        let checked = Rc::<Cell<usize>>::default();
+        let (count, stores, id) = (checked.clone(), app.stores.clone(), run_id.clone());
+        let guard = CancelGuard {
+            before_cancel: Some(Rc::new(move || {
+                count.set(count.get() + 1);
+                let (stores, id) = (stores.clone(), id.clone());
+                Box::pin(async move {
+                    take_over(&stores, &id).await;
+                    Ok(())
+                })
+            })),
+            ..CancelGuard::default()
+        };
+        let cancelled = app.engine.orchestrator.cancel(&run_id, None, None, Some(guard));
+        assert_driven_elsewhere(cancelled.await);
+        assert_eq!(checked.get(), 1);
+        working.release.resolve(());
+        let _ = running.await;
+    });
+}
+
+async fn ends_a_run_cancelled_while_it_is_prepared(refused: bool) {
+    let app = App::new(None).await;
+    let preparing = Stop::new();
+    let run_id = app.engine.open("child").await;
+    app.preparing.replace(Some((preparing.clone(), refused)));
+    let running = app.driving_run(&run_id);
+    preparing.reached.clone().await;
+    // The run has a context by now, and nothing that would read an abort of it.
+    let cancelled = app.cancelling_run(&run_id);
+    a_moment().await;
+    assert!(cancelled.peek().is_none());
+    preparing.release.resolve(());
+    cancelled.await.unwrap();
+    let outcome = running.await;
+    if refused {
+        assert_eq!(outcome.unwrap_err().message(), "cannot prepare");
+    }
+    let events = app.stores.events.read(&run_id).await.unwrap();
+    let cancelled = |event: &&OrreryEvent| event.event_type() == OrreryEventType::RunCancelled;
+    assert_eq!(events.iter().filter(cancelled).count(), 1);
+    assert_eq!(app.worked.get(), 0);
+}
+
+#[test]
+fn ends_a_run_cancelled_while_it_is_prepared_when_that_is_refused() {
+    local(ends_a_run_cancelled_while_it_is_prepared(true));
+}
+
+#[test]
+fn ends_a_run_cancelled_while_it_is_prepared_when_that_goes_on() {
+    local(ends_a_run_cancelled_while_it_is_prepared(false));
 }
 
 #[test]

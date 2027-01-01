@@ -902,6 +902,11 @@ export class Orchestrator {
   readonly liveSessions = new LiveSessions();
   /** Cancels that wait for a run that is just attaching to have a context (#2665). */
   private readonly awaitingContext = new Map<string, Set<() => void>>();
+  /**
+   * Contexts whose interpreter has begun to drive them. Until then a run is only being prepared, which
+   * may still be refused with nothing written, so an abort alone would not end it (#2665).
+   */
+  private readonly driven = new WeakSet<RunContext>();
   /** Cancels that have not ended yet, by run: each aborts a context that run gets meanwhile (#2665). */
   private readonly standingCancels = new Map<string, Set<StandingCancel>>();
   /** Cancels that are closing a run nobody drives here, by the holder of their lease (#2665). */
@@ -1693,7 +1698,7 @@ export class Orchestrator {
 
   /**
    * Have a cancel of `runId` stand for as long as `work` takes: a context the run gets in that time is
-   * aborted by `hearCancels` before the run goes on, whatever `work` is waiting for just then.
+   * aborted by `beginDriving` before the run goes on, whatever `work` is waiting for just then.
    */
   private async cancelStanding(runId: string, now: () => Promise<void>, work: () => Promise<void>): Promise<void> {
     const standing: StandingCancel = { now };
@@ -1714,7 +1719,7 @@ export class Orchestrator {
   /** The context of a run that is driven here, and whose lease was not taken away. */
   private drivenHere(runId: string): RunContext | undefined {
     const rc = this.live.get(runId);
-    return rc?.leaseLost ? undefined : rc;
+    return rc && this.driven.has(rc) && !rc.leaseLost ? rc : undefined;
   }
 
   private async cancelOnceFree(runId: string, now: () => Promise<void>): Promise<void> {
@@ -1729,15 +1734,20 @@ export class Orchestrator {
     }
   }
 
+  /** The attachment here that refused a cancel of `runId`. Not one whose lease somebody else has by now. */
+  private attachmentHolding(runId: string, refused: OrreryError): Promise<RunState> | undefined {
+    const lost = this.live.get(runId)?.leaseLost && refused.details?.holder !== this.leaseHolder;
+    return lost ? undefined : this.running.get(runId);
+  }
+
   /**
    * Wait for the lease that refused a cancel of `runId`, if this process holds it only for now: it is
    * attaching to the run, or another cancel here is closing it. False when that took too long, or
    * when it is held elsewhere and was not given back since.
    */
   private async heldForNow(runId: string, refused: OrreryError): Promise<boolean> {
-    const attachment = this.running.get(runId);
-    // One that has a context here lost its lease: it is whoever holds that now.
-    if (attachment && !this.live.has(runId)) {
+    const attachment = this.attachmentHolding(runId, refused);
+    if (attachment) {
       const waiting = this.awaitingContext.get(runId) ?? new Set();
       this.awaitingContext.set(runId, waiting);
       let told = () => {};
@@ -1768,7 +1778,8 @@ export class Orchestrator {
       if (guard?.beforeCancel) {
         await guard.beforeCancel();
         // The context may have moved on while the check was awaited: start again from it.
-        if (this.live.get(runId) !== rc || rc.abort.signal.aborted) return this.cancelNow(runId, reason, actor, guard);
+        if (this.drivenHere(runId) !== rc || rc.abort.signal.aborted)
+          return this.cancelNow(runId, reason, actor, guard);
       }
       rc.cancelActor = actor;
       rc.cancelCommandId = guard?.commandId;
@@ -2405,7 +2416,7 @@ export class Orchestrator {
         await beforeExecute(context);
       });
       acknowledge();
-      this.hearCancels(context);
+      this.beginDriving(context);
       return await this.execute(context);
     } finally {
       try {
@@ -2850,11 +2861,12 @@ export class Orchestrator {
   }
 
   /**
-   * Abort a run that is about to be driven for every cancel of it that stands (#2665), however short
+   * The run is driven from here on. Abort it for every cancel of it that stands (#2665), however short
    * the run is. Only here, with nothing awaited before the run goes on: an attachment that is refused
    * or has lost its lease before it gets this far writes no `run.cancelled`, so its cancel must go on.
    */
-  private hearCancels(rc: RunContext): void {
+  private beginDriving(rc: RunContext): void {
+    this.driven.add(rc);
     if (this.halted) return;
     for (const standing of this.standingCancels.get(rc.id) ?? []) {
       standing.told = rc;
@@ -2913,7 +2925,7 @@ export class Orchestrator {
         await this.validateOwnedWorkspace(context);
         await prepareAdmissionExecution(this.stores, context, this.admissionExecution, recovery);
       });
-      this.hearCancels(rc);
+      this.beginDriving(rc);
       return await this.execute(rc);
     } finally {
       this.liveInput?.releaseExecution?.(runId);
@@ -3698,7 +3710,8 @@ export class Orchestrator {
           return await this.cancel(childId, reason, actor);
         } catch (error) {
           // An attachment that hangs may still get on, and nobody would cancel the child then.
-          if (!isOrreryError(error, "RUN_LEASED") || !this.running.has(childId) || this.halted) throw error;
+          if (!isOrreryError(error, "RUN_LEASED") || this.halted) throw error;
+          if (!this.attachmentHolding(childId, error)) throw error;
         }
       }
     };

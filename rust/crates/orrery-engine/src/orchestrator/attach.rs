@@ -297,7 +297,7 @@ impl Orchestrator {
             prepare_admission_execution(&self.stores, &rc, runtime.as_deref(), recovery).await
         })
         .await?;
-        self.hear_cancels(&rc);
+        self.begin_driving(&rc);
         self.execute(&rc).await
     }
 

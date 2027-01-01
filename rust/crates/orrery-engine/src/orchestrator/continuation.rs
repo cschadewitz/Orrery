@@ -118,7 +118,7 @@ impl Orchestrator {
         })
         .await?;
         acknowledge.resolve(());
-        self.hear_cancels(&rc);
+        self.begin_driving(&rc);
         self.execute(&rc).await
     }
 }
