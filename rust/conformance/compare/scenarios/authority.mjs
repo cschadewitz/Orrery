@@ -585,6 +585,7 @@ export async function session(session) {
 
     "memory.list": [{}],
     "memory.get": [...(flagged.notes ?? []), "mem_none"].map((id) => ({ id })),
+    "memory.history": [...(flagged.notes ?? []), "mem_none"].map((id) => ({ id })),
     "memory.digest": [{}],
     "ui.catalog": [{}],
     "ui.views.validate": [{ spec: UI_EXAMPLE_SPEC }],

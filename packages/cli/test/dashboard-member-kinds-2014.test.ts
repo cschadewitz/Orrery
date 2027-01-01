@@ -109,11 +109,11 @@ async function fleetOf(hub: TestDaemon): Promise<DashboardFleetData> {
   return (answer.result as { data: DashboardFleetData }).data;
 }
 
-/** The fleet once `test` holds for every member. */
+/** The fleet once `test` holds for every member. Asked slower than the dashboard's read limit, so a failure shows it. */
 async function settled(hub: TestDaemon, test: (member: DashboardFleetMember) => boolean) {
   let last: DashboardFleetMember[] = [];
   await expect
-    .poll(async () => (last = (await fleetOf(hub)).members).every(test) || last, { timeout: BOUND_MS, interval: 250 })
+    .poll(async () => (last = (await fleetOf(hub)).members).every(test) || last, { timeout: BOUND_MS, interval: 1_000 })
     .toBe(true);
   return new Map(last.map((member) => [member.id, member]));
 }
@@ -172,7 +172,8 @@ await import(${JSON.stringify(pathToFileURL(CLI_ENTRY).href)});
     hub = await startTestDaemon({
       name: "tailnet-hub",
       entry,
-      env: { ORRERY_EXPERIMENTAL: HUB_FLAGS },
+      // `TMPDIR`: the Rust hub asks a program at the client's fixed path, which finds this stand-in there.
+      env: { ORRERY_EXPERIMENTAL: HUB_FLAGS, TMPDIR: tmpdir() },
       config: hubConfig([
         remote("by-node", member, serverCommand, {
           destination: `${userInfo().username}@typed-host.invalid`,
