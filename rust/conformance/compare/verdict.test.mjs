@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { onlyAsides } from "./asides.mjs";
 import { half } from "./cuts.mjs";
+import { besideInOrder } from "./daemon.mjs";
 import { receiptOf } from "./receipts.mjs";
 import { compareRuns } from "./transcript.mjs";
 import { isSame, notedLate } from "./verdict.mjs";
@@ -40,6 +41,24 @@ test("without a lost decision, only a difference or a trouble tells them apart",
   assert.equal(isSame(left, right, differences(left, right)), true);
   assert.equal(isSame(left, right, [{ path: "x" }]), false);
   assert.equal(isSame(left, { ...right, troubles: ["it panicked"] }, []), false);
+});
+
+test("lines beside the rest that say the same go by the names of their fields, and a missing name is a difference", () => {
+  const line = "2026-12-31T08:34:17.444Z WARN  the Claude Code this session runs is not one Orrery verified";
+  const judge = { line, fields: { agentId: "claude" } };
+  const step = { line, fields: { runId: "run_x", agentId: "claude" } };
+  const stopped = (...lines) => {
+    const beside = besideInOrder(structuredClone(lines));
+    return { ...play(0), transcript: [{ step: "stopped by SIGKILL", value: { code: null, beside } }] };
+  };
+  assert.deepEqual(differences(stopped(step, judge), stopped(judge, step)), []);
+  for (const other of [
+    [judge, judge],
+    [step, step],
+    [step],
+    [{ ...step, fields: { ...step.fields, agentId: "x" } }, judge],
+  ])
+    assert.notDeepEqual(differences(stopped(step, judge), stopped(...other)), []);
 });
 
 /**

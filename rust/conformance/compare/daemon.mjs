@@ -120,6 +120,19 @@ const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
 const CLEAN_UP = /work left on a remote by ended runs/;
 const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line) || CLEAN_UP.test(line);
 
+/**
+ * Such lines by what they say. Of two that say the same, one may name its run and the other have none: which of them
+ * came first is a matter of speed too, so they go by the names of their fields. All of both is still compared.
+ */
+export const besideInOrder = (lines) => {
+  const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
+  const names = (line) =>
+    Object.keys(line.fields ?? {})
+      .sort()
+      .join();
+  return lines.sort((a, b) => said(a).localeCompare(said(b)) || names(a).localeCompare(names(b)));
+};
+
 /** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
 const STOPPED_TOGETHER =
   /^\S+ (ERROR (agent\.update append failed|(Run admission|Request execution) requires recovery)|WARN {2}run stopped without writing to its log)/;
@@ -280,8 +293,7 @@ export function openSession(options) {
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter(isBeside).map(logged);
-    const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
-    beside.sort((a, b) => said(a).localeCompare(said(b)));
+    besideInOrder(beside);
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
     const rest = stoppedInOrder(stderr.filter((line) => !isBeside(line)).map(logged));
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
