@@ -169,7 +169,7 @@ pub struct UsageEntry {
     pub at: String,
     /// When the figures were last reported; the turn's start when nothing was.
     pub observed_at: String,
-    /// The last event of the run's log these figures account for. An older reading never replaces a newer.
+    /// The last event these figures account for. An older reading never replaces a newer.
     pub through_seq: i64,
     pub run_id: String,
     /// The operation: the workflow's step.

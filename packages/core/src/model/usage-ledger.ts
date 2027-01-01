@@ -6,6 +6,7 @@
  *   `agent.turn.started`, so reading a log again, or an event delivered twice, names the same entry.
  * - **A correction replaces.** A later figure for a turn is the same entry with the next `revision`.
  *   The journal keeps every revision, so an adjustment can be traced, and a sum counts only the last.
+ *   A record at the revision before it says only that the same figures were read further on.
  * - **Reported, estimated and unknown are different states**, never a number that has to be guessed at.
  *
  * An entry holds ids, names, times and numbers: no prompt, no agent output, no credential, and no
@@ -72,7 +73,7 @@ export const UsageEntrySchema = z
     at: z.iso.datetime(),
     /** When the figures were last reported; the turn's start when nothing was. */
     observedAt: z.iso.datetime(),
-    /** The last event of the run's log these figures account for. An older reading never replaces a newer. */
+    /** The last event these figures account for. An older reading never replaces a newer. */
     throughSeq: Count,
     runId: Id,
     /** The operation: the workflow's step. */

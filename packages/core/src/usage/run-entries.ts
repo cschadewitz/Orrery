@@ -36,11 +36,16 @@ interface Session {
   turns: Turn[];
 }
 
-/** The entries of `events`, a prefix of one run's log that was read up to `throughSeq`. */
-export function runUsageEntries(events: readonly OrreryEvent[], throughSeq: number): UsageEntry[] {
+/**
+ * The entries of `events`, a prefix of one run's log. An entry's `throughSeq` is the last of them that
+ * its figures could rest on: its session's last, because another session changes none of them.
+ */
+export function runUsageEntries(events: readonly OrreryEvent[]): UsageEntry[] {
   const fold = new RunUsageFold();
   const sessions = new Map<string, Session>();
   const nodes = new Map<string, string>();
+  /** The last event of each session that the figures of its turns rest on. */
+  const through = new Map<string, number>();
   const turns: { turn: Turn; session: Session }[] = [];
   let run: { workflowId: string; project: string } | undefined;
   for (const e of events) {
@@ -51,6 +56,7 @@ export function runUsageEntries(events: readonly OrreryEvent[], throughSeq: numb
     } else if (e.type === "step.scheduled") nodes.set(e.payload.stepRunId, e.payload.nodeId);
     else if (e.type === "agent.session.opened") {
       const { sessionId, agentId, hostId, model } = e.payload;
+      through.set(sessionId, e.seq);
       sessions.set(sessionId, { agentId, hostId, model, turns: sessions.get(sessionId)?.turns ?? [] });
     } else if (e.type === "agent.session.controlled" && e.payload.control === "model") {
       // The log says it was switched in words only, so no turn after it is put down to a model.
@@ -61,6 +67,7 @@ export function runUsageEntries(events: readonly OrreryEvent[], throughSeq: numb
       const session = sessions.get(sessionId);
       // A log always opens a session before its first turn; one that does not has nobody to name.
       if (!run || !session) continue;
+      through.set(sessionId, e.seq);
       const now = fold.session(sessionId);
       const nodeId = nodes.get(stepRunId);
       const turn: Turn = {
@@ -87,6 +94,7 @@ export function runUsageEntries(events: readonly OrreryEvent[], throughSeq: numb
       const { cost, tokens } = e.payload.update;
       const turn = sessions.get(e.payload.sessionId)?.turns.at(-1);
       if (!turn || (!cost && !tokens)) continue;
+      through.set(e.payload.sessionId, e.seq);
       turn.after = fold.session(e.payload.sessionId);
       turn.observedAt = e.at;
       // Claude Code can end a crashed turn with zeroed totals: below what the session had already
@@ -101,7 +109,7 @@ export function runUsageEntries(events: readonly OrreryEvent[], throughSeq: numb
   return turns.map(({ turn, session }) => ({
     ...turn.base,
     observedAt: turn.observedAt,
-    throughSeq,
+    throughSeq: through.get(turn.base.sessionId) ?? 0,
     ...(session.model === undefined ? {} : { model: session.model }),
     tokens: tokensOf(turn, session),
     cost: costOf(turn, session),

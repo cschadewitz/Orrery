@@ -85,8 +85,7 @@ const said = (
 });
 const log = (...inputs: OrreryEventInput[]): OrreryEvent[] =>
   inputs.map((e, seq) => ({ ...e, id: `e${seq}`, seq, at: new Date(Date.UTC(2026, 11, 1, 0, seq)).toISOString() }));
-const entriesOf = (...inputs: OrreryEventInput[]) =>
-  runUsageEntries(log(created, scheduled("s", "plan"), ...inputs), 99);
+const entriesOf = (...inputs: OrreryEventInput[]) => runUsageEntries(log(created, scheduled("s", "plan"), ...inputs));
 
 describe("runUsageEntries", () => {
   it("gives each turn how far the session's totals rose, and names no prompt", () => {
@@ -103,7 +102,7 @@ describe("runUsageEntries", () => {
       id: "run_1#3",
       at: "2026-12-01T00:03:00.000Z",
       observedAt: "2026-12-01T00:04:00.000Z",
-      throughSeq: 99,
+      throughSeq: 7,
       runId: RUN,
       workflowId: "build",
       project: "acme/app",
@@ -128,6 +127,12 @@ describe("runUsageEntries", () => {
     const later = entriesOf(...interrupted, turn("a"), said("a", 4, 400));
     expect(later[1]).toMatchObject({ tokens: { state: "carried", to: later[2]!.id }, cost: { state: "carried" } });
     expect(later[2]).toMatchObject({ tokens: { input: 300 }, cost: { costs: [{ amount: 3 }] } });
+    // In the sums of a window or group that has only the first of the two, it is said to be elsewhere.
+    expect(summarizeUsage(later.slice(0, 2), {}).total).toMatchObject({
+      turns: 2,
+      tokens: { input: 100, reported: 1, carried: 1, unknown: 0 },
+      cost: { estimatedTurns: 1, carried: 1, unknown: 0 },
+    });
     // A crashed turn's zeroed totals are not a report.
     expect(entriesOf(...interrupted, said("a", 0, 0))[1]).toMatchObject({
       tokens: { state: "unknown" },
@@ -158,6 +163,12 @@ describe("runUsageEntries", () => {
     expect(after!.cost).toMatchObject({ costs: [{ amount: 1 }] });
   });
 
+  it("is read through the last event of its own session that can change a figure", () => {
+    const events = [opened("a"), turn("a"), said("a", 1), opened("b"), turn("b")];
+    expect(entriesOf(...events).map((e) => e.throughSeq)).toEqual([4, 6]);
+    expect(entriesOf(...events, turn("a"), said("b", 2)).map((e) => e.throughSeq)).toEqual([7, 8, 7]);
+  });
+
   it("adds up to the run's own figure", () => {
     const events = log(
       created,
@@ -177,7 +188,7 @@ describe("runUsageEntries", () => {
     const fold = new RunUsageFold();
     for (const e of events) fold.add(e);
     const run = fold.spend();
-    const { total } = summarizeUsage(runUsageEntries(events, 99), {});
+    const { total } = summarizeUsage(runUsageEntries(events), {});
     expect(total.cost.estimated).toEqual(run.costs);
     expect(total.tokens).toMatchObject({ input: run.tokens!.input, output: run.tokens!.output });
   });
@@ -219,17 +230,74 @@ describe("UsageLedger", () => {
       estimated: [],
       actualTurns: 1,
       estimatedTurns: 0,
+      carried: 0,
       unknown: 0,
     });
+  });
+
+  it("keeps how far a turn was read when its figures did not change, so no older reading replaces it", async () => {
+    const { dir, ledger: l } = await ledger();
+    const other = { tokens: { state: "unknown" as const, reason: "not-reported" as const } };
+    expect(await l.record([entry({ throughSeq: 5 })])).toBe(1);
+    expect(await l.record([entry({ throughSeq: 100 })])).toBe(0);
+    // Another process, which fell behind.
+    expect(await new UsageLedger(dir, { features: on }).record([entry({ throughSeq: 75, ...other })])).toBe(0);
+    expect(await l.entries()).toEqual([entry({ throughSeq: 100 })]);
+    expect(await l.record([entry({ throughSeq: 100 })])).toBe(0);
+    expect(await l.record([entry({ throughSeq: 101, ...other })])).toBe(1);
+    expect((await l.history(base)).map((r) => [r.revision, r.entry.throughSeq])).toEqual([
+      [1, 5],
+      [1, 100],
+      [2, 101],
+    ]);
+  });
+
+  it("refuses an entry that is not of the turn its id names, in any month, and writes nothing", async () => {
+    const { dir, ledger: l } = await ledger();
+    await l.record([base]);
+    const file = join(dir, "usage", "2026-12.jsonl");
+    const before = await readFile(file, "utf8");
+    const other = entry({ id: `${RUN}#9` });
+    const moved: Partial<UsageEntry>[] = [
+      { at: "2027-01-01T00:00:00.000Z" },
+      { at: "2026-12-02T00:00:00.000Z" },
+      { workflowId: "other" },
+      { stepRunId: "other" },
+      { nodeId: "other" },
+      { sessionId: "other" },
+      { agentId: "other" },
+      { hostId: "other" },
+      { project: "other" },
+      { runId: "other" },
+      { id: "other" },
+    ];
+    for (const more of moved) {
+      const field = "id" in more ? "runId" : Object.keys(more)[0];
+      const refused = { code: "USAGE_INVALID", details: { field } };
+      await expect(l.record([other, entry({ throughSeq: 200, ...more })])).rejects.toMatchObject(refused);
+    }
+    // Nor twice at once, before either is written.
+    await expect(l.record([other, { ...other, at: "2027-01-01T00:00:00.000Z" }])).rejects.toMatchObject({
+      details: { id: other.id, field: "at" },
+    });
+    const january = { ...other, at: "2027-01-01T00:00:00.000Z" };
+    const again = new UsageLedger(dir, { features: on });
+    const both = await Promise.allSettled([l.record([other]), again.record([january])]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await l.entries()).toHaveLength(2);
+    expect((await readFile(file, "utf8")).startsWith(before)).toBe(true);
   });
 
   it("sums a window by its first and last instant, across months, by group", async () => {
     const { dir, ledger: l } = await ledger();
     const at = (id: string, when: string, more: Partial<UsageEntry> = {}) => entry({ id, at: when, ...more });
     await l.record([
-      at("1", "2026-11-30T23:59:59.999Z"),
-      at("2", "2026-12-01T00:00:00.000Z", { agentId: "codex", cost: { state: "unknown", reason: "not-reported" } }),
-      at("3", "2027-01-01T00:00:00.000Z", { account: "work" }),
+      at(`${RUN}#1`, "2026-11-30T23:59:59.999Z"),
+      at(`${RUN}#2`, "2026-12-01T00:00:00.000Z", {
+        agentId: "codex",
+        cost: { state: "unknown", reason: "not-reported" },
+      }),
+      at(`${RUN}#3`, "2027-01-01T00:00:00.000Z", { account: "work" }),
     ]);
     expect((await readdir(join(dir, "usage"))).filter((n) => n.endsWith(".jsonl")).sort()).toEqual([
       "2026-11.jsonl",
@@ -237,7 +305,7 @@ describe("UsageLedger", () => {
       "2027-01.jsonl",
     ]);
     const december = { from: "2026-12-01T00:00:00.000Z", to: "2027-01-01T00:00:00.000Z" };
-    expect((await l.entries(december)).map((e) => e.id)).toEqual(["2"]);
+    expect((await l.entries(december)).map((e) => e.id)).toEqual([`${RUN}#2`]);
     const all = await l.entries();
     const by = summarizeUsage(all, {}, "agent");
     expect(by.total.turns).toBe(3);
@@ -260,7 +328,7 @@ describe("UsageLedger", () => {
     expect(await readFile(file, "utf8")).not.toContain("secret");
     await appendFile(file, '{"v":1,"revi');
     expect(await l.entries()).toHaveLength(1);
-    await l.record([entry({ id: "2" })]);
+    await l.record([entry({ id: `${RUN}#9` })]);
     expect(await l.entries()).toHaveLength(2);
     await writeFile(file, "not a record\n" + (await readFile(file, "utf8")));
     await expect(l.entries()).rejects.toMatchObject({ code: "USAGE_INVALID", details: { month: "2026-12", line: 1 } });

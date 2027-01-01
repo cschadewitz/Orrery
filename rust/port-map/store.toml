@@ -211,7 +211,7 @@ rust = ["rust/crates/orrery-store/src/ui_view_store.rs"]
 [[source]]
 ts = "packages/store/src/usage-ledger-store.ts"
 state = "not-needed"
-blob = "ded7a22914d942d9af44ae12b75d37b6fdc85815"
+blob = "74042d08c55b7a9a9c94ef890114a8398b489e90"
 note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[source]]
@@ -688,7 +688,7 @@ rust = ["rust/crates/orrery-store/tests/store/ui_view_store.rs"]
 [[test]]
 ts = "packages/store/test/usage-ledger-345.test.ts"
 state = "not-needed"
-blob = "996cadb2c4151b7e31ca59fae591ca9cbff06a12"
+blob = "2776b9b5cb38c99d49cb5d6f3cd6f2f13b5ef9fe"
 note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[test]]

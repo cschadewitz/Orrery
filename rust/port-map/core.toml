@@ -253,7 +253,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/core/src/model/usage-ledger.ts"
 state = "ported"
-blob = "938f624bac8708aa2ff4097c02e5040ce1b27413"
+blob = "88483ce49696442dcfe419a4da56b6340041963d"
 rust = ["rust/crates/orrery-model/src/generated/model_usage_ledger.rs", "rust/crates/orrery-model/src/refinements/model.rs"]
 
 [[source]]
@@ -391,13 +391,13 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/core/src/usage/ledger.ts"
 state = "not-needed"
-blob = "bc48bbd00a16b24782699f07f25fe1ddb5000af4"
+blob = "447c3846875b9bb28c0e46e02ef21865bfd08892"
 note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[source]]
 ts = "packages/core/src/usage/run-entries.ts"
 state = "not-needed"
-blob = "6a1e2fe26327d0f674def53ff251d45c29c93c59"
+blob = "2de483fc419be902af575a07d2f109857acc679a"
 note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[source]]
