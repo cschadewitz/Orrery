@@ -17,7 +17,7 @@ import {
   type WorkflowInputDeclaration,
   type WorkflowInputSchema,
 } from "@orrery/core";
-import { lapsed, redactExecutionValue, type EventStore, type LeaseStore } from "@orrery/store";
+import { RunMemo, lapsed, ofEachRun, redactExecutionValue, type EventStore, type LeaseStore } from "@orrery/store";
 import {
   launchProvenance,
   configuredGenerationSecrets,
@@ -761,6 +761,9 @@ export function operatorEventCollections(options: {
   // An eval trial (#2465) is in no store-wide page, so on neither the phone nor its alerts.
   const trials = new EvalTrials((runId) => events.readRange(runId, { limit: 1 }));
   const trial = (runId: string) => trials.has(runId);
+  // What a page over every run asks of each, while its log is unchanged (#2683).
+  const listed = new RunMemo<ListedRun | undefined>(() => events);
+  const asking = new RunMemo<boolean>(() => events);
   const leaseLapsed = async (id: string) => {
     const lease = await options.leases?.get(`run:${id}`);
     return !lease || lapsed(lease, options.leases?.clock?.now());
@@ -840,6 +843,15 @@ export function operatorEventCollections(options: {
       }
     }
   }
+  // Of the whole log, not of what a page took of it: the answer is kept for the log as it is now,
+  // which may hold a request that came after the page began. The page's own rows still end with it.
+  const asks = (runId: string, revision: string) =>
+    asking.at(runId, revision, async () => {
+      const open = openInputs(runId, Number.MAX_SAFE_INTEGER, {} as OperatorPageParams);
+      const asked = !(await open.next()).done;
+      await open.return(undefined);
+      return asked;
+    });
   return {
     events: (p) => eventSnapshot(events, p),
     steps: (p) => eventSnapshot(events, p),
@@ -862,13 +874,12 @@ export function operatorEventCollections(options: {
       }
       // Every run the caller can see (2.84, #1882): a client credential sees its own runs' inputs.
       const visible = async () => {
-        const rows: [string, string, number][] = [];
-        for (const id of await events.listRuns()) {
-          if (await trial(id)) continue;
-          if (!(await options.allowsRun(principal, id))) continue;
-          rows.push([id, await eventRevision(events, id), (await events.lastSeq(id)) ?? -1]);
-        }
-        return rows;
+        const rows = await ofEachRun(await events.listRuns(), async (id): Promise<[string, string, number][]> => {
+          if (await trial(id)) return [];
+          if (!(await options.allowsRun(principal, id))) return [];
+          return [[id, await logRevision(events, id), (await events.lastSeq(id)) ?? -1]];
+        });
+        return rows.flat();
       };
       const revisionOf = (rows: [string, string, number][], live: string) =>
         createHmac("sha256", "operator-input-revision")
@@ -879,90 +890,51 @@ export function operatorEventCollections(options: {
         revision: revisionOf(records, liveRevision()),
         currentRevision: async () => revisionOf(await visible(), liveRevision()),
         rows: (async function* () {
-          for (const [runId, , endSeq] of records) yield* openInputs(runId, endSeq, params);
+          for (const [runId, revision, endSeq] of records)
+            if (await asks(runId, revision)) yield* openInputs(runId, endSeq, params);
         })(),
       };
     },
     runs: async (params, principal) => {
       const visible = async () => {
         const ids = params.runId ? [params.runId] : await events.listRuns();
-        const rows: { id: string; revision: string }[] = [];
-        for (const id of ids) {
-          if (params.runId === undefined && (await trial(id))) continue;
-          if (!(await options.allowsRun(principal, id))) continue;
-          rows.push({
-            id,
-            revision: `${await eventRevision(events, id)}:${options.leases ? await leaseLapsed(id) : "unknown"}`,
-          });
-        }
-        return rows;
+        const rows = await ofEachRun(ids, async (id) => {
+          if (params.runId === undefined && (await trial(id))) return [];
+          if (!(await options.allowsRun(principal, id))) return [];
+          const log = await logRevision(events, id);
+          return [{ id, log, revision: `${log}:${options.leases ? await leaseLapsed(id) : "unknown"}` }];
+        });
+        return rows.flat();
       };
       const records = await visible();
       const revisionOf = (rows: { id: string; revision: string }[]) =>
-        createHmac("sha256", "operator-run-revision").update(JSON.stringify(rows)).digest("hex");
+        createHmac("sha256", "operator-run-revision")
+          .update(JSON.stringify(rows.map(({ id, revision }) => ({ id, revision }))))
+          .digest("hex");
       return {
         revision: revisionOf(records),
         currentRevision: async () => revisionOf(await visible()),
         rows: (async function* () {
-          for (const { id } of records) {
-            const [first] = await events.readRange(id, { limit: 1 });
-            if (first?.type !== "run.created") continue;
-            const p = first.payload;
-            if (params.workflowId && params.workflowId !== p.workflowId) continue;
-            if (params.requestId && params.requestId !== p.requestId) continue;
-            const [last] = await events.readRange(id, {
-              before: Number.MAX_SAFE_INTEGER,
-              limit: 1,
-              types: [
-                "run.created",
-                "run.started",
-                "run.resumed",
-                "run.paused",
-                "run.completed",
-                "run.failed",
-                "run.cancelled",
-              ],
-            });
-            const [step] = await events.readRange(id, {
-              before: Number.MAX_SAFE_INTEGER,
-              limit: 1,
-              match: (e) => e.seq > (last?.seq ?? first.seq),
-              types: ["step.waiting", "step.completed", "step.failed"],
-            });
-            const summary = reduceRunSummary([
-              first,
-              ...(last && last.id !== first.id ? [last] : []),
-              ...(step ? [step] : []),
-            ]);
+          for (const { id, log } of records) {
+            const run = await listed.at(id, log, () => listedRun(events, id));
+            if (!run) continue;
+            const { summary, waitingOn, row } = run;
+            if (params.workflowId && params.workflowId !== row.workflowId) continue;
+            if (params.requestId && params.requestId !== row.requestId) continue;
             const status = options.leases
               ? displayStatusForRun(summary, {
-                  waitingOn: step?.type === "step.waiting" ? step.payload.on : undefined,
+                  waitingOn,
                   leaseLapsed:
                     (summary.status === "running" || summary.status === "waiting") && (await leaseLapsed(id)),
                 })
               : summary.status;
             // The 2.84 filter (#1882) matches the display status: the row's own, or, without a
             // lease store, the fold of the status the row shows with no lease to lapse.
-            const shown = options.leases
-              ? status
-              : displayStatusForRun(summary, {
-                  waitingOn: step?.type === "step.waiting" ? step.payload.on : undefined,
-                });
+            const shown = options.leases ? status : displayStatusForRun(summary, { waitingOn });
             if (params.status && !(params.status as readonly string[]).includes(shown)) continue;
             yield {
-              id,
-              kind: "run",
-              runId: id,
-              workflowId: p.workflowId,
-              workflowVersion: p.workflowVersion,
-              at: first.at,
+              ...row,
               status,
-              ...(p.parentRunId ? { parentRunId: p.parentRunId } : {}),
-              ...(p.requestId ? { requestId: p.requestId } : {}),
-              ...(p.workItemId ? { workItemId: p.workItemId } : {}),
-              ...(p.provenance
-                ? { configGeneration: p.provenance.configGeneration, workflowRevision: p.provenance.workflow.revision }
-                : {}),
               ...(options.leases ? {} : { omitted: ["lease-derived-status"] }),
             };
           }
@@ -970,6 +942,50 @@ export function operatorEventCollections(options: {
       };
     },
   };
+}
+/** What a page of runs shows of one, but for what its lease adds. */
+interface ListedRun {
+  summary: ReturnType<typeof reduceRunSummary>;
+  waitingOn: Extract<OrreryEvent, { type: "step.waiting" }>["payload"]["on"] | undefined;
+  row: OperatorRow;
+}
+async function listedRun(events: EventStore, id: string): Promise<ListedRun | undefined> {
+  const [first] = await events.readRange(id, { limit: 1 });
+  if (first?.type !== "run.created") return undefined;
+  const p = first.payload;
+  const [last] = await events.readRange(id, {
+    before: Number.MAX_SAFE_INTEGER,
+    limit: 1,
+    types: ["run.created", "run.started", "run.resumed", "run.paused", "run.completed", "run.failed", "run.cancelled"],
+  });
+  const [step] = await events.readRange(id, {
+    before: Number.MAX_SAFE_INTEGER,
+    limit: 1,
+    match: (e) => e.seq > (last?.seq ?? first.seq),
+    types: ["step.waiting", "step.completed", "step.failed"],
+  });
+  return {
+    summary: reduceRunSummary([first, ...(last && last.id !== first.id ? [last] : []), ...(step ? [step] : [])]),
+    waitingOn: step?.type === "step.waiting" ? step.payload.on : undefined,
+    row: {
+      id,
+      kind: "run",
+      runId: id,
+      workflowId: p.workflowId,
+      workflowVersion: p.workflowVersion,
+      at: first.at,
+      ...(p.parentRunId ? { parentRunId: p.parentRunId } : {}),
+      ...(p.requestId ? { requestId: p.requestId } : {}),
+      ...(p.workItemId ? { workItemId: p.workItemId } : {}),
+      ...(p.provenance
+        ? { configGeneration: p.provenance.configGeneration, workflowRevision: p.provenance.workflow.revision }
+        : {}),
+    },
+  };
+}
+/** Whether a run's log changed, for a page over every run: without reading it where the store can tell. */
+async function logRevision(events: EventStore, runId: string): Promise<string> {
+  return (await events.revision?.(runId)) ?? eventRevision(events, runId);
 }
 async function eventRevision(events: EventStore, runId: string): Promise<string> {
   const [last] = await events.readRange(runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 });

@@ -69,7 +69,7 @@ use orrery_run::orchestrator::{
 use orrery_run::run_context::RunContext;
 use orrery_run::step::NodeExecutorRegistry;
 use orrery_run::workspace::{LocalWorkspaceProvider, WorkspaceProvider};
-use orrery_store::{DEFAULT_LEASE_TTL_MS, EventFilter, ProtectedEventStore, Stores};
+use orrery_store::{DEFAULT_LEASE_TTL_MS, EventFilter, ProtectedEventStore, RunMemo, Stores};
 
 pub use peers::OperatorSteer;
 
@@ -349,6 +349,8 @@ pub struct Orchestrator {
     live: RefCell<IndexMap<String, Rc<RunContext>>>,
     /// Launches whose `run.admit` gate is being asked now (#1950): nothing of the run is written yet.
     admitting: RefCell<IndexMap<String, HookAdmittingRun>>,
+    /// Which runs are asking for something, by their logs: most ended long ago and never ask again.
+    asking: RunMemo<bool>,
     running: RefCell<HashMap<String, Promise<Result<RunState>>>>,
     /// Cancels that wait for a run that is just attaching to have a context (#2665).
     awaiting_context: RefCell<HashMap<String, Vec<Rc<Resolver<()>>>>>,
@@ -459,6 +461,7 @@ impl Orchestrator {
                 dry_run: options.dry_run,
                 live: RefCell::default(),
                 admitting: RefCell::default(),
+                asking: RunMemo::default(),
                 running: RefCell::default(),
                 awaiting_context: RefCell::default(),
                 standing_cancels: RefCell::default(),

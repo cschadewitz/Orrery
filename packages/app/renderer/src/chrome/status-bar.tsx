@@ -20,6 +20,7 @@
 import type { JSX } from "react";
 import { Button, ConnectionIndicator, Text, textClass } from "../ui/index.js";
 import { writability, type Connection } from "../connection.js";
+import { useDaemonTarget } from "./use-daemon-target.js";
 
 export interface StatusBarProps {
   connection: Connection;
@@ -27,6 +28,7 @@ export interface StatusBarProps {
 
 export function StatusBar({ connection }: StatusBarProps): JSX.Element {
   const writes = writability(connection);
+  const unreached = useDaemonTarget()?.unreached;
 
   return (
     <div className={`orrery-statusbar ${textClass("mono-id")}`}>
@@ -54,7 +56,9 @@ export function StatusBar({ connection }: StatusBarProps): JSX.Element {
           orrery-daemon {connection.orreryVersion}
         </span>
       ) : (
-        <span className="orrery-faint">no daemon</span>
+        <span className="orrery-faint orrery-truncate" {...(unreached ? { title: unreached.reason } : {})}>
+          {unreached ? `${unreached.retrying ? "trying to reach" : "not connected to"} ${unreached.name}` : "no daemon"}
+        </span>
       )}
     </div>
   );

@@ -31,6 +31,7 @@ use orrery_run::model::EventDraft;
 use orrery_run::orchestrator::{HookAdmittingRun, StartRunOptions, ValidatedStart, dry_run_definition_key};
 use orrery_run::workspace::{
     ProvisionInput, WorkspaceProvider, git_object_pattern, git_ref_allowance_valid, git_ref_moved, git_ref_refusal,
+    is_base_branch_missing,
 };
 use orrery_schema::Parse as _;
 use orrery_store::{EventRange, ExecutionInputs, redact_execution_value, unavailable};
@@ -251,6 +252,9 @@ impl Orchestrator {
         preflight_secret_inputs(&agents, &definition, &inputs.vars, has_use_check)?;
         self.assert_not_refused(&definition, generation.as_deref())?;
         let git_ref_object = self.checked_git_ref(options, generation.as_ref()).await?;
+        if git_ref_object.is_none() {
+            self.assert_base_branch(options, generation.as_ref()).await?;
+        }
         Ok(ValidatedStart {
             definition,
             vars: inputs.vars,
@@ -289,6 +293,28 @@ impl Orchestrator {
             definition.id
         );
         Err(OrreryError::new(ErrorCode::NotSupported, message))
+    }
+
+    /// A root run that gets a checkout of its own starts from the base branch. Said before anything is
+    /// reserved for the run (#2673): once it is, a failure can only be reported as one to reconcile.
+    async fn assert_base_branch(
+        &self,
+        options: &StartRunOptions,
+        generation: Option<&Rc<GenerationMaterial>>,
+    ) -> Result<()> {
+        if self.dry_run.is_some()
+            || options.eval_trial.is_some()
+            || options.workspace.is_some()
+            || given(&options.parent_run_id).is_some()
+            || given(&options.work_item_id).is_some()
+            || options.inline.is_some()
+        {
+            return Ok(());
+        }
+        match self.provider_for(generation)?.base_commit().await {
+            Some(Err(error)) if is_base_branch_missing(&error) => Err(error),
+            _ => Ok(()),
+        }
     }
 
     /// The object that the run's `git_ref` names now; `None` for a launch without one.

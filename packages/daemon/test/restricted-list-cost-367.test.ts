@@ -8,6 +8,7 @@
  * of the same store, filtered the way #328 defines visibility, so the rows, totals and pages
  * are the ones the filter-afterwards path gave.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { OrreryEvent } from "@orrery/core";
@@ -37,49 +38,28 @@ function countLogReads(h: Harness) {
   };
   const full = new Map<string, number>();
   let headers = 0;
-  let inHeader = 0;
+  // The memory store answers one of these through another: only the outer call counts. Lists read
+  // several runs at once, so "inside" belongs to the call and not to the moment.
+  const inside = new AsyncLocalStorage<true>();
   const read = events.read.bind(events);
   const readTypes = events.readTypes.bind(events);
   const readRange = events.readRange.bind(events);
   const count = (runId: string) => {
-    if (inHeader === 0) full.set(runId, (full.get(runId) ?? 0) + 1);
+    if (!inside.getStore()) full.set(runId, (full.get(runId) ?? 0) + 1);
   };
   events.read = async (runId) => {
     count(runId);
     return read(runId);
   };
   events.readTypes = async (runId, types) => {
-    // The memory store answers `readTypes` through `read`; count the outer call once.
-    inHeader++;
-    try {
-      const out = await readTypes(runId, types);
-      inHeader--;
-      count(runId);
-      return out;
-    } catch (e) {
-      inHeader--;
-      throw e;
-    }
+    count(runId);
+    return inside.run(true, () => readTypes(runId, types));
   };
   events.readRange = async (runId, range) => {
     // The index's lookup is the log's first line; a page taken from the tail is a real read.
-    const first = range?.limit === 1 && Object.keys(range).length === 1;
-    if (!first) {
-      count(runId);
-      inHeader++;
-      try {
-        return await readRange(runId, range);
-      } finally {
-        inHeader--;
-      }
-    }
-    headers++;
-    inHeader++;
-    try {
-      return await readRange(runId, range);
-    } finally {
-      inHeader--;
-    }
+    if (range?.limit === 1 && Object.keys(range).length === 1) headers++;
+    else count(runId);
+    return inside.run(true, () => readRange(runId, range));
   };
   return {
     reset() {

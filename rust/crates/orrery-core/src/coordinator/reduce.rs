@@ -218,6 +218,7 @@ impl Step<'_> {
             }
         }
         thread.running_turn = None;
+        untell(thread, turn_id);
         Ok(())
     }
 
@@ -1415,9 +1416,53 @@ fn watch_fired(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEv
             detail: p.detail.clone(),
             turn_id: None,
             withheld: None,
+            untold: false,
         });
     }
     Ok(())
+}
+
+/// A watch's turn that failed, was interrupted or was cut off as the daemon closed may never have told
+/// the agent its fires (#2676): they are unanswered again, for another turn. Not once the turn notified
+/// the person or proposed an action, which another turn could do twice, and not past
+/// `COORDINATOR_WATCH_TELLS_MAX` such turns.
+fn untell(thread: &mut CoordinatorThread, turn_id: &str) {
+    let Some(turn) = thread.turns.get(turn_id) else { return };
+    let closing =
+        turn.status == CoordinatorTurnStatus::Cancelled && turn.code.as_deref() == Some(COORDINATOR_DAEMON_CLOSING);
+    if turn.fires.is_none() || !(closing || coordinator_tell_failed(turn)) {
+        return;
+    }
+    let called_in = |call_id: &String| {
+        thread
+            .tool_calls
+            .get(call_id)
+            .is_some_and(|call| call.turn_id == turn_id)
+    };
+    if thread.notifications.iter().any(|n| n.turn_id == turn_id)
+        || thread.actions.values().any(|action| called_in(&action.call_id))
+    {
+        return;
+    }
+    let (turns, watches) = (&thread.turns, &mut thread.watches);
+    let most = usize::try_from(COORDINATOR_WATCH_TELLS_MAX).unwrap_or_default();
+    for fire in watches.values_mut().flat_map(|watch| &mut watch.fires) {
+        if fire.turn_id.as_deref() != Some(turn_id) || fire.withheld.is_some() {
+            continue;
+        }
+        let named = |turn: &&CoordinatorTurn| turn.fires.as_ref().is_some_and(|fires| fires.contains(&fire.id));
+        if turns
+            .values()
+            .filter(|turn| coordinator_tell_failed(turn))
+            .filter(named)
+            .count()
+            >= most
+        {
+            fire.untold = true;
+        } else {
+            fire.turn_id = None;
+        }
+    }
 }
 
 fn watch_ended(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventWatchEnded) -> Result<()> {

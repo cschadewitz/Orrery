@@ -400,6 +400,8 @@ pub fn watch_state(watch: &CoordinatorWatch, now: &str) -> CoordinatorWatchState
 fn fire_state(watch: &CoordinatorWatch, fire: &CoordinatorWatchFire) -> CoordinatorFireState {
     if fire.withheld.is_some() {
         CoordinatorFireState::Withheld
+    } else if fire.untold {
+        CoordinatorFireState::Dropped
     } else if fire.turn_id.is_some() {
         CoordinatorFireState::Told
     } else if coordinator_watch_wakes(watch) {

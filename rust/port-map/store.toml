@@ -55,7 +55,7 @@ rust = ["rust/crates/orrery-store/src/effect_outbox.rs"]
 [[source]]
 ts = "packages/store/src/event-store.ts"
 state = "ported"
-blob = "5300a5e58cae7ea54ca614a0c7c8c09d357749b9"
+blob = "919fb8c9f891d7b352a5c93d1a6462101676a601"
 rust = ["rust/crates/orrery-store/src/event_store.rs"]
 
 [[source]]
@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "23198dcf5b27eb667c0f6de299cf96c223a0b24a"
+blob = "6ffab5166e79ad6143fa2b09d0771d8ef91a0831"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
@@ -133,13 +133,13 @@ rust = ["rust/crates/orrery-store/src/intake_payloads.rs"]
 [[source]]
 ts = "packages/store/src/jsonl-event-store.ts"
 state = "ported"
-blob = "1de97caf21847b0203a96da408e01375ff90acfb"
+blob = "64c3c5065ec4ae44446f04ea0b38b9a1c94e6fa1"
 rust = ["rust/crates/orrery-store/src/jsonl_event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/jsonl-log.ts"
 state = "ported"
-blob = "61a519b4eb1cbd23090c745c3f5bab65fb34551e"
+blob = "dba5c66aa1a3876931e7adc61c76cb17324ac268"
 rust = ["rust/crates/orrery-store/src/jsonl_log.rs"]
 
 [[source]]
@@ -177,6 +177,12 @@ ts = "packages/store/src/plan-store.ts"
 state = "ported"
 blob = "d45215020e787625e089c44ce52ed2dbe2da9dec"
 rust = ["rust/crates/orrery-store/src/plan_store.rs", "rust/crates/orrery-store/src/event_log.rs"]
+
+[[source]]
+ts = "packages/store/src/run-memo.ts"
+state = "ported"
+blob = "bc43967de280af06d14b87bb66228ef82bf6e85e"
+rust = ["rust/crates/orrery-store/src/run_memo.rs"]
 
 [[source]]
 ts = "packages/store/src/store-agent-areas.ts"
@@ -613,6 +619,12 @@ blob = "f1c1671361b517c9fd2bc6393615a5748d92c1e0"
 rust = ["rust/crates/orrery-store/tests/store/plan_store.rs"]
 
 [[test]]
+ts = "packages/store/test/private-names-2683.test.ts"
+state = "ported"
+blob = "bcdc2721ab5ba14bfbe7e56b9741b560f649d92a"
+rust = ["rust/crates/orrery-sys/src/protected_file_tests.rs"]
+
+[[test]]
 ts = "packages/store/test/private-observation.test.ts"
 state = "ported"
 blob = "79888736dee3808da17cb1ce3f384b89b9d54598"
@@ -629,6 +641,12 @@ ts = "packages/store/test/run-actor-protection-365.test.ts"
 state = "ported"
 blob = "44a7c6ed2d043bc49a5c67a8a8e0fe3a8a4af8ab"
 rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
+
+[[test]]
+ts = "packages/store/test/run-memo-2683.test.ts"
+state = "ported"
+blob = "be810afab472c5ff8e30a294712d68f565cd59d9"
+rust = ["rust/crates/orrery-store/tests/store/run_memo.rs"]
 
 [[test]]
 ts = "packages/store/test/run-origin-protection.test.ts"

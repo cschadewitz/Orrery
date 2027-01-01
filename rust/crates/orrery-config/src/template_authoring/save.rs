@@ -60,10 +60,11 @@ impl Templates {
             if reviewed.review.candidate_revision != candidate_revision {
                 return Err(stale("Reviewed template content changed."));
             }
-            if !reviewed.review.errors.is_empty() {
-                return Err(invalid(
-                    "Template validation refused this source. Retain and repair the draft.",
-                ));
+            if let Some(wrong) = reviewed.review.errors.first() {
+                return Err(invalid(format!(
+                    "Template validation refused this source. {} The draft is kept.",
+                    wrong.message
+                )));
             }
             // A new template (#1379) saves into a folder that already exists; none is made.
             self.writable(&reviewed.path).await?;
@@ -182,8 +183,11 @@ impl Templates {
                     if current.snapshot.config_revision != params.expected_config_revision {
                         return Err(stale("Saved configuration changed."));
                     }
-                    if !current.snapshot.errors.is_empty() {
-                        return Err(invalid("Saved catalog is invalid. Repair references before Apply."));
+                    if let Some(wrong) = current.snapshot.errors.first() {
+                        return Err(invalid(format!(
+                            "Saved catalog is invalid. {} Then apply again.",
+                            wrong.message
+                        )));
                     }
                     let sources = current.sources.into_iter();
                     reviewed.replace(sources.map(|source| (source.key, source.revision)).collect());

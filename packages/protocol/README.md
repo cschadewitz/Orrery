@@ -1790,7 +1790,8 @@ Workflow launch authority alone does not make those workspace documents accessib
 `workflows.validateInputs` returned; a stale revision is `WORKFLOW_INVALID`.
 `expectedConfigGeneration` names the active configuration generation the caller reviewed.
 If another one is active the launch is refused with `CONFIG_STALE` ("active configuration
-changed; refresh before launching"), and a daemon without configuration generations
+changed; refresh before launching"), unless the two record the same configuration, as they do on
+either side of a restart that changed nothing (#2677); and a daemon without configuration generations
 refuses the guard with `NOT_SUPPORTED`.
 
 **Under default `orrery serve`, `runs.start` is a durable admission.** Where retry admission

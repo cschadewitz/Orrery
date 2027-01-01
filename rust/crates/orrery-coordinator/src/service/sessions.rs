@@ -120,6 +120,8 @@ impl CoordinatorService {
                 idle: Default::default(),
                 last_used: self.now().into(),
                 turn: Default::default(),
+                waking: Default::default(),
+                reserved: Default::default(),
                 lock: Default::default(),
             })
         });
@@ -169,7 +171,9 @@ impl CoordinatorService {
                 binding: binding.clone(),
             });
             let resume_id = live.resume_id.borrow().clone();
-            host.open(&live.thread_id, &config.host, tools, resume_id).await
+            let reserved = live.reserved.take();
+            host.open(&live.thread_id, &config.host, tools, resume_id, reserved)
+                .await
         };
         // The slot that comes free may go to a thread that asks before this one is woken, which cannot happen
         // between two steps of a JavaScript promise. Then the next idle session makes room.
@@ -191,6 +195,7 @@ impl CoordinatorService {
             if live.runs(&session) {
                 me.release(&live);
                 session.close().await;
+                me.slot_freed();
             }
         });
         Ok(hosted)
@@ -211,7 +216,10 @@ impl CoordinatorService {
             {
                 // Now, so that a turn that starts before the close gets a session of its own.
                 me.release(&live);
-                orrery_base::spawn(async move { hosted.close().await });
+                orrery_base::spawn(async move {
+                    hosted.close().await;
+                    me.slot_freed();
+                });
             }
         });
         *live.idle.borrow_mut() = Some(timer);
@@ -226,6 +234,7 @@ impl CoordinatorService {
                     && live.hosted.borrow().is_some()
                     && live.turn.borrow().is_none()
                     && live.opening.borrow().is_none()
+                    && !live.waking.get()
             });
             idle.min_by_key(|live| live.last_used.get()).cloned()
         };
@@ -252,7 +261,49 @@ impl CoordinatorService {
         let Some(hosted) = live.hosted() else { return false };
         self.release(live);
         hosted.close().await;
+        self.slot_freed();
         true
+    }
+
+    /// Whether a watch's turn in `live` has a session to run in (#2676): its own, or a slot, held for the
+    /// session it will open. False, and the thread is woken again once one is free, when every slot is held
+    /// by a thread that is answering. Any other reason there is no session is the turn's to report.
+    pub(super) async fn session_ahead(&self, live: &Rc<Live>, config: &CoordinatorServiceConfig) -> bool {
+        let has = live.hosted.borrow().is_some() || live.opening.borrow().is_some() || live.reserved.borrow().is_some();
+        let Some(host) = self.options().host.as_ref().filter(|_| !has) else {
+            return true;
+        };
+        let mut evicted = false;
+        loop {
+            match host.reserve(&config.host) {
+                Ok(reserved) => {
+                    *live.reserved.borrow_mut() = Some(reserved);
+                    return true;
+                }
+                Err(error) if !is_no_slot(&error) => return true,
+                Err(_) => {}
+            }
+            if !evicted && self.evict_idle(live).await {
+                evicted = true;
+                continue;
+            }
+            self.0.slot_waiters.borrow_mut().insert(live.thread_id.clone());
+            return false;
+        }
+    }
+
+    /// Give back a slot held for a session that was not opened.
+    pub(super) fn release_reserved(&self, live: &Live) {
+        if let Some(reserved) = live.reserved.take() {
+            reserved.release();
+        }
+    }
+
+    /// Wake the threads whose fires wait for a slot (#2676); one that finds none waits again.
+    pub(super) fn slot_freed(&self) {
+        for thread_id in self.0.slot_waiters.take() {
+            self.wake_soon(&thread_id);
+        }
     }
 
     /// End the turns and close the sessions of `owner`'s threads, or of every thread when no owner is

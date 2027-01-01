@@ -67,7 +67,8 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
   let generation = "generation-1",
     token = "alice",
     lose = false,
-    failure = false,
+    failure: false | "RUN_STATE" | "HOOK_REFUSED" = false,
+    explained = true,
     unavailable = false,
     rotateOnConfigRead = false;
   let choiceGeneration = "generation-1";
@@ -266,7 +267,20 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
           : {}),
         asOf: "2026-10-08T00:00:00Z",
       };
-    else {
+    else if (request.method === "admissions.get") {
+      if (!explained) throw new Error("lost");
+      const message = "run.admit gate daemon/hg failed (untrusted), which counts as a refusal";
+      result = {
+        state: "resolved",
+        operationId: request.params.operationId,
+        replayed: true,
+        result: {
+          state: "recoverable-failure",
+          admissionId: "admission-1",
+          failure: { code: failure, message, recovery: "reconcile" },
+        },
+      };
+    } else {
       const method = request.method as keyof typeof OperatorMutationContracts;
       const contract = OperatorMutationContracts[method];
       contract.params.parse(request.params);
@@ -294,7 +308,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
               state: "recoverable-failure",
               admissionId: `admission-${n}`,
               ...(mode === "request" ? { requestId: `request-${n}` } : {}),
-              failure: { code: "RUN_STATE", recovery: "reconcile" },
+              failure: { code: failure, recovery: "reconcile" },
             }
           : {
               state: "accepted",
@@ -423,8 +437,16 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     runPageFails: () => {
       runPageFails = true;
     },
+    /** A `run.admit` gate refuses the launch; the daemon says which, unless `quiet`. */
+    refuse: (quiet = false) => {
+      failure = "HOOK_REFUSED";
+      explained = !quiet;
+    },
+    admit: () => {
+      failure = false;
+    },
     fail: () => {
-      failure = true;
+      failure = "RUN_STATE";
     },
     unavailable: () => {
       unavailable = true;
@@ -779,6 +801,25 @@ describe("production guided launch composition", () => {
     expect(snapshot.workflows).toEqual([]);
     expect(snapshot.checkout.state).toBe("unavailable");
     expect((await f.adapter.load(submitted.intent.intentId)).review).toEqual(review);
+  });
+  it("says which hook refused a launch for good, keeps nothing to recover, and takes the next one (#2682)", async () => {
+    const f = fixture();
+    f.refuse();
+    const refused = await f.adapter.controller.submit(await f.review());
+    const failure = {
+      code: "HOOK_REFUSED",
+      message: expect.stringContaining("run.admit gate daemon/hg failed (untrusted)"),
+    };
+    expect(refused.response).toMatchObject({ receipt: { result: { state: "recoverable-failure", failure } } });
+    expect(await f.adapter.controller.retained()).toEqual([]);
+    f.refuse(true);
+    const unexplained = await f.adapter.controller.submit(await f.review());
+    expect(unexplained.response).toMatchObject({
+      receipt: { result: { failure: { message: expect.stringMatching(/run\.admit hook refused/) } } },
+    });
+    f.admit();
+    const next = await f.adapter.controller.submit(await f.review());
+    expect(next.response).toMatchObject({ receipt: { result: { state: "accepted" } } });
   });
   it("observes the configured relative root and ignores ambient Git routing without inventing an untracked-file policy", async () => {
     const f = fixture();

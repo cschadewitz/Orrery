@@ -2,16 +2,17 @@
 
 use std::cell::RefCell;
 
-use orrery_base::{Json, JsonObject, Result, json};
+use orrery_base::{Json, JsonObject, OrreryError, Result, json};
 use orrery_core::credential_text::redact_credentials;
 use orrery_core::expr::JsValue;
 use orrery_core::template::{RenderOptions, TEMPLATE_AUTHORING_BOUNDS, TemplateRegistry, render_template};
 use orrery_js::json as js;
 use orrery_js::{regexp, string};
 use orrery_protocol::generated::templates::TemplatePreviewParamsFixtures;
-use orrery_protocol::{TemplatePreview, TemplatePreviewParams};
+use orrery_protocol::{TemplateDiagnostic, TemplatePreview, TemplatePreviewParams};
 
 use super::Templates;
+use super::catalog::{about_one_of, dependencies};
 use crate::Check;
 use crate::refusals::invalid;
 
@@ -29,19 +30,33 @@ impl Templates {
             None => None,
         };
         let (sources, errors) = match candidate {
-            Some(candidate) => (candidate.sources, candidate.review.errors),
+            Some(candidate) => {
+                if let Some(wrong) = candidate.review.errors.first() {
+                    return Err(unresolved(wrong));
+                }
+                (candidate.sources, candidate.errors)
+            }
             None => (loaded.sources, loaded.snapshot.errors),
         };
-        if !errors.is_empty() {
-            return Err(invalid("Resolve template validation errors before preview."));
-        }
         let mut registry = TemplateRegistry::default();
-        for template in sources.into_iter().filter_map(|source| source.template) {
-            registry.register(template);
+        for template in sources.iter().filter_map(|source| source.template.as_ref()) {
+            registry.register(template.clone());
         }
         let Ok(template) = registry.get_in_pack(&params.id, params.pack.as_deref()) else {
-            return Err(invalid("Choose a registered template ID before preview."));
+            // It may be in a source that could not be read.
+            return Err(errors.first().map_or_else(
+                || invalid("Choose a registered template ID before preview."),
+                unresolved,
+            ));
         };
+        // Only what the previewed template depends on has to be right (#2685).
+        let previewed = sources.iter().find(|source| source.id() == Some(&template.id));
+        let own = previewed
+            .map(|source| dependencies(&source.key, &sources))
+            .unwrap_or_default();
+        if let Some(wrong) = about_one_of(&errors, &own) {
+            return Err(unresolved(wrong));
+        }
         if string::len(&js::stringify(&params.fixtures)) > MAX_PREVIEW {
             return Err(invalid("Preview fixtures exceed the authoring bound."));
         }
@@ -84,6 +99,13 @@ impl Templates {
             partial_ids: partial_ids.take(),
         })
     }
+}
+
+fn unresolved(wrong: &TemplateDiagnostic) -> OrreryError {
+    invalid(format!(
+        "Resolve template validation errors before preview: {}",
+        wrong.message
+    ))
 }
 
 /// What the template can read. Values cannot replace artifact fixtures, and there is no environment,

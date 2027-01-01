@@ -277,6 +277,10 @@ impl EventStore for JsonlEventStore {
         Ok(seq)
     }
 
+    async fn revision(&self, run_id: &str) -> Result<Option<String>> {
+        self.0.logs.revision(run_id).await
+    }
+
     async fn list_runs(&self) -> Result<Vec<String>> {
         self.0.logs.keys().await
     }

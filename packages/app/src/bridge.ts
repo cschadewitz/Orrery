@@ -526,6 +526,12 @@ export interface OrreryBridge {
     subscribe(listener: (state: UpdateSnapshot) => void): () => void;
     prepare(listener: (locked: boolean) => boolean): () => void;
   };
+  /** Text that is only in a field so far (#2684): main waits for it before the window closes. */
+  typedText?: {
+    hold(held: boolean): void;
+    /** `listener` hands the text over, and resolves once its owner has an answer. */
+    onHandOver(listener: () => Promise<void>): () => void;
+  };
   /** `process.platform` of the main process: `darwin` puts shortcuts on ⌘, everything else on Ctrl. */
   readonly platform: string;
   /** The daemon handshake: protocol version, Orrery version and the daemon's capabilities. */

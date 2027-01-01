@@ -12,6 +12,7 @@ import { DIGEST_NOTE } from "../src/attention/memory-review.js";
 import { HELLO } from "./fixtures.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import type { FakeBridge } from "./fake-bridge.js";
+import { editableConfig } from "./fixtures-config-form.js";
 
 const AT = "2026-12-03T09:00:00.000Z";
 const forgot = { forgotten: true, purged: 2, remains: [], asOf: AT };
@@ -68,7 +69,11 @@ const connection = (methods: readonly string[]): ConnectionSnapshot => ({
 const teardown: (() => void)[] = [];
 let fake: FakeBridge;
 
-function mount(methods: readonly string[] = MEMORY, digest: MemoryDigestResult = DIGEST): void {
+function mount(
+  methods: readonly string[] = MEMORY,
+  digest: MemoryDigestResult = DIGEST,
+  memory?: Record<string, unknown>,
+): void {
   stubMatchMedia(1440);
   fake = installBridge({ connection: connection(methods) });
   teardown.push(fake.install());
@@ -77,6 +82,7 @@ function mount(methods: readonly string[] = MEMORY, digest: MemoryDigestResult =
     // Nothing else waits, so any count on screen would be the notes'.
     "inputs.list": () => ({ ok: true, result: { inputs: [], waiting: 0, asOf: AT } }),
   });
+  if (memory) editableConfig(fake, memory);
   const h = harness();
   teardown.push(h.dispose);
   renderChrome(h);
@@ -114,6 +120,45 @@ describe("memory in Attention", () => {
     expect(within(memory).getByText("A person has changed it since, so undo no longer applies.")).toBeTruthy();
     // A note blocks no run: nothing waits, so no count is shown anywhere.
     await waitFor(() => expect(screen.queryByRole("button", { name: /waiting/ })).toBeNull());
+  });
+
+  describe("a private note (#2678)", () => {
+    const settings = { name: "Tell agents private notes, in Settings" };
+
+    it("says no agent is told it while private notes are off, and puts the change in the Settings draft", async () => {
+      mount(MEMORY, DIGEST, {});
+      const card = await cardOf(proposal.text);
+      expect(await within(card).findByText(/no agent is told it while memory.privateEntries is off/)).toBeTruthy();
+      fireEvent.click(within(card).getByRole("button", settings));
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-current")).toBe("page"),
+      );
+      expect(fake.calls.filter((c) => c.method === "config.set")).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: /^Attention/ }));
+      const again = await cardOf(proposal.text);
+      expect(within(again).getByText(/waiting in Settings to be saved/)).toBeTruthy();
+      expect(within(again).queryByRole("button", settings)).toBeNull();
+      expect(within(again).getByRole("button", { name: "Review in Settings" })).toBeTruthy();
+    });
+
+    it("says nothing where agents are told private notes, or for a shareable note", async () => {
+      const shared = { ...proposal, id: "mem_shared", text: "Squash on merge.", visibility: "shareable" as const };
+      mount(MEMORY, { ...DIGEST, waiting: [shared] }, {});
+      await cardOf(shared.text);
+      expect(screen.queryByText(/This note is private/)).toBeNull();
+      cleanup();
+      while (teardown.length) teardown.pop()?.();
+      mount(MEMORY, DIGEST, { privateEntries: true });
+      await cardOf(proposal.text);
+      await waitFor(() => expect(screen.queryByText(/This note is private/)).toBeNull());
+    });
+
+    it("says which setting decides when it has not read the configuration", async () => {
+      mount();
+      const card = await cardOf(proposal.text);
+      expect(within(card).getByText(/only if memory.privateEntries is on/)).toBeTruthy();
+      expect(within(card).queryByRole("button", settings)).toBeNull();
+    });
   });
 
   it("accepts as written, then reads the digest again", async () => {

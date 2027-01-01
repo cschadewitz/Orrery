@@ -1,0 +1,1 @@
+- **cli:** `orrery demo` runs from an installed desktop app, which now carries the demo's scripted agent (#2687).

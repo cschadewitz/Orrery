@@ -13,26 +13,26 @@ rust = ["rust/crates/orrery-core/src/coordinator/purge.rs"]
 [[source]]
 ts = "packages/core/src/coordinator/reduce.ts"
 state = "ported"
-blob = "d459d04ed027dca8a499a77900e36b739263a906"
+blob = "96d462c873cde8758e543d4802a216ed03d2f7e7"
 rust = ["rust/crates/orrery-core/src/coordinator/reduce.rs"]
 
 [[source]]
 ts = "packages/core/src/model/coordinator.ts"
 state = "ported"
-blob = "73bea54a42d004e294fe5086a22074f527feca57"
+blob = "0ad7a7d81628e7c2c2016806d453193777931991"
 rust = ["rust/crates/orrery-model/src/coordinator.rs"]
 note = "refinements registered with the schema runtime when it lands"
 
 [[source]]
 ts = "packages/daemon/src/coordinator-model.ts"
 state = "ported"
-blob = "e310c5fd4dea1fa50dadb8b87a51370695322cce"
+blob = "4eec17db0d4f2258738f9d7783ae6a37a12ec5de"
 rust = ["rust/crates/orrery-coordinator/src/coordinator_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/admit-field.ts"
 state = "ported"
-blob = "4a21fcd18a1f244c66b3ef45dcc761bf27d90879"
+blob = "881b1d3d3c1397303275dd4c5fbcf216696342f3"
 rust = ["rust/crates/orrery-control/src/admit_field.rs"]
 
 [[source]]
@@ -44,7 +44,7 @@ rust = ["rust/crates/orrery-coordinator/src/answers.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/gateway.ts"
 state = "ported"
-blob = "f4ba116f283cfa6fc84905ddefd7b21aee21dc8b"
+blob = "80149e6aeab75ed7f25a46e909ac9205da1f5649"
 rust = ["rust/crates/orrery-coordinator/src/gateway/mod.rs", "rust/crates/orrery-coordinator/src/gateway/covered.rs", "rust/crates/orrery-coordinator/src/gateway/grants.rs", "rust/crates/orrery-coordinator/src/gateway/helpers.rs", "rust/crates/orrery-coordinator/src/gateway/inputs.rs", "rust/crates/orrery-coordinator/src/gateway/linked.rs", "rust/crates/orrery-coordinator/src/gateway/offers.rs", "rust/crates/orrery-coordinator/src/gateway/publishing.rs", "rust/crates/orrery-coordinator/src/gateway/routing.rs", "rust/crates/orrery-coordinator/src/gateway/tools.rs", "rust/crates/orrery-coordinator/src/gateway/types.rs", "rust/crates/orrery-coordinator/src/gateway/watching.rs", "rust/crates/orrery-coordinator/src/gateway/one_off.rs"]
 
 [[source]]
@@ -56,7 +56,7 @@ rust = ["rust/crates/orrery-coordinator/src/held_messages.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/host.ts"
 state = "ported"
-blob = "146049aea2dfb6cc946f5050efe0b93c771fc05e"
+blob = "32aad2069b9b983a106997271c2b9dd2b7fe7fa8"
 rust = ["rust/crates/orrery-coordinator/src/host.rs"]
 
 [[source]]
@@ -110,7 +110,7 @@ rust = ["rust/crates/orrery-coordinator/src/relay.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/service.ts"
 state = "ported"
-blob = "c88774e51fad659d79ceedbdbe4cff95ae44a51b"
+blob = "9a4cf9a874aaea160858180de4582893f20801e9"
 rust = ["rust/crates/orrery-coordinator/src/service/mod.rs", "rust/crates/orrery-coordinator/src/service/actions.rs", "rust/crates/orrery-coordinator/src/service/calls.rs", "rust/crates/orrery-coordinator/src/service/grants.rs", "rust/crates/orrery-coordinator/src/service/linked.rs", "rust/crates/orrery-coordinator/src/service/mandates.rs", "rust/crates/orrery-coordinator/src/service/notices.rs", "rust/crates/orrery-coordinator/src/service/prompts.rs", "rust/crates/orrery-coordinator/src/service/recovery.rs", "rust/crates/orrery-coordinator/src/service/sessions.rs", "rust/crates/orrery-coordinator/src/service/turns.rs", "rust/crates/orrery-coordinator/src/service/waking.rs", "rust/crates/orrery-coordinator/src/service/watching.rs"]
 
 [[source]]
@@ -173,7 +173,7 @@ rust = ["rust/crates/orrery-protocol/src/coordinator_relay.rs", "rust/crates/orr
 [[source]]
 ts = "packages/protocol/src/coordinator.ts"
 state = "ported"
-blob = "f4cb03ecc280cbb41b8393adf3486cad16e5b809"
+blob = "3511ac867de63baf829400ce003d334801e3d6a2"
 rust = ["rust/crates/orrery-protocol/src/coordinator.rs", "rust/crates/orrery-protocol/src/generated/coordinator.rs"]
 note = "coordinatorDecisionRefused has no counterpart: it reads a daemon's refusal for the app and the command line, which stay TypeScript."
 
@@ -226,7 +226,7 @@ note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state an
 [[test]]
 ts = "packages/core/test/coordinator-watches-1895.test.ts"
 state = "covered"
-blob = "b95281fb8ed997e62f21700056c3650c8c47e0ec"
+blob = "15e4ae33ea03d1bd848c9bc52ecbb18a54d26881"
 rust = ["rust/crates/orrery-core/tests/coordinator.rs"]
 note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state and mandate these tests give"
 
@@ -396,7 +396,7 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/views.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-watches-1895.test.ts"
 state = "ported"
-blob = "66d803bbb7fab30fea5b2bec1c4e8702aa433b2d"
+blob = "9033105dd9c968c890b3a6ec80b9b62fef4935b5"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/watches.rs"]
 
 [[test]]

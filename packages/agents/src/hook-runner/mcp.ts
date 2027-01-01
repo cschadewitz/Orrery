@@ -86,7 +86,7 @@ export async function callHookMcpTool(
 ): Promise<HookMcpToolAnswer> {
   let release: () => void;
   try {
-    release = await options.slots.acquire(options.signal);
+    release = await options.slots.acquire(options.signal, request.event);
   } catch {
     throw new McpToolNotSent("stopped while waiting for a process slot");
   }

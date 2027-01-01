@@ -138,6 +138,13 @@ pub const COORDINATOR_RATE_WINDOW_MS: i64 = 3_600_000;
 /// The most turns watches may start in one thread in any `COORDINATOR_RATE_WINDOW_MS`.
 pub const COORDINATOR_WAKEUPS_PER_HOUR: i64 = 12;
 
+/// The most turns that may fail or be interrupted under one fire (#2676). Until then the fire waits for
+/// another turn; after that it is given up, so an agent that cannot run is not started for it forever.
+pub const COORDINATOR_WATCH_TELLS_MAX: i64 = 3;
+
+/// The code of a turn `cancelled` because the daemon was closing: its fires wait for the next start.
+pub const COORDINATOR_DAEMON_CLOSING: &str = "daemon-closing";
+
 /// The most `notify_user` notifications one thread may send in any `COORDINATOR_RATE_WINDOW_MS`.
 pub const COORDINATOR_NOTIFICATIONS_PER_HOUR: i64 = 10;
 

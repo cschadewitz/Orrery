@@ -282,7 +282,7 @@ export async function runHookCommand<E extends HookEventName>(
     // 2. A slot.
     let release: () => void;
     try {
-      release = await options.slots.acquire(stopped);
+      release = await options.slots.acquire(stopped, request.event);
     } catch {
       return stopFailure(stopReason(), "while waiting for a process slot");
     }

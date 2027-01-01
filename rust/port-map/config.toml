@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-config/src/config_schema.rs"]
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
 state = "ported"
-blob = "403a69e4494d0f3d299be53fc719c60f845f379c"
+blob = "54b59f8a22d6db1aa07b4509d61b81b9f0f3533d"
 rust = ["rust/crates/orrery-reads/src/read_model"]
 
 [[source]]
@@ -97,7 +97,7 @@ rust = ["rust/crates/orrery-config/src/secrets_model.rs"]
 [[source]]
 ts = "packages/daemon/src/template-authoring.ts"
 state = "ported"
-blob = "c7c44702ba30b1c94c5911f498925fbab6844f03"
+blob = "ab03292d73558127bdc40961cf947757c2aa537e"
 rust = ["rust/crates/orrery-config/src/template_authoring.rs", "rust/crates/orrery-config/src/template_authoring/catalog.rs", "rust/crates/orrery-config/src/template_authoring/create.rs", "rust/crates/orrery-config/src/template_authoring/history.rs", "rust/crates/orrery-config/src/template_authoring/preview.rs", "rust/crates/orrery-config/src/template_authoring/rename.rs", "rust/crates/orrery-config/src/template_authoring/review.rs", "rust/crates/orrery-config/src/template_authoring/rewrite.rs", "rust/crates/orrery-config/src/template_authoring/save.rs"]
 
 [[source]]
@@ -277,6 +277,12 @@ blob = "a274d99155cba63a965bc497e826893caa8a9d3b"
 rust = ["rust/crates/orrery-config/tests/it/config_model_functions.rs", "rust/crates/orrery-config/tests/it/config_model.rs"]
 
 [[test]]
+ts = "packages/daemon/test/configuration-problem-2686.test.ts"
+state = "not-needed"
+blob = "74ba4a81aee3dca5092fa8f447becb1a8eb67c94"
+note = "How the app words a refused configuration in Settings; the daemon's own errors are unchanged."
+
+[[test]]
 ts = "packages/daemon/test/configuration-studio-integration.test.ts"
 state = "ported"
 blob = "9da51548e6bb063e34158b533c3b3c9bd24d5664"
@@ -297,7 +303,7 @@ rust = ["rust/crates/orrery-reads/tests/it/read_model.rs", "rust/crates/orrery-r
 [[test]]
 ts = "packages/daemon/test/restricted-list-cost-367.test.ts"
 state = "ported"
-blob = "7fb0e9d1a6810beea52d8be75f3a816ad2344ec8"
+blob = "b66b1d69be391fffe5061cc389b033016ec4c4d1"
 rust = ["rust/crates/orrery-server/tests/it/moves.rs", "rust/crates/orrery-server/tests/it/guard.rs"]
 
 [[test]]
@@ -339,7 +345,7 @@ rust = ["rust/crates/orrery-config/tests/it/templates.rs", "rust/crates/orrery-s
 [[test]]
 ts = "packages/daemon/test/template-authoring-service.test.ts"
 state = "ported"
-blob = "b9b6a364d0f53c1ce5e1ca3d6468bdcda8a7fc99"
+blob = "d3e897349467dac38d2559ad42660d4762b2df39"
 rust = ["rust/crates/orrery-config/tests/it/templates.rs"]
 
 [[test]]

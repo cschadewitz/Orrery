@@ -171,3 +171,31 @@ fn does_not_judge_what_a_plugin_could_register() {
     assert_eq!(reviewed["validation"]["errors"], json!([]));
     daemon.stopped();
 }
+
+#[test]
+fn is_refused_when_it_turns_consolidation_on_and_lists_no_workflow_for_it_and_taken_once_it_does() {
+    let workspace = TempWorkspace::with_config(AGENTS);
+    let daemon = Served::start(&workspace, &[]);
+    let read = daemon.call("config.get", json!({}));
+    let text = |flag: &str| {
+        format!(
+            "{AGENTS}templates: [templates/**/*.md]\nroles: {{ reviewer: fake }}\nexperimental: {{ {flag} }}\nmemory: \
+             {{ consolidate: {{ enabled: true }} }}\n"
+        )
+    };
+    let on = text("project-memory: true");
+    let errors = review(&daemon, &read, &on)["validation"]["errors"].clone();
+    assert_eq!(errors.as_array().unwrap().len(), 1, "{errors}");
+    assert_eq!(errors[0]["path"], json!("memory.consolidate.workflow"));
+    let message = errors[0]["message"].as_str().unwrap();
+    assert!(message.contains("'memory-consolidate' is not one of them"), "{message}");
+    // With the feature off nothing would run, so nothing is missing.
+    assert_eq!(review(&daemon, &read, &text(""))["validation"]["errors"], json!([]));
+
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for name in ["workflows/memory-consolidate.yaml", "templates/memory/consolidate.md"] {
+        workspace.write(name, &std::fs::read_to_string(shipped.join(name)).unwrap());
+    }
+    assert_eq!(review(&daemon, &read, &on)["validation"]["errors"], json!([]));
+    daemon.stopped();
+}

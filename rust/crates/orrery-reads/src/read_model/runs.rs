@@ -73,6 +73,7 @@ impl ReadModel {
         } else {
             EvalTrialsFilter::Exclude
         });
+        pass.read_ahead(&ids).await;
         for id in ids {
             let Some(facts) = pass.run_facts(&id).await? else {
                 continue;

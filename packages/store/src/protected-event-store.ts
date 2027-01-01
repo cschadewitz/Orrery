@@ -22,10 +22,43 @@ import type {
   EventRange,
   EventStore,
 } from "./event-store.js";
+import { RunMemo } from "./run-memo.js";
 import { publicInputVars, redactExecutionValue, unavailable, type ExecutionStore } from "./execution-store.js";
+
+/** What a run's `run.created` says about where its definition and its inputs are. */
+interface Creation {
+  runId: string;
+  workflowId: string;
+  workflowVersion: string;
+  parentRunId: string | undefined;
+  inputsStored: boolean;
+}
+const creationOf = (event: OrreryEvent | OrreryEventInput | undefined): Creation | undefined =>
+  event?.type === "run.created"
+    ? {
+        runId: event.runId,
+        workflowId: event.payload.workflowId,
+        workflowVersion: event.payload.workflowVersion,
+        parentRunId: event.payload.parentRunId,
+        inputsStored: event.payload.executionInputsStored === true,
+      }
+    : undefined;
+
+/** What the two ends of a run's public log say about its private records. */
+interface Ends {
+  created: Creation | undefined;
+  /** The last event's private payload, when it has one. */
+  sealed: { ref: string; type: OrreryEvent["type"] } | undefined;
+}
+const endsOf = (first: OrreryEvent | undefined, last: OrreryEvent | undefined): Ends => ({
+  created: creationOf(first),
+  sealed: last?.executionPayloadRef ? { ref: last.executionPayloadRef, type: last.type } : undefined,
+});
 
 export class ProtectedEventStore implements EventStore {
   private readonly publicOnlyRuns = new Set<string>();
+  /** Which private records to look at when a log's revision is asked for, without reading the log again. */
+  private readonly ends = new RunMemo<Ends>(() => this.publicEvents);
   constructor(
     private readonly publicEvents: EventStore,
     private readonly execution: ExecutionStore,
@@ -35,49 +68,48 @@ export class ProtectedEventStore implements EventStore {
   /** Known typed plaintext histories require explicit migration, including inherited legacy children. */
   private async requireSafeLegacy(
     runId: string,
-    created?: OrreryEventInput,
-    readFirst = async (id: string) => (await this.publicEvents.readRange(id, { limit: 1 }))[0],
+    created?: Creation,
+    readCreation = (id: string) => this.creation(id),
   ): Promise<void> {
     if (!this.workflows) return;
-    let first = created?.type === "run.created" ? created : await readFirst(runId);
-    if (first?.type !== "run.created" || first.payload.executionInputsStored) return;
+    let first = created ?? (await readCreation(runId));
+    if (!first || first.inputsStored) return;
     // A parent promoted after a sensitive child has a private input record and protected
     // suffix, despite its originally ordinary run.created. The integrity guard checks it.
     if (await this.execution.getInputs(runId)) return;
     const seen = new Set<string>();
     const refuse = () =>
       new OrreryError("RUN_STATE", "legacy sensitive execution requires explicit migration before reading or resuming");
-    while (first?.type === "run.created") {
+    while (first) {
       if (seen.has(first.runId)) throw unavailable();
       seen.add(first.runId);
-      const { workflowId, workflowVersion } = first.payload;
-      const parentRunId: string | undefined = first.payload.parentRunId;
+      const { workflowId, workflowVersion, parentRunId }: Creation = first;
       // Inline definitions are stored only under their enclosing registered root.
       const definition =
         (await this.workflows.get(workflowId, workflowVersion)) ??
         (workflowId.includes("::") ? await this.workflows.get(workflowId.split("::")[0]!, workflowVersion) : undefined);
       if (definition && sensitiveInputNames(definition.inputSchema).length > 0) throw refuse();
       if (!parentRunId) break;
-      first = await readFirst(parentRunId);
+      first = await readCreation(parentRunId);
     }
   }
 
   /** The latest authenticated payload seals every sensitivity overlay used by this run. */
-  private async requireIntegrity(runId: string, observed?: readonly OrreryEvent[]): Promise<void> {
-    const latest = observed
-      ? observed.at(-1)
-      : (await this.publicEvents.readRange(runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 }))[0];
-    if (latest?.executionPayloadRef) {
-      await this.execution.getPayload(runId, latest.executionPayloadRef, latest.type);
+  private async requireIntegrity(runId: string, observed?: Ends): Promise<void> {
+    const { sealed } = observed ?? endsOf(undefined, await this.last(runId));
+    if (sealed) {
+      await this.execution.getPayload(runId, sealed.ref, sealed.type);
       return;
     }
-    const first = observed ? observed[0] : (await this.publicEvents.readRange(runId, { limit: 1 }))[0];
-    if (
-      first?.type === "run.created" &&
-      first.payload.executionInputsStored &&
-      !(await this.execution.getInputs(runId))
-    )
-      throw unavailable();
+    const created = observed ? observed.created : await this.creation(runId);
+    if (created?.inputsStored && !(await this.execution.getInputs(runId))) throw unavailable();
+  }
+
+  private async creation(runId: string): Promise<Creation | undefined> {
+    return creationOf((await this.publicEvents.readRange(runId, { limit: 1 }))[0]);
+  }
+  private async last(runId: string): Promise<OrreryEvent | undefined> {
+    return (await this.publicEvents.readRange(runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 }))[0];
   }
 
   /** Authenticate existing sensitivity guards while keeping this snapshot entirely public. */
@@ -91,8 +123,8 @@ export class ProtectedEventStore implements EventStore {
     const verify = [observation.verifyUnchanged];
     let remainingEvents = bounds.maxEvents - events.length;
     let ancestors = 0;
-    await this.requireSafeLegacy(runId, events[0], async (id) => {
-      if (id === runId) return events[0];
+    await this.requireSafeLegacy(runId, creationOf(events[0]), async (id) => {
+      if (id === runId) return creationOf(events[0]);
       // Legacy ancestry shares the event budget. Its explicit depth limit also bounds
       // total bytes to at most 33 files, each with the caller's byte ceiling.
       if (++ancestors > 32 || remainingEvents < 1)
@@ -100,9 +132,9 @@ export class ProtectedEventStore implements EventStore {
       const parent = await read(id, { maxEvents: remainingEvents, maxBytes: bounds.maxBytes });
       remainingEvents -= parent.events.length;
       verify.push(parent.verifyUnchanged);
-      return parent.events[0];
+      return creationOf(parent.events[0]);
     });
-    await this.requireIntegrity(runId, events);
+    await this.requireIntegrity(runId, endsOf(events[0], events.at(-1)));
     return {
       events,
       // Public verifiers only: private authentication belongs to the first observation
@@ -241,7 +273,7 @@ export class ProtectedEventStore implements EventStore {
     }
     if (!inputs) {
       if (!this.publicOnlyRuns.has(input.runId)) {
-        await this.requireSafeLegacy(input.runId, input);
+        await this.requireSafeLegacy(input.runId, creationOf(input));
         const first =
           input.type === "run.created" ? input : (await this.publicEvents.readRange(input.runId, { limit: 1 }))[0];
         const latest = (
@@ -475,6 +507,20 @@ export class ProtectedEventStore implements EventStore {
   }
   lastSeq(runId: string): Promise<number | undefined> {
     return this.publicEvents.lastSeq(runId);
+  }
+  /**
+   * The public log's: a run's private records are written before the event that names them. Who asks
+   * may go on with what it read before, so the run is refused here as a read of it would be: its
+   * private records are looked at each time, and only the log is not read again.
+   */
+  async revision(runId: string): Promise<string | undefined> {
+    const revision = await this.publicEvents.revision?.(runId);
+    if (revision === undefined) return undefined;
+    const ends = (id: string) =>
+      this.ends.get(id, async () => ({ ...endsOf(undefined, await this.last(id)), created: await this.creation(id) }));
+    await this.requireSafeLegacy(runId, undefined, async (id) => (await ends(id)).created);
+    await this.requireIntegrity(runId, await ends(runId));
+    return revision;
   }
   listRuns(): Promise<string[]> {
     return this.publicEvents.listRuns();

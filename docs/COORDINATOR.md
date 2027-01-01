@@ -130,6 +130,9 @@ login, an empty scratch directory under the store, and nobody to ask. It does no
 - The journal is the record; the agent's transcript is a cache. An idle session closes. The next
   turn resumes it or primes a fresh one from the journal. A turn cut off by a restart is marked
   interrupted, and its reads are never repeated.
+- A turn that fails, or that the daemon stopped under, says so in the thread and why: the agent
+  stopped, or every session was answering in another thread. The app offers to send your last message
+  again from there. `orrery coordinator chat` prints how the turn ended.
 - A long thread gets a summary written by the model (`thread.summarized`), labelled as the model's
   notes, never as a record. A fresh session is primed from it and the messages after it.
 - A closed thread is purged after `retentionDays`, keeping only ids, owner, event types and times.
@@ -228,6 +231,10 @@ What it records:
 - **Restart.** An action you approved whose call had not started when the daemon stopped is not made
   after the restart. It lapses at its deadline with nothing done, because your credential is not in
   the journal and the daemon does not act without it (#1885). Ask again for it.
+  A start you had not decided yet can still be approved after a restart while the configuration is the
+  same. Only the coordinator's own starts are: any other client reads the daemon's state again after a
+  restart. If it changed, the start is refused (`CONFIG_STALE`) and the app says to ask again.
+- **Failure.** When an approved call fails, Attention and the thread say so, never only "approved".
 - **Denial.** The agent gets your note as the tool's result, at the start of its next turn.
 
 ## Mandates
@@ -252,7 +259,11 @@ A mandate never covers: answering or revising an input (a permission ask least o
 that names a linked daemon. End one with **End** on its row at the top of the thread in the app
 (`coordinator.mandates.revoke`). A call it is already making finishes first, and another mandate that
 names the same targets still covers them. `coordinator.stop` (`orrery coordinator stop`) and
-closing the thread end them too.
+closing the thread end them too. Revoking the credential you granted it with leaves it covering
+nothing. A daemon restart does not: a mandate you granted in the app or the CLI on the daemon's own
+machine carries on, although that credential is a new one at each start; revoking the one you granted it with
+(`orrery auth list` shows it as revoked) still ends it
+([Local bootstrap](daemon-security.md#local-bootstrap)).
 
 ## Inputs and permission asks
 
@@ -377,11 +388,17 @@ holds; a larger one is refused before you see it.
 
 - `watch_run` asks the daemon to wake the coordinator when a run you can read finishes, needs
   attention or changes step. A watch is a subscription on the run's log, never model polling, and
-  it survives a restart. The agent can turn its own watch off (`off: true`).
+  it survives a restart. The agent can turn its own watch off (`off: true`). Revoking the credential
+  it was set under ends it at its next event.
 - A watch that fires starts a turn. That turn is told it was started by Orrery, not by you, and is
   given only the daemon's classification of the event, never run text. It may only read, call
   `notify_user` and turn watches off. A change runs only if a mandate granted earlier covers it;
   anything else is refused, never left as a card. It proposes no first use of a linked daemon.
+- News waits until a turn can tell it. While every coordinator session is answering in another thread,
+  no turn starts, and the news is told once one is free. A turn that fails, or that a restart cuts
+  off, before it notified you or proposed anything, is followed by another: at once after a restart, a
+  minute after the first failure and five minutes after the second. After three such turns the news is
+  dropped, and the watch's row says so.
 - `notify_user` reaches the thread's owner only, as a one-line title, an optional body and an
   optional link. It carries no question or approval: decisions stay cards.
 - The thread view lists its watches (by run and condition, with their state and latest fires) and its

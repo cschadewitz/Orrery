@@ -354,6 +354,13 @@ export const COORDINATOR_WATCH_FIRES_MAX = 50;
 export const COORDINATOR_RATE_WINDOW_MS = 60 * 60_000;
 /** The most turns watches may start in one thread in any `COORDINATOR_RATE_WINDOW_MS`. */
 export const COORDINATOR_WAKEUPS_PER_HOUR = 12;
+/**
+ * The most turns that may fail or be interrupted under one fire (#2676). Until then the fire waits for
+ * another turn; after that it is given up, so an agent that cannot run is not started for it forever.
+ */
+export const COORDINATOR_WATCH_TELLS_MAX = 3;
+/** The code of a turn `cancelled` because the daemon was closing: its fires wait for the next start. */
+export const COORDINATOR_DAEMON_CLOSING = "daemon-closing";
 /** The most `notify_user` notifications one thread may send in any `COORDINATOR_RATE_WINDOW_MS`. */
 export const COORDINATOR_NOTIFICATIONS_PER_HOUR = 10;
 export const COORDINATOR_NOTIFY_TITLE_MAX = 120;
@@ -1084,10 +1091,12 @@ export interface CoordinatorWatchFire {
   readonly event: string;
   readonly stepRunId?: string;
   readonly detail?: string;
-  /** The watch turn that answered it, once one did. */
+  /** The watch turn that answers or answered it. Absent again once that turn failed under it (#2676). */
   readonly turnId?: string;
   /** Why it was kept out of every prompt (`watch.withheld`), if it was. */
   readonly withheld?: CoordinatorFireWithheldReason;
+  /** `turnId` failed as the turns before it had, and no other starts for it (#2676). */
+  readonly untold?: true;
 }
 
 /** A watch as the journal folds it (#1895). */
@@ -1164,6 +1173,11 @@ export function coordinatorPendingFires(
       watch.fires.filter((f) => f.turnId === undefined && f.withheld === undefined).map((fire) => ({ watch, fire })),
     )
     .sort((a, b) => a.fire.seq - b.fire.seq);
+}
+
+/** How a turn ended that may not have told the agent its fires, and is counted against them (#2676). */
+export function coordinatorTellFailed(turn: Pick<CoordinatorTurn, "status">): boolean {
+  return turn.status === "failed" || turn.status === "interrupted";
 }
 
 /** Why a mandate does not cover an action; `undefined` from `coordinatorMandateCovers` when it does. */

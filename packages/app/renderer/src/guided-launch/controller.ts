@@ -3,6 +3,7 @@ import { RequestsSubmitParamsSchema, RunsAdmitParamsSchema } from "@orrery/proto
 import { LaunchPortFailure } from "./contracts.js";
 import { inputSensitive } from "./input-model.js";
 import { launchSelectionProvenance } from "../../../src/launch-provenance.js";
+import { finalRefusal, refusalWords } from "../../../src/launch-refusal.js";
 import type {
   LaunchContext,
   LaunchDraft,
@@ -481,6 +482,13 @@ export class GuidedLaunchController {
             message: "Work admitted. Navigation is unavailable; use the persistent receipt to open the original work.",
           });
         }
+        return;
+      }
+      const refusal = finalRefusal(receipt);
+      if (refusal !== undefined) {
+        // Nothing to recover: the person changes the launch, or the hook, and starts again (#2682).
+        this.update({ intent: undefined, unresolvedReview: undefined });
+        this.block(`${refusal.message ?? refusalWords(refusal)} Your draft is retained.`);
       } else
         this.update({
           phase: "recovering",

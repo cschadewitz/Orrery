@@ -81,7 +81,7 @@ rust = ["rust/crates/orrery-server/tests/it/five_agents.rs"]
 [[source]]
 ts = "packages/testing/src/index.ts"
 state = "not-needed"
-blob = "478a97e8097907c0a4ec0b540ac8bde3ca14c044"
+blob = "7d8bab9d5999e529390f965f35832354aea0110a"
 note = "Only names the rest."
 
 [[source]]
@@ -508,7 +508,7 @@ rust = ["rust/crates/orrery-daemon/tests/plugins/generations.rs"]
 [[test]]
 ts = "packages/cli/test/config-start-2603.test.ts"
 state = "ported"
-blob = "6d17e34fa0d2d260bacb3c365dc44f6c1be34f75"
+blob = "cc891c7be11160c55c6ee804d669e5d8a7cff648"
 rust = ["rust/crates/orrery-daemon/tests/bootstrap/config_start.rs"]
 
 [[test]]
@@ -787,7 +787,7 @@ note = "The command line stays TypeScript, and these commands run the TypeScript
 [[test]]
 ts = "packages/cli/test/demo.test.ts"
 state = "not-needed"
-blob = "cd68498a2abc8b8b96fe2e7e925a4438443b97c6"
+blob = "0a829c4f51c7686172c721cbd7a49ec05fc213f8"
 note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
@@ -1038,7 +1038,7 @@ rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 [[test]]
 ts = "packages/cli/test/hooks-mcp-stale-1943.test.ts"
 state = "ported"
-blob = "a25b55492dd53105cd1b55eb47f8ceb1ed96415b"
+blob = "f97ffa887dd0d7b75dfd2a002bffdd7d88c43609"
 rust = ["rust/crates/orrery-daemon/tests/hooks/mcp_serve.rs"]
 
 [[test]]
@@ -1329,7 +1329,7 @@ note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 [[test]]
 ts = "packages/cli/test/peers-native-1856.test.ts"
 state = "covered"
-blob = "42202572e80e8256c681a021b4955210924061ed"
+blob = "d22cd8d707fd8c2d5945d5b87cd2b7be849d15ca"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

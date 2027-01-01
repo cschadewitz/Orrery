@@ -269,12 +269,37 @@ export function learningState(saved: unknown, draft: unknown): LearningState {
   };
 }
 
-/** The Settings draft's edit for it. With no `memory` section there is no parent to set a key in. */
-export function pauseEdits(draft: unknown, paused: boolean): readonly EditIntent[] {
+/** One key of the `memory` section. With no such section there is no parent to set a key in. */
+function memoryEdit(draft: unknown, key: string, value: boolean): readonly EditIntent[] {
   const memory = record(draft)["memory"];
   return typeof memory === "object" && memory !== null
-    ? [{ kind: "set", path: ["memory", "learningPaused"], value: paused }]
-    : [{ kind: "set", path: ["memory"], value: { learningPaused: paused } }];
+    ? [{ kind: "set", path: ["memory", key], value }]
+    : [{ kind: "set", path: ["memory"], value: { [key]: value } }];
+}
+
+/** The Settings draft's edit for it. */
+export function pauseEdits(draft: unknown, paused: boolean): readonly EditIntent[] {
+  return memoryEdit(draft, "learningPaused", paused);
+}
+
+/* ---------- private notes ---------- */
+
+export interface PrivateNotesState {
+  /** Whether the saved configuration lets private notes into sessions. Off is the default (#2678). */
+  told: boolean;
+  /** What an unsaved change in Settings would make `told`, when it differs. */
+  drafted: boolean | undefined;
+}
+
+export function privateNotesState(saved: unknown, draft: unknown): PrivateNotesState {
+  const told = record(record(saved)["memory"])["privateEntries"] === true;
+  const wanted = record(record(draft)["memory"])["privateEntries"] === true;
+  return { told, drafted: wanted === told ? undefined : wanted };
+}
+
+/** The Settings draft's edit that lets private notes into sessions. */
+export function tellPrivateEdits(draft: unknown): readonly EditIntent[] {
+  return memoryEdit(draft, "privateEntries", true);
 }
 
 /* ---------- the digest's period ---------- */

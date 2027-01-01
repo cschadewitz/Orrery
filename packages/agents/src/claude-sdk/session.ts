@@ -164,7 +164,7 @@ import {
   refusalFallbackNotice,
   type ClaudeSdkFallbackOfferSetting,
 } from "./refusal-fallback.js";
-import { capFailure, rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
+import { callFailure, capFailure, rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
 import {
@@ -485,6 +485,8 @@ interface ActiveTurn {
   grace?: ReturnType<typeof setTimeout>;
   /** A main-loop call in this turn failed on a rate limit (#1127). */
   rateLimitedCall?: boolean;
+  /** What Claude Code named the error of this turn's last main-loop call, if it failed (#2672). */
+  callError?: string | undefined;
   /** Claude Code reported the subscription limit reached during this turn. */
   rejectedInTurn?: boolean;
   /** This turn's last main-loop call, for its usage. */
@@ -1834,6 +1836,7 @@ async function openClaudeSdkProcess(
         activeTurn.lastCall = { usage: m.message.usage, model: m.message.model };
       if (activeTurn && typeof m.message.model === "string") options.oneQuestion?.onModel?.(m.message.model);
       if (m.error === "rate_limit" && activeTurn) activeTurn.rateLimitedCall = true;
+      if (activeTurn) activeTurn.callError = m.error;
     }
     // A turn retried on the fallback model (#1135). Only the retry a person picked in this turn,
     // from the session's model to the one they were shown, is taken: the session's model then
@@ -1885,7 +1888,9 @@ async function openClaudeSdkProcess(
             now: clock.now(),
           });
       const cap = turn.cancelReason ? undefined : capFailure(options.agent.id, m, caps);
-      const outcome = limit ?? cap ?? turnOutcome(m, turn, clock.now(), options.agent.id, outputSchema !== undefined);
+      const call = turn.cancelReason ? undefined : callFailure(options.agent.id, m, turn.callError);
+      const outcome =
+        limit ?? cap ?? call ?? turnOutcome(m, turn, clock.now(), options.agent.id, outputSchema !== undefined);
       settle(turn, outcome instanceof Error || forkPoint === undefined ? outcome : { ...outcome, forkPoint });
     }
   };
@@ -2806,10 +2811,14 @@ function turnOutcome(
       `agent ${agentId}: Claude gave no answer matching the step's output schema within Claude Code's own retries`,
       { agentId, subtype: m.subtype },
     );
-  return new OrreryError("AGENT_PROTOCOL", `agent ${agentId}: Claude ended the turn with an error (${m.subtype})`, {
-    agentId,
-    subtype: m.subtype,
-  });
+  return new OrreryError(
+    "AGENT_PROTOCOL",
+    `agent ${agentId}: Claude ended the turn with an error (${m.subtype === "success" ? "Claude Code did not say which" : m.subtype})`,
+    {
+      agentId,
+      subtype: m.subtype,
+    },
+  );
 }
 
 /** A taken spare could not serve the session; `code` is the reason's code, never the CLI's text. */

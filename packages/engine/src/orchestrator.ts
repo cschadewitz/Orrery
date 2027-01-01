@@ -148,6 +148,8 @@ import {
   keepLease,
   lapsed,
   ownsLease,
+  RunMemo,
+  ofEachRun,
   type EventFilter,
   type EventListener,
   type EventRange,
@@ -196,6 +198,7 @@ import { checkpointSeed, resumeBlocked } from "./checkpoint-attempt.js";
 import {
   gitRefAllowanceValid,
   gitRefMoved,
+  isBaseBranchMissing,
   gitRefRefusal,
   LocalWorkspaceProvider,
   type WorkspaceProvider,
@@ -790,6 +793,8 @@ export class Orchestrator {
       throw new OrreryError("CONFIG_STALE", "child generation differs from parent");
     return this.generations.restore(id);
   }
+  /** Which runs are asking for something, by their logs: most ended long ago and never ask again. */
+  private readonly asking = new RunMemo<boolean>(() => this.stores.events);
   readonly stores: Stores;
   readonly agents: AgentRegistry;
   readonly workflows: WorkflowRegistry;
@@ -1192,6 +1197,17 @@ export class Orchestrator {
       if (opts.gitRefObject !== undefined && gitRefObject !== opts.gitRefObject)
         throw gitRefMoved(opts.gitRef, "it moved after the run was admitted; admit the run again");
       return { definition: def, vars: inputs.vars, ...(generation ? { generation } : {}), gitRefObject };
+    }
+    // A root run that gets a checkout of its own starts from the base branch. Said before anything is
+    // reserved for the run (#2673): once it is, a failure can only be reported as one to reconcile.
+    if (!this.dryRun && !opts.evalTrial && !opts.workspace && !opts.parentRunId && !opts.workItemId && !opts.inline) {
+      const provider =
+        generation && this.generationWorkspaceProvider
+          ? this.generationWorkspaceProvider(generation)
+          : this.workspaceProvider;
+      await provider.baseCommit?.().catch((error: unknown) => {
+        if (isBaseBranchMissing(error)) throw error;
+      });
     }
     return { definition: def, vars: inputs.vars, ...(generation ? { generation } : {}) };
   }
@@ -1959,7 +1975,19 @@ export class Orchestrator {
       if (descend) for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await visit(c, true);
     };
     if (runId) await visit(runId, true);
-    else for (const id of await this.listRuns()) if (!include || (await include(id))) await visit(id, false);
+    else {
+      const included: string[] = [];
+      for (const id of await this.listRuns()) if (!include || (await include(id))) included.push(id);
+      const asking = await ofEachRun(included, async (id) => {
+        // By the log alone: the state of a run that is going follows its log a moment later.
+        const asks = await this.asking.get(id, async () => {
+          const events = await this.stores.events.read(id);
+          return events.length > 0 && pendingHumanInputs(reduceRun(events)).length > 0;
+        });
+        return asks ? [id] : [];
+      });
+      for (const id of asking.flat()) await visit(id, false);
+    }
     return out;
   }
 

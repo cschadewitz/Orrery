@@ -416,8 +416,39 @@ export function explanationOf(thread: CoordinatorThreadView, callId: string): st
   return said.length === 0 ? undefined : said.join("\n\n");
 }
 
+/** Why an approved call failed (#2677), for the codes a person can do something about. */
+const CALL_FAILED_WHY: Readonly<Record<string, string>> = {
+  CONFIG_STALE: "The daemon's configuration changed after the coordinator asked. Ask the coordinator to do it again.",
+  WORKFLOW_INVALID: "The workflow changed after the coordinator asked. Ask the coordinator to do it again.",
+  WORKFLOW_NOT_FOUND: "The workflow is no longer on this daemon.",
+  WORKFLOW_VERSION_NOT_FOUND: "That version of the workflow is no longer on this daemon.",
+};
+
 /** What a decided or settled action came to, in words: the line that replaces its card. */
 export function actionOutcome(
+  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
+): string {
+  const words = actionWords(action);
+  if (action.status !== "executed" || action.outcome !== "failed" || action.code === undefined) return words;
+  const why = Object.hasOwn(CALL_FAILED_WHY, action.code) ? CALL_FAILED_WHY[action.code] : undefined;
+  return why === undefined ? words : `${words}. ${why}`;
+}
+
+/**
+ * What Attention says once an approval is answered (#2677): that the coordinator carries it out, or
+ * that the approved call did not go through and why. The daemon's answer comes after the call.
+ */
+export function approvalReport(
+  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
+): { failed: boolean; message: string } {
+  if (action.status === "executed" && action.outcome !== "ok") {
+    const words = actionOutcome(action);
+    return { failed: true, message: /[.]$/.test(words) ? words : `${words}.` };
+  }
+  return { failed: false, message: "Approved. The coordinator carries it out as you." };
+}
+
+function actionWords(
   action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
 ): string {
   const by = action.decidedBy !== undefined ? ` by ${action.decidedBy}` : "";

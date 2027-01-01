@@ -314,9 +314,13 @@ export function watchState(watch: CoordinatorWatch, now: string): CoordinatorWat
   }
 }
 
-/** Where one fire of `watch` stands: told, withheld, still waiting for a turn, or dropped with its watch. */
+/**
+ * Where one fire of `watch` stands: told, withheld, still waiting for a turn, or dropped: with its
+ * watch, or because every turn it could have failed (#2676).
+ */
 function fireState(watch: CoordinatorWatch, fire: CoordinatorWatch["fires"][number]): CoordinatorFireState {
   if (fire.withheld !== undefined) return "withheld";
+  if (fire.untold) return "dropped";
   if (fire.turnId !== undefined) return "told";
   return coordinatorWatchWakes(watch) ? "waiting" : "dropped";
 }
