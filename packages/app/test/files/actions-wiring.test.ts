@@ -90,12 +90,12 @@ it("cancels whatever became of the connection, and drags only for the page itsel
   events.emit("orrery:files.drag", event(), 5, 3);
 });
 
-it("asks where to save over its own window, with the system's question about replacing", async () => {
+it("asks where to save over its own window, and not whether to replace, since nothing is", async () => {
   electron.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: "/home/tester/mine.png" });
   await expect(electronActions.askWhere(7, "/home/tester/downloads/plot.png")).resolves.toBe("/home/tester/mine.png");
   const [owner, options] = electron.showSaveDialog.mock.calls[0]! as [unknown, Electron.SaveDialogOptions];
   expect(owner).toBe(electron.owner);
-  expect(options.properties).toContain("showOverwriteConfirmation");
+  expect(options.properties).toEqual(["createDirectory"]);
   expect(options.defaultPath).toBe("/home/tester/downloads/plot.png");
   expect(options.filters?.[0]?.extensions).toEqual(["png"]);
   electron.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: "" });

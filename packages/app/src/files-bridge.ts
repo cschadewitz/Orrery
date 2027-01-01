@@ -66,6 +66,8 @@ export type FileActionResult =
       place: "downloads" | "chosen";
       /** The system has a mark for files from the internet, and it could not be set. */
       unmarked?: true;
+      /** Another file had the name that was asked for, and stays. */
+      taken?: true;
     }
   | { state: "copied" }
   /** For `drag`. */

@@ -73,8 +73,12 @@ function noteFor(result: FileActionResult): FileNote | undefined {
       return { text: "Opened a read-only copy. Changes to it do not go back to the run." };
     case "saved": {
       const where = result.place === "downloads" ? `Saved to Downloads as ${result.name}.` : `Saved as ${result.name}.`;
+      const taken = " Another file has the name you chose, and Orrery replaces none.";
       const unmarked = " The system's mark for files from the internet could not be set.";
-      return { text: `${where}${result.unmarked ? unmarked : ""}`, saved: result.saved };
+      return {
+        text: `${where}${result.taken && result.place === "chosen" ? taken : ""}${result.unmarked ? unmarked : ""}`,
+        saved: result.saved,
+      };
     }
     case "copied":
       return { text: "Copied the picture." };

@@ -12,9 +12,10 @@
  * - **What is opened** is on the list of `file-types.ts`, passes `open-checks.ts`, and is a marked
  *   read-only copy (`opened-copies.ts`) named by its type.
  * - **What is dragged** is a copy like that one, of any file, since a drag starts nothing. It is made
- *   before the drag, and belongs to the connection and the page it was made for, and to the page's
- *   address if it was asked for by one. When any of them ends it can no longer be dragged, and is
- *   deleted unless it was: what another program was handed stays with that program.
+ *   before the drag, and belongs to an address: the page's, or else the action's own, which is then
+ *   kept for it. When that ends, as it does with the connection, the page, another workspace and a
+ *   daemon that no longer gives the file, it can no longer be dragged, and is deleted unless it was:
+ *   what another program was handed stays with that program.
  * - **Before anything leaves the app** it is asked once more whether the action still stands.
  * - **An action ends** when it is cancelled, when its window closes or leaves its page, and when
  *   the connection changes. What it was writing is then removed (`copies.ts`).
@@ -28,7 +29,7 @@ import { FileRefSchema, isTextMediaType, type FileView } from "@orrery/protocol"
 import { z } from "zod";
 import type { FileActionResult, FileProgress } from "../../files-bridge.js";
 import { copiesAsImage, extensionOf, openableExtensions, openedExtension } from "../../file-types.js";
-import { copyOut, identityOf, NameTaken, NoFreeName, NotMarked, type CheckedFile, type CopyTo } from "./copies.js";
+import { copyOut, NameTaken, NoFreeName, NotMarked, type CheckedFile, type CopyTo } from "./copies.js";
 import { FileFailure, type FileFailureKind } from "./failure.js";
 import type { MarkTools } from "./marks.js";
 import { whyNotOpened } from "./open-checks.js";
@@ -59,7 +60,7 @@ const DragSchema = z.strictObject({ drag: id });
 
 export interface ActionSystem {
   downloads(): string;
-  /** The system's save dialog, which asks before it answers a file that is there. `undefined`: cancelled. */
+  /** The system's save dialog. Its answer is a place, and no leave to replace a file there. `undefined`: cancelled. */
   askWhere(window: number, suggested: string): Promise<string | undefined>;
   /** Opens the file in the system's program for it. `false`: the system did not. */
   open(path: string): Promise<boolean>;
@@ -74,7 +75,7 @@ export interface ActionSystem {
 }
 
 export interface FileActionsOptions {
-  files: Pick<RemoteFiles, "open" | "release" | "grant" | "standing">;
+  files: Pick<RemoteFiles, "open" | "release" | "grant">;
   copies: Pick<OpenedCopies, "add" | "drop" | "clean">;
   system: ActionSystem;
   marks?: MarkTools;
@@ -89,8 +90,8 @@ interface Running {
   /** When the person began to wait. `undefined` while they are in a dialog. */
   since: number | undefined;
   grant?: LiveGrant;
-  /** What a copy to drag lasts as long as. Only for `prepareDrag`. */
-  stands?: AbortSignal;
+  /** The page's own address for the file, when a copy to drag was asked for by that. */
+  shown?: LiveGrant;
 }
 
 /** A copy laid ready to drag. `used`: another program may have it, so it stays until it is old. */
@@ -98,8 +99,10 @@ interface Ready {
   readonly window: number;
   readonly path: string;
   readonly icon: NativeImage;
-  /** Aborted with the connection, the page or the address it was made for. */
-  readonly stands: AbortSignal;
+  /** The address it belongs to. */
+  readonly grant: LiveGrant;
+  /** That address is this copy's own, to be given back with it. */
+  readonly own: boolean;
   used: boolean;
 }
 
@@ -172,9 +175,8 @@ export class FileActions {
   drag(window: number, params: unknown): void {
     const file = this.drags.get(DragSchema.parse(params).drag);
     if (file?.window !== window) return;
-    // Asking ends what belongs to a connection that changed without a word.
-    this.options.files.standing(window);
-    if (file.stands.aborted || !existsSync(file.path)) return;
+    // Asking ends the addresses of a connection that changed without a word.
+    if (this.options.files.grant(window, file.grant.url) !== file.grant || !existsSync(file.path)) return;
     file.used = true;
     this.options.system.drag(window, file.path, file.icon);
   }
@@ -192,7 +194,7 @@ export class FileActions {
     const { window, action, stop } = running;
     const grant = await this.describe(running, target);
     const { view } = grant;
-    const signal = AbortSignal.any([stop.signal, grant.ended, ...(running.stands ? [running.stands] : [])]);
+    const signal = AbortSignal.any([stop.signal, grant.ended, ...(running.shown ? [running.shown.ended] : [])]);
     /** Right before the file leaves the app. Asking `files` notices a connection that changed without a word. */
     const still = () => {
       const held = this.options.files.grant(window, grant.url);
@@ -209,14 +211,13 @@ export class FileActions {
 
     const { system, copies, marks } = this.options;
     const name = savedName(view);
-    let to: CopyTo = { how: "free", folder: system.downloads(), name };
+    let to: CopyTo = { folder: system.downloads(), name };
     if (action === "saveAs") {
       running.since = undefined;
       const path = await Promise.race([system.askWhere(window, join(to.folder, name)), aborted(stop.signal)]);
       if (path === undefined) return { state: "cancelled" };
-      // The system asked about the file that is there now, and about none that comes later.
-      const replace = await identityOf(path);
-      to = { how: "named", folder: dirname(path), name: basename(path), ...(replace ? { replace } : {}) };
+      // Only a place. Whatever the dialog said about a file there, that one stays (`copies.ts`).
+      to = { folder: dirname(path), name: basename(path) };
       running.since = Date.now();
     }
 
@@ -250,13 +251,21 @@ export class FileActions {
         try {
           const icon = await system.icon(path);
           still();
-          ready = { window, path, icon, stands: running.stands!, used: false };
+          const { shown } = running;
+          ready = { window, path, icon, grant: shown ?? grant, own: !shown, used: false };
         } catch (error) {
           await copies.drop(path);
           throw error;
         }
-        const id = remember(this.drags, ready);
-        ready.stands.addEventListener("abort", () => void this.unready(id, ready), { once: true });
+        // From here on the address goes with the copy and not with this action.
+        if (ready.own) delete running.grant;
+        const id = newId();
+        this.drags.set(id, ready);
+        ready.grant.ended.addEventListener("abort", () => void this.unready(id, ready), { once: true });
+        for (const [oldest, old] of this.drags) {
+          if (this.drags.size <= REMEMBERED) break;
+          void this.unready(oldest, old);
+        }
         return { state: "ready", drag: id };
       }
       case "copyImage": {
@@ -278,6 +287,7 @@ export class FileActions {
           saved: remember(this.saved, { window, path: copy.path }),
           name: copy.name,
           place: action === "saveAs" ? "chosen" : "downloads",
+          ...(copy.name === to.name ? {} : { taken: true as const }),
           ...(copy.mark === "failed" ? { unmarked: true as const } : {}),
         };
       }
@@ -285,8 +295,9 @@ export class FileActions {
   }
 
   /** It can no longer be dragged, and a copy nobody dragged is deleted. */
-  private async unready(id: string, { used, path }: Ready): Promise<void> {
-    this.drags.delete(id);
+  private async unready(id: string, { window, grant, own, used, path }: Ready): Promise<void> {
+    if (!this.drags.delete(id)) return;
+    if (own) this.options.files.release(window, grant.url);
     if (!used) await this.options.copies.drop(path);
   }
 
@@ -296,11 +307,7 @@ export class FileActions {
     const { window, stop, action } = running;
     const page = "url" in target ? files.grant(window, target.url) : undefined;
     if ("url" in target && !page) throw new FileFailure("closed");
-    if (action === "prepareDrag") {
-      const standing = files.standing(window);
-      if (!standing) throw new FileFailure("closed");
-      running.stands = page ? AbortSignal.any([standing, page.ended]) : standing;
-    }
+    if (page && action === "prepareDrag") running.shown = page;
     const shown = page?.view;
     const asked = files.open(window, { ref: "url" in target ? shown!.ref : target.ref });
     // A question that is no longer wanted: its address goes back when it comes.
@@ -320,13 +327,13 @@ export class FileActions {
   }
 
   private failed(running: Running, error: unknown): FileActionResult {
-    const { stop, grant, stands } = running;
-    if (stop.signal.aborted || stands?.aborted) return { state: "cancelled" };
+    const { stop, grant, shown } = running;
+    if (stop.signal.aborted || shown?.ended.aborted) return { state: "cancelled" };
     if (error instanceof Refused) return { state: "failed", detail: error.message };
     if (grant?.ended.aborted) return { state: "failed", detail: FAILED.closed };
     if (error instanceof FileFailure) return { state: "failed", detail: FAILED[error.kind] };
     if (error instanceof NameTaken)
-      return { state: "failed", detail: "A file with that name appeared in the meantime, so nothing was saved." };
+      return { state: "failed", detail: "Every name like that one is taken there, so nothing was saved." };
     if (error instanceof NoFreeName)
       return {
         state: "failed",

@@ -166,14 +166,13 @@ describe("save", () => {
 });
 
 describe("save as", () => {
-  it("asks the system where, suggests a safe name, and replaces what it asked about", async () => {
+  it("asks the system where, and suggests a safe name", async () => {
     const chosen = join(root, "mine.png");
-    writeFileSync(chosen, "old");
     system.askWhere.mockResolvedValue(chosen);
     const bytes = randomBytes(50);
     const answer = await run("saveAs", daemon.add("a", "image/png", bytes, "../plot.png"));
     expect(system.askWhere).toHaveBeenCalledWith(WINDOW, join(downloads, "plot.png"));
-    expect(answer).toMatchObject({ state: "saved", name: "mine.png", place: "chosen" });
+    expect(answer).toEqual({ state: "saved", saved: expect.any(String) as string, name: "mine.png", place: "chosen" });
     expect(readFileSync(chosen)).toEqual(bytes);
     expect(saved()).toEqual([]);
   });
@@ -184,13 +183,25 @@ describe("save as", () => {
     expect(saved()).toEqual([]);
   });
 
-  it("does not replace a file that was put there after the dialog", async () => {
+  it.each([
+    // The dialog asked about it and the person said yes. No system call replaces that file and no other.
+    ["was there when the dialog was answered", "before"],
+    ["appeared between the dialog's answer and the first look at it", "answered"],
+    ["appeared while the file was fetched", "fetching"],
+  ])("leaves a file that %s, and saves beside it", async (_, when) => {
     const chosen = join(root, "mine.png");
-    system.askWhere.mockResolvedValue(chosen);
-    daemon.beforePiece = () => writeFileSync(chosen, "somebody else's");
-    const answer = await run("saveAs", daemon.add("a", "image/png", randomBytes(50)));
-    expect(answer).toEqual(failed(/appeared in the meantime/));
+    const appears = () => writeFileSync(chosen, "somebody else's");
+    if (when === "before") appears();
+    system.askWhere.mockImplementation(() => {
+      if (when === "answered") queueMicrotask(appears);
+      return Promise.resolve(chosen);
+    });
+    if (when === "fetching") daemon.beforePiece = appears;
+    const bytes = randomBytes(50);
+    const answer = await run("saveAs", daemon.add("a", "image/png", bytes));
+    expect(answer).toMatchObject({ state: "saved", name: "mine (1).png", place: "chosen", taken: true });
     expect(readFileSync(chosen, "utf8")).toBe("somebody else's");
+    expect(readFileSync(join(root, "mine (1).png"))).toEqual(bytes);
   });
 });
 
@@ -343,6 +354,18 @@ describe("copy and drag", () => {
       await vi.waitFor(() => expect(copies()).toEqual([]));
     });
 
+    it("keeps its address for as long as it can be dragged, and no longer", async () => {
+      const release = vi.spyOn(files, "release");
+      const first = await ready();
+      expect(release).not.toHaveBeenCalled();
+      // The oldest of too many goes, with its copy and its address.
+      for (let i = 0; i < 100; i += 1) await ready();
+      await vi.waitFor(() => expect(copies()).toHaveLength(100));
+      expect(release).toHaveBeenCalledTimes(1);
+      actions.drag(WINDOW, first);
+      expect(system.drag).not.toHaveBeenCalled();
+    });
+
     it("cannot be dragged once its page is gone, nor a second time after it was", async () => {
       const [first, second] = [await ready(), await ready()];
       actions.drag(WINDOW, first);
@@ -361,7 +384,7 @@ describe("copy and drag", () => {
         return Promise.resolve(ICON);
       });
       const answer = await run("prepareDrag", daemon.add("a", "text/plain", Buffer.from("x"), "notes.txt"));
-      expect(answer).toEqual({ state: "cancelled" });
+      expect(answer).toEqual(failed(/connection changed/));
       expect(copies()).toEqual([]);
     });
   });

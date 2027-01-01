@@ -43,8 +43,8 @@ export const electronActions: ActionSystem = {
     const extension = extensionOf(suggested);
     const options: SaveDialogOptions = {
       defaultPath: suggested,
-      // Without the first, Linux replaces a file without a question.
-      properties: ["showOverwriteConfirmation", "createDirectory"],
+      // Nothing is replaced, so Linux is not told to ask. Windows and macOS ask anyway.
+      properties: ["createDirectory"],
       ...(extension
         ? {
             filters: [

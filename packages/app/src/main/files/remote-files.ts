@@ -89,8 +89,8 @@ const changed = () =>
 
 export class RemoteFiles {
   private link: Link | undefined;
-  /** The page each window shows over this link. Another controller is another page; aborted when either ends. */
-  private readonly pages = new Map<number, AbortController>();
+  /** The page each window shows. Another object is another page. */
+  private readonly pages = new Map<number, object>();
   private readonly tokens = new TokenTable((grant) => {
     this.unasked.delete(grant.url);
     this.unuse(grant);
@@ -128,6 +128,11 @@ export class RemoteFiles {
       } catch (error) {
         this.unuse({ transfer });
         throw error;
+      }
+      // The daemon may have said who it is since, while the file was checked.
+      if (link.workspaceId !== undefined && workspaceDigest(link.workspaceId) !== kept.workspace) {
+        this.unuse({ transfer });
+        return undefined;
       }
       const handle = this.show(window, kept.view, transfer);
       this.unasked.set(handle.url, {
@@ -205,14 +210,6 @@ export class RemoteFiles {
     return this.tokens.find(url, window);
   }
 
-  /**
-   * Lasts as long as this window's page and the connection as they are right now, for what is made
-   * from a file and outlives the address it was made with. `undefined`: there is no connection.
-   */
-  standing(window: number): AbortSignal | undefined {
-    return this.current() && this.page(window).signal;
-  }
-
   /** What the address answers `window`. `undefined`: nobody could say which window asks. */
   async handle(request: Pick<Request, "url" | "method" | "headers">, window: number | undefined): Promise<Response> {
     this.current();
@@ -222,7 +219,6 @@ export class RemoteFiles {
 
   /** The window closed, or left the page it showed. */
   windowGone(window: number): void {
-    this.pages.get(window)?.abort();
     this.pages.delete(window);
     this.tokens.endWindow(window);
   }
@@ -246,8 +242,8 @@ export class RemoteFiles {
     });
   }
 
-  private page(window: number): AbortController {
-    const page = this.pages.get(window) ?? new AbortController();
+  private page(window: number): object {
+    const page = this.pages.get(window) ?? {};
     this.pages.set(window, page);
     return page;
   }
@@ -286,8 +282,6 @@ export class RemoteFiles {
     clearTimeout(this.askAgain);
     const unasked = [...this.unasked];
     this.tokens.endAll();
-    for (const page of this.pages.values()) page.abort();
-    this.pages.clear();
     this.link?.ended.abort();
     // What is left was fetched for nobody yet.
     for (const { transfer } of this.link?.transfers.values() ?? []) this.finish(transfer);
