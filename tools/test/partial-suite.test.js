@@ -14,13 +14,14 @@ const suite = (...args) => {
   const coverage = join(dir, "coverage");
   rmSync(file, { force: true });
   rmSync(coverage, { recursive: true, force: true });
+  // CI sets this for the outer run, and Vitest puts it above --maxWorkers.
+  const env = { ...process.env, VITEST_MAX_WORKERS: "1" };
   const run = spawnSync(
     process.execPath,
     [
       resolve("node_modules/vitest/vitest.mjs"),
       "run",
       `--root=${dir}`,
-      "--maxWorkers=1",
       "--coverage.enabled",
       "--coverage.reporter=json-summary",
       `--coverage.reportsDirectory=${coverage}`,
@@ -28,7 +29,7 @@ const suite = (...args) => {
       `--outputFile.json=${file}`,
       ...args,
     ],
-    { encoding: "utf8", cwd: dir },
+    { encoding: "utf8", cwd: dir, env },
   );
   return { status: run.status, file, report: JSON.parse(readFileSync(file, "utf8")), covered: existsSync(coverage) };
 };
@@ -65,6 +66,7 @@ describe("with one retry and a limit of one failed test", () => {
 
   it("stops after the last attempt of a lasting failure, stays red and is called partial", () => {
     const attempts = join(dir, "attempts");
+    rmSync(attempts, { force: true });
     write(
       "c.test.mjs",
       `import { appendFileSync } from "node:fs";
@@ -84,6 +86,7 @@ it("after it", () => {});`,
 
     // The advisory evidence must not repeat that the file which never started failed.
     const temp = join(dir, "temp");
+    rmSync(temp, { recursive: true, force: true });
     mkdirSync(join(temp, "ci-shadow-evidence"), { recursive: true });
     writeFileSync(join(temp, "full-suite.json"), JSON.stringify(report));
     const sha = "a".repeat(40);
