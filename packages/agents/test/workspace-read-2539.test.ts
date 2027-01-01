@@ -416,7 +416,8 @@ describe.runIf(process.platform === "linux")("a workspace file on Linux", () => 
   it("never opens what a link leads to outside: a FIFO's writer there is not let through", async () => {
     execFileSync("mkfifo", [p("outside", "fifo")]);
     await symlink(p("outside", "fifo"), p("ws", "pipe"));
-    const writer = spawn("sh", ["-c", `echo woken > ${p("outside", "fifo")}`]);
+    const write = 'require("node:fs").writeFileSync(process.argv[1], "woken\\n")';
+    const writer = spawn(process.execPath, ["-e", write, p("outside", "fifo")]);
     const ended = new Promise((resolve) => writer.once("exit", resolve));
     await new Promise((resolve) => setTimeout(resolve, 200));
     for (let i = 0; i < 20; i++) await expectRefused(copy, request("pipe"), "outside");
