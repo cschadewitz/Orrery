@@ -1016,8 +1016,13 @@ the same lock, checks and files ([#1206](https://github.com/cschadewitz/Orrery/i
 
 Rules around enrollment:
 
-- One enrollment per remote at a time (`auth/remotes/<id>.json.lock`; a lock from a dead process
-  is taken over). None runs while delegations to that remote are in progress.
+- One enrollment per remote at a time (`auth/remotes/<id>.json.lock`). A lock whose process on this
+  host is gone is taken over. Any other counts as in use: also one that cannot be read, that
+  names nobody, or that has the process id of the daemon itself, which a restarted container can
+  leave. If no enrollment is running, remove that file. Two containers that share both a host name
+  and this folder cannot judge each other's locks, so enrolling from both at once is not
+  supported. None runs while delegations
+  to that remote are in progress.
 - A delegated step that starts during an enrollment waits for it. If the record it was about to
   use was replaced, the step is refused with nothing sent and can be retried.
 - Each file is flushed with its directory, so the order survives a power loss. Windows cannot
