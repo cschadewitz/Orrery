@@ -621,7 +621,7 @@ rust = ["rust/crates/orrery-store/tests/store/plan_store.rs"]
 [[test]]
 ts = "packages/store/test/private-names-2683.test.ts"
 state = "ported"
-blob = "ff6accfcc3f34361a22a7da3970978dfa33ff025"
+blob = "bcdc2721ab5ba14bfbe7e56b9741b560f649d92a"
 rust = ["rust/crates/orrery-sys/src/protected_file_tests.rs"]
 
 [[test]]
