@@ -13,14 +13,8 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/events.rs"]
 [[source]]
 ts = "packages/daemon/src/dashboard/facade.ts"
 state = "ported"
-blob = "2c6d56feb22d01cf8943b737ca088a66403ad947"
+blob = "6fd3bf47a9ea0ed8a16f30a9c632d9075310023e"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/facade.rs"]
-
-[[source]]
-ts = "packages/daemon/src/dashboard/gate.ts"
-state = "ported"
-blob = "d6a1f73185d4c85ceedbad28b6122c0768bcf234"
-rust = ["rust/crates/orrery-dashboard/src/dashboard/gate.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/file-route.ts"
@@ -35,6 +29,12 @@ blob = "7e34cb0429c48966561d445566e5cf3d3da7a05a"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/files.rs"]
 
 [[source]]
+ts = "packages/daemon/src/dashboard/gate.ts"
+state = "ported"
+blob = "d6a1f73185d4c85ceedbad28b6122c0768bcf234"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/gate.rs"]
+
+[[source]]
 ts = "packages/daemon/src/dashboard/headers.ts"
 state = "ported"
 blob = "01fa5e49f9babfc9e5a282a7180ae9ee3ec6cb01"
@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/headers.rs"]
 [[source]]
 ts = "packages/daemon/src/dashboard/hub.ts"
 state = "ported"
-blob = "607e14664a2cc9bf0c979b9b0f4d8b37bd4c59aa"
+blob = "d59b825dd294d0d0fda1617e8b1513577e67a7cc"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/hub.rs", "rust/crates/orrery-dashboard/src/dashboard/hub_links.rs"]
 
 [[source]]
@@ -249,6 +249,12 @@ blob = "46dd380c539e9defc210302408a86f343235d322"
 rust = ["rust/crates/orrery-dashboard/src/push/relay.rs"]
 
 [[source]]
+ts = "packages/protocol/src/dashboard-files.ts"
+state = "ported"
+blob = "7b57ca4e9b096840fe4170d50eb230863e1f2af5"
+rust = ["rust/crates/orrery-protocol/src/dashboard_files.rs"]
+
+[[source]]
 ts = "packages/protocol/src/dashboard-sessions.ts"
 state = "ported"
 blob = "060770356e3631582e53a9b4548d2497071c0b88"
@@ -261,15 +267,9 @@ blob = "6207c54e7434a4fa75997cbc84b0651457dc8d2a"
 rust = ["rust/crates/orrery-protocol/src/dashboard_signin.rs"]
 
 [[source]]
-ts = "packages/protocol/src/dashboard-files.ts"
-state = "ported"
-blob = "7b57ca4e9b096840fe4170d50eb230863e1f2af5"
-rust = ["rust/crates/orrery-protocol/src/dashboard_files.rs"]
-
-[[source]]
 ts = "packages/protocol/src/dashboard.ts"
 state = "ported"
-blob = "93b59371a34c835d62d771929e06cb21789e1bb4"
+blob = "3897100f71a03cf33050417e644a704a54d5976d"
 rust = ["rust/crates/orrery-protocol/src/dashboard.rs"]
 
 [[source]]
@@ -533,7 +533,7 @@ rust = ["rust/crates/orrery-dashboard/src/pushed_workspace_test.rs"]
 [[test]]
 ts = "packages/protocol/test/dashboard-contract.test.ts"
 state = "ported"
-blob = "43d7579ed5d4efe5174597329caef6cfcb42ba7a"
+blob = "23d685660f239e44f78ee38b40ddbb061eaf9b7f"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
 
 [[test]]

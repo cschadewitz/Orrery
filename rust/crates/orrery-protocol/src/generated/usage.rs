@@ -152,15 +152,15 @@ pub struct UsageSummaryResultSources {
 }
 
 /// `UsageSummaryParamsSchema`
-pub static USAGE_SUMMARY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2160);
+pub static USAGE_SUMMARY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2200);
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2161);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2201);
 /// `Costs`
-pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2162);
+pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2202);
 /// `UsageTotalsViewSchema`
-pub static USAGE_TOTALS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2166);
+pub static USAGE_TOTALS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2206);
 /// `UsageSummaryResultSchema`
-pub static USAGE_SUMMARY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2171);
+pub static USAGE_SUMMARY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2211);
 orrery_schema::parsed!(UsageSummaryParams, USAGE_SUMMARY_PARAMS_SCHEMA);
 orrery_schema::parsed!(UsageTotalsView, USAGE_TOTALS_VIEW_SCHEMA);
 orrery_schema::parsed!(UsageSummaryResult, USAGE_SUMMARY_RESULT_SCHEMA);

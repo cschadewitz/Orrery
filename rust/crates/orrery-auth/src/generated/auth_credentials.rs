@@ -85,6 +85,12 @@ pub struct CredentialRecord {
     /// Honoured only on an unrestricted scope.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hook_permissions: Option<Vec<CredentialRecordHookPermissions>>,
+    /// The workspace file grant (#2539, `files.read`), kept apart from `permissions` like
+    /// `peerPermissions`, so a release from before it reads the record as holding none instead of
+    /// refusing the file. Counts only while `remote-files` is on. Honoured on any scope: every call
+    /// is still checked against the run it names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_permissions: Option<Vec<CredentialRecordFilePermissions>>,
     /// The secret references this credential's principal may use (#336). Absent: none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secrets: Option<SecretGrant>,
@@ -143,6 +149,7 @@ impl CredentialRecord {
             trigger_permissions: None,
             ui_permissions: None,
             hook_permissions: None,
+            file_permissions: None,
             secrets: None,
             capabilities: None,
             disclosures: None,
@@ -253,9 +260,19 @@ orrery_schema::string_enum! {
     }
 }
 
+orrery_schema::string_enum! {
+    /// The workspace file grant (#2539, `files.read`), kept apart from `permissions` like
+    /// `peerPermissions`, so a release from before it reads the record as holding none instead of
+    /// refusing the file. Counts only while `remote-files` is on. Honoured on any scope: every call
+    /// is still checked against the run it names.
+    pub enum CredentialRecordFilePermissions {
+        FilesRead = "files.read",
+    }
+}
+
 /// `CredentialRecordSchema`
-pub static CREDENTIAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
+pub static CREDENTIAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 94);
 /// `CredentialFileSchema`
-pub static CREDENTIAL_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 94);
+pub static CREDENTIAL_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 97);
 orrery_schema::parsed!(CredentialRecord, CREDENTIAL_RECORD_SCHEMA);
 orrery_schema::parsed!(CredentialFile, CREDENTIAL_FILE_SCHEMA);

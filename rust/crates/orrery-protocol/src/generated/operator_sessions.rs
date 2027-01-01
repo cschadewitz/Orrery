@@ -236,19 +236,19 @@ impl OperatorSessionSettingStopTask {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2558);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2628);
 /// `OperatorSessionTextSchema`
-pub static OPERATOR_SESSION_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2559);
+pub static OPERATOR_SESSION_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2629);
 /// `OperatorSessionSettingSchema`
-pub static OPERATOR_SESSION_SETTING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2560);
+pub static OPERATOR_SESSION_SETTING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2630);
 /// `OperatorLiveSessionParamsSchema`
-pub static OPERATOR_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2561);
+pub static OPERATOR_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2631);
 /// `OperatorLiveSessionResultSchema`
-pub static OPERATOR_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2563);
+pub static OPERATOR_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2633);
 /// `OperatorControlSessionParamsSchema`
-pub static OPERATOR_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2567);
+pub static OPERATOR_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2637);
 /// `OperatorControlSessionResultSchema`
-pub static OPERATOR_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2569);
+pub static OPERATOR_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2639);
 orrery_schema::parsed!(OperatorSessionSetting, OPERATOR_SESSION_SETTING_SCHEMA);
 orrery_schema::parsed!(OperatorLiveSessionParams, OPERATOR_LIVE_SESSION_PARAMS_SCHEMA);
 orrery_schema::parsed!(OperatorLiveSessionResult, OPERATOR_LIVE_SESSION_RESULT_SCHEMA);

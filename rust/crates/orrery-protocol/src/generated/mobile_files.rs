@@ -297,21 +297,21 @@ orrery_schema::string_enum! {
 }
 
 /// `count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2300);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2322);
 /// `instant`
-pub static INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2301);
+pub static INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2323);
 /// `MobileFileDescriptionSchema`
-pub static MOBILE_FILE_DESCRIPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2302);
+pub static MOBILE_FILE_DESCRIPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2324);
 /// `requestedRef`
-pub static REQUESTED_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2305);
+pub static REQUESTED_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2327);
 /// `MobileFileStatParamsSchema`
-pub static MOBILE_FILE_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2306);
+pub static MOBILE_FILE_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2328);
 /// `MobileFileStatResultSchema`
-pub static MOBILE_FILE_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2312);
+pub static MOBILE_FILE_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2334);
 /// `MobileFilePieceParamsSchema`
-pub static MOBILE_FILE_PIECE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2314);
+pub static MOBILE_FILE_PIECE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2336);
 /// `MobileFilePieceResultSchema`
-pub static MOBILE_FILE_PIECE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2316);
+pub static MOBILE_FILE_PIECE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2338);
 orrery_schema::parsed!(MobileFileDescription, MOBILE_FILE_DESCRIPTION_SCHEMA);
 orrery_schema::parsed!(RequestedRef, REQUESTED_REF_SCHEMA);
 orrery_schema::parsed!(MobileFileStatParams, MOBILE_FILE_STAT_PARAMS_SCHEMA);

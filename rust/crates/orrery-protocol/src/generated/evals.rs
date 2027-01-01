@@ -969,69 +969,69 @@ pub struct EvalsRegradeParamsTrials {
 pub type EvalsRegradeResult = ExperimentResult;
 
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1701);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1722);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1702);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1723);
 /// `Cursor`
-pub static CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1703);
+pub static CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1724);
 /// `EvalProblemViewSchema`
-pub static EVAL_PROBLEM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1704);
+pub static EVAL_PROBLEM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1725);
 /// `EvalSuiteViewSchema`
-pub static EVAL_SUITE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1710);
+pub static EVAL_SUITE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1731);
 /// `EvalsSuitesListParamsSchema`
-pub static EVALS_SUITES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1714);
+pub static EVALS_SUITES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1735);
 /// `EvalsSuitesListResultSchema`
-pub static EVALS_SUITES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1716);
+pub static EVALS_SUITES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1737);
 /// `EvalCountsViewSchema`
-pub static EVAL_COUNTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1717);
+pub static EVAL_COUNTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1738);
 /// `EvalHeldReasonSchema`
-pub static EVAL_HELD_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1718);
+pub static EVAL_HELD_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1739);
 /// `EvalExperimentSummaryViewSchema`
-pub static EVAL_EXPERIMENT_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1724);
+pub static EVAL_EXPERIMENT_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1745);
 /// `EvalsExperimentsListParamsSchema`
-pub static EVALS_EXPERIMENTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1729);
+pub static EVALS_EXPERIMENTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1750);
 /// `EvalsExperimentsListResultSchema`
-pub static EVALS_EXPERIMENTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1732);
+pub static EVALS_EXPERIMENTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1753);
 /// `CostsSchema`
-pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1734);
+pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1755);
 /// `EvalCostViewSchema`
-pub static EVAL_COST_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1735);
+pub static EVAL_COST_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1756);
 /// `IntervalSchema`
-pub static INTERVAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1736);
+pub static INTERVAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1757);
 /// `EvalReportViewSchema`
-pub static EVAL_REPORT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1750);
+pub static EVAL_REPORT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1771);
 /// `EvalsExperimentsGetParamsSchema`
-pub static EVALS_EXPERIMENTS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1751);
+pub static EVALS_EXPERIMENTS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1772);
 /// `EvalsExperimentsGetResultSchema`
-pub static EVALS_EXPERIMENTS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1756);
+pub static EVALS_EXPERIMENTS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1777);
 /// `EvalTrialVerdictViewSchema`
-pub static EVAL_TRIAL_VERDICT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1757);
+pub static EVAL_TRIAL_VERDICT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1778);
 /// `EvalTrialViewSchema`
-pub static EVAL_TRIAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1766);
+pub static EVAL_TRIAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1787);
 /// `EvalsTrialsListParamsSchema`
-pub static EVALS_TRIALS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1773);
+pub static EVALS_TRIALS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1794);
 /// `EvalsTrialsListResultSchema`
-pub static EVALS_TRIALS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1775);
+pub static EVALS_TRIALS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1796);
 /// `EvalJudgeViewSchema`
-pub static EVAL_JUDGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1776);
+pub static EVAL_JUDGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1797);
 /// `EvalsPlanParamsSchema`
-pub static EVALS_PLAN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1777);
+pub static EVALS_PLAN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1798);
 /// `EvalsPlanResultSchema`
-pub static EVALS_PLAN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1780);
+pub static EVALS_PLAN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1801);
 /// `EvalsStartParamsSchema`
-pub static EVALS_START_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1781);
+pub static EVALS_START_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1802);
 /// `ExperimentResultSchema`
-pub static EXPERIMENT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1782);
+pub static EXPERIMENT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
 /// `EvalsStartResultSchema`
-pub static EVALS_START_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1782);
+pub static EVALS_START_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
 /// `EvalsCancelParamsSchema`
-pub static EVALS_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1783);
+pub static EVALS_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1804);
 /// `EvalsCancelResultSchema`
-pub static EVALS_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1782);
+pub static EVALS_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
 /// `EvalsRegradeParamsSchema`
-pub static EVALS_REGRADE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1786);
+pub static EVALS_REGRADE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1807);
 /// `EvalsRegradeResultSchema`
-pub static EVALS_REGRADE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1782);
+pub static EVALS_REGRADE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
 orrery_schema::parsed!(EvalProblemView, EVAL_PROBLEM_VIEW_SCHEMA);
 orrery_schema::parsed!(EvalSuiteView, EVAL_SUITE_VIEW_SCHEMA);
 orrery_schema::parsed!(EvalsSuitesListParams, EVALS_SUITES_LIST_PARAMS_SCHEMA);

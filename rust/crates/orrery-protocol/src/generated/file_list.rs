@@ -120,11 +120,11 @@ orrery_schema::string_enum! {
 }
 
 /// `FileEntrySchema`
-pub static FILE_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1857);
+pub static FILE_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1859);
 /// `FilesListParamsSchema`
-pub static FILES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1860);
+pub static FILES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1862);
 /// `FilesListResultSchema`
-pub static FILES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1862);
+pub static FILES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1864);
 orrery_schema::parsed!(FileEntry, FILE_ENTRY_SCHEMA);
 orrery_schema::parsed!(FilesListParams, FILES_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(FilesListResult, FILES_LIST_RESULT_SCHEMA);

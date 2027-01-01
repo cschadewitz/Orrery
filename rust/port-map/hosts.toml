@@ -113,13 +113,13 @@ rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orre
 [[source]]
 ts = "packages/daemon/src/delegation/enrollment.ts"
 state = "ported"
-blob = "1f0df6d822fe26509d69e02c460c2818aae02b9b"
+blob = "5eb0ada3ad5d82961db2fbc68f016184b35ca4c1"
 rust = ["rust/crates/orrery-delegation/src/enrollment.rs", "rust/crates/orrery-delegation/src/enrollment/enroll.rs", "rust/crates/orrery-delegation/src/enrollment/files.rs", "rust/crates/orrery-delegation/src/enrollment/journal.rs", "rust/crates/orrery-delegation/src/enrollment/lock.rs", "rust/crates/orrery-delegation/src/enrollment/remote_cli.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/index.ts"
 state = "ported"
-blob = "6645c64adb7cd249718f5ecfa47940750f211d51"
+blob = "8b7fa156be915002ba3f2c1ac75b1ebca82245a0"
 rust = ["rust/crates/orrery-delegation/src/remote.rs", "rust/crates/orrery-delegation/src/factory.rs"]
 
 [[source]]
@@ -297,7 +297,7 @@ rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs"]
 [[test]]
 ts = "packages/daemon/test/enrollment-purposes-2011.test.ts"
 state = "ported"
-blob = "5e25252a4f1002d3cc16f0515544376b3557af78"
+blob = "c9474865e22903dbdbd0d7985b85d86daf936ed8"
 rust = ["rust/crates/orrery-delegation/tests/it/purposes.rs", "rust/crates/orrery-delegation/tests/it/enrollment.rs", "rust/crates/orrery-delegation/tests/it/links.rs", "rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/remotes_model/purposes.rs", "rust/crates/orrery-delegation/tests/it/factory.rs"]
 
 [[test]]

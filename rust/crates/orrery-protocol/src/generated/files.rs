@@ -21,12 +21,21 @@ pub const FILE_PIECE_MAX_BYTES: i64 = 1_048_576;
 /// The largest file a daemon serves. A bigger one is `omitted` (`tooLarge`).
 pub const FILE_MAX_BYTES: i64 = 268_435_456;
 
+/// The optional `files.*` parameters of this build, as `hello.fileFields` names them (2.199, #2545).
+/// The params are strict, so a caller sends one only to a daemon that lists it. `knownHash`: of
+/// `files.stat`.
+pub const FILE_FIELDS: &[&str] = &["knownHash"];
+
 /// The media type of bytes that are not what their name or producer says they are.
 pub const OPAQUE_MEDIA_TYPE: &str = "application/octet-stream";
 
+/// The longest path a workspace file ref may carry, in characters.
+pub const WORKSPACE_PATH_MAX: i64 = 4_096;
+
 /// Why a file is not sent. `tooLarge`: past `FILE_MAX_BYTES`. `protected`: it holds a value the
 /// run protects and cannot be sent with it taken out. `gone`: the record is there and its bytes
-/// are not. A later minor may add one: show `detail`.
+/// are not; of a workspace file, the whole workspace is not there any more. A later minor may add
+/// one: show `detail`.
 pub const FILE_OMITTED_REASONS: &[&str] = &["tooLarge", "protected", "gone"];
 
 /// A version of an artifact. Its id already names one version, so its bytes never change.
@@ -72,12 +81,52 @@ impl MediaFileRef {
     pub const KIND: &'static str = "media";
 }
 
+/// A file in a run's workspace (#2539), as it is now: the bytes may change between two calls, and
+/// `contentHash` names the version. `path` is relative to the workspace, or absolute and inside it.
+/// `stepRunId` asks for the folder of one step, for a step that worked in a folder of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileRef {
+    pub run_id: String,
+    pub step_run_id: Option<String>,
+    pub path: String,
+}
+
+impl Serialize for WorkspaceFileRef {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("kind", "workspace")?;
+        map.serialize_entry("runId", &self.run_id)?;
+        if let Some(value) = &self.step_run_id {
+            map.serialize_entry("stepRunId", value)?;
+        }
+        map.serialize_entry("path", &self.path)?;
+        map.end()
+    }
+}
+
+impl WorkspaceFileRef {
+    pub const KIND: &'static str = "workspace";
+}
+
+impl WorkspaceFileRef {
+    /// The fields without a default. The others have theirs.
+    pub fn new(run_id: String, path: String) -> Self {
+        Self {
+            run_id,
+            step_run_id: None,
+            path,
+        }
+    }
+}
+
 /// What a file is. Strict: a kind this build does not know is refused, not read as another.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum FileRef {
     Artifact(ArtifactFileRef),
     Media(MediaFileRef),
+    Workspace(WorkspaceFileRef),
 }
 
 impl<'de> Deserialize<'de> for FileRef {
@@ -86,6 +135,7 @@ impl<'de> Deserialize<'de> for FileRef {
         match value.get("kind").and_then(Value::as_str) {
             Some("artifact") => types::read(value).map(Self::Artifact),
             Some("media") => types::read(value).map(Self::Media),
+            Some("workspace") => types::read(value).map(Self::Workspace),
             _ => Err(types::unknown_tag("FileRef", "kind", &value)),
         }
     }
@@ -96,6 +146,7 @@ impl FileRef {
         match self {
             Self::Artifact(_) => "artifact",
             Self::Media(_) => "media",
+            Self::Workspace(_) => "workspace",
         }
     }
 }
@@ -109,6 +160,12 @@ impl From<ArtifactFileRef> for FileRef {
 impl From<MediaFileRef> for FileRef {
     fn from(value: MediaFileRef) -> Self {
         Self::Media(value)
+    }
+}
+
+impl From<WorkspaceFileRef> for FileRef {
+    fn from(value: WorkspaceFileRef) -> Self {
+        Self::Workspace(value)
     }
 }
 
@@ -150,17 +207,38 @@ impl FileView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FilesStatParams {
     pub r#ref: FileRef,
+    /// The version the caller has (2.199, #2545). While the daemon would send that very one, the answer
+    /// is `unchanged` and not `file`. Only for a daemon whose `hello.fileFields` lists `knownHash`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_hash: Option<String>,
 }
 
-/// Exactly one of `file` and `omitted`.
+impl FilesStatParams {
+    /// The fields without a default. The others have theirs.
+    pub fn new(r#ref: FileRef) -> Self {
+        Self {
+            r#ref,
+            known_hash: None,
+        }
+    }
+}
+
+/// Exactly one of `file`, `omitted` and `unchanged`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FilesStatResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<FileView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub omitted: Option<FileOmitted>,
+    /// The file is still the version of `knownHash`, which `contentHash` repeats (2.199).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unchanged: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,27 +275,30 @@ orrery_schema::string_enum! {
 }
 
 /// `ArtifactFileRefSchema`
-pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1817);
+pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1838);
 /// `MediaFileRefSchema`
-pub static MEDIA_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1819);
+pub static MEDIA_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1840);
+/// `WorkspaceFileRefSchema`
+pub static WORKSPACE_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1843);
 /// `FileRefSchema`
-pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1820);
+pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1844);
 /// `FileContentHashSchema`
-pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1821);
+pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1845);
 /// `FileOmittedSchema`
-pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1823);
+pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1847);
 /// `FileViewSchema`
-pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1824);
+pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1848);
 /// `FilesStatParamsSchema`
-pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1825);
+pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1850);
 /// `FilesStatResultSchema`
-pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1828);
+pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1853);
 /// `FilesReadParamsSchema`
-pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1830);
+pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
 /// `FilesReadResultSchema`
-pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1832);
+pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1857);
 orrery_schema::parsed!(ArtifactFileRef, ARTIFACT_FILE_REF_SCHEMA);
 orrery_schema::parsed!(MediaFileRef, MEDIA_FILE_REF_SCHEMA);
+orrery_schema::parsed!(WorkspaceFileRef, WORKSPACE_FILE_REF_SCHEMA);
 orrery_schema::parsed!(FileRef, FILE_REF_SCHEMA);
 orrery_schema::parsed!(FileOmitted, FILE_OMITTED_SCHEMA);
 orrery_schema::parsed!(FileView, FILE_VIEW_SCHEMA);
