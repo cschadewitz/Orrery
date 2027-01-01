@@ -104,6 +104,8 @@ interface Ready {
   readonly grant: LiveGrant;
   /** The page's address for the file, if it named one. */
   readonly shown: LiveGrant | undefined;
+  /** Ends the watch on both addresses, so that a page's does not hold what is gone. */
+  readonly over: AbortController;
   used: boolean;
 }
 
@@ -253,7 +255,7 @@ export class FileActions {
         try {
           const icon = await system.icon(path);
           still();
-          ready = { window, path, icon, grant, shown: running.shown, used: false };
+          ready = { window, path, icon, grant, shown: running.shown, over: new AbortController(), used: false };
         } catch (error) {
           await copies.drop(path);
           throw error;
@@ -263,7 +265,7 @@ export class FileActions {
         const id = newId();
         this.drags.set(id, ready);
         for (const { ended } of [grant, ...(ready.shown ? [ready.shown] : [])])
-          ended.addEventListener("abort", () => void this.unready(id, ready), { once: true });
+          ended.addEventListener("abort", () => void this.unready(id, ready), { signal: ready.over.signal });
         for (const [oldest, old] of this.drags) {
           if (this.drags.size <= REMEMBERED) break;
           void this.unready(oldest, old);
@@ -297,8 +299,9 @@ export class FileActions {
   }
 
   /** It can no longer be dragged, and a copy nobody dragged is deleted. */
-  private async unready(id: string, { window, grant, used, path }: Ready): Promise<void> {
+  private async unready(id: string, { window, grant, over, used, path }: Ready): Promise<void> {
     if (!this.drags.delete(id)) return;
+    over.abort();
     this.options.files.release(window, grant.url);
     if (!used) await this.options.copies.drop(path);
   }
