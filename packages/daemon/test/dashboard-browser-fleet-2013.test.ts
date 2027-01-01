@@ -696,6 +696,8 @@ describe("a member's files for a browser session (#2547)", () => {
       body,
       files: await issue("files-viewer", ["runs.read", "artifacts.read"], everything),
       runsOnly: await h.browser.signIn(h.tokens.runsOnly),
+      artifactsOnly: await issue("artifacts-only", ["artifacts.read"], everything),
+      neither: await issue("neither", ["agents.read"], everything),
       scoped: await issue("scoped-files", ["runs.read", "artifacts.read"], { workflows: ["gated"], runs: "owned" }),
     };
   };
@@ -731,17 +733,26 @@ describe("a member's files for a browser session (#2547)", () => {
     expect([missing.json?.ok, missing.json?.error?.code]).toEqual([false, "RUN_NOT_FOUND"]);
   });
 
-  it("are forbidden without artifacts.read on the hub, and to a restricted scope without asking the member", async () => {
-    const h = await hub();
-    const runsOnly = await h.browser.packet(h.runsOnly, "files", { daemon: "build-box", runId: h.runId });
-    expect(runsOnly.packet.data).toEqual({ files: { state: "forbidden" } });
-    const opened = h.link.opened["build-box"];
-    const scoped = await h.browser.packet(h.scoped, "files", { daemon: "build-box", runId: h.runId });
-    expect(scoped.packet.member).toEqual({ id: "build-box", state: "forbidden", reason: "scope-restricted" });
-    expect(scoped.packet.data).toEqual({ files: { state: "forbidden" } });
-    expect(h.link.opened["build-box"]).toBe(opened);
-    for (const { text } of [runsOnly, scoped]) expect(text).not.toContain("notes");
-  });
+  it.each(["runsOnly", "artifactsOnly", "neither", "scoped"] as const)(
+    "are forbidden to %s without asking the member, the same for a run it has and one it has not",
+    async (who) => {
+      const h = await hub();
+      // The link is up, so a member that is asked would answer.
+      await h.browser.packet(h.files, "files", { daemon: "build-box", runId: h.runId });
+      const opened = h.link.opened["build-box"];
+      for (const [daemon, runId] of [
+        ["build-box", h.runId],
+        ["build-box", "no-such-run"],
+        ["no-such-box", h.runId],
+      ] as const) {
+        const { packet, text } = await h.browser.packet(h[who], "files", { daemon, runId });
+        expect(packet.member).toEqual({ id: daemon, state: "forbidden", reason: "scope-restricted" });
+        expect(packet.data).toEqual({ files: { state: "forbidden" } });
+        expect(text).not.toContain("notes");
+      }
+      expect(h.link.opened["build-box"]).toBe(opened);
+    },
+  );
 
   it("have no source on a member whose own flag is off", async () => {
     const h = await hub(false);

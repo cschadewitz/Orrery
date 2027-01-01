@@ -25,6 +25,7 @@ import {
   type DashboardFilesFullPacket,
 } from "@orrery/protocol";
 import { createDaemonIdentity } from "@orrery/daemon";
+import { startDryRun } from "@orrery/engine";
 import { byteRange, contentDisposition, FILE_CSP, OPEN_FILES_PER_SESSION } from "../src/dashboard/file-route.js";
 import { DESCRIBED_MAX_BYTES, fileOfToken, fileToken } from "../src/dashboard/files.js";
 import { makeLanCertificate } from "../src/dashboard/lan-certificate.js";
@@ -672,6 +673,68 @@ describe("a download under way", () => {
     expect([head.status, head.headers["content-disposition"]]).toEqual([401, undefined]);
   });
 
+  /** From now on the credential is as it was but for `change`: nothing in the daemon is told. */
+  function narrowed(credentialId: string, change: { permissions?: string[]; scope?: object }): void {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- only looked at
+    const { current } = h.credentials;
+    if (vi.isMockFunction(current)) current.mockRestore();
+    const real = h.credentials.current.bind(h.credentials);
+    vi.spyOn(h.credentials, "current").mockImplementation((id) => {
+      const check = real(id);
+      if (id !== credentialId || !check.ok) return check;
+      const principal = {
+        ...check.principal,
+        ...(change.permissions ? { permissions: new Set(change.permissions) } : {}),
+        ...(change.scope ? { scope: change.scope } : {}),
+      };
+      return { ...check, principal } as typeof check;
+    });
+  }
+  const NARROWER = [
+    ["lost artifacts.read", { permissions: ["runs.read"] }],
+    ["lost a permission files do not need", { permissions: ["runs.read", "artifacts.read"] }],
+    ["has another scope, this run still in it", { scope: { workflows: ["gated"], runs: "all" } }],
+  ] as const;
+
+  it.each(NARROWER)("is cut short when the same credential %s", async (_, change) => {
+    const issued = await h.credentials.issue({ principal: "someone", preset: "viewer" });
+    const token = await large();
+    const cookie = await signIn(issued.token);
+    const cut = await interrupted(cookie, token, async () => narrowed(issued.credential.id, change as never));
+    expect([cut.status, cut.whole]).toEqual([200, false]);
+    expect(cut.bytes).toBeLessThan(PIECES * FILE_PIECE_MAX_BYTES);
+  });
+
+  it.each(NARROWER)("is withheld when the same credential %s while it is read", async (_, change) => {
+    const token = await put("small", "synthetic body");
+    const original = h.stores.artifacts.get.bind(h.stores.artifacts);
+    let looked = 0;
+    let narrowAt = 0;
+    let credentialId = "";
+    vi.spyOn(h.stores.artifacts, "get").mockImplementation(async (id) => {
+      const found = await original(id);
+      if (++looked === narrowAt) narrowed(credentialId, change as never);
+      return found;
+    });
+    const asked = async (at: number, method = "GET", headers: Headers = {}) => {
+      const issued = await h.credentials.issue({ principal: "someone", preset: "viewer" });
+      const cookie = await signIn(issued.token);
+      [looked, narrowAt, credentialId] = [0, at, issued.credential.id];
+      return get(cookie, token, headers, { method });
+    };
+    expect((await asked(0)).status).toBe(200);
+    const looks = looked;
+    for (let at = 1; at <= looks; at++) {
+      const reply = await asked(at);
+      expect([reply.status, jsonOf(reply).error.code], `look ${at}`).toEqual([403, "AUTH_FORBIDDEN"]);
+    }
+    // What the file is, and how long, are held back the same way.
+    for (const reply of [await asked(1, "HEAD"), await asked(1, "GET", { range: "bytes=900-" })]) {
+      expect(reply.status).toBe(403);
+      for (const told of ["content-disposition", "content-range", "etag"]) expect(reply.headers[told]).toBeUndefined();
+    }
+  });
+
   it("does not keep its session from going idle", async () => {
     const token = await large();
     const cookie = await signIn(h.tokens.viewer);
@@ -743,6 +806,41 @@ describe("dashboard.files", () => {
       expect((await rpc(narrow, "dashboard.files", { runId })).result.data).toEqual({ files: { state: "forbidden" } });
   });
 
+  it("leaves a dry run out of the list, and only there", async () => {
+    const dry = await startDryRun(h.orchestrator, {
+      definition: h.orchestrator.workflows.get("gated"),
+    });
+    await dry.done.catch(() => undefined);
+    const producedBy = { runId: dry.runId, stepRunId: "s-1", agentId: "claude" };
+    const token = await put("dry", "recorded by a dry run", { producedBy });
+    const cookie = await signIn(h.tokens.viewer);
+    const refused = await rpc(cookie, "dashboard.files", { runId: dry.runId });
+    const missing = await rpc(cookie, "dashboard.files", { runId: "run_none" });
+    expect(refused.error.code).toBe("RUN_NOT_FOUND");
+    expect(JSON.stringify(refused).replaceAll(dry.runId, "run_none")).toBe(JSON.stringify(missing));
+    // The address gives what `files.read` gives the same credential, and nobody else.
+    expect((await get(cookie, token)).bytes.toString()).toBe("recorded by a dry run");
+    expect((await get(await signIn(h.tokens.bob), token)).status).toBe(404);
+  });
+
+  it("says another revision when a value of the same length becomes protected, and not otherwise", async () => {
+    const value = "ten-bytes!";
+    expect(value).toHaveLength("[REDACTED]".length);
+    const token = await put("same-size", `before ${value} after`);
+    const cookie = await signIn(h.tokens.viewer);
+    const row = async () => (await list(cookie)).find(({ file }) => file === token)!;
+    const before = await row();
+    expect(before).toMatchObject({ preview: "text", revision: expect.stringMatching(/^[0-9a-f]{32}$/) as string });
+    // No hash of the contents, whole or in part.
+    expect(sha256(`before ${value} after`)).not.toContain(before.revision);
+    expect(await row()).toEqual(before);
+    await h.stores.execution.addSensitivity(h.runs.alice, { sensitiveNames: [], secrets: [value] });
+    const after = await row();
+    expect(after).toMatchObject({ size: before.size, file: before.file, redacted: true, preview: "text" });
+    expect(after.revision).not.toBe(before.revision);
+    expect(await row()).toEqual(after);
+  });
+
   it("answers unchanged for the revision it gave, until a file is added", async () => {
     const cookie = await signIn(h.tokens.viewer);
     const { result } = await rpc(cookie, "dashboard.files", { runId: h.runs.alice });
@@ -760,16 +858,19 @@ describe("dashboard.files", () => {
     const cookie = await signIn(h.tokens.alice);
     // The older one is recorded as a picture and is none; reading it to find out is past the budget.
     await put("folder/older", "not a picture", { mediaType: "image/png", producedBy });
+    // Nor is a text offered to be shown that nobody would say has changed.
+    await put("unread", "some text", { producedBy });
     await put("newer", "x", { producedBy, size: DESCRIBED_MAX_BYTES });
     const opened = vi.spyOn(h.stores.artifacts, "bytes");
     const rows = await list(cookie, runId);
     expect(rows.map((row) => [row.name, row.mediaType, row.preview])).toEqual([
       ["newer.txt", "text/plain", "text"],
+      ["unread", "text/plain", undefined],
       ["older", "image/png", "image"],
     ]);
     expect(opened).toHaveBeenCalledTimes(1);
     // The address has the last word, and it checks.
-    expect((await get(cookie, rows[1]!.file!)).headers["content-type"]).toBe("application/octet-stream");
+    expect((await get(cookie, rows[2]!.file!)).headers["content-type"]).toBe("application/octet-stream");
 
     for (let i = 0; i < PROJECTION_MAX_PAGE_SIZE; i++) await put(`file-${i}`, "x", { producedBy });
     const { result } = await rpc(cookie, "dashboard.files", { runId });

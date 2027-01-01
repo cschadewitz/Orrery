@@ -141,10 +141,12 @@ export const PART_GRANTS = {
 
 /**
  * The files of a run (#2547): `DASHBOARD_FILES_PATH`, what goes after it (`DASHBOARD_FILE_TOKEN`),
- * how a file may be shown (`DASHBOARD_FILE_PREVIEWS`), and the longest name.
+ * how a file may be shown (`DASHBOARD_FILE_PREVIEWS`), which version of its bytes a row speaks of
+ * (`DASHBOARD_FILE_REVISION`), and the longest name.
  */
 export const FILES_PATH = "/dashboard/api/files/";
 export const FILE_TOKEN = /^[A-Za-z0-9_-]{1,512}$/;
+export const FILE_REVISION = /^[0-9a-f]{32}$/;
 export const FILE_PREVIEWS = ["image", "audio", "video", "text"] as const satisfies readonly DashboardFile["preview"][];
 export const FILE_NAME_LENGTH = 255;
 

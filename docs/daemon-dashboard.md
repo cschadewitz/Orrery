@@ -483,16 +483,19 @@ them. Each has its name, type, size, the step it is from and when it was made.
   reduced motion. **Audio** has a player that loads nothing until you press play. **Video** and
   **text** are shown when you ask. Nothing plays by itself.
 - **HTML, SVG and Markdown** are shown as text, as they are written, never as a page or a picture.
-  Text is the first 64 KiB of the file, without its invisible and direction-changing characters.
+  Text is the first 64 KiB of the file, without its invisible and direction-changing characters. When a
+  value in it becomes protected, the text on the page is replaced at the list's next reading.
 - **Download** saves the file as the daemon sends it, under its own name. In text, the values the run
   protects are replaced, and the row says so. A file that is not text and holds such a value is not
   sent, and the row says why.
 - **The list** is read every 10 seconds while the run is open. It holds the newest 100 files and says
-  when there are more.
-- **Signing out or revoking the credential** ends a download that is running, at its next piece of at
-  most 1 MiB. What already arrived stays on the device.
+  when there are more. Past the newest 64 MiB together, a text can be downloaded and not shown. A dry
+  run has no list; the address of a file one recorded still works for a caller who may read that run.
+- **Signing out, revoking the credential or taking a permission from it** ends a download that is
+  running, at its next piece of at most 1 MiB. What already arrived stays on the device.
 - **On a hub** a member's files are listed (both daemons need the flag), but not shown or downloaded: the hub does not hold them,
   and does not pass their bytes on. The page says to open the run on the machine itself.
+  Without `runs.read` and `artifacts.read` on the hub, the member is not asked.
 
 A browser must send fetch metadata (`Sec-Fetch-Site`) for a preview or a download to work. Browsers
 send it only to an https address or to this computer itself, which is what the three listeners are.

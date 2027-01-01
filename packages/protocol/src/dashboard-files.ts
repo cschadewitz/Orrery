@@ -32,6 +32,8 @@ export const DASHBOARD_FILE_NAME_LENGTH = 255;
 export const DASHBOARD_FILE_PREVIEWS = ["image", "audio", "video", "text"] as const;
 export type DashboardFilePreview = (typeof DASHBOARD_FILE_PREVIEWS)[number];
 
+export const DASHBOARD_FILE_REVISION = /^[0-9a-f]{32}$/;
+
 /** What a row's `file` may look like: opaque, and one part of a path as it is. */
 export const DASHBOARD_FILE_TOKEN = /^[A-Za-z0-9_-]{1,512}$/;
 
@@ -48,6 +50,12 @@ export const DashboardFileSchema = z
     size: ProjectionCountSchema,
     /** Absent: the file is only downloaded. */
     preview: z.enum(DASHBOARD_FILE_PREVIEWS).optional(),
+    /**
+     * Opaque: changes when the bytes this caller would be sent change, as when a value in a text
+     * becomes protected. Always beside `preview: "text"`, so a page knows when the text it shows is
+     * not the file's any more. Absent when the daemon did not read the file for this list.
+     */
+    revision: z.string().regex(DASHBOARD_FILE_REVISION).optional(),
     /** The step attempt it came from, when the run's log lists it. */
     step: z.object({ stepRunId: ProjectionIdSchema, nodeId: ProjectionIdSchema }).optional(),
     /** Which version of a deliverable. Absent for what an agent returned. */
@@ -61,6 +69,10 @@ export const DashboardFileSchema = z
   .refine((row) => row.omitted === undefined || (row.file === undefined && row.preview === undefined), {
     path: ["omitted"],
     message: "a file that is not sent has no address and no preview",
+  })
+  .refine((row) => row.preview !== "text" || row.revision !== undefined, {
+    path: ["revision"],
+    message: "a text to show says which version it is",
   });
 export type DashboardFile = z.infer<typeof DashboardFileSchema>;
 

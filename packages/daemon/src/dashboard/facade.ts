@@ -351,7 +351,10 @@ function withoutHosts<T>(value: T): T {
 function withoutAddresses(part: DashboardSection<unknown>): DashboardSection<unknown> {
   if (part.state !== "ok") return part;
   const { items, ...list } = part.value as DashboardFileList;
-  return { state: "ok", value: { ...list, items: items.map(({ file: _, preview: __, ...row }) => row) } };
+  return {
+    state: "ok",
+    value: { ...list, items: items.map(({ file: _, preview: __, revision: ___, ...row }) => row) },
+  };
 }
 
 /** What is kept of `hello`: which daemon this is, and the session slots it tells every caller. */
@@ -846,6 +849,8 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       sent: Record<string, unknown>;
       runId?: string | undefined;
       parts: readonly string[];
+      /** What a caller must hold here for the member to be asked at all. */
+      needs?: readonly Permission[];
       view: (data: Parts) => Parts;
     },
     full: z.ZodType<F>,
@@ -858,8 +863,9 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     let data: Parts;
     const every = (state: DashboardSection<never>): Parts =>
       Object.fromEntries(request.parts.map((part) => [part, state]));
-    if (!isUnrestricted(principal.scope)) {
-      // Whatever the id: a restricted caller learns nothing of members, not even which exist.
+    if (!isUnrestricted(principal.scope) || request.needs?.some((grant) => !holds(principal, grant))) {
+      // Whatever the id: such a caller learns nothing of members, not even which exist, and nothing
+      // of whether the member has what was asked for.
       member = { id: request.id, state: "forbidden", reason: "scope-restricted" };
       data = every(section("forbidden"));
     } else {
@@ -1334,6 +1340,8 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
           sent: { runId: params.runId },
           runId: params.runId,
           parts: ["files"],
+          // Both, as for this daemon's own runs: the run is found before its files are.
+          needs: ["runs.read", DASHBOARD_PART_GRANTS.files.files],
           view: (data) => ({ files: withoutAddresses(data.files!) }),
         },
         DashboardFilesFullPacketSchema,

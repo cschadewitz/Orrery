@@ -5,10 +5,14 @@
  *
  * Who may read is not decided here. Each piece is the session's own `files.read` through the guarded
  * method table, with the session and its credential read again before it is asked for and before it
- * is written. So a revoked session, a revoked credential, a narrowed scope or a new protected value
- * ends a download at its next piece: the connection is cut, and the browser sees a failed download
+ * is written. So a revoked session, a revoked credential, a credential that lost a permission or
+ * whose scope changed, or a new protected value ends a download at its next piece: the connection is cut, and the browser sees a failed download
  * rather than a short file. At most one piece is held for each answer; the next one is read when
  * the browser has taken the one before.
+ *
+ * A dry run is left out of the lists (`dashboard.files` answers as for no run), and only there: the
+ * address of a file one recorded gives a caller who may read that run what `files.read` gives the
+ * same credential.
  *
  * What a file may do in the browser is decided here, because its content is an agent's:
  *
@@ -56,6 +60,9 @@ export interface SessionChecks {
   signedIn(request: DashboardRequest): { principal: Principal; session: DashboardSession; value: string } | undefined;
   /** The same without counting as a use of the session, and without answering the request. */
   stillSignedIn(request: DashboardRequest, signed: { session: DashboardSession; value: string }): Principal | undefined;
+  /** Whether the caller is still signed in with no less authority; refuses the request otherwise. */
+  stillCurrent(request: DashboardRequest, signed: { principal: Principal; session: DashboardSession }): boolean;
+  grantsAsMuch(was: Principal, now: Principal): boolean;
   refuse(request: DashboardRequest, refusal: GateRefusal): false;
 }
 
@@ -189,13 +196,16 @@ export function fileRoute(checks: SessionChecks): DashboardRoute {
   ): Promise<void> => {
     const { runtime, req, res, ingress } = request;
     const files = runtime.files!;
-    /** The caller now. Without one the answer ends here, whatever was sent of it. */
+    /**
+     * The caller now, if it may do no less than when it asked. Otherwise the answer ends here,
+     * whatever was sent of it: what was read under the wider grant is not written.
+     */
     const caller = (): Principal | undefined => {
       const principal = checks.stillSignedIn(request, signed);
-      if (principal) return principal;
+      if (principal && checks.grantsAsMuch(signed.principal, principal)) return principal;
       if (res.headersSent) res.destroy();
       // Refuses with the reason, and clears the cookie.
-      else checks.signedIn(request);
+      else checks.stillCurrent(request, signed);
       return undefined;
     };
 
@@ -236,6 +246,8 @@ export function fileRoute(checks: SessionChecks): DashboardRoute {
       ({ start, end } = range ?? { start: 0, end: file.size });
       if (req.method === "GET" && start < end && !(next = await piece(start))) return;
     } catch (error) {
+      // Why a read failed is also an answer to the caller who asked.
+      if (!caller()) return;
       return refuseRead(res, error);
     }
 

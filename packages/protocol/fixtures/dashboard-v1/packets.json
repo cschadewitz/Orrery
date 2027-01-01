@@ -1227,6 +1227,7 @@
               "mediaType": "text/markdown",
               "size": 2048,
               "preview": "text",
+              "revision": "3616d74b3903525c893a433792fdf65f",
               "step": {
                 "stepRunId": "synthetic-step-1",
                 "nodeId": "plan"
@@ -1241,6 +1242,7 @@
               "mediaType": "image/svg+xml",
               "size": 913,
               "preview": "text",
+              "revision": "d30cf952e237e95bf6739562be430510",
               "step": {
                 "stepRunId": "synthetic-step-1",
                 "nodeId": "plan"

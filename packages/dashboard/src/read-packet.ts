@@ -54,6 +54,7 @@ import {
   CURSOR_LENGTH,
   FILE_NAME_LENGTH,
   FILE_PREVIEWS,
+  FILE_REVISION,
   FILE_TOKEN,
   FLEET_MAX_MEMBERS,
   ID_LENGTH,
@@ -555,6 +556,7 @@ const file = refined(
     mediaType: str(255),
     size: count,
     preview: optional(is(...FILE_PREVIEWS)),
+    revision: optional(matching(FILE_REVISION)),
     step: optional(shape({ stepRunId: str(), nodeId: str() })),
     version: optional(positive),
     createdAt: instant,
@@ -563,6 +565,8 @@ const file = refined(
   }),
   // A file that is not sent has no address and no preview.
   [(f) => f.omitted === undefined || (f.file === undefined && f.preview === undefined), "omitted"],
+  // Without its version a text on the page could outlive the file's.
+  [(f) => f.preview !== "text" || f.revision !== undefined, "revision"],
 );
 
 const ROWS: { [K in RowKind]: R<RowData[K] | undefined> } = {

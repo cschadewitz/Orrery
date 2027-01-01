@@ -644,7 +644,8 @@ export type DashboardMemberState = z.infer<typeof DashboardMemberStateSchema>;
  * - `principal-changed`: it answers for another principal than the enrolled one.
  * - `no-dashboard`: it does not serve the dashboard's reads.
  * - `protocol`: it speaks a protocol major this hub cannot read.
- * - `scope-restricted`: the caller's own scope is restricted (`forbidden`).
+ * - `scope-restricted`: the caller's own scope is restricted, or for a member's files (#2547) it lacks
+ *   `runs.read` or `artifacts.read` here (`forbidden`).
  */
 export const DASHBOARD_MEMBER_REASONS = [
   "not-read-yet",
@@ -759,7 +760,7 @@ const packet = <K extends string, D extends z.ZodType>(kind: K, data: D) =>
  * | --- | --- | --- |
  * | `current` | The member answered this read; `asOf` is its own. | as the member answered, each under its grant on the hub |
  * | `unavailable` | It did not: `reason` is the fleet's fixed word for why (`unreachable`, `credential-refused`, `no-dashboard`, ...). | every part `unavailable` |
- * | `forbidden` | The caller's scope on the hub is restricted, so it sees no member (`scope-restricted`). Nothing was asked of the member. | every part `forbidden` |
+ * | `forbidden` | The caller's scope on the hub is restricted, so it sees no member, or it asked for files without the grants for them (both `scope-restricted`). Nothing was asked of the member. | every part `forbidden` |
  */
 export const DASHBOARD_RELAY_STATES = ["current", "unavailable", "forbidden"] as const;
 export const DashboardRelayStateSchema = z.enum(DASHBOARD_RELAY_STATES);

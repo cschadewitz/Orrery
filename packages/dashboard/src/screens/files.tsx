@@ -9,6 +9,8 @@
  * - **Nothing moves when the bytes arrive.** Each preview stands in a frame of a fixed height.
  * - **A file is never a document here.** HTML, SVG and Markdown are shown as they are written, in a
  *   text node. How a file may be shown is the daemon's word (`preview`), not a guess from its name.
+ * - **Text goes when it is not the file's any more**, as when a value in it becomes protected: the
+ *   daemon's `revision` says so. What plays is left alone.
  * - **A name is somebody else's words**: text, through `plain`, cut at its end.
  * - **A file that is not sent says why**, in the daemon's own sentence. A hub's member keeps its
  *   files to itself, so the page says where to open them.
@@ -135,7 +137,8 @@ function FileCard({ file }: { file: DashboardFile }): JSX.Element {
   else if (file.preview === "audio")
     frame = <audio key={attempt} className="orrery-file__audio" aria-label={name} controls preload="none" {...media} />;
   else if (file.preview === "text")
-    frame = <TextPreview key={attempt} file={file} name={name} onLost={() => setLost(true)} />;
+    // Another revision is another text: what was shown, and an answer still on its way, go at once.
+    frame = <TextPreview key={`${attempt} ${file.revision}`} file={file} name={name} onLost={() => setLost(true)} />;
 
   return (
     <div

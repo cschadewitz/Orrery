@@ -2512,11 +2512,13 @@ most 100. A run the caller may not see, one that does not exist and a dry run an
 `RUN_NOT_FOUND`. A row (`DashboardFileSchema` in [`dashboard-files.ts`](src/dashboard-files.ts)) has a
 name, a type, a size, when it was made, its step and, for a deliverable, its version; `redacted` when
 protected values were replaced in it; and either `file` or `omitted`, the sentence that says why the
-file is not sent. It carries no path and no content.
+file is not sent. It carries no path and no content. `revision` is opaque and changes when the bytes
+this caller would be sent change, as when a value in a text becomes protected: a page then drops the
+text it shows. Every row with `preview: "text"` has one.
 
 Name, type, size and `omitted` are what `files.stat` answers the caller, for the newest files up to
 64 MiB together. A file past that is listed as it was recorded, because describing one means reading
-it whole; its address then has the last word. What an agent returned and the daemon did not keep
+it whole; its address then has the last word, and a text there has no `preview`. What an agent returned and the daemon did not keep
 (`mediaOmitted`) is not listed.
 
 **The bytes are not RPC.** `GET /dashboard/api/files/<file>` answers them to a browser session, on
@@ -2524,9 +2526,11 @@ the daemon's own origin, with byte ranges: [Daemon security](../../docs/daemon-s
 is let through and with which headers. `file` is opaque and grants nothing. Only a deliverable and
 what an agent returned have such an address; a file of the workspace has none.
 
-With `daemon`, a hub relays the list as it does the other rows, and leaves out `file`: a relay carries
+With `daemon`, a hub relays the list as it does the other rows, and leaves out `file`, `preview` and
+`revision`: a relay carries
 one packet of at most 256 KiB, not a file. A member that does not answer `dashboard.files` makes the
-part `unavailable` with `no-source`.
+part `unavailable` with `no-source`. A caller without `runs.read` and `artifacts.read` on the hub gets
+`forbidden`, and the member is not asked.
 
 ### Reading one member's rows through a hub: `daemon` (2.97)
 

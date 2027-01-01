@@ -599,17 +599,17 @@ function stillCurrent(request: DashboardRequest, before: { principal: Principal;
     refuseAuth(request, 401, "AUTH_INVALID", "dashboard-session-replaced", before.session.credentialId);
     return false;
   }
-  const was = before.principal;
-  const now = after.principal;
-  const same =
-    now.id === was.id &&
-    now.credentialId === was.credentialId &&
-    [...was.permissions].every((permission) => now.permissions.has(permission)) &&
-    JSON.stringify(now.scope) === JSON.stringify(was.scope);
-  if (same) return true;
-  refuseAuth(request, 403, "AUTH_FORBIDDEN", "dashboard-grant-changed-during-read", was.credentialId);
+  if (grantsAsMuch(before.principal, after.principal)) return true;
+  refuseAuth(request, 403, "AUTH_FORBIDDEN", "dashboard-grant-changed-during-read", before.principal.credentialId);
   return false;
 }
+
+/** Whether `now` is the credential `was` is, with at least its permissions and exactly its scope. */
+const grantsAsMuch = (was: Principal, now: Principal): boolean =>
+  now.id === was.id &&
+  now.credentialId === was.credentialId &&
+  [...was.permissions].every((permission) => now.permissions.has(permission)) &&
+  JSON.stringify(now.scope) === JSON.stringify(was.scope);
 
 /**
  * `GET /dashboard/api/events`: the session's stream of invalidations (`events.ts`). The same
@@ -681,7 +681,7 @@ const ROUTES: readonly DashboardRoute[] = [
   awaitOwner,
   rpc,
   events,
-  fileRoute({ signedIn, stillSignedIn, refuse }),
+  fileRoute({ signedIn, stillSignedIn, stillCurrent, grantsAsMuch, refuse }),
   STATIC_ROUTE,
 ];
 

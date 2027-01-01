@@ -197,6 +197,40 @@ describe("the text of a file", () => {
     expect(screen.getByRole("region", { name: "Text of notes.txt" }).textContent).toBe("second");
   });
 
+  it("goes when the file has another revision, before the new one is here, and a late answer with it", async () => {
+    const row = { preview: "text", name: "notes.txt", size: 10 } as const;
+    const [old, next] = ["0".repeat(32), "1".repeat(32)];
+    const answers: ((response: Response) => void)[] = [];
+    fetched.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const list = (revision: string, redacted?: true) => (
+      <Files read={stateOf(files({ ...row, revision, ...(redacted ? { redacted } : {}) }))} />
+    );
+    const { rerender } = render(list(old));
+    fireEvent.click(screen.getByRole("button", { name: "Show text" }));
+    answers[0]!(await part("ten-bytes!"));
+    await settle();
+    expect(screen.getByRole("region", { name: "Text of notes.txt" }).textContent).toBe("ten-bytes!");
+    // Read again and the same: nothing is asked for again.
+    rerender(list(old));
+    expect(screen.getByRole("region", { name: "Text of notes.txt" }).textContent).toBe("ten-bytes!");
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    rerender(list(next, true));
+    expect(document.body.textContent).toContain("protected values replaced");
+    expect(document.body.textContent).not.toContain("ten-bytes!");
+    answers[1]!(await part("[REDACTED]"));
+    await settle();
+    expect(screen.getByRole("region", { name: "Text of notes.txt" }).textContent).toBe("[REDACTED]");
+
+    // Asked for under one revision, and answered when the row is at the next.
+    rerender(list(old));
+    rerender(list(next, true));
+    answers[3]!(await part("[REDACTED]"));
+    answers[2]!(await part("ten-bytes!"));
+    await settle();
+    expect(screen.getByRole("region", { name: "Text of notes.txt" }).textContent).toBe("[REDACTED]");
+  });
+
   it("never reads a whole file, and leaves out a character the end cuts in two", async () => {
     expect(await readFileText("f", () => part("whole", 200))).toBeUndefined();
     expect(await readFileText("f", () => Promise.reject(new Error("synthetic")))).toBeUndefined();

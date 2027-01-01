@@ -12,10 +12,11 @@
  * `files.stat` reads a file whole, because its size and type are those of the bytes as they are
  * sent. So a listing describes the newest files up to {@link DESCRIBED_MAX_BYTES} together, and
  * lists the rest as the store recorded them. A row like that may name a file whose address then
- * says that it is not sent.
+ * says that it is not sent, and it offers no text to show: nothing would tell the page when a value
+ * in that text becomes protected.
  */
 import { z } from "zod";
-import { isOrreryError } from "@orrery/core";
+import { isOrreryError, sha256 } from "@orrery/core";
 import {
   ARTIFACTS_LIST_METHOD,
   ArtifactFileRefSchema,
@@ -129,6 +130,9 @@ interface Recorded {
 const cut = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 
+/** Which version of its bytes a row speaks of. Not the hash: a row is no place to confirm a guess of them. */
+const revisionOfBytes = (contentHash: string): string => sha256(`dashboard-file ${contentHash}`).slice(0, 32);
+
 /** What stands in a row for a file `files.stat` refuses because its bytes are not the recorded ones. */
 const NOT_AS_RECORDED = "the stored contents of this file do not match its record";
 
@@ -209,7 +213,9 @@ async function rowOf(
   const name = described.file?.name ?? file.name.split(/[/\\]/).at(-1)!;
   const { omitted } = described;
   const token = omitted === undefined ? fileToken(file.ref) : undefined;
-  const preview = token === undefined ? undefined : previewOf(mediaType, size);
+  const revision = described.file && revisionOfBytes(described.file.contentHash);
+  const shown = token === undefined ? undefined : previewOf(mediaType, size);
+  const preview = shown === "text" && revision === undefined ? undefined : shown;
   const nodeId = file.stepRunId === undefined ? undefined : nodes.get(file.stepRunId);
   return {
     ...(token === undefined ? {} : { file: token }),
@@ -217,6 +223,7 @@ async function rowOf(
     mediaType: mediaType !== "" && mediaType.length <= 255 ? mediaType : OPAQUE_MEDIA_TYPE,
     size,
     ...(preview === undefined ? {} : { preview }),
+    ...(token === undefined || revision === undefined ? {} : { revision }),
     ...(file.stepRunId === undefined || nodeId === undefined ? {} : { step: { stepRunId: file.stepRunId, nodeId } }),
     ...(file.version === undefined ? {} : { version: file.version }),
     createdAt: new Date(file.createdAt).toISOString(),

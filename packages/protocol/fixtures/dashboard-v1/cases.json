@@ -2827,6 +2827,34 @@
     "expectation": "A field a row does not name is dropped: a row holds no path and no content."
   },
   {
+    "id": "files-text-without-revision",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/3/revision",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.3.revision",
+    "expectation": "A text to show says which version it is, or the page could not tell when it is out of date."
+  },
+  {
+    "id": "files-revision-not-opaque",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/3/revision",
+        "value": "synthetic words"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.3.revision",
+    "expectation": "A revision is 32 hexadecimal digits and nothing a page would show."
+  },
+  {
     "id": "files-relayed-current",
     "base": "files",
     "changes": [

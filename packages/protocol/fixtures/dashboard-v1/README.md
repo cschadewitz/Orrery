@@ -39,9 +39,10 @@ time on a refused one, a reason in free text, a member listed twice, more than 1
 
 `files` came with protocol 2.197 (#2547) and says schema minor 5: a run's deliverables and what its
 agents returned, each with a name, a type, a size and either an opaque `file` for the address of its
-bytes or the sentence in `omitted`. The `files-*` cases hold the list a hub relays (no `file`), and
-refuse an address on a file that is not sent, an address that is more than one plain path part, and a
-preview that would render markup.
+bytes or the sentence in `omitted`. A text to show has a `revision`: when it changes, what is shown is
+no longer the file. The `files-*` cases hold the list a hub relays (no `file`), and
+refuse an address on a file that is not sent, an address that is more than one plain path part, a
+preview that would render markup and a text to show without its revision.
 
 ## Section states
 
