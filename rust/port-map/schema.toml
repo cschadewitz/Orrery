@@ -55,7 +55,7 @@ rust = ["rust/crates/orrery-reads/src/files/list/gaps.rs"]
 [[source]]
 ts = "packages/daemon/src/files/list/model.ts"
 state = "ported"
-blob = "fa8a0424334acbfccc0a961fc37af927d5f12643"
+blob = "a8b5187b5a4788f84ece2defab51333147631707"
 rust = ["rust/crates/orrery-reads/src/files/list/mod.rs"]
 
 [[source]]
@@ -352,7 +352,7 @@ rust = ["rust/crates/orrery-server/tests/it/files_workspace_2539/current.rs"]
 [[test]]
 ts = "packages/daemon/test/files-list-2544.test.ts"
 state = "ported"
-blob = "cf78a77017cb51e906adc8170f21088aea8be1e5"
+blob = "1b3b6fb8e863e19841fb43d55889c0d764002ecf"
 rust = ["rust/crates/orrery-server/tests/it/files_list_2544.rs"]
 
 [[test]]
