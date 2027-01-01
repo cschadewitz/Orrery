@@ -226,7 +226,7 @@ export async function session({ start, cli, workspace, record }) {
     await daemon.stop();
   }
 
-  // A digest is of ids and times that no two workspaces share: it is checked here, and left out of the comparison.
+  // A digest is of ids and times that no two workspaces share, so what it is of is checked here.
   const latest = new Map();
   for (const line of readFileSync(receipts, "utf8").trimEnd().split("\n")) latest.set(JSON.parse(line).runId, line);
   const digestOf = (runId) => {
@@ -236,17 +236,4 @@ export async function session({ start, cli, workspace, record }) {
   };
   const wrong = [...latest].filter(([id, line]) => JSON.parse(line).digest !== digestOf(id));
   record("receipts with another digest", wrong.length);
-
-  // Runs are caught up in the order of their ids, which are random.
-  const at = (line) => JSON.parse(line).entry.at;
-  const sorted = held().toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
-  writeFileSync(last, sorted.map((line) => `${line}\n`).join(""));
-  const began = new Map(sorted.toReversed().map((line) => [JSON.parse(line).entry.runId, at(line)]));
-  const place = (line) => ((id) => began.get(id) ?? id)(JSON.parse(line).runId);
-  const read = readFileSync(receipts, "utf8").trimEnd().split("\n");
-  const inOrder = read.toSorted((a, b) => (place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : 0));
-  writeFileSync(
-    receipts,
-    inOrder.map((line) => `${line.replace(/"digest":"[0-9a-f]{64}"/, '"digest":""')}\n`).join(""),
-  );
 }

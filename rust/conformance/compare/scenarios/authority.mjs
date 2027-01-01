@@ -582,6 +582,9 @@ export async function session(session) {
       stepRunId,
     })),
 
+    // Names no run, and sums those of whoever asks: the groups show whose they are.
+    "usage.summary": [{}, { by: "workflow" }, { by: "agent" }, { to: "2020-01-01T00:00:00Z" }],
+
     "agents.list": [{}],
     "secrets.list": [{}],
     "secrets.check": [{ id: "none" }],
