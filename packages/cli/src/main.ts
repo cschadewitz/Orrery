@@ -100,6 +100,10 @@ export const OPTIONS = {
   full: { type: "boolean" },
   kind: { type: "string" },
   why: { type: "string" },
+  // `orrery usage` (#345): its window and grouping.
+  from: { type: "string" },
+  to: { type: "string" },
+  by: { type: "string" },
   topic: { type: "string" },
   // `orrery peers messages` (#377): its filters and paging.
   participant: { type: "string" },

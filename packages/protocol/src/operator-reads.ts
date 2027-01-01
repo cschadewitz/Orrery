@@ -222,6 +222,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // A run's files in pieces (#2534, incubating flag `remote-files`).
   "files.stat",
   "files.read",
+  // The usage ledger (incubating flag `usage-ledger`).
+  "usage.summary",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

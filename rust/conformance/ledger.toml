@@ -1268,6 +1268,11 @@ how = "inside"
 node = 25
 
 [[suite]]
+file = "packages/daemon/test/usage-summary-345.test.ts"
+how = "inside"
+node = 6
+
+[[suite]]
 file = "packages/dashboard/test/browser/policy.spec.ts"
 how = "browser"
 project = "dashboard-policy"

@@ -396,6 +396,9 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("memory.reject", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.undo", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.declinePin", needs(P::MemoryWrite, R::Nothing).mutation()),
+    // The usage ledger (#345, incubating flag `usage-ledger`): answered only with the flag on. The
+    // model sums only the runs the caller may see (`plan_run_visible`).
+    ("usage.summary", needs(P::RunsRead, R::Nothing)),
     // Mobile devices (#472, experimental flag `mobile-companion`): answered only with the flag on.
     // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
     // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).

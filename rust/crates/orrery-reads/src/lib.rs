@@ -16,6 +16,7 @@ pub mod run_detail;
 pub mod run_media;
 pub mod run_usage;
 pub mod search_model;
+pub mod usage_model;
 
 pub use agent_detect::{DetectEnvironment, DetectableAgent, detect_agent_command, detect_agent_commands};
 pub use agent_model::{AgentChange, AgentModel, AgentModelOptions, LearnedCap};

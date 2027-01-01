@@ -42,6 +42,7 @@ import {
   FileFeedbackBindingStore,
   JsonlCoordinatorJournal,
   JsonlExperimentJournal,
+  UsageLedger,
   jsonlIntakeJournal,
   ProtectedIntakePayloadStore,
   workspaceIdentity,
@@ -153,6 +154,7 @@ import {
   featureTurnOn,
   EVALS_FLAG,
   TRACKERS_FLAG,
+  USAGE_LEDGER_FLAG,
   setProcessOptIns,
   type OrreryConfig,
   type RunState,
@@ -214,6 +216,7 @@ import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
 import { EVAL_HELP, EVAL_USAGE, evalCommand } from "./eval.js";
 import { TRACKERS_HELP, TRACKERS_USAGE, trackersCommand } from "./trackers.js";
+import { USAGE_HELP, USAGE_USAGE, usageCommand } from "./usage.js";
 import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
@@ -835,6 +838,16 @@ export const commands: Record<string, Command> = {
   ...(incubatingHelp(TRACKERS_FLAG, TRACKERS_HELP)
     ? {
         trackers: { help: TRACKERS_HELP, usage: TRACKERS_USAGE, run: (ctx: CommandContext) => trackersCommand(ctx) },
+      }
+    : {}),
+  // Absent while `usage-ledger` is off, for the same reason (#345).
+  ...(incubatingHelp(USAGE_LEDGER_FLAG, USAGE_HELP)
+    ? {
+        usage: {
+          help: USAGE_HELP,
+          usage: USAGE_USAGE,
+          run: (ctx: CommandContext) => usageCommand(ctx, daemonAddress(ctx)),
+        },
       }
     : {}),
   hooks: {
@@ -1907,6 +1920,16 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               const live = app.generations.effectiveConfig().memory?.promotion;
               return narrowerPromotion(live, live);
             },
+          },
+        }
+      : {}),
+    ...(featureEnabled(USAGE_LEDGER_FLAG)
+      ? {
+          usageSource: {
+            orchestrator: app.orchestrator,
+            ledger: new UsageLedger(storeDir, { logger: app.logger }),
+            logger: app.logger,
+            readOnly,
           },
         }
       : {}),

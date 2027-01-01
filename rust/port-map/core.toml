@@ -187,7 +187,7 @@ rust = ["rust/crates/orrery-core/src/ids.rs"]
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "ported"
-blob = "9bd194c62f5c2f5f01d4872a6ff02f5503a5fe78"
+blob = "7daf53bb05cbf2e52c12ad9d855280f1409d97ec"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
@@ -253,7 +253,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/core/src/model/usage-ledger.ts"
 state = "ported"
-blob = "88483ce49696442dcfe419a4da56b6340041963d"
+blob = "cddb8b748e7adc03a9c2dbb9d7da1def58c7bfcd"
 rust = ["rust/crates/orrery-model/src/generated/model_usage_ledger.rs", "rust/crates/orrery-model/src/refinements/model.rs"]
 
 [[source]]
@@ -390,15 +390,21 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/usage/ledger.ts"
-state = "not-needed"
-blob = "447c3846875b9bb28c0e46e02ef21865bfd08892"
-note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+state = "ported"
+blob = "1f3d46df975dee6209716cabd99115ec6b201b02"
+rust = ["rust/crates/orrery-core/src/usage/ledger.rs"]
 
 [[source]]
 ts = "packages/core/src/usage/run-entries.ts"
-state = "not-needed"
+state = "ported"
 blob = "2de483fc419be902af575a07d2f109857acc679a"
-note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+rust = ["rust/crates/orrery-core/src/usage/run_entries.rs"]
+
+[[source]]
+ts = "packages/core/src/usage/sources.ts"
+state = "ported"
+blob = "39b256dcf8b129480ea42685eee42cd05abafde4"
+rust = ["rust/crates/orrery-core/src/usage/sources.rs"]
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"

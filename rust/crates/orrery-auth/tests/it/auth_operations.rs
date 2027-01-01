@@ -96,6 +96,7 @@ fn answered_by_models() -> Vec<&'static str> {
         protocol::coordinator_relay::COORDINATOR_RELAY_RESULT_METHOD,
         protocol::coordinator_relay::COORDINATOR_RELAY_CREDENTIAL_METHOD,
         protocol::triggers::TRIGGERS_SET_ENABLED_METHOD,
+        protocol::usage::USAGE_SUMMARY_METHOD,
         protocol::triggers::TRIGGERS_SETTLE_EFFECT_METHOD,
         protocol::hooks::HOOKS_DELIVERIES_LIST_METHOD,
     ];

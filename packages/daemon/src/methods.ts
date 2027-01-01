@@ -157,6 +157,9 @@ import {
   MEMORY_GET_METHOD,
   MEMORY_HISTORY_METHOD,
   MEMORY_LIST_METHOD,
+  USAGE_SUMMARY_METHOD,
+  UsageSummaryParamsSchema,
+  type UsageSummaryParams,
   MEMORY_PIN_METHOD,
   MEMORY_SUPERSEDE_METHOD,
   MEMORY_UNPIN_METHOD,
@@ -176,6 +179,7 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { UsageModel } from "./usage-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
 import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
 import type { MobileCommands } from "./mobile-commands.js";
@@ -563,6 +567,8 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /** The usage ledger (#345), present only while the `usage-ledger` flag is on. */
+  usage?: Pick<UsageModel, "summary"> | undefined;
   /**
    * Device pairing, inventory and revocation (#472), present only while the `mobile-companion`
    * flag is on. `admin` and `pairing` resolve the caller the transport verified, as it is now:
@@ -1629,6 +1635,13 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         },
       };
     }
+  }
+  if (ctx.usage) {
+    const usage = ctx.usage;
+    table[USAGE_SUMMARY_METHOD] = {
+      params: UsageSummaryParamsSchema,
+      handle: (p: UsageSummaryParams, call) => usage.summary(p, call.planRunVisible),
+    };
   }
   if (ctx.memory) {
     const memory = ctx.memory;

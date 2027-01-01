@@ -98,6 +98,7 @@ export * from "./judge-budget.js";
 export * from "./judge-agents.js";
 export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
+export * from "./usage-model.js";
 export * from "./session-rpc.js";
 export * from "./peers-toolset.js";
 export * from "./triggers/trigger-principal.js";

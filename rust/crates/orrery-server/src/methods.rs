@@ -28,6 +28,7 @@ mod row;
 mod secrets;
 mod triggers;
 mod ui;
+mod usage;
 
 use std::rc::Rc;
 
@@ -69,6 +70,7 @@ use orrery_protocol::version::{
 use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
+use orrery_reads::usage_model::UsageModel;
 use orrery_schema::Schema;
 use orrery_store::PlanJournal;
 use orrery_triggers::intake_model::IntakeModel;
@@ -218,6 +220,9 @@ pub struct MethodSources {
     /// Evals (#2474), present only with the `evals` flag on and a source wired. The server makes it from
     /// `DaemonOptions::evals`.
     pub evals: Option<EvalsMethods>,
+    /// The usage ledger (#345), present only while the `usage-ledger` flag is on. The server makes it from
+    /// `DaemonOptions::usage`.
+    pub usage: Option<Rc<UsageModel>>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
@@ -283,6 +288,7 @@ impl MethodSources {
             triggers_control: None,
             may_manage_triggers: None,
             evals: None,
+            usage: None,
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,
@@ -349,6 +355,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     ui::add(&mut table, sources);
     if let Some(hooks) = &sources.hooks {
         hooks::add(&mut table, hooks, sources.control.is_some());
+    }
+    if let Some(model) = &sources.usage {
+        usage::add(&mut table, model);
     }
     if let Some(model) = &sources.memory {
         table.extend(memory_methods(model, sources.control.is_some()));

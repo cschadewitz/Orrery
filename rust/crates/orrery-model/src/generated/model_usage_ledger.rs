@@ -255,6 +255,37 @@ impl UsageRecord {
     pub const V: i64 = 1;
 }
 
+/// That all a run had used up to an event of its log is in the ledger, written once it is. Without one the
+/// entries of a run may be of a part of its log: recorded while it went on, or cut short by a crash.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReceipt {
+    pub run_id: String,
+    /// The last event read of those that entries are made from. Its `id` tells this log from one that replaced it.
+    pub seq: i64,
+    pub event_id: String,
+    /// SHA-256 of the lines of the run's records, in the order of the months: with any other lines it does not hold.
+    pub digest: String,
+    pub recorded_at: String,
+}
+
+impl Serialize for UsageReceipt {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("v", &1)?;
+        map.serialize_entry("runId", &self.run_id)?;
+        map.serialize_entry("seq", &self.seq)?;
+        map.serialize_entry("eventId", &self.event_id)?;
+        map.serialize_entry("digest", &self.digest)?;
+        map.serialize_entry("recordedAt", &self.recorded_at)?;
+        map.end()
+    }
+}
+
+impl UsageReceipt {
+    pub const V: i64 = 1;
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CostsItem {
     pub currency: String,
@@ -372,28 +403,31 @@ orrery_schema::string_enum! {
 }
 
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2479);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2481);
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2480);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2482);
 /// `Costs`
-pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2482);
+pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2484);
 /// `UsageUnknownReasonSchema`
-pub static USAGE_UNKNOWN_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2483);
+pub static USAGE_UNKNOWN_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2485);
 /// `Unknown`
-pub static UNKNOWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2485);
+pub static UNKNOWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2487);
 /// `Carried`
-pub static CARRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2487);
+pub static CARRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2489);
 /// `UsageTokensSchema`
-pub static USAGE_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2491);
+pub static USAGE_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2493);
 /// `UsageCostSchema`
-pub static USAGE_COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2497);
+pub static USAGE_COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2499);
 /// `UsageEntrySchema`
-pub static USAGE_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2501);
+pub static USAGE_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2503);
 /// `UsageRecordSchema`
-pub static USAGE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2502);
+pub static USAGE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2504);
+/// `UsageReceiptSchema`
+pub static USAGE_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2505);
 orrery_schema::parsed!(Unknown, UNKNOWN_SCHEMA);
 orrery_schema::parsed!(Carried, CARRIED_SCHEMA);
 orrery_schema::parsed!(UsageTokens, USAGE_TOKENS_SCHEMA);
 orrery_schema::parsed!(UsageCost, USAGE_COST_SCHEMA);
 orrery_schema::parsed!(UsageEntry, USAGE_ENTRY_SCHEMA);
 orrery_schema::parsed!(UsageRecord, USAGE_RECORD_SCHEMA);
+orrery_schema::parsed!(UsageReceipt, USAGE_RECEIPT_SCHEMA);

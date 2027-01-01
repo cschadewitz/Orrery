@@ -68,6 +68,7 @@ mod tool_telemetry_store;
 #[cfg(windows)]
 mod tool_telemetry_windows;
 mod ui_view_store;
+mod usage_ledger_store;
 mod user_memory_home;
 mod whole_store;
 mod workflow_store;
