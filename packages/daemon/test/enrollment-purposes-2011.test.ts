@@ -1790,6 +1790,20 @@ describe("what an enrollment that was killed leaves behind", () => {
     expect(at.files().filter((name) => name.includes(".lock"))).toEqual([]);
   });
 
+  it("counts a lock it cannot read as held: nothing is sent", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    const lock = join(at.remotes, "member.json.lock");
+    expect(enrollmentInProgress(join(at.remotes, "member.json"))).toBe(false);
+    mkdirSync(lock, { recursive: true });
+    expect(enrollmentInProgress(join(at.remotes, "member.json"))).toBe(true);
+    await expect(enroll(at, member, "delegation")).rejects.toMatchObject({
+      details: { reason: "enrollment-in-progress" },
+    });
+    expect(member.requests).toEqual([]);
+    expect(member.credentials.list()).toEqual([]);
+  });
+
   it("never shows a lock without its owner, and refuses one whose writer was held up before publishing it", async () => {
     const at = hub();
     const member = await new Member().start();

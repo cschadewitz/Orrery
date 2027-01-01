@@ -603,19 +603,21 @@ export function enrollmentInProgress(file: string): boolean {
   let text: string;
   try {
     text = readFileSync(`${file}.lock`, "utf8");
-  } catch {
-    return false;
+  } catch (error) {
+    // Only a lock that is not there is no lock: one that cannot be read counts as held.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
   return !deadOwner(text);
 }
 
 /**
  * One enrollment per remote at a time: `<record>.lock`, published exclusively with its owner's
- * name already in it, and only ever removed by its owner. A lock left by a process on this host that no longer runs is taken
- * over through a claim file named by that lock's exact contents, which only one contender can
- * create: only the claimant removes the dead lock, and every other contender only ever creates
- * one, so no live lock is removed by anyone else. One that does not say who made it, as an older
- * release could leave, is never taken over: whoever made it may only have been suspended.
+ * name already in it, and only ever removed by its owner. A lock left by a process on this
+ * host that no longer runs is taken over through a claim file named by that lock's exact
+ * contents, which only one contender can create: only the claimant removes the dead lock, and
+ * every other contender only ever creates one, so no live lock is removed by anyone else. One
+ * that does not say who made it, as an older release could leave, is never taken over: whoever
+ * made it may only have been suspended.
  */
 function lockEnrollment(file: string, remoteId: string, durable: boolean): () => void {
   const lock = `${file}.lock`;
@@ -686,8 +688,8 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
   };
 }
 
-/** What `link` fails with on a file system that has none. */
-const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EINVAL"]);
+/** What `link` fails with on a file system that has none (EISDIR is Windows' "invalid function"). */
+const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EINVAL", "EISDIR"]);
 
 /** A new file with all of `text`, flushed; removed again when that fails. Throws EEXIST for one that is there. */
 function writeNew(file: string, text: string): void {
@@ -709,7 +711,9 @@ function writeNew(file: string, text: string): void {
 /**
  * Whether a lock names a process of this host that no longer runs. Everything else counts as held:
  * another host's, one that names nobody, and one with this process's own id, which may be this
- * process's or that of another container with the same host name.
+ * process's or that of another container with the same host name. Not told apart: another
+ * container that shares both the host name and this directory, whose process ids mean nothing here.
+ * Enrolling from both at once is not supported.
  */
 function deadOwner(text: string): boolean {
   try {

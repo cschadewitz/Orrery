@@ -363,11 +363,15 @@ describe("linked daemons (#1898)", () => {
     await enroll(l, r);
     r.state.opened = 0;
     const lock = `${enrollmentFile(l.configDir, "box")}.lock`;
-    writeFileSync(lock, JSON.stringify({ pid: process.ppid, host: hostname(), since: new Date().toISOString() }));
-    const { problem } = await one(links(l, r));
-    expect(problem).toMatchObject({ reason: "not-enrolled", message: expect.stringContaining("being enrolled") });
-    expect(r.state.opened).toBe(0);
-    rmSync(lock);
+    const held = { pid: process.ppid, host: hostname(), since: new Date().toISOString() };
+    // Also when the lock cannot be read: only one that is not there is no lock.
+    for (const hold of [() => writeFileSync(lock, JSON.stringify(held)), () => mkdirSync(lock)]) {
+      hold();
+      const { problem } = await one(links(l, r));
+      expect(problem).toMatchObject({ reason: "not-enrolled", message: expect.stringContaining("being enrolled") });
+      expect(r.state.opened).toBe(0);
+      rmSync(lock, { recursive: true });
+    }
     expect((await one(links(l, r))).problem).toBeUndefined();
   });
 
