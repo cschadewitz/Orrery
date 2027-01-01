@@ -209,7 +209,7 @@ note = "the types are in orrery-contracts, agents/host.rs"
 [[source]]
 ts = "packages/agents/src/workspace-read.ts"
 state = "ported"
-blob = "103150d1c8a844ee3aba9fb6c779399c824f353f"
+blob = "c5cad26b9ddd7bfa9f68f3b47097e31e4f1ac12b"
 rust = ["rust/crates/orrery-hosts/src/workspace_read.rs", "rust/crates/orrery-hosts/src/workspace_read/on_linux.rs"]
 note = "the types are in orrery-contracts, agents/host.rs"
 

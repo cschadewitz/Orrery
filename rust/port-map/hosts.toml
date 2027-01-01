@@ -8,7 +8,7 @@ note = "the shared process functions are in agents/process.rs, and killIfRunning
 [[source]]
 ts = "packages/agents/src/hosts/local-host.ts"
 state = "ported"
-blob = "83581f4757202020fceeecd6d4c8d5bf988cd5fd"
+blob = "22ce044d9ade4a86f638b41dde544147d82127d8"
 rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
 
 [[source]]
@@ -33,7 +33,7 @@ rust = ["rust/crates/orrery-hosts/src/ssh_file_bytes.rs"]
 [[source]]
 ts = "packages/agents/src/hosts/ssh-host.ts"
 state = "ported"
-blob = "d00d9a7a67c99143db51045fc8cbc103683cb4be"
+blob = "176c09ed728b6bf86ef99f0f24e2bc61004dba4d"
 rust = ["rust/crates/orrery-hosts/src/ssh_host.rs"]
 note = "the file systems are in ssh_file_system.rs"
 

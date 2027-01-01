@@ -31,7 +31,7 @@ rust = ["rust/crates/orrery-reads/src/files/artifact.rs"]
 [[source]]
 ts = "packages/daemon/src/files/delegated.ts"
 state = "ported"
-blob = "bdd29ff4c67f2dcda9de4e6770565cd6496e3e49"
+blob = "c471ec49e63ca438c6d97bbe8b510986b165aaab"
 rust = ["rust/crates/orrery-delegation/src/delegated.rs"]
 
 [[source]]
@@ -49,13 +49,13 @@ rust = ["rust/crates/orrery-reads/src/files/list/folder.rs"]
 [[source]]
 ts = "packages/daemon/src/files/list/gaps.ts"
 state = "ported"
-blob = "7e67bb9fef3ce4af529f4854e85b1e7ad80e40ff"
+blob = "2963f65de390a135ad49725dab0673cc119da0be"
 rust = ["rust/crates/orrery-reads/src/files/list/gaps.rs"]
 
 [[source]]
 ts = "packages/daemon/src/files/list/model.ts"
 state = "ported"
-blob = "67bbbd79900da917f4421397f0179a54cc10621a"
+blob = "fa8a0424334acbfccc0a961fc37af927d5f12643"
 rust = ["rust/crates/orrery-reads/src/files/list/mod.rs"]
 
 [[source]]
@@ -127,7 +127,7 @@ rust = ["rust/crates/orrery-reads/src/files/snapshots.rs"]
 [[source]]
 ts = "packages/daemon/src/files/workspace.ts"
 state = "ported"
-blob = "1756b4942de83e881228e009935dd9b9a609bada"
+blob = "040137dab40646ca2798293a1b7e3cf790b2772d"
 rust = ["rust/crates/orrery-reads/src/files/workspace.rs", "rust/crates/orrery-reads/src/files/turns.rs"]
 
 [[source]]
@@ -340,7 +340,7 @@ rust = ["rust/crates/orrery-server/tests/it/files.rs"]
 [[test]]
 ts = "packages/daemon/test/files-delegated-2543.test.ts"
 state = "ported"
-blob = "5e0f35cb5e297709e933c740dc419c6858008aab"
+blob = "589a2bb951529391b9835593e2408586a45b2c0c"
 rust = ["rust/crates/orrery-server/tests/it/files_delegated_2543.rs"]
 
 [[test]]
