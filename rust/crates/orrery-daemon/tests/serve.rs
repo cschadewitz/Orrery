@@ -439,7 +439,7 @@ coordinator:
     plain.ended();
 
     let mut daemon = Daemon::with_features(&workspace, "project-memory,coordinator", &open);
-    assert_eq!(methods(&daemon).iter().filter(|name| named(name)).count(), 27);
+    assert_eq!(methods(&daemon).iter().filter(|name| named(name)).count(), 28);
     let note = json!({ "kind": "convention", "text": "Tests run in parallel" });
     let kept = daemon.call("memory.add", None, note).1;
     assert_eq!(kept["ok"], json!(true), "{kept}");
