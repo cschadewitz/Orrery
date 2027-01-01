@@ -113,6 +113,18 @@ describe("static reference checks", () => {
       ]);
   });
 
+  it("accepts such an id once it is configured", () => {
+    for (const id of ["constructor", "toString", "hasOwnProperty"])
+      expect(
+        issues({
+          ...base,
+          secrets: { ...base.secrets, [id]: { host: "local", provider: "env", name: "X" } },
+          agents: [agent({ A: { secret: id } })],
+          capabilities: { mcpServers: { db: { command: "db-mcp", env: { P: { secret: id } } } } },
+        }),
+      ).toEqual([]);
+  });
+
   it("accepts a reference on the agent's own host, including in a catalog server", () => {
     expect(
       issues({

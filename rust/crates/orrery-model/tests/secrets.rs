@@ -130,6 +130,22 @@ fn names_an_undefined_secret_whose_id_is_a_member_every_javascript_object_has() 
 }
 
 #[test]
+fn accepts_such_an_id_once_it_is_configured() {
+    for id in ["constructor", "toString", "hasOwnProperty"] {
+        let secrets = with_secrets(json!({id: {"host": "local", "provider": "env", "name": "X"}}));
+        let agent = Agent {
+            host: "local",
+            env: json!({"A": {"secret": id}}),
+            servers: vec![],
+        };
+        assert_eq!(
+            issues(&secrets, vec![agent], vec![("db", json!({"P": {"secret": id}}))]),
+            Vec::<String>::new()
+        );
+    }
+}
+
+#[test]
 fn accepts_a_reference_on_the_agents_own_host_including_in_a_catalog_server() {
     let agent = Agent {
         host: "build-box",
