@@ -356,6 +356,7 @@ fn observe_files(ctx: &Rc<dyn StepContext>, session: &Rc<dyn AgentSession>) -> O
 /// What a turn ended with.
 struct TurnEnd {
     stop_reason: StopReason,
+    timed_out: bool,
     final_answer: Option<String>,
 }
 
@@ -416,10 +417,26 @@ impl Conversation<'_> {
                 return Ok(AgentTurnOutcome::failed(error));
             }
             check(ctx.signal())?;
-            if let Some(blocked) = self.take_inbox_turns(follow_up, &mut end.stop_reason).await? {
+            if let Some(blocked) = self.take_inbox_turns(follow_up, &mut end).await? {
                 return Ok(AgentTurnOutcome::refused(blocked));
             }
             let stop_reason = end.stop_reason.as_str();
+
+            // A turn cut off at its time limit did not finish its work (#2671), and its answer is no typed
+            // result. Any other step with required deliverables is judged by them, below: all there and
+            // valid, it completes; else it gets its follow-ups, then fails ARTIFACT_MISSING.
+            let judged = spec.output.is_none() && self.deliverables.iter().any(|item| item.deliverable.required);
+            if end.timed_out && !judged {
+                let timeout_ms = self.timeout_ms;
+                return Ok(AgentTurnOutcome::failed(StepError::new(
+                    ErrorCode::StepTimeout,
+                    format!(
+                        "step {node_id}: the agent's turn went over its time limit of {timeout_ms} ms and was stopped \
+                         before it finished"
+                    ),
+                    json!({ "nodeId": node_id, "stopReason": stop_reason, "timeoutMs": timeout_ms }),
+                )));
+            }
 
             // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails
             // the step before anything is collected or asked again, whatever answer came with it; a
@@ -696,6 +713,7 @@ impl Conversation<'_> {
         self.record_completed(&turn).await?;
         let end = TurnEnd {
             stop_reason: turn.stop_reason,
+            timed_out: turn.timed_out,
             final_answer: turn.final_answer,
         };
         Ok((end, context))
@@ -761,11 +779,11 @@ impl Conversation<'_> {
     /// Messages that arrived while the turn ran get one more turn each, up to the node's bound
     /// (#376), before the deliverables are collected. Not for a typed result, whose session's
     /// every turn must answer in its shape, and not after a stop other than the turn's own end.
-    async fn take_inbox_turns(&mut self, follow_up: i64, stop_reason: &mut StopReason) -> Result<Option<StepError>> {
+    async fn take_inbox_turns(&mut self, follow_up: i64, end: &mut TurnEnd) -> Result<Option<StepError>> {
         let Some(peers) = self.peers.filter(|_| self.spec.output.is_none()) else {
             return Ok(None);
         };
-        while *stop_reason == StopReason::EndTurn && self.inbox_turns < peers.inbox_turns {
+        while end.stop_reason == StopReason::EndTurn && self.inbox_turns < peers.inbox_turns {
             // An inbox turn is extra: with no turn left (#2443) the messages wait for the next prompt.
             if let Some(turns) = &self.seams.turn_limit
                 && !turns.has_room().await?
@@ -797,7 +815,8 @@ impl Conversation<'_> {
             self.record_delivery(Some(&claim), AgentPeerDeliveredMode::InboxTurn)
                 .await?;
             self.record_completed(&turn).await?;
-            *stop_reason = turn.stop_reason;
+            end.stop_reason = turn.stop_reason;
+            end.timed_out = turn.timed_out;
             check(self.ctx.signal())?;
         }
         Ok(None)

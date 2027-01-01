@@ -108,7 +108,7 @@ impl Live {
         let timer = options.timeout_ms.filter(|ms| *ms != 0).map(|ms| {
             let live = self.clone();
             Timeout::new(u64::try_from(ms).unwrap_or(0), move || {
-                live.request_cancel(&format!("turn timed out after {ms}ms"));
+                live.cancel_turn(&format!("turn timed out after {ms}ms"), true);
             })
         });
         let mut message = json!({

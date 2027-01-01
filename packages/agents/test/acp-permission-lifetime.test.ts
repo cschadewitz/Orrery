@@ -96,7 +96,10 @@ it.each(["timeout", "cancel", "late-failure"] as const)(
     const first = session.prompt("first synthetic turn", mode === "timeout" ? { timeoutMs: 500 } : {});
     await vi.waitFor(() => expect(waits).toHaveLength(1));
     if (mode !== "timeout") await session.cancel();
-    await expect(first).resolves.toMatchObject({ stopReason: "cancelled" });
+    const ended = await first;
+    expect(ended.stopReason).toBe("cancelled");
+    // Only the turn's own time limit is marked (#2671).
+    expect(ended.timedOut).toBe(mode === "timeout" ? true : undefined);
     await vi.waitFor(() => expect(decisions).toEqual(["ask:expired"]));
     expect(waits[0]!.invocation.signal.aborted).toBe(true);
     if (mode === "timeout") expect(activity).toBeGreaterThan(0);

@@ -29,6 +29,7 @@ import type { OwnedDiagnosticObservation } from "./diagnostics/source-producers.
 import { FirstRunSetup } from "./first-run/setup.js";
 import { installFirstRunIPC, startFirstRunWorkspace } from "./first-run/ipc.js";
 import { FirstRunRefusal } from "./first-run/refusal.js";
+import { SavedConfiguration } from "./first-run/settle-save.js";
 import type { DiagnosticsResult } from "../diagnostics-contract.js";
 import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeError } from "./admission-intents.js";
 import { intentTarget } from "./intent-target.js";
@@ -1007,7 +1008,9 @@ handle("orrery:runs.controlSession", (params: Parameters<DaemonClient["runsContr
 );
 // The fourth (#174, #266). It writes a file rather than a run, so no lease is involved, but
 // it is still absent from a `--read-only` daemon and `useWritability()` still governs it.
-handle("orrery:config.set", (params: Parameters<DaemonClient["configSet"]>[0]) => client().configSet(params));
+handle("orrery:config.set", (params: Parameters<DaemonClient["configSet"]>[0]) =>
+  savedConfiguration.track(params, client().configSet(params)),
+);
 // Protocol 2.12 (#701): a plain-language rule, saved to the permission sidecar.
 handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["permissionsSaveJudgedRule"]>[0]) =>
   client().permissionsSaveJudgedRule(params),
@@ -1610,6 +1613,9 @@ const firstRun = new FirstRunSetup({
   current: (path) => workspace.currentFirstRun(path),
   configuration: (path) => workspace.captureFirstRunConfiguration(path),
 });
+
+/** The app's last configuration save, which a quit waits for (#2604). */
+const savedConfiguration = new SavedConfiguration(firstRun);
 
 let firstRunConnectionAttempt = 0;
 async function connectFirstRun(assertCurrent: () => void) {
@@ -3218,6 +3224,9 @@ app.on("before-quit", () => {
  *   with its own deadline, but nothing else in this path is allowed to hold the window
  *   open either: after `SHUTDOWN_DEADLINE_MS` the app leaves anyway. An app that will not
  *   close is a worse thing to ship than a stray child process, which the OS reaps.
+ *
+ * A configuration save made just before the quit is bound for reopening first (#2604), within
+ * `SAVE_SETTLE_MS`: it needs the daemon that is about to close.
  */
 const SHUTDOWN_DEADLINE_MS = 10_000;
 let quitting = false;
@@ -3226,6 +3235,15 @@ app.on("will-quit", (event) => {
   quitting = true;
   stopDiagnosticObservations();
   event.preventDefault();
+  if (savedConfiguration.unsettled && ordinaryStartupAllowed() && !workspace.macUpdateReserved)
+    void appWriters
+      .run(() => savedConfiguration.settle())
+      .catch(() => undefined)
+      .then(closeForQuit);
+  else closeForQuit();
+});
+
+function closeForQuit(): void {
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_DEADLINE_MS).unref?.());
   // Begin owned-child shutdown immediately, including when an RPC is stuck. A reserved
   // updater drain still keeps its child. App lifetime ownership waits for both paths.
@@ -3253,4 +3271,4 @@ app.on("will-quit", (event) => {
     ),
     deadline,
   ]).finally(() => setImmediate(() => app.quit()));
-});
+}

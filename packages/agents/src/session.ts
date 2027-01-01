@@ -21,6 +21,11 @@ import { describeConfigOptions } from "./config-options.js";
 
 export interface TurnResult {
   stopReason: acp.StopReason;
+  /**
+   * The turn was over `PromptOptions.timeoutMs` when it ended (#2671). `stopReason` is then
+   * `cancelled`, whatever the agent answered: Orrery had already told it to stop.
+   */
+  timedOut?: true;
   durationMs: number;
   /**
    * For a cancelled turn on a driver that can tell (the Codex app-server driver, #1299), whether

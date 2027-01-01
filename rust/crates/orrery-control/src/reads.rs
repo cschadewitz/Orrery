@@ -9,8 +9,8 @@ use orrery_config::Check;
 use orrery_config::config_model::{ChangedWorkflow, ConfigGenerationProvider, ConfigModel};
 use orrery_core::workflow::ValidationContext;
 use orrery_protocol::{
-    ClaimView, ClaimsListParams, ConfigApplyResult, ConfigDocument, ConfigGenerationStatus, RunSummaryView,
-    RunsGetParams,
+    ClaimView, ClaimsListParams, ConfigApplyResult, ConfigDocument, ConfigGenerationStatus, ConfigValidationError,
+    RunSummaryView, RunsGetParams,
 };
 use orrery_reads::ReadModel;
 
@@ -77,6 +77,10 @@ impl ConfigGenerationProvider for ActiveGenerations {
                 .collect();
             listener(&change.status, &workflows);
         })
+    }
+
+    async fn restart_problem(&self, raw: &Json) -> Result<Option<ConfigValidationError>> {
+        self.0.restart_problem(Some(raw)).await
     }
 
     fn validation_context(&self) -> Option<ValidationContext<'static>> {

@@ -376,14 +376,15 @@ fn ends_a_turn_as_cancelled_on_cancel_a_prompt_signal_or_a_timeout_and_the_sessi
             stop.abort("stop");
         };
         let (turn, ()) = tokio::join!(session.prompt("slow".into(), signalled), abort);
-        assert_eq!(turn.unwrap().stop_reason, StopReason::Cancelled);
+        let turn = turn.unwrap();
+        assert_eq!((turn.stop_reason, turn.timed_out), (StopReason::Cancelled, false));
 
         let timed = PromptOptions {
             timeout_ms: Some(200),
             ..plain()
         };
         let turn = session.prompt("slow".into(), timed).await.unwrap();
-        assert_eq!(turn.stop_reason, StopReason::Cancelled);
+        assert_eq!((turn.stop_reason, turn.timed_out), (StopReason::Cancelled, true));
         let turn = session.prompt("hello".into(), plain()).await.unwrap();
         assert_eq!(turn.stop_reason, StopReason::EndTurn);
         let stopped = PromptOptions {

@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/agents/src/acp-session.ts"
 state = "ported"
-blob = "1ec7ab08d82e1b76a629a6630162b12bc5e51845"
+blob = "dddce258feb18b3e4e4ada92154529ef6358a44a"
 rust = ["rust/crates/orrery-acp/src/acp_session.rs", "rust/crates/orrery-acp/src/acp_session/asks.rs", "rust/crates/orrery-acp/src/acp_session/files.rs", "rust/crates/orrery-acp/src/acp_session/mcp.rs", "rust/crates/orrery-acp/src/acp_session/session.rs", "rust/crates/orrery-acp/src/acp_session/start.rs", "rust/crates/orrery-acp/src/acp_session/state.rs"]
 
 [[source]]
@@ -124,7 +124,7 @@ rust = ["rust/crates/orrery-acp/src/providers/open_code.rs"]
 [[source]]
 ts = "packages/agents/src/session.ts"
 state = "ported"
-blob = "05e06b9328fd525b3513a85767769cd62098b507"
+blob = "4bf2844ffe80c8a4db566456ba603ca0f79e9b6c"
 rust = ["rust/crates/orrery-contracts/src/agents/session.rs", "rust/crates/orrery-contracts/src/agents/open_session.rs", "rust/crates/orrery-contracts/src/agents/permission.rs", "rust/crates/orrery-contracts/src/agents/owned_fs.rs", "rust/crates/orrery-contracts/src/agents/local_mcp.rs"]
 
 [[source]]
@@ -208,7 +208,7 @@ rust = ["rust/crates/orrery-acp/tests/it/elicitation.rs"]
 [[test]]
 ts = "packages/agents/test/acp-permission-lifetime.test.ts"
 state = "ported"
-blob = "1974db31b18a0250a5f5d94f5aefab7e45e36c09"
+blob = "0890782f51bb4a61cde9ef58cbdd19fc3994b51d"
 rust = ["rust/crates/orrery-acp/tests/it/permission_lifetime.rs"]
 
 [[test]]
@@ -228,6 +228,12 @@ ts = "packages/agents/test/acp-stdio-fallback-1855.test.ts"
 state = "ported"
 blob = "e223ae1cd2b317ef4600b9c83e71eb7a4ed82770"
 rust = ["rust/crates/orrery-acp/tests/it/stdio_fallback.rs"]
+
+[[test]]
+ts = "packages/agents/test/acp-turn-limit-2671.test.ts"
+state = "ported"
+blob = "c4c4307e2eb81d0b78b216988cdad3b9dada5304"
+rust = ["rust/crates/orrery-acp/tests/it/turn_limit_2671.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-mode-pin.test.ts"

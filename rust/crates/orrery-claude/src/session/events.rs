@@ -308,6 +308,7 @@ impl Live {
             &turn,
             outcome.map(|result| TurnResult {
                 fork_point: self.fork_point.borrow().clone(),
+                timed_out: turn.timed_out.get(),
                 ..result
             }),
         );

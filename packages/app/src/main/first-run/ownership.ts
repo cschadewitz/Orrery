@@ -122,6 +122,20 @@ const CHECKPOINT = /^checkpoint-([0-9]{6})\.json$/;
 const PENDING = /^checkpoint-[0-9]{6}\.pending$/;
 const DISCARDED = /^discarded-([0-9]{6})$/;
 const pad = (number: number) => String(number).padStart(6, "0");
+/** An attempt holds at most this many configuration bindings; one more folds them into one first (#2605). */
+export const MAX_REBINDS = 32;
+const REBIND = /^config-rebind-[0-9]{6}\.json$/;
+export const rebindName = (number: number) => `config-rebind-${pad(number)}.json`;
+/**
+ * Every binding of an attempt as one, there before those it replaces leave and then renamed to the first. A number no
+ * attempt reaches, because the Windows writer creates only names of this form.
+ */
+export const FOLDED_REBIND = "config-rebind-999999.json";
+/** Where that record is written, then renamed into place whole. Whatever a crash leaves here says nothing. */
+export const STAGED_REBIND = "config-rebind-999998.json";
+/** The bindings among an attempt's files, in order. */
+export const rebinds = (names: Iterable<string>) =>
+  [...names].filter((name) => REBIND.test(name) && name !== FOLDED_REBIND && name !== STAGED_REBIND).sort();
 /** A reservation folds settled history once more attempts than this follow the last checkpoint… */
 const COMPACT_AT = 64;
 /** …keeping this many of the newest settled attempts besides its own. */
@@ -243,7 +257,7 @@ export function assertNoFirstRunOwnership(path: string): void {
   refuse();
 }
 
-const rebindSchema = z
+export const rebindSchema = z
   .object({
     reservationId: z.string().uuid(),
     previousHash: digest,
@@ -251,6 +265,65 @@ const rebindSchema = z
     authority: z.enum(["reviewed-config-read", "reviewed-quiescent-config"]),
   })
   .strict();
+
+/** Whether `name` is a binding that started at `from`. */
+const bindsFrom = (name: string, text: string, from: string) =>
+  REBIND.test(name) && rebindSchema.parse(JSON.parse(text)).previousHash === from;
+
+/**
+ * The folded record among an attempt's files, if there is one. It must be whole and stand for these `bindings`: a
+ * damaged one is refused, never passed over, for those it replaces may be gone.
+ */
+function foldedRebind(texts: Record<string, string>, claim: z.infer<typeof claimSchema>, bindings: string[]) {
+  const text = texts[FOLDED_REBIND];
+  if (text === undefined) return undefined;
+  const folded = rebindSchema.parse(JSON.parse(text));
+  if (!bindings.length || folded.reservationId !== claim.reservationId || folded.previousHash !== claim.configHash)
+    return refuse();
+  // With none removed yet, it ends where they do.
+  if (
+    bindings.length === MAX_REBINDS &&
+    folded.savedHash !== rebindSchema.parse(JSON.parse(texts[bindings.at(-1)!]!)).savedHash
+  )
+    return refuse();
+  return folded;
+}
+
+/**
+ * Fold an attempt's bindings into one, so any number of saves leaves a journal that still reads (#2605). Each binding
+ * only chains the configuration hash before it to the one it bound, so one from the claim's configuration to the last
+ * bound says the same, in a form every earlier release reads too. The caller owns the attempt: it is unsettled and
+ * the surviving owner or a held fence keeps others out. Each step leaves a journal that verifies, and a fold that was
+ * interrupted is finished by the next call. Returns the attempt's files as they now are.
+ */
+export function foldRebinds(attempt: Directory, texts: Record<string, string>): Record<string, string> {
+  const claim = claimSchema.parse(JSON.parse(texts["claim.json"]!));
+  const names = rebinds(Object.keys(texts));
+  let folded = texts[FOLDED_REBIND];
+  if (folded === undefined) {
+    if (names.length < 2) return texts;
+    const last = rebindSchema.parse(JSON.parse(texts[names.at(-1)!]!));
+    folded = JSON.stringify(rebindSchema.parse({ ...last, previousHash: claim.configHash })) + "\n";
+    // Written aside and renamed into place, so the record is whole wherever it is found.
+    const staged = join(attempt.path, STAGED_REBIND);
+    rmSync(staged, { force: true });
+    write(staged, folded, attempt);
+    renameSync(staged, join(attempt.path, FOLDED_REBIND));
+    syncDirectory(attempt.path);
+  }
+  // Nothing leaves before what replaces it is on disk and says what it must.
+  if (read(join(attempt.path, FOLDED_REBIND), attempt) !== folded) return refuse();
+  foldedRebind({ ...texts, [FOLDED_REBIND]: folded }, claim, names);
+  // Newest first, so what remains is always an unbroken chain from the claim.
+  for (const name of names.slice(1).reverse()) {
+    unlinkSync(join(attempt.path, name));
+    syncDirectory(attempt.path);
+  }
+  renameSync(join(attempt.path, FOLDED_REBIND), join(attempt.path, rebindName(1)));
+  syncDirectory(attempt.path);
+  const kept = Object.entries(texts).filter(([name]) => name !== FOLDED_REBIND && !names.includes(name));
+  return { ...Object.fromEntries(kept), [rebindName(1)]: folded };
+}
 /**
  * A configuration edited by hand after its attempt settled (#1839): the app had quit cleanly, so no
  * live writer or config read exists to bind against. Bound only by a person's review while the
@@ -361,16 +434,22 @@ export function inspectFirstRunOwnership(path: string, allowUnsettled = false, a
         "recovery-request.json",
         "recovery.json",
         REBOOT_SETTLEMENT,
+        FOLDED_REBIND,
+        STAGED_REBIND,
       ]);
-      const bindings = entries.filter((entry) => /^config-rebind-[0-9]{6}\.json$/.test(entry));
+      const bindings = rebinds(entries);
       const settledBindings = entries.filter((entry) => SETTLED_REBIND.test(entry));
       if (
-        bindings.length > 32 ||
+        bindings.length > MAX_REBINDS ||
         settledBindings.length > 32 ||
         entries.some((entry) => !allowed.has(entry) && !bindings.includes(entry) && !settledBindings.includes(entry))
       )
         return refuse();
-      const texts = Object.fromEntries(entries.map((entry) => [entry, read(join(attempt.path, entry), attempt)]));
+      const texts = Object.fromEntries(
+        entries
+          .filter((entry) => entry !== STAGED_REBIND)
+          .map((entry) => [entry, read(join(attempt.path, entry), attempt)]),
+      );
       const claim = claimSchema.parse(JSON.parse(texts["claim.json"]!));
       if (
         !sameDirectory(claim.workspace, workspace) ||
@@ -385,11 +464,13 @@ export function inspectFirstRunOwnership(path: string, allowUnsettled = false, a
         return refuse();
       effectiveHash = claim.configHash;
       for (const [i, binding] of bindings.entries()) {
-        if (binding !== `config-rebind-${String(i + 1).padStart(6, "0")}.json`) return refuse();
+        if (binding !== rebindName(i + 1)) return refuse();
         const rebound = rebindSchema.parse(JSON.parse(texts[binding]!));
         if (rebound.reservationId !== claim.reservationId || rebound.previousHash !== effectiveHash) return refuse();
         effectiveHash = rebound.savedHash;
       }
+      // Left by an interrupted fold: it stands for every binding, those already removed too.
+      effectiveHash = foldedRebind(texts, claim, bindings)?.savedHash ?? effectiveHash;
       const child = texts["child.json"] ? childSchema.parse(JSON.parse(texts["child.json"])) : undefined;
       const identity = texts["identity.json"] ? identitySchema.parse(JSON.parse(texts["identity.json"])) : undefined;
       if (
@@ -666,7 +747,10 @@ export function reserveFirstRunOwnership(path: string): FirstRunOwnership {
           !sameDirectory(attempt, directory(attemptPath, root)) ||
           read(anchorPath, workspace) !== anchorText ||
           readdirSync(rootPath).sort().join(",") !== [...names, attemptName].sort().join(",") ||
-          readdirSync(attemptPath).sort().join(",") !== [...texts.keys()].sort().join(",") ||
+          readdirSync(attemptPath)
+            .filter((name) => name !== STAGED_REBIND)
+            .sort()
+            .join(",") !== [...texts.keys()].sort().join(",") ||
           (checkConfig && hash(read(firstRunLayout(path).config, workspace, 1024 * 1024)) !== configHash)
         )
           return refuse();
@@ -686,6 +770,13 @@ export function reserveFirstRunOwnership(path: string): FirstRunOwnership {
       },
       rebindConfig: (expectedHash, savedHash) => {
         check(false);
+        // Already bound, by a bind that ended between this journal and its receipt (#2604): the receipt can follow.
+        if (
+          !completed &&
+          savedHash === configHash &&
+          [...texts].some(([name, text]) => bindsFrom(name, text, expectedHash))
+        )
+          return check();
         if (
           completed ||
           !child ||
@@ -695,9 +786,12 @@ export function reserveFirstRunOwnership(path: string): FirstRunOwnership {
         )
           return refuse();
         digest.parse(savedHash);
-        const count = [...texts.keys()].filter((name) => /^config-rebind-[0-9]{6}\.json$/.test(name)).length;
-        if (count >= 32) return refuse();
-        put(`config-rebind-${String(count + 1).padStart(6, "0")}.json`, {
+        if (texts.has(FOLDED_REBIND) || rebinds(texts.keys()).length >= MAX_REBINDS) {
+          const folded = Object.entries(foldRebinds(attempt, Object.fromEntries(texts)));
+          texts.clear();
+          for (const [name, text] of folded) texts.set(name, text);
+        }
+        put(rebindName(rebinds(texts.keys()).length + 1), {
           reservationId,
           previousHash: configHash,
           savedHash,

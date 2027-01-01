@@ -326,6 +326,7 @@ impl AgentSession for Scripted {
             } else {
                 StopReason::EndTurn
             },
+            timed_out: false,
             duration_ms: 0,
             cancel: None,
             fork_point: None,

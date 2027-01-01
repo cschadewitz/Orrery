@@ -15,12 +15,17 @@ import {
   absent,
   directory,
   FirstRunOwnershipRefusal,
+  FOLDED_REBIND,
+  foldRebinds,
   hash,
   inspectFirstRunOwnership,
+  MAX_REBINDS,
   read,
   REBOOT_SETTLEMENT,
   rebootEvidenceHash,
   rebootSettlementSchema,
+  rebindName,
+  rebinds,
   recoveryEvidenceHash,
   recoveryRequestSchema,
   sameDirectory,
@@ -304,10 +309,12 @@ export async function bindQuiescentConfiguration(
     // Idempotently publish a receipt after a prior successful journal append was interrupted.
     if (snapshot.effectiveHash === savedHash) return;
     if (snapshot.effectiveHash !== expectedHash || latest.settled) return refuse();
-    const count = Object.keys(latest.texts).filter((name) => /^config-rebind-[0-9]{6}\.json$/.test(name)).length;
-    if (count >= 32) return refuse();
+    const texts =
+      latest.texts[FOLDED_REBIND] !== undefined || rebinds(Object.keys(latest.texts)).length >= MAX_REBINDS
+        ? foldRebinds(latest.attempt, latest.texts)
+        : latest.texts;
     write(
-      join(latest.attempt.path, `config-rebind-${String(count + 1).padStart(6, "0")}.json`),
+      join(latest.attempt.path, rebindName(rebinds(Object.keys(texts)).length + 1)),
       JSON.stringify({
         reservationId: latest.reservationId,
         previousHash: expectedHash,

@@ -45,12 +45,12 @@ async function play(daemon, random, people) {
   let started = 0;
   for (const person of people) person.spent = {};
 
-  /** Ask, and write down what was asked but for a signature, which is another one each time. */
+  /** Ask, and write down what was asked but for a signature: another one each time, and one in 500 is 4 letters shorter. */
   const ask = async (method, params, as) => {
     const answer = await call(method, params, { as, quiet: true });
     const shown = { ...params };
     for (const name of ["proof", "signature"])
-      if (typeof shown[name] === "string") shown[name] = shown[name].length > 90;
+      if (typeof shown[name] === "string") shown[name] = shown[name].length > 80;
     record(`${method} #${++asked}`, { shown, answer });
     return answer.ok ? answer.result : undefined;
   };

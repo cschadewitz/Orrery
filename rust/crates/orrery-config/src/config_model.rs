@@ -117,6 +117,11 @@ pub trait ConfigGenerationProvider {
 
     fn on_change(&self, listener: Box<dyn Fn(&ConfigGenerationStatus, &[ChangedWorkflow])>) -> Subscription;
 
+    /// Why a daemon could not start with this candidate, when it waits for a restart (#2603).
+    async fn restart_problem(&self, _raw: &Json) -> Result<Option<ConfigValidationError>> {
+        Ok(None)
+    }
+
     /// The active generation's references, for validating a workflow draft (#180).
     fn validation_context(&self) -> Option<ValidationContext<'static>> {
         None
@@ -436,12 +441,13 @@ impl Documents {
             checked(authorize.as_ref()).await?;
             refuse_if_stale(&params, &current)?;
             let text = next_text(&current, &params)?;
+            let errors = self.problems(params.document, &text).await?;
+            checked(authorize.as_ref()).await?;
             let parsed = safe_parse(params.document, &text);
             let capabilities = match (params.document, &parsed) {
                 (ConfigDocument::Config, Some(parsed)) => effective_capabilities(Some(parsed))?,
                 _ => None,
             };
-            let errors = validate(params.document, &text);
             return Ok(ConfigSetResult {
                 document: ConfigDocumentView {
                     exists: true,
@@ -588,6 +594,19 @@ impl Documents {
     /// Everything between the read and the rename happens in here: patching a YAML document is
     /// read-modify-write, and a compare made outside the lock is a compare of bytes that may not be
     /// the ones being replaced.
+    /// `validate`, then for a configuration that waits for a restart whether a daemon could start with it
+    /// (#2603). A saved one that cannot leaves no daemon to correct it in Settings with.
+    async fn problems(&self, document: ConfigDocument, text: &str) -> Result<Vec<ConfigValidationError>> {
+        let errors = validate(document, text);
+        let generations = self.generations.as_ref();
+        let (ConfigDocument::Config, true, Some(generations)) = (document, errors.is_empty(), generations) else {
+            return Ok(errors);
+        };
+        let raw = parse_document(document, text)?;
+        let problem = generations.restart_problem(or_empty(Some(&raw))).await?;
+        Ok(problem.into_iter().collect())
+    }
+
     async fn write_config_file(
         &self,
         params: &ConfigSetParams,
@@ -601,7 +620,7 @@ impl Documents {
             checked(authorize).await?;
             refuse_if_stale(params, &current)?;
             let text = next_config_text(&current, params)?;
-            let errors = validate(ConfigDocument::Config, &text);
+            let errors = self.problems(ConfigDocument::Config, &text).await?;
             if let Some(first) = errors.first() {
                 return Err(invalid(path, first, &errors));
             }
