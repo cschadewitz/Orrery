@@ -370,10 +370,16 @@ export async function session({ workspace, start }) {
   const turns = ["paper", "empty"];
   await many("Pieces of two files in turn", { least: 120, most: 1_000 }, (count) => pieceOf(turns[count % 2]));
   // Another value to look for each time, so each piece has its file prepared again.
-  await many("Pieces of a file that changes", { least: 20, most: 200 }, async (count) => {
-    await execution.addSensitivity(runs.gate.runId, { sensitiveNames: [], secrets: [`found-nowhere-${count}`] });
+  const most = 200;
+  const protect = (count) =>
+    execution.addSensitivity(runs.gate.runId, { sensitiveNames: [], secrets: [`found-nowhere-${count}`] });
+  let added = 0;
+  await many("Pieces of a file that changes", { least: 20, most }, async () => {
+    await protect(added++);
     return pieceOf("paper");
   });
+  // A slow machine is refused a few pieces later, and what is stored must not tell.
+  while (added < most) await protect(added++);
   await many("Descriptions", { least: 20, most: 200 }, () => ({ method: "mobile.fileStat", params: { ref } }));
   await daemon.stop();
 }
