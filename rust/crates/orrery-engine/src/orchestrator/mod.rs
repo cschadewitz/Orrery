@@ -39,8 +39,8 @@ use indexmap::IndexMap;
 use orrery_admission::admission_execution::AdmissionExecutionRuntime;
 use orrery_admission::revision::seam::RevisionStepRuntime;
 use orrery_base::{
-    Clock, JsonObject, Listeners, LocalBoxFuture, Logger, OrreryError, Promise, Result, Subscription, finish, json,
-    silent_logger, system_clock,
+    Clock, JsonObject, Listeners, LocalBoxFuture, Logger, OrreryError, Promise, Resolver, Result, Subscription, finish,
+    json, silent_logger, system_clock,
 };
 use orrery_contracts::agents::{AgentSession, SecretUse};
 use orrery_core::ids::{IdPrefix, new_id_at};
@@ -350,6 +350,12 @@ pub struct Orchestrator {
     /// Launches whose `run.admit` gate is being asked now (#1950): nothing of the run is written yet.
     admitting: RefCell<IndexMap<String, HookAdmittingRun>>,
     running: RefCell<HashMap<String, Promise<Result<RunState>>>>,
+    /// Cancels that wait for a run that is just attaching to have a context (#2665).
+    awaiting_context: RefCell<HashMap<String, Vec<Rc<Resolver<()>>>>>,
+    /// Cancels that have not ended yet, by run: each aborts a context that run gets meanwhile (#2665).
+    standing_cancels: RefCell<HashMap<String, Vec<Rc<cancel::StandingCancel>>>>,
+    /// Cancels that are closing a run nobody drives here, by the holder of their lease (#2665).
+    closing: RefCell<HashMap<String, Promise<()>>>,
     /// Whoever waits for a run that is driven here, to be refused when it halts.
     awaited: RefCell<IndexMap<String, halt::Awaited>>,
     /// Set once `halt` was called: what every later attempt to drive a run is refused with.
@@ -454,6 +460,9 @@ impl Orchestrator {
                 live: RefCell::default(),
                 admitting: RefCell::default(),
                 running: RefCell::default(),
+                awaiting_context: RefCell::default(),
+                standing_cancels: RefCell::default(),
+                closing: RefCell::default(),
                 awaited: RefCell::default(),
                 halted: OnceCell::new(),
                 open_agents: RefCell::default(),

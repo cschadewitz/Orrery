@@ -16,6 +16,7 @@ mod artifact_watcher;
 mod binary_deliverable;
 mod builtin_node_validation;
 mod builtin_node_validation_runtime;
+mod cancel_child_2665;
 mod cancel_guard_474;
 mod capability_sessions;
 mod checkpoint_attempt_e2e;
