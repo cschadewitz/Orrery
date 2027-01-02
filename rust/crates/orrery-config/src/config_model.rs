@@ -46,7 +46,7 @@ use orrery_base::{
 };
 use orrery_core::util::hash::sha256;
 use orrery_core::workflow::ValidationContext;
-use orrery_guards::permission_file::write_beside;
+use orrery_guards::permission_file::{put_in_place, write_beside};
 use orrery_guards::permissions::{
     ReplacePolicyOptions, SaveJudgedRuleOptions, SaveJudgedRuleOutcome, SidecarLock, permission_overlay_for,
     permission_policy_path, replace_permission_policy_file, save_judged_rule,
@@ -1388,8 +1388,7 @@ async fn write_atomically(file: &str, text: &str, authorize: impl AsyncFn() -> R
     let tmp = write_beside(file, to_utf8(text).into_owned()).await?;
     let written = async {
         authorize().await?;
-        fs::rename(&tmp, file).await?;
-        Ok(())
+        put_in_place(&tmp, file).await
     }
     .await;
     fs::rm(&tmp, fs::RmOptions::force()).await?;

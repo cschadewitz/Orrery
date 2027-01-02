@@ -3,7 +3,8 @@
 use orrery_base::{Result, node_path};
 use orrery_js::string::to_utf8;
 use orrery_sys::crypto::random_uuid;
-use orrery_sys::fs::{self, WriteOptions};
+use orrery_sys::durable_file::sync_folder_of;
+use orrery_sys::fs::{self, OpenFlags};
 
 use crate::refusals::invalid;
 
@@ -11,7 +12,8 @@ use crate::refusals::invalid;
 pub(crate) const MAX_TEXT: usize = 262_144;
 
 /// Writes a file whole, so that a reader sees the old text or the new. With `create` the file must
-/// not be there: one that is there is never replaced, and the error is `EEXIST`.
+/// not be there: one that is there is never replaced, and the error is `EEXIST`. The text and then its
+/// name are flushed, so what was saved is still there after a power cut.
 pub async fn atomic_source(path: &str, text: &str, create: bool) -> Result<()> {
     let mode = if create {
         0o600
@@ -24,12 +26,20 @@ pub async fn atomic_source(path: &str, text: &str, create: bool) -> Result<()> {
     };
     let temp = format!("{path}.{}.tmp", random_uuid());
     let written = async {
-        fs::write_file_with(&temp, to_utf8(text).into_owned(), WriteOptions::new_file(mode)).await?;
-        if create {
-            fs::link(&temp, path).await
-        } else {
-            fs::rename(&temp, path).await
+        let handle = fs::open_mode(&temp, OpenFlags::WX, mode).await?;
+        let filled = async {
+            handle.write_file(to_utf8(text).into_owned()).await?;
+            handle.sync().await
         }
+        .await;
+        handle.close().await?;
+        filled?;
+        if create {
+            fs::link(&temp, path).await?;
+        } else {
+            fs::rename(&temp, path).await?;
+        }
+        sync_folder_of(path).await
     }
     .await;
     let _ = fs::unlink(&temp).await;

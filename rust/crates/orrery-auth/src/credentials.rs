@@ -1125,7 +1125,8 @@ impl CredentialStore {
                 // The message names the file and the problem; it can never contain a secret, which the
                 // file does not hold.
                 Err(credential_error(format!(
-                    "the credentials file is not valid: {}",
+                    "the credentials file {} is not valid: {}. Put a good copy of it back. Without one, delete it: the daemon then makes a new token of its own, and every other login and every paired device has to be set up again",
+                    file.display(),
                     error.message()
                 )))
             }

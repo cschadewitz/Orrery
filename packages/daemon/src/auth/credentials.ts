@@ -18,9 +18,21 @@
  * one; the reason is recorded internally and never sent.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
+import { NO_FOLDER_FLUSH } from "@orrery/agents";
 import { withFileLock } from "@orrery/store";
 import { featureEnabled, featureTurnOn, PEER_COLLABORATION_FLAG } from "@orrery/core";
 import {
@@ -331,13 +343,40 @@ export function grantedMobilePermissions(
   return record.device ? [...new Set(record.mobilePermissions ?? [])] : [];
 }
 
-/** Write JSON to `file` atomically, readable by its owner alone. */
-export function writePrivateFile(file: string, text: string): void {
+/**
+ * Write JSON to `file` atomically, readable by its owner alone. The text is on the disk before the file gets
+ * its name, so a power cut leaves no empty file. The name itself may not be: see `writePrivateFile`.
+ */
+export function replacePrivateFile(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tmp, text, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, file);
+  try {
+    writeFileSync(tmp, text, { mode: 0o600, flush: true });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * `replacePrivateFile`, and the new file is still there after a power cut once this returns. Without that the
+ * old one can come back, and with it a credential that was revoked.
+ */
+export function writePrivateFile(file: string, text: string): void {
+  replacePrivateFile(file, text);
+  if (process.platform === "win32") return;
+  try {
+    const folder = openSync(dirname(file), "r");
+    try {
+      fsyncSync(folder);
+    } finally {
+      closeSync(folder);
+    }
+  } catch (e) {
+    if (!NO_FOLDER_FLUSH.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
+  }
 }
 
 export class CredentialStore {
@@ -783,7 +822,11 @@ export class CredentialStore {
       this.seen = undefined;
       // The message names the file and the problem; it can never contain a secret, which the
       // file does not hold.
-      if (strict) throw new CredentialError(`the credentials file is not valid: ${(e as Error).message}`);
+      if (strict)
+        throw new CredentialError(
+          `the credentials file ${this.file} is not valid: ${(e as Error).message}. Put a good copy of it back. ` +
+            "Without one, delete it: the daemon then makes a new token of its own, and every other login and every paired device has to be set up again",
+        );
     }
   }
 

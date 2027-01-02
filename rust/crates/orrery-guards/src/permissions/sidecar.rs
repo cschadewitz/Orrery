@@ -27,7 +27,9 @@ use orrery_sys::crypto::sha256_hex;
 use orrery_sys::fs::{self, RmOptions};
 use serde_json::{Map, Value, json};
 
-use crate::permission_file::{PolicyLock, PolicyLockOptions, revision_of, with_policy_lock, write_beside};
+use crate::permission_file::{
+    PolicyLock, PolicyLockOptions, put_in_place, revision_of, with_policy_lock, write_beside,
+};
 use crate::policy_call::PolicyCall;
 
 /// The caller's current authority, asked again at each point where it matters.
@@ -917,7 +919,7 @@ async fn write_policy_file(
             ));
         }
         authorized(authorize).await?;
-        Ok(fs::rename(&tmp, file).await?)
+        put_in_place(&tmp, file).await
     }
     .await;
     fs::rm(&tmp, RmOptions::force()).await?;

@@ -6,7 +6,8 @@ use orrery_base::node_path::dirname;
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_js::json;
 use orrery_sys::crypto::{random, random_uuid, sha256_hex};
-use orrery_sys::fs::{self, RmOptions, Stat, WriteOptions};
+use orrery_sys::durable_file::sync_folder_of;
+use orrery_sys::fs::{self, OpenFlags, RmOptions, Stat, WriteOptions};
 use orrery_sys::identity::liveness_domain;
 use serde_json::json;
 
@@ -20,9 +21,10 @@ pub async fn revision_of(file: &str) -> Result<String> {
     }
 }
 
-/// Write `text` to a new file beside `file`, for the caller to rename over it, and return its path. Nobody
-/// can guess the name and place a link there, and it has the permissions `file` has, from before its first
-/// byte: a file its owner made private stays private.
+/// Write `text` to a new file beside `file`, for the caller to put in its place with [`put_in_place`], and
+/// return its path. Nobody can guess the name and place a link there, and it has the permissions `file` has,
+/// from before its first byte: a file its owner made private stays private. It is on the disk when this
+/// returns.
 pub async fn write_beside(file: &str, text: impl Into<Vec<u8>>) -> Result<String> {
     let mode = match fs::stat(file).await {
         Ok(stat) => Some(stat.mode & 0o777),
@@ -31,13 +33,18 @@ pub async fn write_beside(file: &str, text: impl Into<Vec<u8>>) -> Result<String
     };
     let beside = format!("{file}.{}.tmp", random_uuid());
     let written = async {
-        let options = WriteOptions::new_file(mode.unwrap_or(WriteOptions::default().mode));
-        fs::write_file_with(&beside, text, options).await?;
-        // The process's umask may have taken some away. Windows keeps its permissions elsewhere.
-        match mode {
-            Some(mode) if cfg!(not(windows)) => fs::chmod(&beside, mode).await,
-            _ => Ok(()),
+        let handle = fs::open_mode(&beside, OpenFlags::WX, mode.unwrap_or(WriteOptions::default().mode)).await?;
+        let filled = async {
+            handle.write_file(text).await?;
+            // The process's umask may have taken some away. Windows keeps its permissions elsewhere.
+            if let Some(mode) = mode.filter(|_| cfg!(not(windows))) {
+                fs::chmod(&beside, mode).await?;
+            }
+            handle.sync().await
         }
+        .await;
+        handle.close().await?;
+        filled
     }
     .await;
     if let Err(error) = written {
@@ -45,6 +52,13 @@ pub async fn write_beside(file: &str, text: impl Into<Vec<u8>>) -> Result<String
         return Err(error.into());
     }
     Ok(beside)
+}
+
+/// Rename `beside`, a flushed file, over `file`, so that the change is still there after a power cut. Without
+/// the second flush an old version can come back: a deny that is gone, or an allow that was taken away.
+pub async fn put_in_place(beside: &str, file: &str) -> Result<()> {
+    fs::rename(beside, file).await?;
+    Ok(sync_folder_of(file).await?)
 }
 
 #[derive(Debug, Clone, Copy, Default)]

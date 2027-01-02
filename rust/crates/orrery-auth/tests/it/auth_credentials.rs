@@ -425,9 +425,10 @@ fn takes_no_list_for_an_object_in_the_files_that_say_who_may_do_what() {
     let refused = credentials(&json!({ "version": 1, "credentials": [listed] })).unwrap_err();
     assert_credential_error(&refused);
     assert!(
-        refused
-            .message()
-            .starts_with("the credentials file is not valid: [\n  {\n"),
+        refused.message().starts_with(&format!(
+            "the credentials file {} is not valid: [\n  {{\n",
+            file.display()
+        )),
         "{}",
         refused.message()
     );

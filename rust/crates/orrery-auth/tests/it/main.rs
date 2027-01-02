@@ -15,6 +15,7 @@ mod ownership_recovery;
 mod peers_authority;
 mod permission_lifetime_rollback;
 mod plan_scope;
+mod saved_before_power_cut;
 mod secret_use_authority;
 mod secrets;
 mod session_tokens;
