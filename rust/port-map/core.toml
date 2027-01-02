@@ -577,7 +577,7 @@ rust = ["rust/crates/orrery-admission/src/program/request_submission.rs"]
 [[source]]
 ts = "packages/engine/src/program/service.ts"
 state = "ported"
-blob = "454530c47ab823ca72251ad84d2d41afe4ba9743"
+blob = "adc2d1cf0bc1b842dd205e8563b9fad83623ccaa"
 rust = ["rust/crates/orrery-admission/src/program/service.rs"]
 
 [[source]]
@@ -853,7 +853,7 @@ rust = ["rust/crates/orrery-plan/tests/plan/service.rs", "rust/crates/orrery-pla
 [[test]]
 ts = "packages/engine/test/program-settlement.test.ts"
 state = "ported"
-blob = "9464c496900381ed5bee0fa664dc5c107149dd5e"
+blob = "186f16bba2daa11dc0eb14ece691c6d2c3389957"
 rust = ["rust/crates/orrery-engine/tests/engine/program_settlement.rs"]
 
 [[test]]

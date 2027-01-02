@@ -612,7 +612,7 @@ rust = ["rust/crates/orrery-server/tests/it/runtime_maintenance_renewal.rs"]
 [[test]]
 ts = "packages/daemon/test/runtime-maintenance.test.ts"
 state = "ported"
-blob = "885a1c98d165dacdf450c6cbeabeeac64db22596"
+blob = "ac639e3eebb4052284e529283d5b368e76b6a8bd"
 rust = ["rust/crates/orrery-server/tests/it/runtime_maintenance.rs"]
 
 [[test]]
