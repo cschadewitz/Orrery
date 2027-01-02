@@ -55,6 +55,8 @@ import type { Snapshots } from "./snapshots.js";
 export interface WorkspaceFileOptions {
   /** Orrery's own files and folders, absolute: never served, wherever a workspace has them. */
   refuse: readonly string[];
+  /** Files the configuration names because they hold a secret, absolute, as it is now: never served either. */
+  named?: (() => readonly string[]) | undefined;
   /** Where whole copies are kept. Refused as well. */
   copies: Snapshots;
   /** Finds the files of a step that another daemon ran (`delegated.ts`, #2543). */
@@ -159,7 +161,7 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
     ref: WorkspaceFileRef,
     folder: Folder,
     key: string,
-    { refuse, copies }: WorkspaceFileOptions,
+    { refuse, named: secret, copies }: WorkspaceFileOptions,
   ): Promise<Looked> => {
     const hosts = source.hosts();
     const reads: WorkspaceReads | undefined =
@@ -182,7 +184,7 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
               root: folder.cwd,
               rootMayBeLink: folder.chosen,
               path: ref.path,
-              refuse: [...refuse, copies.dir],
+              refuse: [...refuse, ...(secret?.() ?? []), copies.dir],
               maxBytes: FILE_MAX_BYTES,
               known: last && copies.has(last.raw) ? last.identity : undefined,
             },

@@ -237,8 +237,11 @@ impl Files {
         provider: Option<Rc<dyn WorkspaceProvider>>,
     ) -> Self {
         let flags = only_features(flags);
+        let keys = vec![dir.named("ws/deploy.key"), dir.named("ws/at/../key")];
         let files = WorkspaceFileOptions {
             refuse: vec![dir.named("ws/.orrery"), dir.named("ws/orrery.config.yaml")],
+            // As when the configuration names two files with a key in them, one through a linked folder.
+            named: Some(Rc::new(move || keys.clone())),
             copies: Rc::new(Snapshots::new(dir.named("copies"), SnapshotOptions::default())),
             delegated: Some(delegated_workspaces(DelegatedWorkspacesOptions {
                 reach: ReachOptions {
@@ -783,12 +786,15 @@ fn of_a_folder_leave_out_orrerys_own_files_without_a_word_and_names_that_cannot_
     run(async {
         let f = Files::new().await;
         let ws = f.dir.at("ws");
-        let refused = [ws.join(".orrery/log"), ws.join("orrery.config.yaml")];
+        fs::create_dir_all(ws.join("src/inner")).unwrap();
+        symlink("src/inner", ws.join("at")).unwrap();
+        let refused = [".orrery/log", "orrery.config.yaml", "deploy.key", "src/key"].map(|path| ws.join(path));
         for path in &refused {
             write(path, "SECRET");
         }
         write(&ws.join("ok.txt"), "ok");
-        f.tool(&[&refused[0], &refused[1], &ws.join("ok.txt")]).await;
+        let ok = ws.join("ok.txt");
+        f.tool(&[&refused[0], &refused[1], &refused[2], &refused[3], &ok]).await;
         let before = f.list(json!({})).await;
         assert_eq!(shorts(&before), [written("ok.txt")]);
         assert!(!incomplete(&before).contains("names"), "{before}");
@@ -1106,7 +1112,10 @@ fn the_host_of_a_run_may_be_an_ssh_host_with_the_same_answer() {
         })
         .await;
         symlink("/etc/passwd", f.dir.at("ws/out")).unwrap();
-        let paths = ["ws/src/main.ts", "ws/out", "ws/nothing"].map(|path| f.dir.at(path));
+        fs::create_dir(f.dir.at("ws/src/inner")).unwrap();
+        symlink("src/inner", f.dir.at("ws/at")).unwrap();
+        f.dir.write("ws/src/key", "SECRET");
+        let paths = ["ws/src/main.ts", "ws/out", "ws/nothing", "ws/src/key"].map(|path| f.dir.at(path));
         f.tool(&paths.each_ref().map(PathBuf::as_path)).await;
         let page = f.list(json!({})).await;
         assert_eq!(shorts(&page), [written("src/main.ts")]);

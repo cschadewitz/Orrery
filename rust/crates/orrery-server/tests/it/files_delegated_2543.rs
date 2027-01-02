@@ -256,6 +256,7 @@ async fn daemon_in(root: &std::path::Path, who: &str, delegated: DelegatedWorksp
             provider: None,
             files: Some(WorkspaceFileOptions {
                 refuse: vec![named("ws/orrery.config.yaml")],
+                named: None,
                 copies: Rc::new(Snapshots::new(named("copies"), SnapshotOptions::default())),
                 delegated: Some(delegated_workspaces(delegated)),
             }),

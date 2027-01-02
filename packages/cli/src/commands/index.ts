@@ -198,6 +198,7 @@ import {
   bootstrap,
   loadConfig,
   loadPlugins,
+  configuredSecretFiles,
   orreryProtectedPaths,
   savedDashboardMembers,
   workspaceOptIns,
@@ -1385,6 +1386,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // The plan travels with the read model (#169): `bootstrap` always builds a
   // `PlanService`, so a daemon over a real workspace answers the nine plan reads too.
   const own = orreryProtectedPaths({ configDir: app.configDir, storeDir, configFile: app.configFile });
+  const tlsKey = ctx.flags["dashboard-tls-key"];
   // What an earlier daemon left of the workspace files it sent goes now, whatever the flag is (#2539).
   const copies = new Snapshots(workspaceCopiesDir(storeDir));
   void copies.empty();
@@ -1396,7 +1398,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   const reads = new ReadModel({
     orchestrator: app.orchestrator,
     plan: app.plan,
-    workspaceFiles: { refuse: [...own.readOnly, ...own.noAccess], copies, delegated },
+    workspaceFiles: {
+      refuse: [...own.readOnly, ...own.noAccess, ...(typeof tlsKey === "string" ? [resolvePath(tlsKey)] : [])],
+      named: () => configuredSecretFiles(app.generations.current.snapshot.config, app.configDir),
+      copies,
+      delegated,
+    },
   });
   // Agents regardless of `--read-only`: listing health reads memory, and a ping spawns
   // an agent, shakes hands and closes without touching a run, a lease or a log.

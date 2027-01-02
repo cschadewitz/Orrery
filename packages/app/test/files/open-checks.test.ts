@@ -60,6 +60,29 @@ it("does not open an office file whose parts cannot be read", async () => {
 });
 
 it.each([
+  ["audio/flac", "664c6143000000"],
+  ["audio/aac", "fff15080"],
+  ["audio/aac", "41444946"],
+  ["video/quicktime", "00000014667479707174"],
+  ["video/quicktime", "000000086d6f6f76"],
+  ["video/x-matroska", "1a45dfa301"],
+  ["image/tiff", "49492a0008"],
+  ["image/tiff; x=y", "4d4d002a00"],
+  ["image/heic", "000000186674797068656963"],
+  ["image/heif", "00000018667479706d696631"],
+  ["image/bmp", "424d3600"],
+])("opens %s that starts as its type does: %s", async (mediaType, head) => {
+  await expect(ask(mediaType, Buffer.from(head, "hex"))).resolves.toBeUndefined();
+});
+
+it("does not open a list of addresses, a program or nothing under the name of a recording or a picture", async () => {
+  const types = ["audio/flac", "audio/aac", "video/quicktime", "video/x-matroska"];
+  for (const mediaType of [...types, "image/tiff", "image/heic", "image/heif", "image/bmp"])
+    for (const bytes of ["#EXTM3U\nhttp://a.invalid/x\n", "[playlist]\n", "MZ\x90", ""])
+      await expect(ask(mediaType, Buffer.from(bytes)), mediaType).resolves.toMatch(/not what its type says/);
+});
+
+it.each([
   "week,orders\n1,20\n2,-3.5\n3,+4 %\n4,-2E5\n",
   '"name";"note"\n"a";"1 = 1, a@b, c+d"\n'.replaceAll(", ", " "),
   "a|b\tc\r\n",

@@ -258,9 +258,8 @@ impl FileList {
             lane.or_insert_with(|| Rc::new(Semaphore::new(LOOKS_PER_HOST))).clone()
         };
         let _place = lane.acquire().await.map_err(OrreryError::foreign)?;
-        let copies = options.copies.dir().to_owned();
         let ask = Ask {
-            refuse: options.refuse.iter().cloned().chain([copies]).collect(),
+            refuse: options.refused(),
             ..ask
         };
         match page_of_folder(reads, files, ask).await {

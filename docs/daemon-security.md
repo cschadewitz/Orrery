@@ -1157,9 +1157,9 @@ that the two match. A method that is missing from the table is refused with
 | `claims.list` | `runs.read` | filtered to claims held by visible runs | — |
 | `artifacts.list` | `artifacts.read` | filtered to visible runs; `total` recomputed | — |
 | `artifacts.get` | `artifacts.read` | the artifact's run | — |
-| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534). A ref to a file in a run's workspace needs `runs.read` and `files.read` instead, and that run (#2539) | workspace refs: one record for each caller, file and version, and every refusal |
+| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534). A ref to a file in a run's workspace needs `runs.read` and `files.read` instead, and that run (#2539) | workspace refs: one record for each caller and address, file and version, and every refusal |
 | `files.read` | `artifacts.read` | as `files.stat`, a workspace ref included, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | as `files.stat` |
-| `files.list` | `artifacts.read` | only with the incubating `remote-files` flag on; the run. Names, sizes and times, never contents. Files in the run's workspace are listed for a caller who also holds what a workspace ref needs, and are otherwise left out with `withheld` (#2544) | one record a minute for each caller and run, without the names |
+| `files.list` | `artifacts.read` | only with the incubating `remote-files` flag on; the run. Names, sizes and times, never contents. Files in the run's workspace are listed for a caller who also holds what a workspace ref needs, and are otherwise left out with `withheld` (#2544) | one record a minute for each caller and address, and run, without the names |
 | `workflows.list` | `workflows.read` | filtered to the workflow scope | — |
 | `workflows.get` | `workflows.read` | the workflow (by root id) | — |
 | `workflows.validateInputs` | `runs.start` | the selected workflow, before any schema or input diagnostic (reserved for #330) | — |
@@ -1487,8 +1487,9 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
   (`FILE_CHANGED`) rather than sent from the earlier copy.
 - **A file that is not text is searched, not redacted.** If it contains the UTF-8 bytes of a protected
   value it is not sent at all. **An encoded value is not found:** in a compressed stream (as in most
-  PDFs and every compressed archive), encrypted, in UTF-16, or as base64 or hexadecimal. A value drawn
-  in a picture is not found either. Treat a file from a run as something its readers may see in full.
+  PDFs and every compressed archive), encrypted, in UTF-16, or as base64 or hexadecimal. Nor is a value of
+  several lines, such as a private key, found where its line ends are written otherwise: as `\n` in JSON, or
+  as CRLF. A value drawn in a picture is not found either. Treat a file from a run as something its readers may see in full.
   A very short value, such as one digit, is found by chance in almost any file, which withholds it.
 - **The media type of what a client displays is held to the first bytes.** A script that its producer
   calls a picture is sent as `application/octet-stream`. The check does not show that a picture is
@@ -1536,10 +1537,18 @@ under every name Orrery reads, the permission file, the whole store (its `work/`
 folders too, where shipped workflows have agents write; what a run recorded there is an artifact), and
 the folder for copies. They are known by path, by device and inode, and through a hard link, for which
 the refused folders are looked through; a file with a second name is refused when they hold more than
-100,000 entries or cannot be read. On an SSH host the same paths are refused there. Not known: a hard
-link to a version of the configuration that Orrery has since replaced, a folder from inside the store
-that is mounted elsewhere, and the files of another Orrery setup in the same workspace, which are
-ordinary files to this daemon.
+100,000 entries or cannot be read. On an SSH host the same paths are refused there. **So is a file the
+configuration names in one of these fields**, on every host: `identityFile` of an SSH host, of a remote and of
+its `jump`; `credentialFile` of a remote; `credentialFile` or `keyFile` of `mobile.push`; and `path` of a
+secret with `provider: file`. The key that `--dashboard-tls-key` names is too. A path leads to
+the file its reader opens, also through linked folders: `~/` is the daemon's home folder, for `ssh` only, and
+a secret's path is the one on the host it is bound to.
+They are taken from the configuration in use when the file is asked for; a version that was given before
+can still be read to its end. Not known: a hard link to a version of the configuration that Orrery has
+since replaced, a secret those fields do not name, such as a key in `sshArgs`, in `~/.ssh/config` or in an
+`identityFile` with a `%` pattern, a `.env` file, or a token in the address of a remote in `.git/config`,
+a folder from inside the store that is mounted elsewhere, and the files of another Orrery setup in the
+same workspace, which are ordinary files to this daemon.
 
 **One version.** The file is opened once and copied whole, with its size, identity and times compared
 before and after. One that changed is copied once more, and then refused as `FILE_CHANGED`. Every
@@ -1570,8 +1579,8 @@ may read the files of one reads what the others left there, and a value only ano
 looked for.
 
 **Audit.** Each file described or read is one record with the run, the path relative to the workspace
-and the version's hash, never what is in it: one for each caller, file and version while the daemon
-runs, whichever method came first, and not one for each piece. One that is not sent or fails is
+and the version's hash, never what is in it: one for each caller, the address and transport it came
+from, file and version while the daemon runs, whichever method came first, and not one for each piece. One that is not sent or fails is
 recorded the same way with why, and a refused path every time. Protected values are taken out of the
 path. A caller refused for the grant or the run is recorded with the run alone.
 
@@ -1623,7 +1632,11 @@ daemon on another machine, fetches a run's artifacts and returned media before a
   reconnects. Until then a file it was given before still opens. To take files back from a computer
   that stays away, delete them there.
 - **A refused credential, a removed connection, or a credential removed or replaced** deletes the
-  files that only that connection held, and what is remembered of them.
+  files that only that connection held, and what is remembered of them. A copy that was made to open
+  or drag out a file stays until the app clears up those older than a day, at its start and about hourly.
+- **A file is given to a connection only if that connection brought it,** though the same bytes are
+  kept once. Otherwise a daemon could name a hash and see from what is asked whether this computer
+  has the file from elsewhere.
 - What is remembered is in the cache's index (mode 0600, replaced whole): the file's name, type, hash
   and time, and digests of the connection, the workspace and the record. No host, run id or path. The
   files themselves are not encrypted.
@@ -1649,6 +1662,9 @@ One that does not is left out silently. On a host that serves no workspace file 
 answer says so. Nor are the files of a step that another daemon ran: the paths that daemon reports
 are its own, so none is looked for here, and the answer says that they are missing. A name that holds one of the run's protected values, or cannot
 be sent as a path, is left out too, and the answer says that some names were.
+
+The size on the list is the file's on the host, since nothing is opened. When a protected value is
+taken out as the file is sent, the two sizes differ, and tell about how long the value is.
 
 **git and a repository nobody vouches for.** An agent can write `.git/config`, and git runs programs a
 configuration names. So git is never given the repository's configuration. It runs on the run's host,

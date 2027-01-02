@@ -11,7 +11,7 @@ use orrery_auth::resources::ResourceResolver;
 use orrery_auth::secret_use::{
     CredentialAuthority, capability_use_authority, loopback_capability_use, loopback_secret_use, secret_use_authority,
 };
-use orrery_base::{Result, spawn};
+use orrery_base::{Result, node_path as path, spawn};
 use orrery_config::config_model::{ConfigModel, ConfigModelOptions};
 use orrery_config::workflow_inputs::WorkflowInputsModel;
 use orrery_control::control::{ControlModel, ControlModelOptions};
@@ -30,7 +30,7 @@ use orrery_reads::{PlanModel, ReadModel};
 use orrery_run::orchestrator::OrchestratorControl;
 
 use crate::bootstrap::App;
-use crate::config_file::{LoadedConfig, orrery_protected_paths};
+use crate::config_file::{LoadedConfig, configured_secret_files, orrery_protected_paths};
 
 /// How long another process may still hold an unfinished dry run before its lease has lapsed.
 const DRY_RUN_RETRY: Duration = Duration::from_secs(65);
@@ -57,7 +57,7 @@ pub struct Writes {
 }
 
 /// What serving a file of a run's workspace needs (#2539).
-fn workspace_files(app: &App, loaded: &LoadedConfig) -> Result<WorkspaceFileOptions> {
+fn workspace_files(app: &App, loaded: &LoadedConfig, tls_key: Option<&str>) -> Result<WorkspaceFileOptions> {
     let store_dir = loaded.store_dir();
     let own = orrery_protected_paths(&loaded.config_dir, &store_dir, loaded.config_file.as_deref());
     let cache = std::env::var("XDG_CACHE_HOME").ok();
@@ -65,17 +65,28 @@ fn workspace_files(app: &App, loaded: &LoadedConfig) -> Result<WorkspaceFileOpti
     let copies = Rc::new(Snapshots::new(dir, SnapshotOptions::default()));
     // What an earlier daemon left of the workspace files it sent goes now, whatever the flag is.
     drop(copies.empty());
+    let (generations, config_dir) = (app.generations.clone(), loaded.config_dir.clone());
     Ok(WorkspaceFileOptions {
-        refuse: [own.read_only, own.no_access].concat(),
+        refuse: own
+            .read_only
+            .into_iter()
+            .chain(own.no_access)
+            .chain(tls_key.map(|key| path::resolve(&[key])))
+            .collect(),
+        named: Some(Rc::new(move || {
+            configured_secret_files(&generations.current().snapshot.config, &config_dir)
+        })),
         copies,
         delegated: Some(app.remote_sessions.files(app.generations.clone())),
     })
 }
 
 impl Models {
-    pub fn new(app: &App, loaded: &LoadedConfig, read_only: bool) -> Result<Models> {
+    /// `tls_key`: the dashboard's own key, when `--dashboard-tls-key` names one.
+    pub fn new(app: &App, loaded: &LoadedConfig, read_only: bool, tls_key: Option<&str>) -> Result<Models> {
         let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
-        let reads = ReadModel::new(orchestrator.clone(), None).with_workspace_files(workspace_files(app, loaded)?);
+        let reads =
+            ReadModel::new(orchestrator.clone(), None).with_workspace_files(workspace_files(app, loaded, tls_key)?);
         let reads = Rc::new(reads);
         let plans = Rc::new(PlanModel::new(app.plan.clone(), orchestrator.clone(), None));
         let (pools, capacity) = (app.generations.clone(), app.remote_sessions.capacity.clone());

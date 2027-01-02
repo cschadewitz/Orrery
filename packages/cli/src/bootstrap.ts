@@ -53,7 +53,8 @@ import {
 import { createHash } from "node:crypto";
 
 import { readFile, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve, sep, type posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import {
   AgentRegistry,
@@ -1058,6 +1059,38 @@ export function orreryProtectedPaths(layout: OrreryFileLayout): ProtectedPaths {
     ],
     agentAreas: STORE_AGENT_AREAS.map((area) => join(storeDir, area)),
   };
+}
+
+/**
+ * The files the configuration names because they hold a secret, each as what reads it asks for it. A
+ * workspace may be the config directory, so they can be in it, and no one is served one as a file of a
+ * run (#2539). Every one is refused on every host. `paths` are this system's own.
+ *
+ * What is opened by the path as it is written is given as it is written: `..` after a linked folder leads
+ * somewhere else once the text is made shorter, and the path may be another system's.
+ */
+export function configuredSecretFiles(
+  { hosts, remotes, secrets, mobile }: Pick<OrreryConfig, "hosts" | "remotes" | "secrets" | "mobile">,
+  configDir: string,
+  paths: Pick<typeof posix, "isAbsolute" | "resolve" | "sep"> = { isAbsolute, resolve, sep },
+): string[] {
+  const push = mobile?.push;
+  /** `ssh -i`: `~/` is the home folder, and any other relative path is from where the daemon was started. */
+  const keys = [
+    ...hosts.map((host) => (host.type === "ssh" ? host.identityFile : undefined)),
+    ...remotes.flatMap(({ identityFile, jump }) => [identityFile, jump?.identityFile]),
+  ].map((path) => {
+    if (path?.startsWith("~/")) return homedir() + paths.sep + path.slice(2);
+    return path === undefined || paths.isAbsolute(path) ? path : process.cwd() + paths.sep + path;
+  });
+  /** What reads these resolves a relative one's text, under the config directory; `~` is a name like any other. */
+  const credentials = [
+    ...remotes.map(({ credentialFile }) => credentialFile),
+    push?.provider === "relay" ? push.credentialFile : push?.provider === "apns" ? push.keyFile : undefined,
+  ].map((path) => path && (paths.isAbsolute(path) ? path : paths.resolve(configDir, path)));
+  /** Absolute on the host the secret is bound to. */
+  const values = Object.values(secrets ?? {}).map((secret) => (secret.provider === "file" ? secret.path : undefined));
+  return [...new Set([...keys, ...credentials, ...values].filter((path) => path !== undefined))];
 }
 
 export function makeHumanInput(config: OrreryConfig): HumanInputPort {
