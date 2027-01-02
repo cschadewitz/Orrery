@@ -13,7 +13,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256, type Artifact } from "@orrery/core";
 import {
   MOBILE_CAPABILITIES,
@@ -56,6 +56,7 @@ import {
 import { mobileArtifactBody } from "../src/auth/artifact-projection.js";
 import type { DeviceRecord } from "../src/auth/devices.js";
 import { harness, putArtifact, type Harness } from "./security-harness.js";
+import { incubatingWithout } from "./incubating-flags.js";
 
 const linux = process.platform === "linux";
 /** A timestamp as the facade writes it: UTC, exactly three fraction digits. */
@@ -82,6 +83,8 @@ let enrolled = 0;
 const sockets: WebSocket[] = [];
 
 beforeEach(async () => {
+  // What the phone gets with `remote-files` on is mobile-files.test.ts's to test.
+  vi.stubEnv("ORRERY_INCUBATING", incubatingWithout("remote-files"));
   dir = await mkdtemp(join(tmpdir(), "orrery-mobile-facade-"));
   registry = new DeviceRegistry({ file: join(dir, "devices.json") });
   h = await harness({ revalidateMs: 25 }, undefined, ({ stores, reads }) => ({
@@ -100,6 +103,7 @@ afterEach(async () => {
   for (const ws of sockets.splice(0)) ws.close();
   await h.close();
   await rm(dir, { recursive: true, force: true });
+  vi.unstubAllEnvs();
 });
 
 /** A device as pairing leaves it: a `mobile.read` credential and the enrollment that names it. */

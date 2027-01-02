@@ -57,6 +57,7 @@ import {
   type Permission,
   type PresetName,
 } from "../src/auth/index.js";
+import { incubatingWithout } from "./incubating-flags.js";
 
 /**
  * The reads a daemon that reads no member answers: every one but `dashboard.fleet` (#2012), and
@@ -117,7 +118,11 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
-const flag = (on: boolean) => vi.stubEnv("ORRERY_EXPERIMENTAL", on ? "daemon-dashboard" : "");
+/** `remote-files` is off either way: its method here is dashboard-files-2547's to test. */
+const flag = (on: boolean) => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", on ? "daemon-dashboard" : "");
+  vi.stubEnv("ORRERY_INCUBATING", incubatingWithout("remote-files"));
+};
 
 async function harness(options: Options = {}) {
   const clock = new FakeClock();
