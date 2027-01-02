@@ -853,7 +853,7 @@ rust = ["rust/crates/orrery-plan/tests/plan/service.rs", "rust/crates/orrery-pla
 [[test]]
 ts = "packages/engine/test/program-settlement.test.ts"
 state = "ported"
-blob = "186f16bba2daa11dc0eb14ece691c6d2c3389957"
+blob = "315874f166e3d3816608158943794faf1157e1ee"
 rust = ["rust/crates/orrery-engine/tests/engine/program_settlement.rs"]
 
 [[test]]
