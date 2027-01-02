@@ -2,9 +2,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, expect, it } from "vitest";
-import { copyToFenceDirectory, selectFenceDirectory } from "./fixtures/fence-ports.js";
+import { fenceDirectory } from "../src/first-run-fence.js";
+import { copyToFenceDirectory, fencePorts, selectFenceDirectory } from "./fixtures/fence-ports.js";
 import {
   ClosedUpdateWindow,
   enterConfiguredUpdateWriters,
@@ -513,3 +516,141 @@ it("refuses to replace a guard written by another namespace", async () => {
   await expect(enrollUpdateWindowRoots(f.control, [target])).rejects.toThrow();
   expect(enrolledPaths(other.control)).toEqual([target]);
 });
+
+/** Another program's connection on one of `directory`'s ports: the real hashed port, bound outside the window. */
+async function busy(directory: string, slot: number) {
+  const server = createServer();
+  await new Promise<void>((done, reject) => {
+    server.once("error", reject);
+    server.listen({ host: "127.0.0.1", port: fencePorts(fenceDirectory(directory))[slot]!, exclusive: true }, done);
+  });
+  let closed: Promise<void> | undefined;
+  const free = () => (closed ??= new Promise<void>((done) => server.close(() => done())));
+  closers.push(free);
+  return free;
+}
+/** `work`, whose port is given back only once it has met it. */
+async function whileBusy<T>(free: () => Promise<void>, work: Promise<T>): Promise<T> {
+  let settled = false;
+  const finished = work.finally(() => (settled = true));
+  finished.catch(() => {});
+  await sleep(200);
+  expect(settled).toBe(false);
+  await free();
+  return finished;
+}
+it("provisions, enrolls and re-anchors although a port is in use for a moment (#2782)", async () => {
+  const f = await fixture(),
+    data = f.data[0]!,
+    next = join(f.base, "next");
+  await fenced(next);
+  // As before a first launch.
+  await f.window.detach();
+  for (const path of [join(f.control, "window.json"), join(f.control, "enrolled.json"), join(data, GUARD)])
+    await rm(path);
+  await whileBusy(await busy(data, 3), provisionUpdateWindow(f.control, [data]));
+  expect(enrolledPaths(f.control)).toEqual([data]);
+  // The control folder's first port is the enrollment's own lock.
+  await whileBusy(await busy(f.control, 0), enrollUpdateWindowRoots(f.control, [data]));
+  await whileBusy(await busy(next, 7), enrollUpdateWindowRoots(f.control, [next]));
+  expect(enrolledPaths(f.control)).toEqual([data, next].sort());
+  await whileBusy(await busy(next, 0), reanchorUpdateWindow(f.control, [data]));
+  expect((await writer(next)).check()).toBe(true);
+});
+it("refuses a port that stays in use, publishes nothing and gives back what it held (#2782)", async () => {
+  const f = await fixture(),
+    next = join(f.base, "next");
+  await fenced(next);
+  const original = await readFile(join(f.control, "window.json"));
+  const free = await busy(next, 7);
+  await expect(enrollUpdateWindowRoots(f.control, [next])).rejects.toMatchObject({ code: "EADDRINUSE" });
+  expect(await readFile(join(f.control, "window.json"))).toEqual(original);
+  await expect(readFile(join(next, GUARD))).rejects.toMatchObject({ code: "ENOENT" });
+  await free();
+  await enrollUpdateWindowRoots(f.control, [next]);
+  expect(enrolledPaths(f.control)).toEqual([f.data[0]!, next].sort());
+});
+it("leaves a root to the namespace that enrolled it during the wait for its port (#2782)", async () => {
+  const [f, other] = [await fixture(), await fixture()];
+  const next = join(f.base, "next");
+  await fenced(next);
+  const free = await busy(next, 0);
+  const late = enrollUpdateWindowRoots(f.control, [next]);
+  late.catch(() => {});
+  await sleep(200);
+  // What the other namespace publishes before it releases the slots.
+  const guard = JSON.stringify({
+    version: 1,
+    id: other.window.snapshot.id,
+    root: fenceDirectory(next),
+    control: fenceDirectory(other.control),
+  });
+  await writeFile(join(next, GUARD), guard, { mode: 0o600 });
+  await free();
+  await expect(late).rejects.toThrow("Protected update window unavailable");
+  expect(await readFile(join(next, GUARD), "utf8")).toBe(guard);
+  expect(enrolledPaths(f.control)).toEqual(f.data);
+});
+it.each(["missing", "torn", "replaced by another namespace"])(
+  "re-anchors nothing when a root that is not required has its guard %s after the wait for a port (#2782)",
+  async (found) => {
+    const f = await fixture(2),
+      [app, kept] = [f.data[0]!, f.data[1]!];
+    // Work for the re-anchoring: the app's own guard is lost, which alone it repairs.
+    await rm(join(app, GUARD));
+    const records = () =>
+      Promise.all(["window.json", "enrolled.json"].map((name) => readFile(join(f.control, name), "utf8")));
+    const original = await records();
+    const free = await busy(kept, 7);
+    const late = reanchorUpdateWindow(f.control, [app]);
+    late.catch(() => {});
+    await sleep(200);
+    const guard = JSON.parse(await readFile(join(kept, GUARD), "utf8")) as object;
+    const changed = found === "torn" ? "{" : JSON.stringify({ ...guard, id: randomUUID() });
+    if (found === "missing") await rm(join(kept, GUARD));
+    else await writeFile(join(kept, GUARD), changed, { mode: 0o600 });
+    await free();
+    await expect(late).rejects.toThrow("Protected update window unavailable");
+    expect(await records()).toEqual(original);
+    await expect(readFile(join(app, GUARD))).rejects.toMatchObject({ code: "ENOENT" });
+    if (found === "missing") {
+      await expect(readFile(join(kept, GUARD))).rejects.toMatchObject({ code: "ENOENT" });
+      // Asked again, it decides on what is there now: the app's root is repaired, the other one de-enrolled.
+      await reanchorUpdateWindow(f.control, [app]);
+      expect(enrolledPaths(f.control)).toEqual([app]);
+    } else expect(await readFile(join(kept, GUARD), "utf8")).toBe(changed);
+  },
+);
+it("repairs a required root's missing guard after the wait for a port (#2782)", async () => {
+  const f = await fixture(2);
+  await rm(join(f.data[0]!, GUARD));
+  await whileBusy(await busy(f.data[1]!, 7), reanchorUpdateWindow(f.control, [f.data[0]!]));
+  expect(enrolledPaths(f.control)).toEqual(f.data);
+  for (const root of f.data) expect((await writer(root)).check()).toBe(true);
+});
+it.each(["guard and enrollment", "guard", "enrollment"])(
+  "re-anchors nothing when the original that the %s names is back after the wait for a port (#2782)",
+  async (named) => {
+    const f = await home();
+    await rename(join(f.base, "home"), join(f.base, "moved"));
+    const { control, app } = f.moved;
+    if (named === "guard") await rm(join(control, "enrolled.json"));
+    if (named === "enrollment") await writeFile(join(app, GUARD), "{", { mode: 0o600 });
+    const files = [join(control, "window.json"), join(app, GUARD)];
+    if (named !== "guard") files.push(join(control, "enrolled.json"));
+    const records = () => Promise.all(files.map((path) => readFile(path, "utf8")));
+    const original = await records();
+    const free = await busy(app, 7);
+    const late = reanchorUpdateWindow(control, [app]);
+    late.catch(() => {});
+    await sleep(200);
+    await mkdir(f.control, { recursive: true });
+    await free();
+    await expect(late).rejects.toThrow("Protected update window unavailable");
+    expect(await records()).toEqual(original);
+    // Gone again, it no longer stands in the way, with or without a wait.
+    await rm(f.control, { recursive: true });
+    await whileBusy(await busy(app, 7), reanchorUpdateWindow(control, [app]));
+    expect(enrolledPaths(control)).toEqual([app]);
+  },
+);

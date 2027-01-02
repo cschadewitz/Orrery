@@ -152,7 +152,7 @@ rust = ["rust/crates/orrery-daemon/src/update_handoff.rs"]
 [[source]]
 ts = "packages/protocol/src/update-window.ts"
 state = "ported"
-blob = "217df459fb8dd1daea32325d875290a5e3e7c3ed"
+blob = "49b083b8fb22905b9e30c092650aeca39257c7df"
 rust = ["rust/crates/orrery-daemon/src/update_window.rs"]
 note = "The daemon's side. What only the app calls (the supervisor) stays TypeScript."
 
@@ -178,6 +178,6 @@ note = "Its tests module."
 [[test]]
 ts = "packages/protocol/test/update-window.test.ts"
 state = "ported"
-blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"
+blob = "6c48498999355e8b28e10acb60a95f22caf3120d"
 rust = ["rust/crates/orrery-daemon/src/update_window/tests.rs"]
 note = "The daemon's side only: the supervisor's own cases stay with the app."

@@ -28,12 +28,16 @@ use orrery_sys::process;
 use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep, sleep_until};
 
 const GUARD: &str = ".orca-update-window.json"; // rename-keep: written by the release being updated from
 const SLOTS: u16 = 8;
 const RECORD_BYTES: usize = 16384;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+/// How long enrolling a root waits, in all, for ports that are in use. A slot is an ordinary port, so any
+/// program's connection can have one for a moment (#2782). Longer than that, it may be a writer: refuse.
+const BUSY_PORT_WAIT: Duration = Duration::from_secs(2);
+const BUSY_PORT_RETRY: Duration = Duration::from_millis(50);
 
 fn unavailable() -> OrreryError {
     OrreryError::plain("Protected update window unavailable")
@@ -269,6 +273,18 @@ async fn listen(port: u16) -> Result<Slot> {
     })
 }
 
+/// Listen on `port`, trying again while it is in use, up to `until`.
+async fn listen_until(port: u16, until: Instant) -> Result<Slot> {
+    loop {
+        match listen(port).await {
+            Err(error) if error.is_errno("EADDRINUSE") && Instant::now() < until => {
+                sleep_until(until.min(Instant::now() + BUSY_PORT_RETRY)).await;
+            }
+            settled => return settled,
+        }
+    }
+}
+
 async fn hold(root: &FenceDirectory, slot: u16) -> Result<Slot> {
     listen(port(root, slot)?).await
 }
@@ -360,6 +376,15 @@ pub fn configured_update_writer_roots(paths: &[&str]) -> Result<Vec<String>> {
     Ok(roots)
 }
 
+/// The guard each of `roots` has, if any.
+fn guards_of(roots: &[FenceDirectory]) -> Result<Vec<Option<Anchor>>> {
+    let read = |root: &FenceDirectory| {
+        let guard = guard(&root.path);
+        exists(&guard)?.then(|| read_as(&guard)).transpose()
+    };
+    roots.iter().map(read).collect()
+}
+
 /// Extend an OPEN managed namespace before starting a producer for its new roots.
 /// Existing root identities/anchors never change. Enrollment owns every new root slot
 /// and a control mutex. A torn publication closes admission rather than repairing it;
@@ -371,7 +396,9 @@ pub async fn enroll_update_window_roots(control: &str, requested: &[&str]) -> Re
         return Err(unavailable());
     }
     let identity = fence_directory(control)?;
-    let _mutex = hold(&identity, 0).await?;
+    let until = Instant::now() + BUSY_PORT_WAIT;
+    let mutex = port(&identity, 0)?;
+    let _mutex = listen_until(mutex, until).await?;
     let current = state(control)?;
     if current.phase != Phase::Open || current.attempt.is_some() {
         return Err(unavailable());
@@ -408,11 +435,8 @@ pub async fn enroll_update_window_roots(control: &str, requested: &[&str]) -> Re
     // de-enrolled, or a copy) admits nobody: anchor() refuses it. It is replaced, after
     // also fencing the identity it recorded, unless that identity is still enrolled.
     let mut fenced = additions.clone();
-    for root in &additions {
-        if !exists(&guard(&root.path))? {
-            continue;
-        }
-        let stale = read_as::<Anchor>(&guard(&root.path))?;
+    let guards = guards_of(&additions)?;
+    for stale in guards.iter().flatten().cloned() {
         if stale.id != current.id && stale.control.path != control {
             return Err(unavailable());
         }
@@ -421,13 +445,13 @@ pub async fn enroll_update_window_roots(control: &str, requested: &[&str]) -> Re
         }
     }
     // Every slot of every identity, each port once: two identities may hash to one slot range.
-    let mut taken = HashSet::from([port(&identity, 0)?]);
+    let mut taken = HashSet::from([mutex]);
     let mut held = Vec::new();
     for root in &fenced {
         for slot in 0..SLOTS {
             let port = port(root, slot)?;
             if taken.insert(port) {
-                held.push(listen(port).await?);
+                held.push(listen_until(port, until).await?);
             }
         }
     }
@@ -438,6 +462,10 @@ pub async fn enroll_update_window_roots(control: &str, requested: &[&str]) -> Re
         if fence_directory(&root.path)? != *root {
             return Err(unavailable());
         }
+    }
+    // Another namespace may have enrolled a root, and released its slots, while this one waited for them.
+    if guards_of(&additions)? != guards {
+        return Err(unavailable());
     }
     let next = UpdateWindowState {
         roots: roots.clone(),

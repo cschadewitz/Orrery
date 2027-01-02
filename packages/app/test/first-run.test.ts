@@ -285,6 +285,19 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       expect(f.prepareConnection).not.toHaveBeenCalled();
     },
   );
+  it("says that a port is in use, and prepares the same review when asked again (#2782)", async () => {
+    const f = await rig();
+    f.deps.enroll = vi
+      .fn<NonNullable<FirstRunDeps["enroll"]>>()
+      .mockRejectedValueOnce(Object.assign(new Error("listen EADDRINUSE"), { code: "EADDRINUSE" }))
+      .mockResolvedValueOnce(undefined);
+    const selected = await f.setup.choose(() => {});
+    if (selected.state !== "review") throw new Error("expected review");
+    const refused = f.setup.prepare(selected.review.id, () => {});
+    await expect(refused).rejects.toThrow(/port .* is in use by another program\. Try again in a moment\./);
+    expect(await readdir(f.workspace)).toEqual([]);
+    expect(await f.setup.prepare(selected.review.id, () => {})).toMatchObject({ state: "prepared" });
+  });
   it("writes configuration only after reviewed-root enrollment has settled", async () => {
     const f = await rig();
     const enroll = vi.fn(async (path: string) => {
