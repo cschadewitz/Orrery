@@ -10,7 +10,7 @@ import { everyFeature } from "../features.mjs";
 import { seeded } from "../random.mjs";
 import { SSHD } from "../ssh.mjs";
 import { tellAgents, toldAgent } from "../told.mjs";
-import { inOrder } from "../workspace.mjs";
+import { inOrder, usageWritten } from "../workspace.mjs";
 import { bothEnds, gate, nameless } from "./delegations.mjs";
 import { graph, line } from "./runs-nodes.mjs";
 import { credentialsOf } from "./wire-auth.mjs";
@@ -96,6 +96,7 @@ export async function session({ start, workspace, record }) {
     const all = { giver, taker, record, near, agents, ends: bothEnds({ giver, taker, record }) };
     for (const seed of SEEDS) await conversation({ ...all, seed });
     await takenUp(all, async () => {
+      await usageWritten(workspace);
       await daemon.stop("SIGKILL");
       cutOrNot(daemon);
       return async () => (daemon = await start());
