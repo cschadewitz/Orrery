@@ -785,6 +785,58 @@ describe("a session on an SSH host (#1130)", () => {
     expect([alive(pid), alive(descendant)]).toEqual([false, false]);
   });
 
+  // A model change Claude Code never answers fails once the close has ended its stream, and cannot be
+  // undone: that asks for the full stop while the normal close still waits for the host's word on its own.
+  it.each([
+    ["confirmed", true],
+    ["refused", false],
+  ])("a full stop asked for while a normal close is confirmed is the one both wait for: %s", async (_, stopped) => {
+    const real = claudeSdkSshLaunch(host, "claude-sdk");
+    const stops: { everything: boolean; settle: (r: { stopped: boolean; reason?: string }) => void }[] = [];
+    const asked = () => stops.map((s) => s.everything);
+    const { session, log } = await open(
+      {
+        exitGraceMs: 300,
+        remote: {
+          ...real,
+          stop: ({ everything }: { everything: boolean }) =>
+            new Promise((settle) => stops.push({ everything, settle })),
+        },
+      },
+      { STAND_IN_STUBBORN: "1", STAND_IN_HOLD_SET_MODEL: "1" },
+    );
+    sessions.splice(sessions.indexOf(session), 1);
+    await session.setConfigOption("effort", "max");
+    // sonnet does not take max: the effort goes back first, then the model is asked for.
+    const change = session.setConfigOption("model", "sonnet").catch((e: unknown) => e);
+    await until(async () => (await readFile(log, "utf8")).includes('"heldModel"'));
+    const settled: string[] = [];
+    const ends = [session.close(), session.terminated!].map((p, i) =>
+      p
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        )
+        .finally(() => settled.push(["close", "terminated"][i]!)),
+    );
+    expect(String(await change)).toMatch(/refused to undo it/);
+    await until(() => Promise.resolve(stops.length === 2));
+    expect(asked()).toEqual([false, true]);
+
+    // Claude Code alone is confirmed gone: that says nothing of what it started.
+    stops[0]!.settle({ stopped: true });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(settled).toEqual([]);
+
+    stops[1]!.settle(stopped ? { stopped } : { stopped, reason: "unreachable" });
+    for (const end of await Promise.all(ends)) {
+      if (stopped) expect(end).toBeUndefined();
+      else expect(String(end)).toMatch(/could not confirm that Claude Code stopped/);
+    }
+    expect(asked()).toEqual([false, true]);
+    expect(await real.stop({ everything: true })).toMatchObject({ stopped: true });
+  });
+
   it("reports a stop it cannot confirm, rather than closure, when the host cannot be reached for it", async () => {
     const { session } = await open();
     await session.prompt("hello");

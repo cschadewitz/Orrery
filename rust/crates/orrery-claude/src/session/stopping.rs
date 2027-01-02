@@ -21,6 +21,14 @@ async fn within(time: Duration, work: impl Future) -> bool {
     tokio::time::timeout(time, work).await.is_ok()
 }
 
+/// One stop on the other machine: its outcome is evidence only for what that stop took.
+#[derive(Clone)]
+pub(super) struct RemoteStop {
+    /// Whether it takes what Claude Code started too.
+    everything: bool,
+    outcome: Promise<Result<()>>,
+}
+
 /// One Claude Code process and what stopping it takes.
 pub(super) struct Stopping {
     pub(super) agent_id: String,
@@ -39,8 +47,8 @@ pub(super) struct Stopping {
     closing: Cell<bool>,
     /// Set once teardown is past its kills: a later ask for everything kills it there and then.
     kills_done: Cell<bool>,
-    /// The last stop on the other machine, and whether it takes everything.
-    remote_stopped: RefCell<Option<(bool, Promise<Result<()>>)>>,
+    /// The last stop on the other machine.
+    remote_stopped: RefCell<Option<RemoteStop>>,
     terminated: OnceCell<Promise<Result<()>>>,
 }
 
@@ -89,16 +97,19 @@ impl Stopping {
     /// On another machine, Claude Code is stopped there too, over a connection of its own (#1130), with what it
     /// started unless this is a normal close. A stop that cannot be confirmed is no evidence the process is gone: `terminated` fails and so
     /// does `close`, with reason `remote-cleanup-unconfirmed`.
-    pub(super) fn stop_remote(&self) -> Promise<Result<()>> {
+    pub(super) fn stop_remote(&self) -> RemoteStop {
         let Some(remote) = &self.remote else {
-            return Promise::resolved(Ok(()));
+            return RemoteStop {
+                everything: true,
+                outcome: Promise::resolved(Ok(())),
+            };
         };
         let everything = self.tree.get() || !self.closing.get();
         let mut stopped = self.remote_stopped.borrow_mut();
-        if let Some((_, asked)) = stopped.as_ref().filter(|(all, _)| *all || !everything) {
+        if let Some(asked) = stopped.as_ref().filter(|asked| asked.everything || !everything) {
             return asked.clone();
         }
-        let stop = {
+        let outcome = {
             let (stop, host, agent_id, logger) = (
                 (remote.stop)(everything),
                 remote.host_id.clone(),
@@ -115,7 +126,8 @@ impl Stopping {
                 })
             })
         };
-        *stopped = Some((everything, stop.clone()));
+        let stop = RemoteStop { everything, outcome };
+        *stopped = Some(stop.clone());
         stop
     }
 
@@ -142,10 +154,10 @@ impl Stopping {
             return Ok(());
         }
         loop {
-            let outcome = self.stop_remote().await;
-            let took_everything = self.remote_stopped.borrow().as_ref().is_none_or(|(all, _)| *all);
-            // Everything was asked for meanwhile: that stop is the one that counts.
-            if took_everything || !self.tree.get() {
+            let asked = self.stop_remote();
+            let outcome = asked.outcome.await;
+            // Everything was asked for meanwhile: that stop is the one that counts, not this one.
+            if asked.everything || !self.tree.get() {
                 return outcome;
             }
         }

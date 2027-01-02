@@ -908,8 +908,8 @@ async function openClaudeSdkProcess(
       remoteStopped = { everything, outcome: stopOnHost(everything) };
     const asked = remoteStopped;
     const outcome = await asked.outcome;
-    // Everything was asked for meanwhile: that stop is the one that counts.
-    return remoteStopped === asked ? outcome : stopRemote();
+    // Everything was asked for meanwhile: that stop is the one that counts, not this one.
+    return asked.everything || !stopTree ? outcome : stopRemote();
   };
   const stopOnHost = (everything: boolean): Promise<OrreryError | undefined> =>
     remote

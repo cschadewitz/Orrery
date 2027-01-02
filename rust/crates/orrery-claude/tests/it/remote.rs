@@ -14,13 +14,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{AbortSignal, ErrorCode, json, silent_logger};
+use orrery_base::{AbortSignal, ErrorCode, Promise, Resolver, json, silent_logger};
 use orrery_claude::attestation::ClaudeSdkRuntimeAttestation;
 use orrery_claude::launch::Env;
 use orrery_claude::permission_bridge::{
     ClaudeSdkLiveTurn, ClaudeSdkPermissionBridge, ClaudeSdkPermissionBridgeOptions,
 };
-use orrery_claude::remote::claude_sdk_ssh_preflight;
+use orrery_claude::remote::{ClaudeSdkRemoteStop, claude_sdk_ssh_preflight};
 use orrery_claude::session::ClaudeSdkSessionOptions;
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::AgentSession;
@@ -170,6 +170,70 @@ fn a_claude_that_does_not_end_a_cancelled_turn_is_stopped_there_with_what_it_sta
         session.terminated().unwrap().await.unwrap();
         assert_eq!(pids.map(runs), [false, false]);
     });
+}
+
+/// A model change Claude Code never answers fails once the close has ended its stream, and cannot be undone: that
+/// asks for the full stop while the normal close still waits for the host's word on its own.
+#[test]
+fn a_full_stop_asked_for_while_a_normal_close_is_confirmed_is_the_one_both_wait_for() {
+    for refused in [false, true] {
+        over_ssh(async |s, m| {
+            let stops: Rc<RefCell<Vec<(bool, Resolver<ClaudeSdkRemoteStop>)>>> = Rc::default();
+            let real: Rc<RefCell<Option<Rc<dyn Fn(bool) -> Promise<ClaudeSdkRemoteStop>>>>> = Rc::default();
+            let env = [("STAND_IN_STUBBORN", "1"), ("STAND_IN_HOLD_SET_MODEL", "1")];
+            let session = open_with(s, m, &env, |o| {
+                o.exit_grace_ms = 300;
+                let remote = o.remote.as_mut().unwrap();
+                let held = stops.clone();
+                let stop = Rc::new(move |everything| {
+                    let (outcome, over) = Promise::with_resolver();
+                    held.borrow_mut().push((everything, over));
+                    outcome
+                });
+                real.replace(Some(std::mem::replace(&mut remote.stop, stop)));
+            })
+            .await;
+            session.set_config_option("effort", "max".into()).await.unwrap();
+            // sonnet does not take max: the effort goes back first, then the model is asked for.
+            let change = Promise::spawn({
+                let session = session.clone();
+                async move { session.set_config_option("model", "sonnet".into()).await.map(drop) }
+            });
+            until_within(WAIT, || !s.logged(LOG, "heldModel").is_empty()).await;
+            let closed = Promise::spawn({
+                let session = session.clone();
+                async move { session.close().await }
+            });
+            let terminated = session.terminated().unwrap();
+            fails_as(change.await, ErrorCode::AgentTransport, "refused to undo it");
+            let asked = || stops.borrow().iter().map(|(all, _)| *all).collect::<Vec<_>>();
+            until_within(WAIT, || asked().len() == 2).await;
+            assert_eq!(asked(), [false, true]);
+
+            // Claude Code alone is confirmed gone: that says nothing of what it started.
+            stops.borrow()[0].1.resolve(Ok(()));
+            sleep(Duration::from_millis(200)).await;
+            assert_eq!([closed.is_settled(), terminated.is_settled()], [false, false]);
+
+            stops.borrow()[1]
+                .1
+                .resolve(if refused { Err("unreachable".to_owned()) } else { Ok(()) });
+            for outcome in [closed.await, terminated.await] {
+                if refused {
+                    fails_as(
+                        outcome,
+                        ErrorCode::AgentTransport,
+                        "could not confirm that Claude Code stopped",
+                    );
+                } else {
+                    outcome.unwrap();
+                }
+            }
+            assert_eq!(asked(), [false, true]);
+            let really_stop = real.take().unwrap();
+            really_stop(true).await.unwrap();
+        });
+    }
 }
 
 #[test]

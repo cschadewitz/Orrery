@@ -8,7 +8,8 @@
  * Turns: the first word of the prompt picks the script (see `turn` below).
  * `STAND_IN_REFUSE_CONFIG` refuses every model and effort change, `STAND_IN_REFUSE_SET_MODEL`
  * every model change, `STAND_IN_FLAGS_OK=n` every effort change after the first n;
- * `STAND_IN_CONFIG_DELAY_MS` answers changes that late.
+ * `STAND_IN_CONFIG_DELAY_MS` answers changes that late; `STAND_IN_HOLD_SET_MODEL` logs a model
+ * change as `{ heldModel }` and never answers it.
  * `STAND_IN_STUBBORN`, when set, keeps it running after its input ends and through SIGTERM;
  * `STAND_IN_STUBBORN=term` keeps it running after its input ends and exits on SIGTERM. Either
  * way a SIGTERM is logged as `{ sigterm }`.
@@ -1205,6 +1206,7 @@ lines.on("line", (line) => {
         });
       setImmediate(stop);
     }
+    if (req.subtype === "set_model" && process.env.STAND_IN_HOLD_SET_MODEL) return log({ heldModel: req.model });
     if (req.subtype === "set_model" || req.subtype === "apply_flag_settings") {
       const refuse =
         process.env.STAND_IN_REFUSE_CONFIG ||

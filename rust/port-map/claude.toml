@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-claude/src/secrets.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/session.ts"
 state = "ported"
-blob = "b51dfd992815302fcd7c972bbd42f7f5d68173cb"
+blob = "04231e9c6b0b4f8c53da006e70f565b60f92bb9f"
 rust = ["rust/crates/orrery-claude/src/session/checks.rs", "rust/crates/orrery-claude/src/session/controls.rs", "rust/crates/orrery-claude/src/session/events.rs", "rust/crates/orrery-claude/src/session/file_rewinds.rs", "rust/crates/orrery-claude/src/session/handle.rs", "rust/crates/orrery-claude/src/session/live.rs", "rust/crates/orrery-claude/src/session/messages.rs", "rust/crates/orrery-claude/src/session/mod.rs", "rust/crates/orrery-claude/src/session/open.rs", "rust/crates/orrery-claude/src/session/redacted.rs", "rust/crates/orrery-claude/src/session/settings.rs", "rust/crates/orrery-claude/src/session/stopping.rs", "rust/crates/orrery-claude/src/session/turns.rs", "rust/crates/orrery-claude/src/session/wiring.rs"]
 
 [[source]]
@@ -417,7 +417,7 @@ rust = ["rust/crates/orrery-claude/tests/it/refusal_fallback.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-remote-1130.test.ts"
 state = "ported"
-blob = "c6c8c1364a0d1b4352e6b9059b98e1c49b2729d1"
+blob = "5c6f4c898c20a86d7878133f833ecbb2dc9eb40b"
 rust = ["rust/crates/orrery-claude/tests/it/remote.rs", "rust/crates/orrery-claude/tests/it/remote/machine.rs", "rust/crates/orrery-claude/tests/it/remote/script.rs"]
 
 [[test]]
