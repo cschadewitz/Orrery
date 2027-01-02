@@ -604,8 +604,11 @@ jobs:
         with:
           name: orrery-daemon-ubuntu-24.04
           path: ${{ runner.temp }}/daemon
+      - name: The comparison knows when the usage of what ended is written down
+        run: node --test rust/conformance/compare/usage-written.test.mjs
       # One after another: each looks at what a daemon was doing when it ended, and a busy machine changes that.
       - name: Runs
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           chmod +x "$RUNNER_TEMP/daemon/orrery-daemon"

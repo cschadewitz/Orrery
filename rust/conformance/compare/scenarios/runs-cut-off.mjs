@@ -2,7 +2,7 @@
  * Runs whose starter's login ends while the agent has a question open, or is about to ask, by every way that an agent
  * asks (#2597). The run stops where it stands. Whoever may go on with it does, and the agent asks again.
  */
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeProgram } from "../stand-in-program.mjs";
@@ -97,14 +97,26 @@ export function prepareAgents(workspace, home, lists) {
 export async function startAsking({ start, home, record }) {
   const PATH = [join(home, "../claudes/bin"), process.env.PATH].join(delimiter);
   const daemon = await start({ env: { ORRERY_EXPERIMENTAL: "claude-agent-sdk", PATH } });
-  const { call, must } = daemon;
+  const { call, must, workspace } = daemon;
   const seen = new Set();
+  /**
+   * Whether the run's log says of each question that the step waits for it. The daemon writes that after the question,
+   * and what it answers to who ends the run then says for which question the run waited last.
+   */
+  const waits = (runId) => {
+    const log = readFileSync(join(workspace, ".orrery/runs", `${runId}.jsonl`), "utf8")
+      .split("\n")
+      .slice(0, -1);
+    const events = log.map((line) => JSON.parse(line));
+    const all = (type, on) => events.filter((event) => event.type === type && event.payload.on === on).length;
+    return all("step.waiting", "human-input") >= all("human.requested");
+  };
   /** What the run asks that nobody has seen yet, once that is at least `count` questions. */
   const questions = async (runId, count = 0) => {
     for (let tries = 0; tries < 1_000; tries++) {
       const { inputs } = await must("inputs.list", { runId }, { quiet: true });
       const all = inputs.filter(({ id }) => !seen.has(id)).sort((a, b) => (a.question < b.question ? -1 : 1));
-      if (all.length < count) {
+      if (all.length < count || (count > 1 && !waits(runId))) {
         await wait(20);
         continue;
       }

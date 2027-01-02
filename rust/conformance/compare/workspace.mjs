@@ -514,7 +514,7 @@ function endedRuns(workspace) {
  * the ledger's lock. Throws when that does not come, for the kill would then compare luck. The runs that had ended
  * before are left to `usage.summary` by both daemons, whenever they are killed.
  */
-export function usageWritten(workspace) {
+export function usageWritten(workspace, withinMs = 30_000) {
   const before = new Set(endedRuns(workspace).keys());
   const ledger = join(workspace, ".orrery", "usage");
   const missing = () => {
@@ -527,7 +527,7 @@ export function usageWritten(workspace) {
     return [...without, ...entriesOf(ledger).filter((name) => name.endsWith(".lock"))];
   };
   return async () => {
-    for (const end = Date.now() + 30_000; missing().length > 0;) {
+    for (const end = Date.now() + withinMs; missing().length > 0;) {
       if (Date.now() > end) throw new Error(`the usage of what ended was never written down: ${missing().join(", ")}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
