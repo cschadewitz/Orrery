@@ -605,14 +605,11 @@ export async function reanchorUpdateWindow(
   const enrollment = () =>
     exists(join(control, "enrolled.json")) ? record(join(control, "enrolled.json"), EnrollmentSchema) : undefined;
   const published = enrollment();
-  if (
-    published &&
-    (published.id !== recorded.id || (published.control.path !== control && exists(published.control.path)))
-  )
-    throw unavailable();
-  const refuseLiveOriginal = (guard: ReturnType<typeof anchored>) => {
-    if (typeof guard === "object" && guard.control.path !== control && exists(guard.control.path)) throw unavailable();
+  const refuseLiveOriginal = (named: ReturnType<typeof anchored> | typeof published) => {
+    if (typeof named === "object" && named.control.path !== control && exists(named.control.path)) throw unavailable();
   };
+  if (published && published.id !== recorded.id) throw unavailable();
+  refuseLiveOriginal(published);
   const roots: FenceDirectory[] = [];
   /** What anchored each of `roots` when it was decided to keep it. */
   const guards = new Map<string, ReturnType<typeof anchored>>();
@@ -660,6 +657,8 @@ export async function reanchorUpdateWindow(
       roots.some((root) => !same(rewritable(root.path), guards.get(root.path)))
     )
       throw unavailable();
+    // The same records may name an original that was gone then and is back now.
+    for (const named of [published, ...guards.values()]) refuseLiveOriginal(named);
     const temps = [join(control, "window.json.tmp"), join(control, "enrolled.json.tmp")];
     for (const path of [...temps, ...roots.map((root) => join(root.path, GUARD + ".tmp"))]) discard(path);
     const next = UpdateWindowStateSchema.parse({ ...recorded, roots });

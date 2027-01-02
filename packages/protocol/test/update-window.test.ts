@@ -628,3 +628,29 @@ it("repairs a required root's missing guard after the wait for a port (#2782)", 
   expect(enrolledPaths(f.control)).toEqual(f.data);
   for (const root of f.data) expect((await writer(root)).check()).toBe(true);
 });
+it.each(["guard and enrollment", "guard", "enrollment"])(
+  "re-anchors nothing when the original that the %s names is back after the wait for a port (#2782)",
+  async (named) => {
+    const f = await home();
+    await rename(join(f.base, "home"), join(f.base, "moved"));
+    const { control, app } = f.moved;
+    if (named === "guard") await rm(join(control, "enrolled.json"));
+    if (named === "enrollment") await writeFile(join(app, GUARD), "{", { mode: 0o600 });
+    const files = [join(control, "window.json"), join(app, GUARD)];
+    if (named !== "guard") files.push(join(control, "enrolled.json"));
+    const records = () => Promise.all(files.map((path) => readFile(path, "utf8")));
+    const original = await records();
+    const free = await busy(app, 7);
+    const late = reanchorUpdateWindow(control, [app]);
+    late.catch(() => {});
+    await sleep(200);
+    await mkdir(f.control, { recursive: true });
+    await free();
+    await expect(late).rejects.toThrow("Protected update window unavailable");
+    expect(await records()).toEqual(original);
+    // Gone again, it no longer stands in the way, with or without a wait.
+    await rm(f.control, { recursive: true });
+    await whileBusy(await busy(app, 7), reanchorUpdateWindow(control, [app]));
+    expect(enrolledPaths(control)).toEqual([app]);
+  },
+);
