@@ -6,11 +6,16 @@
  *   (cd rust && cargo build --release -p orrery-daemon)
  *   node rust/conformance/speed.mjs                    three rounds, TypeScript and Rust in turn
  *   node rust/conformance/speed.mjs --history 10,1000  on a store with 10 finished runs, then with 1,000
+ *   node rust/conformance/speed.mjs --load 1,8         agents that stream side by side instead, 1 and then 8
  *   node rust/conformance/speed.mjs --json out.json    every number of every round too
  *
  * `--bin <path>` measures another build (a debug build says nothing about speed), `--rounds <n>` and
  * `--seconds <n>` measure longer, `--dir <path>` works there and keeps the store for the next time.
  * `--summary <path>` adds the tables to a file as Markdown, for GitHub.
+ *
+ * With `--load` each agent has a run of its own and streams at the pace of a fast model, and `--apps` apps (4) are
+ * open that watch all runs and read the list and a run every five seconds. The runs are started one after the other.
+ * Once all agents stream, what the apps see is measured for `--steady` seconds (30), and then the agents stop.
  *
  * Both daemons take longer for almost everything the more runs the store has (#408), so each measure ends after
  * `--patience <seconds>`, two minutes if you do not say. What was cut short says so: `>120000` ms had no answer by
@@ -20,9 +25,9 @@
  *
  * The client runs on the same machine and takes a processor of its own. Where it is slower than the
  * daemon, requests per second are its limit, not the daemon's: compare the processor time of a request.
- * Memory and processor time come from /proc, so they are measured on Linux only.
+ * On Windows the command line stays beside the Rust daemon that it started, and counts as a part of it. macOS does
+ * not say how much memory a program took at the most, so there it is the most that was seen once a second.
  */
-import { execFileSync, spawn } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -36,23 +41,26 @@ import {
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { demoStore } from "./compare/workspace.mjs";
-import { clientOf } from "./speed/client.mjs";
+import { copy, demoStore } from "./compare/workspace.mjs";
+import { work as loadWork } from "./speed/apps.mjs";
+import { addAgent } from "./speed/workflow.mjs";
+import { HELLO, RELEASE, serveWith } from "./speed/daemon.mjs";
 import { lengthen, newestRun, runsOf } from "./speed/history.mjs";
 import { measureReads } from "./speed/reads.mjs";
 import { submit } from "./speed/runs.mjs";
 import { markdown, plain, rowsOf } from "./speed/report.mjs";
 
-const CLI = fileURLToPath(new URL("../../packages/cli/dist/main.js", import.meta.url));
 const { values: flags } = parseArgs({
   options: {
-    bin: { type: "string", default: fileURLToPath(new URL("../target/release/orrery-daemon", import.meta.url)) },
+    bin: { type: "string", default: RELEASE },
     rounds: { type: "string", default: "3" },
     seconds: { type: "string", default: "3" },
     history: { type: "string", default: "100" },
     patience: { type: "string", default: "120" },
+    load: { type: "string" },
+    apps: { type: "string", default: "4" },
+    steady: { type: "string", default: "30" },
     dir: { type: "string" },
     json: { type: "string" },
     summary: { type: "string" },
@@ -62,6 +70,10 @@ const [rounds, seconds, patience] = [flags.rounds, flags.seconds, flags.patience
 const histories = flags.history.split(",").map(Number);
 if (histories.some((runs, at) => !Number.isSafeInteger(runs) || runs < 1 || runs <= (histories[at - 1] ?? 0)))
   throw new Error(`--history is numbers of runs, the smallest first: ${flags.history}`);
+const loads = flags.load?.split(",").map(Number);
+const [apps, steady] = [flags.apps, flags.steady].map(Number);
+if ([...(loads ?? []), apps, steady].some((count) => !Number.isSafeInteger(count) || count < 1))
+  throw new Error("--load, --apps and --steady are whole numbers from 1");
 const binary = resolve(flags.bin);
 if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build --release -p orrery-daemon`);
 const IMPLS = { TypeScript: "node", Rust: binary };
@@ -89,96 +101,15 @@ const WORKFLOW = {
 
 const RUN = { workflowId: WORKFLOW.id, steps: STEPS, patience };
 
-const HELLO = { protocol: { major: 2, minor: 0 }, client: "speed/1.0.0" };
+/**
+ * On Windows two programs are the Rust daemon, and each has its own peak, perhaps at another moment (speed/usage.mjs):
+ * their sum is a limit that the two together did not pass.
+ */
+const MOST =
+  { win32: "memory, never more than", darwin: "memory, the most that was seen" }[process.platform] ??
+  "memory, the most it took";
 
-/** Ticks of processor time are hundredths of a second everywhere Linux runs. */
-const TICKS = 100;
-function usage(pid) {
-  if (process.platform !== "linux") return undefined;
-  const status = readFileSync(`/proc/${pid}/status`, "utf8");
-  const kilobytes = (name) => Number(new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(status)[1]);
-  // The second field is the program's name, which may hold spaces.
-  const fields = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1).split(" ");
-  return {
-    memory: kilobytes("VmRSS") / 1024,
-    peak: kilobytes("VmHWM") / 1024,
-    processor: ((Number(fields[11]) + Number(fields[12])) * 1000) / TICKS,
-  };
-}
-
-const running = new Set();
-process.once("exit", () => {
-  for (const child of running) child.kill("SIGKILL");
-});
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
-
-/** Serve the store, and give back what asks the daemon, with how long it took to answer first. */
-async function serve({ workspace, home }, impl) {
-  const began = performance.now();
-  const child = spawn(process.execPath, [CLI, "serve", "--port", "0", "--cwd", workspace], {
-    cwd: workspace,
-    env: {
-      PATH: process.env.PATH,
-      LANG: "C.UTF-8",
-      HOME: home,
-      ...(impl !== "node" && {
-        ORRERY_INCUBATING: "rust-daemon",
-        ORRERY_DAEMON_IMPL: "rust",
-        ORRERY_DAEMON_BIN: impl,
-      }),
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  running.add(child);
-  let output = "";
-  const exited = new Promise((end) => child.once("close", end)).finally(() => running.delete(child));
-  const until = began + patience * 1000;
-  await new Promise((ready, reject) => {
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`the daemon did not start in ${patience} s:\n${output}`));
-    }, patience * 1000);
-    exited.finally(() => clearTimeout(timer));
-    child.stdout.setEncoding("utf8").on("data", (text) => {
-      output += text;
-      if (/listening on \S+/.test(output) && /local token file: .+\n/.test(output)) {
-        clearTimeout(timer);
-        ready();
-      }
-    });
-    child.stderr.setEncoding("utf8").on("data", (text) => (output += text));
-    exited.then((code) => reject(new Error(`the daemon ended with ${code}:\n${output}`)));
-  });
-  const { hostname, port } = new URL(/listening on (\S+)/.exec(output)[1]);
-  const token = readFileSync(/local token file: (.+)/.exec(output)[1].trim(), "utf8").trim();
-  const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
-
-  const client = clientOf({ hostname, port, headers, atOnce: AT_ONCE });
-  await client.must("hello", HELLO, until);
-  const start = performance.now() - began;
-  return {
-    ...client,
-    start,
-    usage: () => usage(child.pid),
-    /** Gives how long it took to end, or nothing if it had to be killed. */
-    async stop() {
-      client.close();
-      const since = performance.now();
-      child.kill("SIGTERM");
-      let killed = false;
-      const timer = setTimeout(() => (killed = child.kill("SIGKILL")), patience * 1000);
-      await exited;
-      clearTimeout(timer);
-      return killed ? undefined : performance.now() - since;
-    },
-    /** End it in the middle of its work. Its store is not used again. */
-    async kill() {
-      client.close();
-      child.kill("SIGKILL");
-      await exited;
-    },
-  };
-}
+const serve = serveWith({ patience, atOnce: AT_ONCE });
 
 const storeOf = ({ workspace }) => join(workspace, ".orrery");
 
@@ -205,9 +136,20 @@ async function makeHistory(dir, store, history) {
   const copies = history - present - originals;
   if (copies > 0) lengthen(storeOf(store), "speed", copies);
   rmSync(parts, { recursive: true, force: true });
-  execFileSync("cp", ["-a", join(dir, "at"), parts]);
+  copy(join(dir, "at"), parts);
   rmSync(kept, { recursive: true });
   renameSync(parts, kept);
+}
+
+/** The reading of its end. One that is not `idle` is ended at once. */
+async function stopping(daemon, idle) {
+  if (!idle) {
+    await daemon.kill();
+    return { status: "not measured", why: "it was ended with work under way" };
+  }
+  const { ms, forced } = await daemon.stop();
+  if (!forced) return { status: "completed", values: { ms } };
+  return { status: "timeout", why: "it did not close when it was told to, and was forced", atLeast: { ms } };
 }
 
 /** One round of one daemon: a reading (speed/reads.mjs) for each figure. */
@@ -277,11 +219,30 @@ async function measure(store, impl) {
   same &&= all;
   memory("memory after the runs");
   // Daemons that did not do the same work did not need their memory for the same.
-  if (before) note("memory, the most it took", { status: same ? "completed" : "timeout", values: { MB: most } });
-  const stopped = all ? await daemon.stop() : await daemon.kill();
-  if (stopped !== undefined) note("stop", { status: "completed", values: { ms: stopped } });
-  else if (all) note("stop", { status: "timeout", done: 0, atLeast: { ms: patience * 1000 } });
-  else note("stop", { status: "not measured", why: "it was killed with runs under way" });
+  if (before) note(MOST, { status: same ? "completed" : "timeout", values: { MB: most } });
+  note("stop", await stopping(daemon, all));
+  return figures;
+}
+
+/** The agents stream until there is a file here. */
+const stopOf = ({ workspace }) => join(workspace, "load.stop");
+
+/** One round of one daemon under each load: many agents that stream at once, and apps that watch (speed/apps.mjs). */
+async function measureLoad(store, impl) {
+  const figures = {};
+  for (const agents of loads) {
+    store.restore();
+    addAgent(store, stopOf(store));
+    const daemon = await serve(store, impl);
+    const name = `${agents} ${agents === 1 ? "agent" : "agents"}`;
+    const readings = await loadWork(daemon, { agents, apps, steady, patience, stop: stopOf(store) });
+    for (const [what, reading] of Object.entries(readings)) figures[`${name}: ${what}`] = reading;
+    const used = daemon.usage();
+    const complete = Object.values(readings).every(({ status }) => status === "completed");
+    const status = complete ? "completed" : "timeout";
+    if (used) figures[`${name}: ${MOST}`] = { status, values: { MB: used.peak } };
+    figures[`${name}: stop`] = await stopping(daemon, complete);
+  }
   return figures;
 }
 
@@ -291,7 +252,8 @@ const machine = `${availableParallelism()} processors (${cpu?.model ?? "unknown"
 /** Print the medians of both daemons beside each other, and add them to the summary. */
 function report(history, taken) {
   const of = rounds > 1 ? `medians of ${rounds} rounds` : "one round";
-  const title = `${history} finished runs in the store, ${of}, ${machine}`;
+  const load = loads ? `, ${apps} apps open, measured for ${steady} s` : "";
+  const title = `${history} finished runs in the store${load}, ${of}, ${machine}`;
   const rows = rowsOf(taken);
   console.log(`${title}\n\n${plain(rows)}\n`);
   if (flags.summary) appendFileSync(flags.summary, `### ${title}\n\n${markdown(rows)}\n\n`);
@@ -315,12 +277,12 @@ try {
       order.push(pair);
       for (const name of pair) {
         const began = performance.now();
-        taken[name].push(await measure(store, IMPLS[name]));
+        taken[name].push(await (loads ? measureLoad : measure)(store, IMPLS[name]));
         // After each, so that what was measured is kept if something later fails or takes too long.
         if (flags.json)
           writeFileSync(
             flags.json,
-            `${JSON.stringify({ machine, rounds, seconds, patience, results }, undefined, 2)}\n`,
+            `${JSON.stringify({ machine, rounds, seconds, patience, ...(loads && { apps, steady }), results }, undefined, 2)}\n`,
           );
         const took = ((performance.now() - began) / 1000).toFixed(0);
         console.error(`${history} runs, round ${round + 1} of ${rounds}, ${name}: ${took} s`);

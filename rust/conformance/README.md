@@ -359,10 +359,22 @@ The table says what was cut short, and has a ratio only where every round of bot
 turns at being first, and the file says which was. The store is a fresh copy each time, but the machine still has
 some of its files in memory: these are not the times of a cold machine.
 
-`.github/workflows/daemon-speed.yml` measures 10, 100, 1,000 and 5,000 runs every Thursday, for each release
-candidate and release, and when you start it by hand. It takes one machine for about two hours. Its tables are in
-the run's summary. The machines at GitHub differ from week to week, so follow the last column, Rust / TypeScript,
-and not the times.
+With `--load 1,8,24` it measures agents that stream side by side instead, here one, then 8 and then 24, each in a run
+of its own, while four apps watch all runs and read one every five seconds. The agents (`speed/agent.mjs`) ask no
+model. They write at a pace of their own, however slow the daemon is, and say in each tool call when it was sent, so
+the table can say how old an update is once an app has it. The apps' figures are of the 30 seconds (`--steady`) after
+the last agent has begun to stream. Where not all do so in two minutes, or one app misses an update, there is no ratio.
+
+`long.mjs --minutes 240` has both daemons work steadily at the same time for hours, each on a store of its own, and
+reads what they hold at rest every ten minutes. Their stores grow meanwhile, and memory with them, so at the end a new
+daemon is started on each store and works until its first reading: only what grew and what the new one does not hold
+is called kept. In less than an hour a daemon still warms up, so a shorter run says nothing about leaks. `growth.mjs` does
+one thing at a time more often, and finds a smaller leak.
+
+`.github/workflows/daemon-speed.yml` does all this every Thursday, for each release candidate and release, and when
+you start it by hand: 10, 100, 1,000 and 5,000 runs and up to 24 agents on Linux, shorter histories and up to 8
+agents on Windows and macOS, and four hours of steady work on Linux. Its tables are in the run's summary. The machines
+at GitHub differ from week to week, so follow the last column, Rust / TypeScript, and not the times.
 
 It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
 the daemon's. The start includes the `orrery` command, which is a Node program for both.
