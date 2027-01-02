@@ -449,19 +449,21 @@ function byRun(lines, logOf) {
 /**
  * Until the usage of every run that ended is written down. That comes after the end of the run, and a daemon that is
  * killed in between leaves the run to the next `usage.summary`: on which side of it the kill falls is a matter of speed.
+ * A daemon that cannot record one never will, so this does not wait for long.
  */
 export async function usageWritten(workspace) {
   const [ledger, runs] = ["usage", "runs"].map((name) => join(workspace, ".orrery", name));
   const receipts = join(ledger, "runs.jsonl");
+  const entries = (dir) => (statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : []);
   const ended = (log) => /"type":"run\.(?:completed|failed|cancelled)"/.test(readFileSync(join(runs, log), "utf8"));
   const written = () => {
-    if (!existsSync(receipts) || readdirSync(ledger).some((name) => name.endsWith(".lock"))) return false;
-    const text = readFileSync(receipts, "utf8");
-    return readdirSync(runs).every(
+    if (entries(ledger).some((name) => name.endsWith(".lock"))) return false;
+    const text = existsSync(receipts) ? readFileSync(receipts, "utf8") : "";
+    return entries(runs).every(
       (log) => !log.endsWith(".jsonl") || text.includes(`"${basename(log, ".jsonl")}"`) || !ended(log),
     );
   };
-  for (const end = Date.now() + 30_000; existsSync(ledger) && !written() && Date.now() < end;)
+  for (const end = Date.now() + 5_000; !written() && Date.now() < end;)
     await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
