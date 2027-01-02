@@ -12,6 +12,11 @@ export const HELLO = { protocol: { major: 2, minor: 0 }, client: "speed/1.0.0" }
 
 const WINDOWS = process.platform === "win32";
 
+/** The Rust daemon, if `--bin` does not say another. */
+export const RELEASE = fileURLToPath(
+  new URL(`../../target/release/orrery-daemon${WINDOWS ? ".exe" : ""}`, import.meta.url),
+);
+
 /** On Windows something has to stand between that can be ended, to tell the daemon to close (launcher.mjs). */
 const LAUNCHER = fileURLToPath(new URL("./launcher.mjs", import.meta.url));
 

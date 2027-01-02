@@ -41,12 +41,11 @@ import {
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { copy, demoStore } from "./compare/workspace.mjs";
 import { work as loadWork } from "./speed/apps.mjs";
 import { addAgent } from "./speed/workflow.mjs";
-import { HELLO, serveWith } from "./speed/daemon.mjs";
+import { HELLO, RELEASE, serveWith } from "./speed/daemon.mjs";
 import { lengthen, newestRun, runsOf } from "./speed/history.mjs";
 import { measureReads } from "./speed/reads.mjs";
 import { submit } from "./speed/runs.mjs";
@@ -54,7 +53,7 @@ import { markdown, plain, rowsOf } from "./speed/report.mjs";
 
 const { values: flags } = parseArgs({
   options: {
-    bin: { type: "string", default: fileURLToPath(new URL("../target/release/orrery-daemon", import.meta.url)) },
+    bin: { type: "string", default: RELEASE },
     rounds: { type: "string", default: "3" },
     seconds: { type: "string", default: "3" },
     history: { type: "string", default: "100" },

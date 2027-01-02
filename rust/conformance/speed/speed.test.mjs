@@ -379,7 +379,7 @@ async function steady({ starts = () => true, stops = () => 1, rests = () => {}, 
       };
     },
   });
-  return { result, killed, text: longMarkdown({ Rust: result }, { minutes: 6 }) };
+  return { result, killed, text: longMarkdown({ Rust: result }, { minutes: 240 }) };
 }
 
 test("a long run that got to its end says whether there was a leak", async () => {
@@ -391,6 +391,8 @@ test("a long run that got to its end says whether there was a leak", async () =>
   );
   assert.deepEqual(killed, []);
   assert.match(text, /No leak was found in Rust under this work/);
+  // A daemon that is still warming up has grown.
+  assert.match(longMarkdown({ Rust: { ...result, kept: ["memory"] } }, { minutes: 6 }), /too short to find a leak/);
 });
 
 test("a long run that did not get to its end says why, and nothing about leaks", async () => {

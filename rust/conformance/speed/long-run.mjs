@@ -53,7 +53,7 @@ function working(daemon, { apps, patience, minuteMs }) {
 
 /**
  * Work for `minutes`, with a reading by `rest` after every `every` of them, the last at the very end. Then have a new
- * daemon do one minute on the same store. Gives `{ status, readings, … }`: only a `completed` one says what was kept.
+ * daemon work on the same store until its first reading. Gives `{ status, readings, … }`: only a `completed` one says what was kept.
  * Of one that is `incomplete`, `why` says what went wrong. `serve` starts a daemon, `save` gets the result so far.
  */
 export async function longRun({ serve, rest, save, minutes, every, apps, patience, minuteMs = 60_000 }) {
@@ -91,9 +91,9 @@ export async function longRun({ serve, rest, save, minutes, every, apps, patienc
     stage = "the new daemon on the same store";
     let again;
     await withDaemon(async (daemon, on) => {
-      await on.minute(0);
+      for (let minute = 1; minute <= every; minute++) await on.minute(minute);
       on.leave();
-      again = await rest(daemon, minutes + 1);
+      again = await rest(daemon, every);
     });
     const { readings } = result;
     const perHour = slope(

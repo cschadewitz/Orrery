@@ -9,7 +9,8 @@
  *
  * Every `--every` minutes (10) the apps leave, the daemon rests, and its memory, threads, descriptors, connections
  * and children are read. Memory may grow because the store did (#408), which is no leak. So at the end a new daemon is
- * started on the same store and does one minute of the same work: what the old one has beyond that one, it kept.
+ * started on the same store and does the same work until its first reading: what the old one has beyond that one, it
+ * kept. In less than an hour both daemons are still warming up, so then the table says nothing about leaks.
  *
  * growth.mjs does one thing at a time many more times an hour, and so finds a smaller leak. This one finds what only
  * time or a mixture brings. `--bin`, `--dir`, `--json` and `--summary` are as in speed.mjs. Linux only.
@@ -18,18 +19,17 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { demoStore } from "./compare/workspace.mjs";
 import { collect, reading } from "./growth/readings.mjs";
-import { serveWith } from "./speed/daemon.mjs";
+import { RELEASE, serveWith } from "./speed/daemon.mjs";
 import { longMarkdown } from "./speed/long-report.mjs";
 import { longRun } from "./speed/long-run.mjs";
 import { addAgent } from "./speed/workflow.mjs";
 
 const { values: flags } = parseArgs({
   options: {
-    bin: { type: "string", default: fileURLToPath(new URL("../target/release/orrery-daemon", import.meta.url)) },
+    bin: { type: "string", default: RELEASE },
     minutes: { type: "string", default: "240" },
     every: { type: "string", default: "10" },
     dir: { type: "string" },

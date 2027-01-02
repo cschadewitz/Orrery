@@ -367,7 +367,8 @@ the last agent has begun to stream. Where not all do so in two minutes, or one a
 
 `long.mjs --minutes 240` has both daemons work steadily at the same time for hours, each on a store of its own, and
 reads what they hold at rest every ten minutes. Their stores grow meanwhile, and memory with them, so at the end a new
-daemon is started on each store: only what grew and what the new one does not hold is called kept. `growth.mjs` does
+daemon is started on each store and works until its first reading: only what grew and what the new one does not hold
+is called kept. In less than an hour a daemon still warms up, so a shorter run says nothing about leaks. `growth.mjs` does
 one thing at a time more often, and finds a smaller leak.
 
 `.github/workflows/daemon-speed.yml` does all this every Thursday, for each release candidate and release, and when
