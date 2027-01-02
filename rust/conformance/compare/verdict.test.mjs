@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { onlyAsides } from "./asides.mjs";
+import { onlyAsides, onlyOpenings } from "./asides.mjs";
 import { besideInOrder } from "./beside.mjs";
 import { half } from "./cuts.mjs";
 import { receiptOf } from "./receipts.mjs";
@@ -267,6 +267,68 @@ test("an aside that a daemon itself tells in two ways is no reason to play again
       assert.equal(onlyAsides(told(), right, differ), false, `${whose}: ${what}`);
       assert.equal(onlyAsides(right, told(), differ), false, `${whose}: ${what}`);
     }
+});
+
+/** `told()`, where the first step begins with opening its agent's session. */
+function opened(...how) {
+  const play = told(...how);
+  everywhere(
+    play,
+    ({ type }) => type === "step.started",
+    (event) => (event.type = "agent.session.opened"),
+  );
+  return play;
+}
+const LISTED = [COMMANDS, SETTINGS, TITLE, USAGE];
+
+test("a list of commands that one daemon alone heard as its agent opened a session is all that may differ in the end", () => {
+  assert.equal(differ(opened(), opened(LISTED)), true);
+  assert.deepEqual(onlyOpenings(opened(), opened(LISTED), differ), [0, 1]);
+  assert.deepEqual(onlyOpenings(opened(LISTED), opened(), differ), [1, 0]);
+  const others = {
+    "it is not the first that the agent said": [[SETTINGS, COMMANDS, TITLE, USAGE]],
+    "it came in a step that opened no session": [undefined, [COMMANDS, USAGE]],
+    "there are two": [[COMMANDS, ...LISTED]],
+    "the one more is something else, and it is the first": [
+      [["session_info_update", "No title"], SETTINGS, TITLE, USAGE],
+    ],
+    "another aside is missing": [[COMMANDS, SETTINGS, TITLE]],
+    "there is one more aside": [[...LISTED, MORE_USAGE]],
+    "another aside says something else": [[COMMANDS, SETTINGS, TITLE, MORE_USAGE]],
+    "the other asides are in another order": [[COMMANDS, TITLE, SETTINGS, USAGE]],
+    "another aside is missing in the other step": [LISTED, []],
+    "only another aside is there": [[SETTINGS, TITLE, USAGE, MORE_USAGE]],
+    "only the order of the asides differs": [[TITLE, SETTINGS, USAGE]],
+  };
+  for (const [what, how] of Object.entries(others)) {
+    assert.equal(onlyOpenings(opened(), opened(...how), differ), undefined, what);
+    assert.equal(onlyOpenings(opened(...how), opened(), differ), undefined, what);
+  }
+  const fewer = opened([["available_commands_update", "1 command"], SETTINGS, TITLE, USAGE]);
+  assert.equal(onlyOpenings(opened(LISTED), fewer, differ), undefined, "both have one, and they say two things");
+  assert.equal(onlyOpenings(told(), told(LISTED), differ), undefined, "no session was opened");
+});
+
+test("a list of commands that one daemon alone heard excuses nothing else", () => {
+  const isCommands = isKind("available_commands_update");
+  const faults = {
+    ...FAULTS,
+    "the list is not in the answer": (play) => lose(answered(play), isCommands),
+    "the list is not in the log": (play) => lose(logged(play), isCommands),
+    "the list has a number of its own": (play) => (answered(play).find(isCommands).seq = 999),
+    "the payload of the list is missing": (play) =>
+      play.files.splice(payloadOf(play, logged(play).find(isCommands)), 1),
+    "the list came after the agent's first call": (play) =>
+      [answered(play), logged(play)].forEach((list) => {
+        for (let at = list.findIndex(isCommands) - list.length; !isCommands(list.at(-7)); at++) swap(list, at);
+      }),
+  };
+  for (const [what, fault] of Object.entries(faults)) {
+    const right = opened(LISTED);
+    fault(right);
+    assert.equal(onlyOpenings(opened(), right, differ), undefined, what);
+    assert.equal(onlyOpenings(right, opened(), differ), undefined, what);
+  }
 });
 
 test("a part of a run's events is as good as the whole, but where nothing tells how many asides came before it", () => {

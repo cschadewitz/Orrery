@@ -22,7 +22,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
 import { shareOf } from "./share.mjs";
-import { onlyAsides } from "./compare/asides.mjs";
+import { onlyAsides, onlyOpenings } from "./compare/asides.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { receiptOf } from "./compare/receipts.mjs";
@@ -326,6 +326,15 @@ async function compared(name) {
     if (ofFirst) left = await measure();
     else right = await play(scenario, other);
     ({ differences, reordered } = judged());
+  }
+  // No repeat settles this one: see `onlyOpenings`.
+  const openings = differences.length > 0 && scenario.asides ? onlyOpenings(left, right, differ) : undefined;
+  if (openings) {
+    const why = `all that differs is that its agent's list of commands, sent as it opens a session, was heard ${openings.join(" and ")} times more`;
+    console.log(`taken for the same, ${name}: ${why}`);
+    tell(differences);
+    keepReceipt(name, { why, left, right, differences });
+    differences = [];
   }
   if (flags.dir) {
     keep(name, "left", left);
