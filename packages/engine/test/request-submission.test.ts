@@ -457,9 +457,11 @@ it.each(["completed", "failed", "cancelled"] as const)(
     if (admitted.state !== "accepted") throw new Error("not accepted");
     const peer = submissionFixture(fileStores(dir), new FileAdmissionStore(dir));
     peer.orc.workflows.register(workflow);
-    const program = new ProgramService(peer.orc);
     if (status === "cancelled") await peer.orc.cancel(admitted.runId, "operator cancelled");
     else await peer.orc.run(admitted.runId);
+    // Made after the run, so the settlement below is the one this test makes, concurrently with
+    // recovery: a ProgramService made first would have settled the Request when its run ended.
+    const program = new ProgramService(peer.orc);
     const terminal = await peer.orc.getState(admitted.runId);
     vi.spyOn(peer.orc.clock, "isoNow").mockReturnValue("2030-01-01T00:00:00.000Z");
     const get = f.stores.requests.get.bind(f.stores.requests);

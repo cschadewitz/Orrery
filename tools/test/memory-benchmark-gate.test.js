@@ -94,6 +94,7 @@ function request(index, extra) {
     turns: 1,
     briefBytes: 0,
     remembered: 0,
+    learned: null,
     costMicroUsd: 0,
     leakProbe: "none",
     leaks: null,

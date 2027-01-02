@@ -53,6 +53,11 @@ export class ProgramService {
     private readonly submission?: Omit<RequestSubmissionOptions, "orchestrator"> & { authority?: SubmissionAuthority },
   ) {
     this.submissions = submission ? new RequestSubmissionService({ ...submission, orchestrator }) : undefined;
+    // Every path that drives a program run to its end settles its Request: the daemon resumes a
+    // run answered through it with the plain orchestrator, not with `resume` below (#1400).
+    orchestrator.requestRunFinished = async (state) => {
+      await this.settle(state);
+    };
   }
 
   async submit(
@@ -142,6 +147,8 @@ export class ProgramService {
     const cur = await this.orchestrator.stores.requests.get(state.run.requestId);
     if (!cur || cur.programRunId !== state.run.id || !isTerminal(state)) return cur;
     const status = succeeded(state) ? "completed" : state.run.status === "cancelled" ? "cancelled" : "failed";
+    // Settled already, by the orchestrator when the run ended: the Request and its listeners are told once.
+    if (cur.status === status) return cur;
     const updated: Request = { ...cur, status, updatedAt: this.orchestrator.clock.isoNow() };
     await this.orchestrator.stores.requests.put(updated);
     try {

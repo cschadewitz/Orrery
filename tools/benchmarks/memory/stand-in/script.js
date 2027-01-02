@@ -29,6 +29,12 @@ export const STAND_IN_MODEL = "orrery-memory-bench-stand-in-1";
 const STEP = /<!-- memory-bench step=([a-z-]+) -->/;
 /** A deliverable line as Orrery renders it: `- **kind** at `path``. */
 const DELIVERABLE = /^- \*\*([A-Za-z0-9_-]+)\*\* at `([^`]+)`/gm;
+/**
+ * Orrery's own consolidation prompt (templates/memory/consolidate.md, #1402), which carries no
+ * step comment: the stand-in proposes nothing there, which is the answer the prompt allows
+ * when a request teaches nothing new, and never does a request's work in it.
+ */
+const CONSOLIDATE = /^You keep Orrery's project memory/m;
 /** The work and review templates name the repository the step runs in. */
 const REPOSITORY = /repository at `([^`]+)`/;
 
@@ -55,7 +61,7 @@ export function scriptOf({ task, seed, root }) {
     /** The scripted failure of a request's model calls, or `undefined`. */
     errorOf: (requestIndex) => task.requests[requestIndex]?.standIn?.error,
     /** Whether `prompt` is a step of the benchmark's workflows, and not a call an agent makes on the side. */
-    isStep: (prompt) => STEP.test(prompt),
+    isStep: (prompt) => STEP.test(prompt) || CONSOLIDATE.test(prompt),
     /**
      * What the model does with a step. `prompt` is the step's prompt as Orrery wrote it and
      * `context` everything the model was shown. Returns what it says, the files it writes
@@ -68,7 +74,7 @@ export function scriptOf({ task, seed, root }) {
       // A task without this request has no work for it: the step's deliverables and no more.
       const request = task.requests[requestIndex];
       const script = request?.standIn ?? {};
-      const step = STEP.exec(prompt)?.[1] ?? "work";
+      const step = CONSOLIDATE.test(prompt) ? "consolidate" : (STEP.exec(prompt)?.[1] ?? "work");
       const writes = [];
       const notes = [];
       let said = `Stand-in model: ${step}.`;
@@ -92,7 +98,12 @@ export function scriptOf({ task, seed, root }) {
         for (const [file, content] of Object.entries(solution?.files ?? {})) writes.push([file, content]);
       }
       for (const [, kind, file] of prompt.matchAll(DELIVERABLE))
-        writes.push([file, `---\nstatus: done\n---\n# ${kind}\n\n${said}\n`]);
+        writes.push([
+          file,
+          step === "consolidate"
+            ? `---\ncandidates: []\n---\n# ${kind}\n\n${said}\n`
+            : `---\nstatus: done\n---\n# ${kind}\n\n${said}\n`,
+        ]);
       return { said, writes, notes, repository: REPOSITORY.exec(prompt)?.[1] };
     },
   };

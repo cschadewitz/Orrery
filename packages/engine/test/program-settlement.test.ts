@@ -45,3 +45,35 @@ it.each([
     expect(result.request).toEqual(await stores.requests.get(result.request.id));
   }
 });
+
+it("settles a Request whose run a plain orchestrator resume finished, and tells its listener once (#1400)", async () => {
+  const stores = memoryStores();
+  const workflows = new WorkflowRegistry().register(
+    parseWorkflow(
+      'id: program\nname: Program\nstart: s\nnodes:\n  s: { type: start }\n  ask: { type: gate, question: "Continue?", options: [yes, no] }\n  done: { type: end, outcome: success }\nedges: [{ from: s, to: ask }, { from: ask, to: done }]',
+    ),
+  );
+  const orchestrator = new Orchestrator({
+    humanInput: new PausingHumanInput(),
+    stores,
+    agents: new AgentRegistry(),
+    workflows,
+    templates: new TemplateRegistry(),
+    workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+  });
+  const program = new ProgramService(orchestrator);
+  const told: string[] = [];
+  program.onSettled = (request) => told.push(request.status);
+  const { request, state } = await program.submitAndRun({ title: "Request", body: "Task" });
+  expect(request.status).toBe("decomposing");
+  expect(told).toEqual([]);
+  // The daemon answers and resumes with the orchestrator itself, not with `ProgramService.resume`.
+  const [pending] = await orchestrator.pendingInputs(state.run.id);
+  await orchestrator.answer(pending!.id, "yes", state.run.id);
+  await orchestrator.resume(state.run.id);
+  expect((await stores.requests.get(request.id))?.status).toBe("completed");
+  expect(told).toEqual(["completed"]);
+  // Settling it again, as a caller that drove the run itself does, changes nothing and tells nobody again.
+  await program.settle(await orchestrator.getState(state.run.id));
+  expect(told).toEqual(["completed"]);
+});
