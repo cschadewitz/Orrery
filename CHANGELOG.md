@@ -31,6 +31,23 @@ to read them as they stand.
 
 ## 0.12.0-rc.1 - 2027-01-02
 
+This is a release candidate, for testing. In short:
+
+- **New and experimental, all off until you turn them on:** the mobile companion
+  (`mobile-companion`), feedback triggers that start a run from a review on a pull request
+  (`feedback-triggers`), and the tailnet's HTTPS addresses as a flag of their own (`tailnet-https`).
+  Project memory (`project-memory`, experimental since 0.10) gains a **Memory** view and new agent tools.
+- **Before you go back to an older version on Windows:** once a command hook has run there with
+  `hooks` on, an older Orrery refuses that store. See **Store format**.
+- **Codex and Claude Code versions moved.** The experimental Codex driver needs Codex 0.180.0, and
+  `nativeToolHook: experimental` needs Claude Code 2.1.358. See **Changed**.
+- **Not features yet:** the Rust daemon (`rust-daemon`), files from remote runs (`remote-files`) and
+  one-off workflows (`one-off-workflows`) are in the code but incubating. They are off, they are not
+  supported, and no setting in the app turns them on.
+- **Not shown by this candidate's automated tests:** they run on simulators and on daemons. They do
+  not prove pairing, commands or the embedded Watch app on a real, signed iPhone and Apple Watch, nor
+  a signed Android app on a real phone.
+
 ### Store format
 
 `auth/device-push.json` entries now name their push service (`"provider": "apns"` or `"fcm"`,
@@ -737,7 +754,10 @@ have run. Other stores are unaffected.
 #### agents
 
 - Cancelling a sandboxed Codex command no longer leaves empty `.agents`, `.aws`, `.codex` and `.git` directories in
-  the workspace once the session closes (#1068). Orrery removes only the ones Codex's own records show it made, on Linux.
+  the workspace once the session closes (#1068). This is best effort, on Linux only. Orrery removes such a
+  directory only if it is empty, yours, and matches Codex's own record of having made it; one with anything in it is
+  never removed. In rare cases, such as a clock set back or a directory swapped at the last moment, an unrelated
+  empty directory can be removed instead.
 - On Linux, a Claude Code that a crashed Orrery left running on the Claude Agent SDK route is
   stopped when `orrery serve` next starts (#1953), and a session that has to be stopped by force now takes
   the commands Claude started with it (#1954). Before, those commands kept running.
