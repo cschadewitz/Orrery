@@ -503,7 +503,8 @@ fn is_on_only_with_the_sandbox_a_local_claude_code_no_role_subagents_and_a_netwo
             o.remote = Some(ClaudeSdkRemoteLaunch {
                 host_id: "far".to_owned(),
                 spawn: Rc::new(|_| panic!("nothing is started")),
-                stop: Rc::new(|| Promise::resolved(Ok(()))),
+                leave_on_end: Rc::new(|_| {}),
+                stop: Rc::new(|_| Promise::resolved(Ok(()))),
             });
         };
         let a_role = |o: &mut ClaudeSdkSessionOptions| o.subagents = vec![reviewer()];

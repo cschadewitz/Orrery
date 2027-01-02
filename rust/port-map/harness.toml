@@ -300,7 +300,7 @@ rust = ["rust/crates/orrery-daemon/tests/claude/isolation.rs"]
 [[test]]
 ts = "packages/cli/test/claude-sdk-left-running-real-1954.test.ts"
 state = "covered"
-blob = "01b2212982d2d5ff11beb8c211a9013202e1ffd1"
+blob = "bb7569a87208298e1184014e88fa1b1678626f44"
 note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]

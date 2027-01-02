@@ -91,7 +91,8 @@ impl Machine {
         let workspace = dir.join("remote-ws");
         std::fs::create_dir(&workspace).unwrap();
         // This `ssh` records its arguments, drops everything up to `--` and runs the remote command line
-        // (joined, as ssh sends it) with the local shell, with nothing of the daemon's environment beyond a
+        // (joined, as ssh sends it) with the local shell, in a session of its own (so that a kill of the local
+        // `ssh` does not reach it, as on another machine), with nothing of the daemon's environment beyond a
         // `PATH` and a `HOME`, as a login shell on another machine would start. It also records whether it leads a
         // session of its own. With a file `no-stop` there, no stop reaches the machine.
         let home = dir.path();
@@ -103,7 +104,7 @@ impl Machine {
 case "$*" in *orrery_relay*) ;; *orrery_reap*) [ -e "{home}/no-stop" ] && exit 255 ;; esac
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
-exec env -i PATH="{home}/remote-bin:/usr/bin:/bin" HOME="{home}" bash -c "$*""#
+exec setsid -w env -i PATH="{home}/remote-bin:/usr/bin:/bin" HOME="{home}" bash -c "$*""#
             ),
         );
         Self { dir, workspace }

@@ -890,19 +890,30 @@ async function openClaudeSdkProcess(
    * Whether stopping this session stops everything Claude Code started, not only Claude Code
    * (#1951, `killTree`). A normal close does not: what Claude started (a dev server, a watcher) keeps running.
    * A stuck or failed session and a revoked host grant do (`terminate({ tree: true })`). On
-   * another machine the local process is ssh, whose group always goes, as before (#1952). On
-   * Windows every stop ends Claude Code's own process only (`process.ts`).
+   * another machine this is about what runs there (#1952): the local process is ssh, whose group always
+   * goes. On Windows every stop ends Claude Code's own process only (`process.ts`).
    */
-  let stopTree = remote !== undefined;
+  let stopTree = false;
+  /** Whether Orrery ends this session. On another machine, a Claude Code that ended before that takes everything. */
+  let closing = false;
   /**
-   * On another machine, what this launch started there is stopped there too, over a connection
-   * of its own (#1130). A stop that cannot be confirmed is no evidence the process is gone:
-   * `terminated` rejects and `close()` throws, with reason `remote-cleanup-unconfirmed`.
+   * On another machine, Claude Code is stopped there too, over a connection of its own (#1130), with
+   * what it started unless this is a normal close. A stop that cannot be confirmed is no evidence the
+   * process is gone: `terminated` rejects and `close()` throws, with reason `remote-cleanup-unconfirmed`.
    */
-  let remoteStopped: Promise<OrreryError | undefined> | undefined;
-  const stopRemote = (): Promise<OrreryError | undefined> =>
-    (remoteStopped ??= remote
-      ? remote.stop().then(
+  let remoteStopped: { everything: boolean; outcome: Promise<OrreryError | undefined> } | undefined;
+  const stopRemote = async (): Promise<OrreryError | undefined> => {
+    const everything = stopTree || !closing;
+    if (!remoteStopped || (everything && !remoteStopped.everything))
+      remoteStopped = { everything, outcome: stopOnHost(everything) };
+    const asked = remoteStopped;
+    const outcome = await asked.outcome;
+    // Everything was asked for meanwhile: that stop is the one that counts.
+    return remoteStopped === asked ? outcome : stopRemote();
+  };
+  const stopOnHost = (everything: boolean): Promise<OrreryError | undefined> =>
+    remote
+      ? remote.stop({ everything }).then(
           (r) => {
             if (r.stopped) return undefined;
             logger.warn("Orrery could not confirm that Claude Code stopped on the remote host", {
@@ -914,11 +925,11 @@ async function openClaudeSdkProcess(
           },
           (e: unknown) => claudeSdkRemoteCleanupUnconfirmed(options.agent.id, remote.hostId, errorName(e)),
         )
-      : Promise.resolve(undefined));
+      : Promise.resolve(undefined);
   // Once the process is gone, so is what this launch started on another machine, and what it started
   // here when this stop is one that takes everything.
   const terminated: Promise<void> = exited.then(async () => {
-    if (stopTree) killTree();
+    if (stopTree || remote) killTree();
     const unconfirmed = proc.spawned ? await stopRemote() : undefined;
     if (unconfirmed) throw unconfirmed;
   });
@@ -1373,8 +1384,13 @@ async function openClaudeSdkProcess(
   const terminate = (o: { tree?: boolean } = {}): Promise<void> => {
     if (o.tree && !stopTree) {
       stopTree = true;
-      if (killsDone && proc.spawned) killTree();
+      if (killsDone && proc.spawned) {
+        killTree();
+        void stopRemote();
+      }
     }
+    closing = true;
+    remote?.leaveOnEnd(!stopTree);
     return (terminating ??= (async () => {
       // Retired first: nothing new is admitted or started once teardown begins.
       admit(false);
@@ -1384,21 +1400,22 @@ async function openClaudeSdkProcess(
       // A spare never claimed is discarded: its process ends on its own.
       if (spare && !q) spare.spare.close();
       if (proc.spawned && !(await within(exited, exitGraceMs))) {
-        if (!stopTree) {
+        // On another machine the local process is ssh: it goes, and the stop there asks Claude Code first.
+        if (!stopTree && !remote) {
           logger.warn("claude did not exit after its input ended; stopping it", { agentId: options.agent.id });
           proc.kill("SIGTERM");
           await within(exited, TERM_SETTLE_MS);
         }
         if (!proc.exitObserved) {
           logger.warn("claude did not exit; killing it", { agentId: options.agent.id, everything: stopTree });
-          if (stopTree) killTree();
+          if (stopTree || remote) killTree();
           else proc.kill("SIGKILL");
           abort.abort();
           await within(exited, KILL_SETTLE_MS);
         }
       }
       // What Claude started goes too only when this stop takes everything.
-      if (proc.spawned && stopTree) killTree();
+      if (proc.spawned && (stopTree || remote)) killTree();
       killsDone = true;
       abort.abort();
       try {
@@ -1914,8 +1931,9 @@ async function openClaudeSdkProcess(
     if (activeTurn) settle(activeTurn, end);
     // A session that failed on its own, or whose stream ended under a running turn, takes the
     // group; one that ended because Orrery closed it, or that Claude Code ended cleanly between
-    // turns, stops Claude Code only (#1951).
-    await terminate({ tree: failed });
+    // turns, stops Claude Code only (#1951). On another machine the host cannot tell that last one
+    // from a crash and has stopped everything there (#1952).
+    await terminate({ tree: failed || (remote !== undefined && terminating === undefined) });
   })();
 
   const requestCancel = (reason: string, timedOut = false) => {

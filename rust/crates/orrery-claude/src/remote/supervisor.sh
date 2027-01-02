@@ -1,6 +1,7 @@
 orrery_k=@LAUNCH_VARIABLE@=@TOKEN@
 orrery_sf="$orrery_d/@TOKEN@.state"
 orrery_lk="$orrery_d/@TOKEN@.lock"
+orrery_kp="$orrery_d/@TOKEN@.leave"
 orrery_mine() { tr '\000' '\n' < "/proc/$1/environ" 2>/dev/null | grep -qxF "$orrery_k"; }
 orrery_own() {
   for orrery_e in /proc/[0-9]*; do
@@ -79,4 +80,17 @@ orrery_stop() {
   orrery_settle $orrery_c && orrery_reap || return @SURVIVED@
   orrery_set stopped || return @STATE@
   return 0
+}
+orrery_leave() {
+  orrery_state
+  case $orrery_st in done) return 0 ;; running) ;; *) orrery_stop; return ;; esac
+  orrery_i=0
+  while orrery_is "$orrery_sp" "$orrery_ss"; do
+    [ "$orrery_i" -eq 0 ] && kill -15 "$orrery_sp" 2>/dev/null
+    [ "$orrery_i" -ge @LEAVE_TERM@ ] && kill -9 "$orrery_sp" 2>/dev/null
+    [ "$orrery_i" -ge @LEAVE_KILL@ ] && return @SURVIVED@
+    orrery_i=$((orrery_i + 1))
+    sleep 0.1
+  done
+  orrery_set done || return @STATE@
 }

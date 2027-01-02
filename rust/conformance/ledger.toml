@@ -361,10 +361,10 @@ note = "With the adapter 10 of its 11 tests pass on either daemon; the eleventh 
 [[suite]]
 file = "packages/cli/test/claude-sdk-left-running-real-1954.test.ts"
 how = "process"
-needs = "ORRERY_CLAUDE_SDK_CLAUDE, on Linux"
-node = 3
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, on Linux, and for its SSH cases an sshd"
+node = 6
 rust = "passing"
-rust_passed = 3
+rust_passed = 6
 note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
@@ -943,11 +943,6 @@ how = "inside"
 node = 6
 
 [[suite]]
-file = "packages/daemon/test/execution-resume-authority.test.ts"
-how = "inside"
-node = 25
-
-[[suite]]
 file = "packages/daemon/test/evals-methods-2474.test.ts"
 how = "inside"
 node = 30
@@ -956,6 +951,11 @@ node = 30
 file = "packages/daemon/test/evals-suites-2476.test.ts"
 how = "inside"
 node = 17
+
+[[suite]]
+file = "packages/daemon/test/execution-resume-authority.test.ts"
+how = "inside"
+node = 25
 
 [[suite]]
 file = "packages/daemon/test/files-2534.test.ts"

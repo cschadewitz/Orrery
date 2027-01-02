@@ -85,7 +85,7 @@ rust = ["rust/crates/orrery-claude/src/process_group.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/process.ts"
 state = "ported"
-blob = "72ac79bc90b436be600304de7725102c2534db7a"
+blob = "c78a9ca768dd4f0ad1916a4d3254330b175cb50c"
 rust = ["rust/crates/orrery-claude/src/process.rs"]
 
 [[source]]
@@ -103,7 +103,7 @@ rust = ["rust/crates/orrery-claude/src/refusal_fallback.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/remote.ts"
 state = "ported"
-blob = "c52aa2e43687cecaaa2780137d7e918f15271265"
+blob = "50b91358a537af83bb51dd5d74c63f48ff705df6"
 rust = ["rust/crates/orrery-claude/src/remote.rs", "rust/crates/orrery-claude/src/remote/script.rs"]
 
 [[source]]
@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-claude/src/secrets.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/session.ts"
 state = "ported"
-blob = "d7e034029a569c579f7253c1775b90888085e40a"
+blob = "b51dfd992815302fcd7c972bbd42f7f5d68173cb"
 rust = ["rust/crates/orrery-claude/src/session/checks.rs", "rust/crates/orrery-claude/src/session/controls.rs", "rust/crates/orrery-claude/src/session/events.rs", "rust/crates/orrery-claude/src/session/file_rewinds.rs", "rust/crates/orrery-claude/src/session/handle.rs", "rust/crates/orrery-claude/src/session/live.rs", "rust/crates/orrery-claude/src/session/messages.rs", "rust/crates/orrery-claude/src/session/mod.rs", "rust/crates/orrery-claude/src/session/open.rs", "rust/crates/orrery-claude/src/session/redacted.rs", "rust/crates/orrery-claude/src/session/settings.rs", "rust/crates/orrery-claude/src/session/stopping.rs", "rust/crates/orrery-claude/src/session/turns.rs", "rust/crates/orrery-claude/src/session/wiring.rs"]
 
 [[source]]
@@ -417,7 +417,7 @@ rust = ["rust/crates/orrery-claude/tests/it/refusal_fallback.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-remote-1130.test.ts"
 state = "ported"
-blob = "fd90b5df4cfb0ef9894c48fdbe641293184d7aab"
+blob = "c6c8c1364a0d1b4352e6b9059b98e1c49b2729d1"
 rust = ["rust/crates/orrery-claude/tests/it/remote.rs", "rust/crates/orrery-claude/tests/it/remote/machine.rs", "rust/crates/orrery-claude/tests/it/remote/script.rs"]
 
 [[test]]
@@ -435,13 +435,13 @@ rust = ["rust/crates/orrery-claude/tests/it/sandbox.rs", "rust/crates/orrery-gua
 [[test]]
 ts = "packages/agents/test/claude-sdk-session-1120.test.ts"
 state = "ported"
-blob = "638cbb73f29845c5438dd7d56d79d75eb231f396"
+blob = "3ab4aa921b87c25768a5db616c462faa7572d182"
 rust = ["rust/crates/orrery-claude/tests/it/session.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-ssh-native-1130.test.ts"
 state = "ported"
-blob = "e1f0be2ea0414e6470bdc751352a684dfb974857"
+blob = "ede047136f71601f7cb7affefa0cbb527060e822"
 rust = ["rust/crates/orrery-claude/tests/it/ssh_native.rs", "rust/crates/orrery-claude/tests/it/ssh_native/loopback.rs"]
 
 [[test]]

@@ -6,8 +6,8 @@ use orrery_contracts::agents::shell_quote;
 use orrery_js::{buffer, regexp, string};
 
 use super::{
-    CLAUDE_SDK_LAUNCH_VARIABLE, CLAUDE_SDK_REMOTE_ENV_END, CLAUDE_SDK_REMOTE_HEARTBEAT, CLAUDE_SDK_REMOTE_PING,
-    ClaudeSdkRemoteHeartbeat, exit,
+    CLAUDE_SDK_LAUNCH_VARIABLE, CLAUDE_SDK_REMOTE_ENV_END, CLAUDE_SDK_REMOTE_HEARTBEAT, CLAUDE_SDK_REMOTE_LEAVE,
+    CLAUDE_SDK_REMOTE_PING, ClaudeSdkRemoteHeartbeat, exit,
 };
 use crate::launch::Env;
 
@@ -17,6 +17,9 @@ const STATE_DIR: &str = "\"$HOME/.cache/orrery/claude-sdk\"";
 const LOCK_WAIT_S: u32 = 20;
 /// How many tenths of a second admission waits for `claude` to carry the marker.
 const ADMIT_TRIES: u32 = 100;
+/// How many tenths of a second a `claude` closed alone has to exit on SIGTERM, and then on SIGKILL.
+const LEAVE_TERM: u32 = 20;
+const LEAVE_KILL: u32 = 50;
 
 /// The words every script is filled with, and those of one launch.
 struct Words(Vec<(&'static str, String)>);
@@ -29,6 +32,8 @@ impl Words {
             ("STATE_DIR", STATE_DIR.to_owned()),
             ("LOCK_WAIT", LOCK_WAIT_S.to_string()),
             ("ADMIT_TRIES", ADMIT_TRIES.to_string()),
+            ("LEAVE_TERM", LEAVE_TERM.to_string()),
+            ("LEAVE_KILL", (LEAVE_TERM + LEAVE_KILL).to_string()),
             ("REFUSED", exit::REFUSED.to_string()),
             ("UNSUPPORTED", exit::UNSUPPORTED.to_string()),
             ("MISSING", exit::MISSING.to_string()),
@@ -139,11 +144,12 @@ pub struct ClaudeSdkRemoteScriptOptions<'a> {
 ///    which is safe because it is the shell's own child, not yet waited for. Hangup, interrupt and terminate
 ///    are deferred meanwhile. Then `running <pid> <start>`.
 /// 2. **Running**: `claude`'s input through the relay; the shell waits for it.
-/// 3. **End**, holding the lock: every process of the launch killed and checked gone, then `done`. When one
+/// 3. **End**, holding the lock: every process of the launch killed and checked gone, then `done`. After a
+///    normal close ([`CLAUDE_SDK_REMOTE_LEAVE`]) what `claude` started is left. When one
 ///    outlives the kills the state becomes `stopping`, so the watchdog keeps trying. When a stop came first,
 ///    the shell finishes it (`orrery_stop`) and exits 137.
 ///
-/// The watchdog stops the launch the same way under the lock (`orrery_stop`) when the heartbeat ends, and
+/// The watchdog stops the launch the same way under the lock (`orrery_stop`, or `orrery_leave` after a normal close) when the heartbeat ends, and
 /// tries again every second while the state is `stopping`; it and the relay end by themselves once the state
 /// is `done` or `stopped`, the two states that are confirmed. Exits 127 when `command` is not found there,
 /// 126 on a host without bash, `/proc` or `flock`, 125 on input it refuses, 137 when a stop came first. Names
@@ -172,6 +178,7 @@ pub fn claude_sdk_remote_script(o: &ClaudeSdkRemoteScriptOptions<'_>) -> Result<
         ),
         ("ENV_END", CLAUDE_SDK_REMOTE_ENV_END.to_owned()),
         ("PING", CLAUDE_SDK_REMOTE_PING.to_owned()),
+        ("LEAVE", CLAUDE_SDK_REMOTE_LEAVE.to_owned()),
         ("CWD", shell_quote(o.cwd)),
         ("RUN", format!("{command} {}", args.join(" ")).trim().to_owned()),
         ("COMMAND", command),
@@ -199,10 +206,12 @@ pub fn claude_sdk_remote_script(o: &ClaudeSdkRemoteScriptOptions<'_>) -> Result<
 /// process was admitted, the stop waits until that process (pid and start time) is gone or carries the
 /// marker, then kills every marked process and checks them gone. Exits 0 when `stopped` (or `done`) is
 /// confirmed, 4 when it is not (one outlived the kills, or the admitted process neither went nor took the
-/// marker), 5 when the lock is not free in time, 126 on a host without bash, `/proc` or `flock`.
-pub fn claude_sdk_remote_stop_script(token: &str) -> Result<String> {
+/// marker), 5 when the lock is not free in time, 126 on a host without bash, `/proc` or `flock`. Without
+/// `everything` it is a normal close, through `orrery_leave`: only `claude` ends.
+pub fn claude_sdk_remote_stop_script(token: &str, everything: bool) -> Result<String> {
     check_token(token)?;
-    Ok(Words::new(token).fill(&[
+    let stop = if everything { "orrery_stop" } else { "orrery_leave" };
+    Ok(Words::new(token).with([("STOP", stop.to_owned())]).fill(&[
         include_str!("supported.sh"),
         include_str!("state_dir.sh"),
         include_str!("supervisor.sh"),
@@ -228,6 +237,12 @@ mod tests {
         withheld: Option<Vec<String>>,
         token: String,
         heartbeat: Option<Beat>,
+    }
+
+    #[derive(Deserialize)]
+    struct Stop {
+        token: String,
+        everything: bool,
     }
 
     #[derive(Deserialize)]
@@ -269,8 +284,8 @@ mod tests {
             }))
         });
         orrery_vectors::load("claude/remote.stop").check(|case| {
-            let token: String = from_value(parse(&case.input).unwrap()).unwrap();
-            said(claude_sdk_remote_stop_script(&token))
+            let stop: Stop = from_value(parse(&case.input).unwrap()).unwrap();
+            said(claude_sdk_remote_stop_script(&stop.token, stop.everything))
         });
         orrery_vectors::load("claude/remote.environment").check(|case| {
             let env: Env = from_value(parse(&case.input).unwrap()).unwrap();

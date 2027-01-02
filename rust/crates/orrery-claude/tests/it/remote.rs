@@ -12,6 +12,7 @@ mod script;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use orrery_base::{AbortSignal, ErrorCode, json, silent_logger};
 use orrery_claude::attestation::ClaudeSdkRuntimeAttestation;
@@ -29,9 +30,10 @@ use orrery_js::regexp;
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
+use tokio::time::sleep;
 
 use self::machine::*;
-use crate::stand::{Stand, fails_as, on_stand, turn};
+use crate::stand::{Stand, begin, fails_as, on_stand, turn};
 use crate::support::{TempDir, agent, env};
 
 /// A test over sessions here and a machine that `claude` runs on. The machine is switched off after the last
@@ -121,26 +123,51 @@ fn runs_a_turn_with_claude_started_there_in_that_directory_with_none_of_the_daem
 }
 
 #[test]
-fn close_stops_claude_there_and_what_it_started_even_one_that_ignores_the_end_of_its_input() {
-    over_ssh(async |s, m| {
-        let env = [("STAND_IN_STUBBORN", "1"), ("STAND_IN_DESCENDANT", "1")];
-        let session = open_with(s, m, &env, |o| o.exit_grace_ms = 300).await;
-        turn(&session, "hello").await.unwrap();
-        let pids = started(s).await;
-        session.close().await.unwrap();
-        // Closed means stopped there: no waiting after close.
-        assert_eq!(pids.map(runs), [false, false]);
-        session.terminated().unwrap().await.unwrap();
-    });
+fn close_stops_claude_there_and_leaves_what_it_started_also_when_it_ignores_the_end_of_its_input() {
+    for stubborn in [&[][..], &[("STAND_IN_STUBBORN", "1")]] {
+        over_ssh(async |s, m| {
+            let env = [stubborn, &[("STAND_IN_DESCENDANT", "1")]].concat();
+            let session = open_with(s, m, &env, |o| o.exit_grace_ms = 300).await;
+            turn(&session, "hello").await.unwrap();
+            let pids = started(s).await;
+            session.close().await.unwrap();
+            // Closed means stopped there: no waiting after close.
+            assert_eq!(pids.map(runs), [false, true]);
+            session.terminated().unwrap().await.unwrap();
+            // Long enough for the host's own processes of this launch to have ended too.
+            sleep(Duration::from_millis(1500)).await;
+            assert!(runs(pids[1]));
+        });
+    }
 }
 
 #[test]
-fn a_claude_that_ends_by_itself_takes_what_it_started_with_it() {
+fn a_session_that_fails_takes_what_claude_started_there_with_it() {
     over_ssh(async |s, m| {
         let session = open(s, m, &[("STAND_IN_DESCENDANT", "1")]).await;
         turn(&session, "hello").await.unwrap();
         let pids = started(s).await;
-        session.close().await.unwrap();
+        assert!(turn(&session, "die").await.is_err());
+        session.terminated().unwrap().await.unwrap();
+        assert_eq!(pids.map(runs), [false, false]);
+    });
+}
+
+#[test]
+fn a_claude_that_does_not_end_a_cancelled_turn_is_stopped_there_with_what_it_started() {
+    over_ssh(async |s, m| {
+        let env = [("STAND_IN_STUBBORN", "1"), ("STAND_IN_DESCENDANT", "1")];
+        let session = open_with(s, m, &env, |o| {
+            o.agent.cancel_grace_ms = 200;
+            o.exit_grace_ms = 300;
+        })
+        .await;
+        let wedged = begin(&session, "wedge");
+        let pids = started(s).await;
+        sleep(Duration::from_millis(200)).await;
+        session.cancel().await.unwrap();
+        assert!(wedged.await.is_err());
+        session.terminated().unwrap().await.unwrap();
         assert_eq!(pids.map(runs), [false, false]);
     });
 }

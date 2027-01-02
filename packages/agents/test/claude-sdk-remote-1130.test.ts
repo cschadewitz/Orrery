@@ -3,7 +3,8 @@
  * here, only `claude` runs there, started over the host's SSH configuration.
  *
  * `ssh` here is a stand-in that records its arguments, drops everything up to `--` and runs
- * the remote command line (joined, as ssh sends it) with the local shell, with nothing of the daemon's environment beyond
+ * the remote command line (joined, as ssh sends it) with the local shell, in a session of its own (so
+ * that a kill of the local `ssh` does not reach it, as on another machine), with nothing of the daemon's environment beyond
  * `PATH` and `HOME` (as a login shell on another machine would start). `claude` there is the
  * SDK stand-in (fixtures/claude-sdk-stand-in.mjs) behind a script that also answers
  * `--version` and `auth status`, so no account and no model are involved.
@@ -103,7 +104,7 @@ printf '%s' "$*" | tr '\\n' ' ' >> "${sshLog}"; echo >> "${sshLog}"
 case "$*" in *orrery_relay*) ;; *orrery_reap*) [ -e "${dir}/no-stop" ] && exit 255 ;; esac
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
-exec env -i PATH="${join(dir, "remote-bin")}:/usr/bin:/bin" HOME="${dir}" bash -c "$*"
+exec setsid -w env -i PATH="${join(dir, "remote-bin")}:/usr/bin:/bin" HOME="${dir}" bash -c "$*"
 `,
   );
   await chmod(ssh, 0o755);
@@ -307,6 +308,83 @@ describe("the remote command line (#1130)", () => {
     expect(alive(shell) && alive(sleeper)).toBe(true);
     child.stdin.end();
     await until(() => Promise.resolve(!alive(shell) && !alive(sleeper)), 10_000);
+  });
+
+  describe("a normal close (#1952)", () => {
+    const LEAVE = "Orrery-CLAUDE-SDK-LEAVE\n";
+    const closeAlone = (t: string) => runScript(claudeSdkRemoteStopScript(t, { everything: false }), "").code;
+    const exitOf = (child: ChildProcess) => new Promise<number | null>((r) => child.once("exit", (code) => r(code)));
+    /** Ends with its input, and leaves a `sleep`. */
+    const polite = (file: string) => ["-c", `sleep 600 & echo "$$ $!" > ${file}; cat > ${file}.in; exit 3`];
+
+    it("leaves what claude started when it exits with its input, and passes the line on to nobody", async () => {
+      const t = claudeSdkRemoteToken();
+      const pids = join(dir, "pids");
+      const child = launch(t, polite(pids));
+      const [claude, sleeper] = await pidsIn(pids);
+      const exit = exitOf(child);
+      child.stdin.end(`a line\n${LEAVE}`);
+      expect(await exit).toBe(3);
+      expect([alive(claude), alive(sleeper), await stateOf(t)]).toEqual([false, true, "done"]);
+      expect(await readFile(`${pids}.in`, "utf8")).toBe("a line\n");
+      expect(closeAlone(t)).toBe(0);
+      expect(alive(sleeper)).toBe(true);
+      // A full stop still finds it, also after a normal close.
+      expect(await stop(t)).toBe(0);
+      expect(alive(sleeper)).toBe(false);
+    });
+
+    it("stops everything when the input ends without that line, as a lost connection's does", async () => {
+      const t = claudeSdkRemoteToken();
+      const pids = join(dir, "pids");
+      const child = launch(t, polite(pids));
+      const [, sleeper] = await pidsIn(pids);
+      const exit = exitOf(child);
+      child.stdin.end();
+      expect(await exit).toBe(3);
+      expect([alive(sleeper), await stateOf(t)]).toEqual([false, "done"]);
+    });
+
+    it("ends a claude that stays, alone, from Orrery's own connection or by the host itself", async () => {
+      for (const byOrrery of [true, false]) {
+        const t = claudeSdkRemoteToken();
+        const pids = join(dir, `pids-${byOrrery}`);
+        const child = launch(t, stubborn(pids), { intervalMs: 500, timeoutS: 30, graceS: byOrrery ? 30 : 1 });
+        const [claude, sleeper] = await pidsIn(pids);
+        await until(async () => (await stateOf(t)).startsWith("running "));
+        const exit = exitOf(child);
+        child.stdin.end(LEAVE);
+        if (byOrrery) expect(closeAlone(t)).toBe(0);
+        expect(await exit).toBe(137);
+        expect([alive(claude), alive(sleeper), await stateOf(t)]).toEqual([false, true, "done"]);
+        expect(await stop(t)).toBe(0);
+        expect(alive(sleeper)).toBe(false);
+      }
+    }, 30_000);
+
+    it("finishes a full stop that was already asked for, rather than leave anything", async () => {
+      const t = claudeSdkRemoteToken();
+      const pids = join(dir, "pids");
+      const child = launch(t, stubborn(pids));
+      const [claude, sleeper] = await pidsIn(pids);
+      await until(async () => (await stateOf(t)).startsWith("running "));
+      await setState(t, (await stateOf(t)).replace("running", "stopping"));
+      expect(closeAlone(t)).toBe(0);
+      expect([alive(claude), alive(sleeper), await stateOf(t)]).toEqual([false, false, "stopped"]);
+      child.stdin.end();
+    });
+
+    it("signals no other process that has claude's pid by now", async () => {
+      const t = claudeSdkRemoteToken();
+      const other = spawn("sleep", ["600"], { stdio: "ignore" });
+      try {
+        await setState(t, `running ${other.pid} 1`);
+        expect(closeAlone(t)).toBe(0);
+        expect([alive(other.pid!), await stateOf(t)]).toEqual([true, "done"]);
+      } finally {
+        other.kill("SIGKILL");
+      }
+    });
   });
 
   it("starts nothing once a stop came first", async () => {
@@ -664,24 +742,47 @@ describe("a session on an SSH host (#1130)", () => {
     return { pid: lines.find((l) => l.pid)!.pid!, descendant: lines.find((l) => l.descendant)!.descendant! };
   }
 
-  it("close stops claude there and what it started, even one that ignores the end of its input", async () => {
-    const { session, log } = await open({ exitGraceMs: 300 }, { STAND_IN_STUBBORN: "1", STAND_IN_DESCENDANT: "1" });
+  it.each([
+    ["ends with its input", {}],
+    ["ignores the end of its input", { STAND_IN_STUBBORN: "1" }],
+  ])("close stops a claude there that %s, and leaves what it started (#1952)", async (_, env) => {
+    const { session, log } = await open({ exitGraceMs: 300 }, { ...env, STAND_IN_DESCENDANT: "1" });
     await session.prompt("hello");
     const { pid, descendant } = await started(log);
-    await session.close();
-    // Closed means stopped there: no waiting after close.
-    expect(alive(pid)).toBe(false);
-    expect(alive(descendant)).toBe(false);
-    await session.terminated;
+    try {
+      await session.close();
+      // Closed means stopped there: no waiting after close.
+      expect(alive(pid)).toBe(false);
+      await session.terminated;
+      // Long enough for the host's own processes of this launch to have ended too.
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(alive(descendant)).toBe(true);
+    } finally {
+      process.kill(descendant, "SIGKILL");
+    }
   });
 
-  it("a claude that ends by itself takes what it started with it", async () => {
+  it("a session that fails takes what claude started there with it", async () => {
     const { session, log } = await open({}, { STAND_IN_DESCENDANT: "1" });
     await session.prompt("hello");
     const { pid, descendant } = await started(log);
-    await session.close();
-    expect(alive(pid)).toBe(false);
-    expect(alive(descendant)).toBe(false);
+    await expect(session.prompt("die")).rejects.toThrow();
+    await session.terminated;
+    expect([alive(pid), alive(descendant)]).toEqual([false, false]);
+  });
+
+  it("a claude that does not end a cancelled turn is stopped there with what it started", async () => {
+    const { session, log } = await open(
+      { agent: { id: "claude-sdk", cancelGraceMs: 200 }, exitGraceMs: 300 },
+      { STAND_IN_STUBBORN: "1", STAND_IN_DESCENDANT: "1" },
+    );
+    const turn = session.prompt("wedge").catch((e: unknown) => e);
+    const { pid, descendant } = await started(log);
+    await new Promise((r) => setTimeout(r, 200));
+    await session.cancel();
+    expect(await turn).toBeInstanceOf(OrreryError);
+    await session.terminated;
+    expect([alive(pid), alive(descendant)]).toEqual([false, false]);
   });
 
   it("reports a stop it cannot confirm, rather than closure, when the host cannot be reached for it", async () => {
