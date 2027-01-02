@@ -13,6 +13,8 @@ permissions:
 jobs:
   compare:
     name: advisory same-candidate comparison
+    # A newer push cancels the CI run before it, which then has no full evidence to compare.
+    if: github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
