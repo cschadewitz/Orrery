@@ -4,5 +4,4 @@
   suspended binding, with an optional `cancel` that stops exactly the runs the binding's lanes held
   once the pause is durable, and only while it is still paused. A run a trigger admitted carries
   `trigger` (binding, repository, pull request and batch ids) on its summary, taken from the
-  dispatch intent that recorded it. Behind the `feedback-triggers` flag; `orrery serve` does not
-  offer the method yet.
+  dispatch intent that recorded it. Behind the `feedback-triggers` flag.
