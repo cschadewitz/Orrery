@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
-import { createServer, type Server } from "node:net";
+import { createServer, type AddressInfo, type Server } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, expect, it } from "vitest";
@@ -20,7 +20,13 @@ import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import { startBundledDaemon, type BundledDaemon } from "../src/main/daemon-process.js";
 import { FirstRunRecovery } from "../src/main/first-run/recovery.js";
-import { inspectFirstRunOwnership, reserveFirstRunOwnership } from "../src/main/first-run/ownership.js";
+import { Workspace } from "../src/main/workspace.js";
+import type { DaemonSubscription } from "../src/client/subscription.js";
+import {
+  inspectFirstRunOwnership,
+  renewFirstRunOwnership,
+  reserveFirstRunOwnership,
+} from "../src/main/first-run/ownership.js";
 import { selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
 import { compiledSourceFixture } from "./compiled-source-fixture.js";
 
@@ -89,12 +95,19 @@ async function fixture() {
   await writeFile(entry, compileDaemon().source);
   return { root, path, entry };
 }
-async function start(f: Awaited<ReturnType<typeof fixture>>, token: string) {
+async function start(f: Awaited<ReturnType<typeof fixture>>) {
+  let owner = reserveFirstRunOwnership(f.path);
   const daemon = await startBundledDaemon({
     entry: f.entry,
     cwd: f.path,
     configPath: join(f.path, "orrery.config.yaml"),
-    firstRunToken: token,
+    firstRunToken: owner.launchToken!(),
+    // Another program can take the port between its choice and its use (#2760).
+    renewFirstRun: (ended) => {
+      const after = owner.claimHash;
+      owner = renewFirstRunOwnership(f.path, owner, ended);
+      return { token: owner.launchToken!(), after };
+    },
     execPath: process.execPath,
     env: { PATH: process.env.PATH ?? "" },
     startTimeoutMs: 10000,
@@ -106,8 +119,15 @@ async function start(f: Awaited<ReturnType<typeof fixture>>, token: string) {
     "fixture",
     false,
   );
-  return { daemon, hello };
+  return { daemon, hello, owner };
 }
+const freePort = async (host: string) => {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, host, resolve));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return port;
+};
 async function crashOwner(f: Awaited<ReturnType<typeof fixture>>) {
   const entry = join(f.root, "owner.mjs");
   await writeFile(entry, compileOwner().source);
@@ -177,8 +197,8 @@ it.skipIf(process.platform !== "linux")(
     for (const [name, text] of Object.entries(before)) expect(recovered[name]).toBe(text);
     expect(firstRunRequiresExplicitContinuationRecovery(f.path)).toBe(true);
     expect(await readFile(join(f.path, "auth", "local-client.token"), "utf8")).toBe(credential);
-    const owner = reserveFirstRunOwnership(f.path);
-    const fresh = await start(f, owner.launchToken!());
+    const fresh = await start(f);
+    const { owner } = fresh;
     owner.attach(fresh.daemon);
     owner.verify(fresh.hello);
     expect(fresh.hello.identity!.workspaceId).toBe(live.hello.identity!.workspaceId);
@@ -190,6 +210,77 @@ it.skipIf(process.platform !== "linux")(
   },
   30000,
 );
+it("starts a new app workspace although another program took the first port (#2760)", async () => {
+  const f = await fixture();
+  const other = createServer();
+  servers.push(other);
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const taken = (other.address() as AddressInfo).port;
+  const tokens: string[] = [];
+  const ports = [taken];
+  const errors: unknown[] = [];
+  const workspace = new Workspace({
+    findEntry: () => f.entry,
+    start: async (options) => {
+      const daemon = await startBundledDaemon({
+        ...options,
+        renewFirstRun: (ended) => {
+          const next = options.renewFirstRun!(ended);
+          if (next) tokens.push(next.token);
+          return next;
+        },
+        execPath: process.execPath,
+        env: { PATH: process.env.PATH ?? "" },
+        startTimeoutMs: 10000,
+        stopTimeoutMs: 1000,
+        // As the app starts one.
+        attempts: 1,
+        findPort: async (host) => ports.shift() ?? (await freePort(host)),
+      });
+      tokens.unshift(options.firstRunToken!);
+      daemons.push(daemon);
+      return daemon;
+    },
+    client: (url, options) =>
+      new DaemonClient(url, fetch, {
+        requireAuthentication: true,
+        auth: new LocalDaemonToken({ url, ...(options.tokenFile ? { tokenFile: options.tokenFile } : {}), env: {} }),
+      }),
+    subscribe: () => ({ close: () => {} }) as unknown as DaemonSubscription,
+    onSwitch: () => {},
+    onSnapshot: () => {},
+    onDaemonGone: () => {},
+    onError: (_, error) => errors.push(error),
+    defaultPath: () => undefined,
+    defaultUrl: "http://127.0.0.1:6722",
+  });
+  const candidate = await workspace.prepareFirstRunConnection(f.path);
+  candidate.activate(await candidate.client.hello("fixture", false));
+  expect(workspace.currentFirstRun(f.path)).toBe(true);
+  expect(errors).toEqual([]);
+  expect(tokens.length).toBeGreaterThanOrEqual(2);
+  // The launch that lost its port is settled on its daemon's exit, and lets nobody in any more.
+  const journal = inspectFirstRunOwnership(f.path, true);
+  expect(journal.history.length).toBe(tokens.length);
+  const lost = JSON.parse(await readFile(join(journal.root.path, "000001", "terminal.json"), "utf8")) as unknown;
+  expect(lost).toMatchObject({ observation: "direct-child-terminal", identityHash: null });
+  expect(journal.latest!.settled).toBe(false);
+  for (const token of tokens)
+    await expect(enterFirstRunWriter(f.path, join(f.path, ".orrery"), token)).rejects.toThrow("EADDRINUSE");
+  await workspace.close();
+  expect(inspectFirstRunOwnership(f.path).latest!.settled).toBe(true);
+  for (const token of tokens)
+    await expect(enterFirstRunWriter(f.path, join(f.path, ".orrery"), token)).rejects.toThrow("no longer authorized");
+}, 30000);
+it("does not renew a launch for a daemon that is not its recorded writer", async () => {
+  const f = await fixture();
+  const owner = reserveFirstRunOwnership(f.path);
+  expect(() => renewFirstRunOwnership(f.path, owner, { pid: process.pid, exited: true })).toThrow("reconciliation");
+  expect(inspectFirstRunOwnership(f.path, true).latest).toMatchObject({
+    reservationId: owner.reservationId,
+    settled: false,
+  });
+});
 it("settles claim-only interruption and fences a delayed child with the old launch capability", async () => {
   const f = await fixture();
   const owner = reserveFirstRunOwnership(f.path);

@@ -1,18 +1,23 @@
 /** Disposable real app owner launches its own CLI child; the test crashes this owner after authenticated binding. */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { reserveFirstRunOwnership } from "../../src/main/first-run/ownership.js";
+import { renewFirstRunOwnership, reserveFirstRunOwnership } from "../../src/main/first-run/ownership.js";
 import { startBundledDaemon } from "../../src/main/daemon-process.js";
 import { DaemonClient } from "../../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../src/client/auth.js";
 const path = process.argv[2]!,
   entry = process.argv[3]!;
-const owner = reserveFirstRunOwnership(path);
+let owner = reserveFirstRunOwnership(path);
 const daemon = await startBundledDaemon({
   entry,
   cwd: path,
   configPath: `${path}/orrery.config.yaml`,
   firstRunToken: owner.launchToken!(),
+  renewFirstRun: (ended) => {
+    const after = owner.claimHash;
+    owner = renewFirstRunOwnership(path, owner, ended);
+    return { token: owner.launchToken!(), after };
+  },
   execPath: process.execPath,
   env: { PATH: process.env.PATH ?? "" },
   startTimeoutMs: 10000,
