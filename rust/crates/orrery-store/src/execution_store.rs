@@ -16,8 +16,8 @@ use orrery_js::{json as js, number, string, uri};
 use orrery_model::OrreryEventInput;
 use orrery_sys::fs::{self, OpenFlags};
 use orrery_sys::protected_file::{
-    observe_private_reads, private_json_names, read_private_json, read_private_json_batch, validate_private_json,
-    write_private_json,
+    observe_private_reads, observing_private_reads, private_json_names, read_private_json, read_private_json_batch,
+    validate_private_json, write_private_json,
 };
 use orrery_sys::{SysResultExt as _, crypto};
 use serde::Serialize;
@@ -51,6 +51,18 @@ pub trait ExecutionStore {
     /// state. A store without a batch of its own reads the payloads one by one.
     async fn get_payloads(&self, references: Vec<ExecutionPayloadReference>) -> Result<Vec<Json>>;
     async fn put_payload(&self, r#ref: &str, input: OrreryEventInput) -> Result<()>;
+
+    /// `checkPayload?`: refuse what `get_payload` would refuse of the payload, the run's inputs and every
+    /// overlay the payload was sealed with, and give nothing back. An overlay that came later is not looked
+    /// for: no payload names it yet, and to find it takes a list of every record in the store (#408). So
+    /// this is for readers of the public log only. Who needs the run's secrets asks `get_inputs`.
+    async fn check_payload(&self, run_id: &str, r#ref: &str, r#type: &str) -> Result<()> {
+        self.get_payload(run_id, r#ref, r#type).await.map(drop)
+    }
+    /// `hasInputs?`: whether the run has readable inputs, without looking for overlays, for the same readers.
+    async fn has_inputs(&self, run_id: &str) -> Result<bool> {
+        Ok(self.get_inputs(run_id).await?.is_some())
+    }
 }
 
 #[async_trait(?Send)]
@@ -468,6 +480,14 @@ struct WrittenInputs<'a> {
     turn_limit: Option<&'a ExecutionInputsTurnLimit>,
 }
 
+fn overlay_prefix(run_id: &str) -> String {
+    format!("{}.sensitivity.", uri::encode_component(run_id))
+}
+
+fn overlay_name(run_id: &str, r#ref: &str) -> String {
+    format!("{}{}.json", overlay_prefix(run_id), uri::encode_component(r#ref))
+}
+
 /// One encrypted file for each record, under `private-execution/`.
 #[derive(Clone)]
 pub struct FileExecutionStore {
@@ -488,38 +508,42 @@ impl FileExecutionStore {
         }
     }
 
-    async fn overlays(&self, run_id: &str) -> Result<Vec<Overlay>> {
-        let prefix = format!("{}.sensitivity.", uri::encode_component(run_id));
-        let names = private_json_names(&self.dir, &prefix).await?;
-        let read = async |name: &String| {
-            let raw = read_private_json(&self.dir, name).await?.ok_or_else(unavailable)?;
-            let own: Overlay = parse(raw).map_err(|_| unavailable())?;
-            let expected = format!("{prefix}{}.json", uri::encode_component(&own.r#ref));
-            if own.run_id == run_id && *name == expected {
-                Ok(own)
-            } else {
-                Err(unavailable())
-            }
-        };
-        try_join_all(names.iter().map(read)).await
+    async fn overlay(&self, run_id: &str, name: &str) -> Result<Overlay> {
+        let raw = read_private_json(&self.dir, name).await?.ok_or_else(unavailable)?;
+        let own: Overlay = parse(raw).map_err(|_| unavailable())?;
+        if own.run_id == run_id && name == overlay_name(run_id, &own.r#ref) {
+            Ok(own)
+        } else {
+            Err(unavailable())
+        }
     }
 
-    async fn inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+    async fn overlays(&self, run_id: &str) -> Result<Vec<Overlay>> {
+        let names = private_json_names(&self.dir, &overlay_prefix(run_id)).await?;
+        try_join_all(names.iter().map(|name| self.overlay(run_id, name))).await
+    }
+
+    /// The inputs as they were first put, without what overlays add.
+    async fn first_inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
         let name = format!("{}.inputs.json", uri::encode_component(run_id));
-        let raw = read_private_json(&self.dir, &name).await?;
-        let overlays = self.overlays(run_id).await?;
-        let Some(raw) = raw else {
-            return if overlays.is_empty() {
-                Ok(None)
-            } else {
-                Err(unavailable())
-            };
+        let Some(raw) = read_private_json(&self.dir, &name).await? else {
+            return Ok(None);
         };
         let inputs: ExecutionInputs = parse(raw).map_err(|_| unavailable())?;
         if inputs.run_id != run_id {
             return Err(unavailable());
         }
-        Ok(Some(merge_sensitivity(inputs, overlays)))
+        Ok(Some(inputs))
+    }
+
+    async fn inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+        let inputs = self.first_inputs(run_id).await?;
+        let overlays = self.overlays(run_id).await?;
+        match inputs {
+            Some(inputs) => Ok(Some(merge_sensitivity(inputs, overlays))),
+            None if overlays.is_empty() => Ok(None),
+            None => Err(unavailable()),
+        }
     }
 
     async fn replay(&self, requested: &[ExecutionPayloadReference], records: Vec<Json>) -> Result<Vec<Json>> {
@@ -612,7 +636,7 @@ impl ExecutionStore for FileExecutionStore {
         finish(async move {
             store.inputs(&run_id).await?.ok_or_else(unavailable)?;
             let r#ref = crypto::random_uuid();
-            let name = format!("{}.sensitivity.{}.json", uri::encode_component(&run_id), r#ref);
+            let name = overlay_name(&run_id, &r#ref);
             let overlay = Overlay {
                 sensitive_names: sensitivity.sensitive_names,
                 secrets: sensitivity.secrets,
@@ -643,6 +667,35 @@ impl ExecutionStore for FileExecutionStore {
         }
         let read = async || try_join_all(names.iter().map(|name| read_private_json(&self.dir, name))).await;
         validate_private_json(read, validate).await
+    }
+
+    async fn check_payload(&self, run_id: &str, r#ref: &str, r#type: &str) -> Result<()> {
+        if observing_private_reads() {
+            return self.get_payload(run_id, r#ref, r#type).await.map(drop);
+        }
+        let read = async || Ok(vec![read_private_json(&self.dir, &payload_name(r#ref)).await?]);
+        let validate = async |records: Vec<Json>| {
+            let raw = records.into_iter().next().ok_or_else(unavailable)?;
+            let payload: Payload = parse(raw).map_err(|_| unavailable())?;
+            if payload.run_id != run_id || payload.r#type != r#type {
+                return Err(unavailable());
+            }
+            // After the payload, as in `replay`.
+            self.first_inputs(run_id).await?.ok_or_else(unavailable)?;
+            let sealed = payload.sensitivity_refs.iter();
+            try_join_all(sealed.map(async |sealed| self.overlay(run_id, &overlay_name(run_id, sealed)).await)).await?;
+            Ok(())
+        };
+        validate_private_json(read, validate).await
+    }
+
+    async fn has_inputs(&self, run_id: &str) -> Result<bool> {
+        // An observation also vouches for which overlays there are.
+        let inputs = match observing_private_reads() {
+            true => self.inputs(run_id).await?,
+            false => self.first_inputs(run_id).await?,
+        };
+        Ok(inputs.is_some())
     }
 
     async fn put_payload(&self, r#ref: &str, input: OrreryEventInput) -> Result<()> {

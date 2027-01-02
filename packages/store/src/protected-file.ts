@@ -102,6 +102,8 @@ interface PrivateObservation {
 // Async context owns capture. No module state nor a store instance holds
 // observations, plaintext, keys, or an authority reusable by another request.
 const privateObservation = new AsyncLocalStorage<PrivateObservation>();
+/** Whether what is read now is noted, to be looked at again later. */
+export const observingPrivateReads = (): boolean => privateObservation.getStore() !== undefined;
 class ObservationLimitError extends OrreryError {
   constructor() {
     super("RUN_STATE", "protected execution observation exceeds record limit");
@@ -500,6 +502,7 @@ async function keyFor(dir: string, create: boolean): Promise<Buffer> {
   if (create) {
     // A same-length but replaced key is corrupt too. Authenticate an existing record before
     // accepting any further writes, instead of creating a mixed-key, partially readable store.
+    if (await authenticatesLastWritten(dir, key)) return key;
     const existing = (await readdir(dir)).find((name) => name.endsWith(".json"));
     if (existing) {
       const bytes = await privateBytes(dir, existing);
@@ -508,6 +511,25 @@ async function keyFor(dir: string, create: boolean): Promise<Buffer> {
     }
   }
   return key;
+}
+
+/**
+ * The record each directory was last given by this process: one to authenticate that is found without
+ * a list of them all, which every write would take (#408). Only its name is kept. Its bytes are read
+ * again each time, and where it does not vouch for the key, another record is looked for as before.
+ */
+const lastWritten = new Map<string, string>();
+async function authenticatesLastWritten(dir: string, key: Buffer): Promise<boolean> {
+  const name = lastWritten.get(dir);
+  if (name === undefined) return false;
+  try {
+    const bytes = await privateBytes(dir, name);
+    if (!bytes) return false;
+    decodeRecord(dir, name, bytes, key);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Bind ciphertext to its record identity, while permitting a complete backup to move directories. */
@@ -652,7 +674,9 @@ export async function writePrivateJson(dir: string, name: string, value: unknown
       ciphertext: ciphertext.toString("base64"),
       tag: cipher.getAuthTag().toString("base64"),
     };
-    return await publish(dir, name, Buffer.from(JSON.stringify(envelope) + "\n"));
+    const published = await publish(dir, name, Buffer.from(JSON.stringify(envelope) + "\n"));
+    if (published) lastWritten.set(dir, name);
+    return published;
   } catch {
     throw new OrreryError("RUN_STATE", "protected execution record or key could not be written safely");
   }

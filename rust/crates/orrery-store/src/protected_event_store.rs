@@ -206,7 +206,7 @@ impl Protected {
         };
         // A parent promoted after a sensitive child has a private input record and protected suffix,
         // despite its originally ordinary run.created. The integrity guard checks it.
-        if self.execution.get_inputs(run_id).await?.is_some() {
+        if self.execution.has_inputs(run_id).await? {
             return Ok(());
         }
         let mut seen = HashSet::new();
@@ -243,14 +243,14 @@ impl Protected {
             None => (None, Ends::of(None, self.latest(run_id).await?.as_ref()).sealed),
         };
         if let Some((payload, kind)) = sealed {
-            self.execution.get_payload(run_id, &payload, &kind).await?;
+            self.execution.check_payload(run_id, &payload, &kind).await?;
             return Ok(());
         }
         let first = match observed {
             Some(created) => created,
             None => Creation::of_event(self.first(run_id).await?.as_ref()),
         };
-        if first.is_some_and(|first| first.inputs_stored) && self.execution.get_inputs(run_id).await?.is_none() {
+        if first.is_some_and(|first| first.inputs_stored) && !self.execution.has_inputs(run_id).await? {
             return Err(unavailable());
         }
         Ok(())
@@ -407,8 +407,9 @@ impl Protected {
                 && let Some(payload) = payload_ref(&previous)
             {
                 let kind = previous.event_type();
+                // Every overlay there is was read with the inputs above.
                 self.execution
-                    .get_payload(&input.run_id, payload, kind.as_str())
+                    .check_payload(&input.run_id, payload, kind.as_str())
                     .await?;
             }
             let chosen = self.answers_with_an_option(&input).await?;
