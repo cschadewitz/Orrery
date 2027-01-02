@@ -50,6 +50,7 @@ export interface AppFilesDeps extends Required<Pick<FileCacheOptions, "dir" | "w
   /** How much the cache may hold. Absent: `FILE_SPACE_DEFAULT_BYTES`. */
   cacheBytes?: number | undefined;
   onChecked?: RemoteFilesOptions["onChecked"];
+  pace?: RemoteFilesOptions["pace"];
   /** The flag is off: files are only deleted. Nothing is fetched ahead and no sign-in is renewed. */
   removesOnly?: boolean;
   /** Signing in again so that workspace files work (#2540). */
@@ -83,6 +84,7 @@ export class AppFiles {
       connection: () => this.connection(),
       workspaceRight: this.access,
       ...(deps.onChecked ? { onChecked: deps.onChecked } : {}),
+      ...(deps.pace ? { pace: deps.pace } : {}),
     });
     this.fetchAhead = new FetchAhead({
       connection: () => {

@@ -15,7 +15,7 @@ import { endOfText } from "../../src/main/files/file-text.js";
 import { Lane } from "../../src/main/files/lane.js";
 import { pictureCutOff } from "../../src/main/files/picture-end.js";
 import { RemoteFiles, type FilesConnection } from "../../src/main/files/remote-files.js";
-import { FakeDaemon, Refusal, sha256 } from "./fake-daemon.js";
+import { FakeDaemon, Refusal, sha256, wholePieces } from "./fake-daemon.js";
 import { noisePng } from "./media.js";
 
 const WINDOW = 7;
@@ -25,7 +25,8 @@ let connection: FilesConnection | undefined;
 let cache: FileCache;
 let files: RemoteFiles;
 
-const remote = () => new RemoteFiles({ connection: () => connection, cache, timing: { retryDelaysMs: [10, 20, 40] } });
+const remote = () =>
+  new RemoteFiles({ connection: () => connection, cache, pace: wholePieces, timing: { retryDelaysMs: [10, 20, 40] } });
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "orrery-newer-"));
