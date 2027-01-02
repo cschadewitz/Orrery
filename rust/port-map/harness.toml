@@ -233,7 +233,7 @@ note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenar
 [[test]]
 ts = "packages/cli/test/bootstrap.test.ts"
 state = "ported"
-blob = "1423700d61399c117f598c377a30984f99d8d35c"
+blob = "01bff0e9176ad241a4cb7b09cad69b7873043c20"
 rust = ["rust/crates/orrery-daemon/tests/bootstrap/app.rs", "rust/crates/orrery-daemon/tests/bootstrap/config.rs", "rust/crates/orrery-daemon/tests/bootstrap/model_choice.rs", "rust/crates/orrery-daemon/tests/bootstrap/permission_rules.rs", "rust/crates/orrery-daemon/tests/bootstrap/protected_paths.rs", "rust/crates/orrery-daemon/tests/bootstrap/workspaces.rs", "rust/crates/orrery-daemon/tests/plugins/loading.rs"]
 
 [[test]]

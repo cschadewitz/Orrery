@@ -54,7 +54,7 @@ import { createHash } from "node:crypto";
 
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import {
   AgentRegistry,
@@ -1062,25 +1062,33 @@ export function orreryProtectedPaths(layout: OrreryFileLayout): ProtectedPaths {
 }
 
 /**
- * The files the configuration names because they hold a secret, wherever they are. A workspace may be the
- * config directory, so they can be in it, and no one is served one as a file of a run (#2539). A relative
- * path is under the config directory. What is on another host is named too: the path is refused there.
+ * The files the configuration names because they hold a secret, each where what reads it looks. A
+ * workspace may be the config directory, so they can be in it, and no one is served one as a file of a
+ * run (#2539). Every one is refused on every host. `paths` are this system's own.
  */
 export function configuredSecretFiles(
   { hosts, remotes, secrets, mobile }: Pick<OrreryConfig, "hosts" | "remotes" | "secrets" | "mobile">,
   configDir: string,
+  paths: Pick<typeof posix, "join" | "resolve"> = { join, resolve },
 ): string[] {
   const push = mobile?.push;
-  const named = [
+  /** `ssh -i`: `~/` is the home folder, and any other relative path is from where the daemon was started. */
+  const keys = [
     ...hosts.map((host) => (host.type === "ssh" ? host.identityFile : undefined)),
-    ...remotes.flatMap(({ credentialFile, identityFile, jump }) => [credentialFile, identityFile, jump?.identityFile]),
+    ...remotes.flatMap(({ identityFile, jump }) => [identityFile, jump?.identityFile]),
+  ].map((path) => path && (path.startsWith("~/") ? paths.join(homedir(), path.slice(2)) : paths.resolve(path)));
+  /** Read by the daemon: under the config directory, and `~` is a name like any other. */
+  const credentials = [
+    ...remotes.map(({ credentialFile }) => credentialFile),
     push?.provider === "relay" ? push.credentialFile : push?.provider === "apns" ? push.keyFile : undefined,
-    ...Object.values(secrets ?? {}).map((secret) => (secret.provider === "file" ? secret.path : undefined)),
-  ];
-  // `ssh` takes `~/` for the home folder, and any other relative path from where the daemon was started.
-  const places = (path: string) =>
-    path.startsWith("~/") ? [join(homedir(), path.slice(2))] : [resolve(configDir, path), resolve(path)];
-  return [...new Set(named.flatMap((path) => (path === undefined ? [] : places(path))))];
+  ].map((path) => path && paths.resolve(configDir, path));
+  /** Absolute on the host the secret is bound to, which may be another system: as it is there. */
+  const values = Object.values(secrets ?? {}).map((secret) => {
+    if (secret.provider !== "file") return undefined;
+    const there = hosts.some(({ id, type }) => id === secret.host && type === "ssh");
+    return there ? posix.normalize(secret.path) : paths.resolve(secret.path);
+  });
+  return [...new Set([...keys, ...credentials, ...values].filter((path) => path !== undefined))];
 }
 
 export function makeHumanInput(config: OrreryConfig): HumanInputPort {

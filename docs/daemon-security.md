@@ -1537,15 +1537,17 @@ under every name Orrery reads, the permission file, the whole store (its `work/`
 folders too, where shipped workflows have agents write; what a run recorded there is an artifact), and
 the folder for copies. They are known by path, by device and inode, and through a hard link, for which
 the refused folders are looked through; a file with a second name is refused when they hold more than
-100,000 entries or cannot be read. On an SSH host the same paths are refused there. **So is every file the
-configuration names because it holds a secret**, wherever it is: the key of an SSH host, the credential and
-keys of a remote, the push credential or key, a secret read from a file, and the dashboard's own TLS key.
+100,000 entries or cannot be read. On an SSH host the same paths are refused there. **So is a file the
+configuration names in one of these fields**, on every host: `identityFile` of an SSH host, of a remote and of
+its `jump`; `credentialFile` of a remote; `credentialFile` or `keyFile` of `mobile.push`; and `path` of a
+secret with `provider: file`. The key that `--dashboard-tls-key` names is too. A path is taken as its reader
+takes it: `~/` is the home folder for `ssh` only, and a secret's path is the one on the host it is bound to.
 They are taken from the configuration in use when the file is asked for; a version that was given before
-can still be read to its end. Not known: a hard
-link to a version of the configuration that Orrery has since replaced, a secret the configuration does not
-name, such as a `.env` file or a token in the address of a remote in `.git/config`, a folder from inside the store
-that is mounted elsewhere, and the files of another Orrery setup in the same workspace, which are
-ordinary files to this daemon.
+can still be read to its end. Not known: a hard link to a version of the configuration that Orrery has
+since replaced, a secret those fields do not name, such as a key in `sshArgs`, in `~/.ssh/config` or in an
+`identityFile` with a `%` pattern, a `.env` file, or a token in the address of a remote in `.git/config`,
+a folder from inside the store that is mounted elsewhere, and the files of another Orrery setup in the
+same workspace, which are ordinary files to this daemon.
 
 **One version.** The file is opened once and copied whole, with its size, identity and times compared
 before and after. One that changed is copied once more, and then refused as `FILE_CHANGED`. Every

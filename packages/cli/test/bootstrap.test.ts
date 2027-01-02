@@ -5,7 +5,7 @@
  */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, parseOrreryConfig, silentLogger, toGateOption, type OrreryConfig } from "@orrery/core";
@@ -117,45 +117,47 @@ describe("orreryProtectedPaths", () => {
 
 describe("configuredSecretFiles", () => {
   const dir = resolve("/srv/project");
+  const hosts = (identityFile?: string) => [
+    { id: "local", type: "local" },
+    { id: "far", type: "ssh", host: "far.example", ...(identityFile ? { identityFile } : {}) },
+  ];
+  const named = (config: Record<string, unknown>, ...rest: [string, typeof win32] | []) =>
+    configuredSecretFiles(parseOrreryConfig({ version: 1, hosts: hosts(), ...config }), rest[0] ?? dir, rest[1]);
+  const remote = (more: Record<string, unknown>) => ({ remotes: [{ id: "r", destination: "u@r.example", ...more }] });
+  const push = (credentialFile: string) => ({
+    mobile: { push: { provider: "relay", url: "https://push.example", credentialFile } },
+  });
+  const secret = (path: string, host: string) => ({ secrets: { t: { provider: "file", path, host } } });
 
-  it("has every file the configuration names because it holds a secret", () => {
-    const named = configuredSecretFiles(
-      parseOrreryConfig({
-        version: 1,
-        hosts: [
-          { id: "local", type: "local" },
-          { id: "h", type: "ssh", host: "h.example", identityFile: "~/keys/host" },
-        ],
-        remotes: [
-          {
-            id: "r",
-            destination: "u@r.example",
-            credentialFile: "keys/r.token",
-            identityFile: "/keys/r",
-            jump: { destination: "u@jump.example", identityFile: "/keys/jump" },
-          },
-        ],
-        secrets: {
-          t: { provider: "file", path: "/run/t", host: "local" },
-          e: { provider: "env", name: "E", host: "local" },
-        },
-        mobile: { push: { provider: "relay", url: "https://push.example", credentialFile: "keys/push" } },
-      }),
-      dir,
-    );
-    const expected = [
-      join(homedir(), "keys", "host"),
-      join(dir, "keys", "r.token"),
-      resolve("/keys/r"),
-      resolve("/keys/jump"),
-      resolve("/run/t"),
-      join(dir, "keys", "push"),
-    ];
-    expect(expected.filter((file) => !named.includes(file))).toEqual([]);
+  it("has the key of an SSH connection where `ssh` looks for it", () => {
+    expect(named({ hosts: hosts("~/keys/far") })).toEqual([join(homedir(), "keys", "far")]);
+    expect(named({ hosts: hosts("keys/far") })).toEqual([resolve("keys/far")]);
+    expect(named({ hosts: hosts("/keys/far") })).toEqual([resolve("/keys/far")]);
+    const jump = { destination: "u@jump.example", identityFile: "/keys/jump" };
+    expect(named(remote({ identityFile: "/keys/r", jump }))).toEqual([resolve("/keys/r"), resolve("/keys/jump")]);
+  });
+
+  it("has a credential where the daemon reads it: under the config directory, with no home folder in `~`", () => {
+    for (const config of [(path: string) => remote({ credentialFile: path }), push]) {
+      expect(named(config("keys/r.token"))).toEqual([join(dir, "keys", "r.token")]);
+      expect(named(config("/keys/r.token"))).toEqual([resolve("/keys/r.token")]);
+      expect(named(config("~/r.token"))).toEqual([join(dir, "~", "r.token")]);
+    }
+    const apns = { provider: "apns", keyFile: "keys/k.p8", keyId: "ABCDEFGHIJ", teamId: "ABCDEFGHIJ", topic: "a.b" };
+    expect(named({ mobile: { push: apns } })).toEqual([join(dir, "keys", "k.p8")]);
+  });
+
+  it("has a secret's file as its own host has it, also when this daemon runs on Windows", () => {
+    expect(named(secret("/run/t", "local"))).toEqual([resolve("/run/t")]);
+    expect(named(secret("/home/u/./ws/token", "far"))).toEqual(["/home/u/ws/token"]);
+    const windows = (config: Record<string, unknown>) => named(config, "C:\\project", win32);
+    expect(windows(secret("/home/u/ws/token", "far"))).toEqual(["/home/u/ws/token"]);
+    expect(windows(secret("C:/keys/t", "local"))).toEqual(["C:\\keys\\t"]);
+    expect(windows(remote({ credentialFile: "keys/r.token" }))).toEqual(["C:\\project\\keys\\r.token"]);
   });
 
   it("is empty for a configuration that names none", () => {
-    expect(configuredSecretFiles(parseOrreryConfig({ version: 1 }), dir)).toEqual([]);
+    expect(named({ secrets: { e: { provider: "env", name: "E", host: "local" } } })).toEqual([]);
   });
 });
 

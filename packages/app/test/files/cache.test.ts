@@ -161,7 +161,7 @@ describe("a damaged cache", () => {
   it.each([
     ["not JSON", "{"],
     ["another shape", '{"version":1,"files":"all of them"}'],
-    ["a later version", '{"version":2}'],
+    ["a later version", '{"version":3}'],
   ])("starts empty when the index is %s, and works again", async (_what, text) => {
     const hash = await keep(cache(), Buffer.from("orphan"));
     writeFileSync(join(dir, "index.json"), text);
@@ -171,6 +171,24 @@ describe("a damaged cache", () => {
     expect(reports).toEqual(["The file cache's index could not be read, so the cache was emptied"]);
     await keep(one, Buffer.from("orphan"));
     expect(await contents(one, hash, 6)).toEqual(Buffer.from("orphan"));
+  });
+
+  it("starts empty after an index whose holders may only have named a file, and says nothing", async () => {
+    const first = cache();
+    const hash = await keep(first, Buffer.from("named by two"));
+    await first.close();
+    const index = JSON.parse(readFileSync(join(dir, "index.json"), "utf8")) as { runs: string[]; files: object[] };
+    const old = { ...index, version: 1, files: index.files.map((file) => ({ ...file, holders: ["one", "two"] })) };
+    writeFileSync(join(dir, "index.json"), JSON.stringify(old));
+    writeFileSync(join(dir, `${hash}.${index.runs[0]}.${"b".repeat(32)}.part`), "half");
+    writeFileSync(join(dir, "not-the-caches.txt"), "stays");
+    const one = cache();
+    for (const holder of ["one", "two"]) expect(await one.open(hash, 12, holder)).toBeUndefined();
+    expect(files()).toEqual(["not-the-caches.txt"]);
+    expect(reports).toEqual([]);
+    await keep(one, Buffer.from("named by two"));
+    await one.close();
+    expect(await contents(cache(), hash, 12)).toEqual(Buffer.from("named by two"));
   });
 
   it("forgets a file that is gone, and deletes one the index does not name", async () => {
