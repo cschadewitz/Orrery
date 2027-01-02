@@ -79,13 +79,17 @@ it.skipIf(process.platform === "darwin" || (electron === undefined && HOST === u
     );
     const said = JSON.parse(stdout.trim().split("\n").at(-1)!) as {
       electron?: string;
-      routes: { kind: string; completion: string; problem?: string; env?: string[] }[];
+      routes: { kind: string; completion: string; problem?: string; env?: string[]; end?: string[] }[];
     };
     expect(said.electron).toBeDefined();
     const here =
       process.platform === "win32" ? [probeHookJobObject(addon)] : [probeHookPidNamespace(), probeHookCgroup()];
     const routes = here.flatMap((route) => ("launch" in route ? [{ kind: route.kind, completion: route.best }] : []));
-    expect(said.routes.map(({ env: _env, ...route }) => route)).toEqual(routes);
+    // With what Windows answered at the end: a count that reached 0 leaves the hook's pipes as what was not seen closed.
+    expect(
+      said.routes.map(({ env: _env, end: _end, ...route }) => route),
+      `the ends seen: ${JSON.stringify(said.routes.map(({ end }) => end))}`,
+    ).toEqual(routes);
     if (HOST !== undefined && HOST !== "none") expect(routes.map(({ kind }) => kind)).toEqual(HOST.split(","));
     for (const route of said.routes) {
       expect(route.env).toBeDefined();
