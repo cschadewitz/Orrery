@@ -14,12 +14,15 @@ export const ranOutOfTime = ({ body }) => body?.result?.truncated === "deadline"
 export const cutShort = ({ transcript }) =>
   transcript.filter(({ value }) => typeof value === "object" && value !== null && ranOutOfTime(value)).length;
 
+/** What a play waited for and never saw, by the steps that waited. It has only what was there by then. */
+export const neverCame = ({ transcript }) => transcript.filter(({ value }) => value?.timedOut).map(({ step }) => step);
+
 /**
  * Whether the two plays are as they should be, with `differences` between them. A decision that is not in its run's
  * log is a fault of either daemon, even where both lost the same and nothing differs. Where both answered with a
- * part, even the same one, the whole was never compared.
+ * part or never came to what was waited for, even the same, the whole was never compared.
  */
 export const isSame = (left, right, differences) =>
   differences.length === 0 &&
   right.troubles.length === 0 &&
-  [left, right].every((play) => notedLate(play) === 0 && cutShort(play) === 0);
+  [left, right].every((play) => notedLate(play) === 0 && cutShort(play) === 0 && neverCame(play).length === 0);

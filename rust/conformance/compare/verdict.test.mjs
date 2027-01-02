@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { onlyAsides, onlyOpenings, openingsIn } from "./asides.mjs";
-import { besideInOrder } from "./beside.mjs";
+import { besideInOrder, isBeside } from "./beside.mjs";
 import { half } from "./cuts.mjs";
 import { receiptOf } from "./receipts.mjs";
 import { compareRuns } from "./transcript.mjs";
@@ -41,6 +41,39 @@ test("without a lost decision, only a difference or a trouble tells them apart",
   assert.equal(isSame(left, right, differences(left, right)), true);
   assert.equal(isSame(left, right, [{ path: "x" }]), false);
   assert.equal(isSame(left, { ...right, troubles: ["it panicked"] }, []), false);
+});
+
+test("two plays that both never came to what was waited for are not the same", () => {
+  const answer = { status: 200, body: { ok: true, result: { run: { status: "running" } } } };
+  const waited = (value) => ({ ...play(0), transcript: [{ step: "runs.get {} until settled", value }] });
+  const [never, came] = [waited({ timedOut: true, answer }), waited(answer)];
+  assert.deepEqual(differences(never, never), [], "nothing differs");
+  assert.equal(isSame(never, never, []), false, "and yet neither was finished");
+  assert.equal(isSame(never, came, []), false);
+  assert.equal(isSame(came, never, []), false);
+  assert.equal(isSame(came, came, []), true);
+});
+
+test("what the dispatcher of hooks could not do is beside the steps, and how often and why is compared", () => {
+  const step = { line: "2027-01-02T17:33:14.446Z INFO  step", fields: { node: "start", type: "start", attempt: 1 } };
+  const problem = (code) => ({ line: "2027-01-02T17:33:14.451Z WARN  hook dispatch problem", fields: { code } });
+  const text = ({ line, fields }) => `${line} ${JSON.stringify(fields)}`;
+  const stopped = (...lines) => {
+    const [beside, stderr] = [true, false].map((is) => lines.filter((line) => isBeside(text(line)) === is));
+    const value = { code: 0, stderr, beside: besideInOrder(structuredClone(beside)) };
+    return { ...play(0), transcript: [{ step: "stopped by SIGTERM", value }] };
+  };
+  const [scope, recovery] = [problem("scope-unavailable"), problem("recovery-failed")];
+  const one = stopped(step, scope, step, recovery);
+  assert.deepEqual(differences(one, stopped(scope, step, recovery, step)), []);
+  assert.deepEqual(differences(one, stopped(recovery, step, scope, step)), []);
+  for (const other of [
+    [step, scope, step],
+    [step, scope, step, scope],
+    [step, scope, step, recovery, recovery],
+    [step, scope, recovery],
+  ])
+    assert.notDeepEqual(differences(one, stopped(...other)), []);
 });
 
 test("two searches that both ran out of time are not the same, even with the same part", () => {

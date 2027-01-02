@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
-import { besideInOrder } from "./beside.mjs";
+import { PROCESS_GONE, besideInOrder, isBeside } from "./beside.mjs";
 import { letGo } from "./stores.mjs";
 import { ranOutOfTime } from "./verdict.mjs";
 import { homeEnv, inOrder, usageWritten } from "./workspace.mjs";
@@ -76,17 +76,6 @@ function aboutStart({ pid, exitCode, signalCode }, { stdout, stderr }, since) {
 export class NotRust extends Error {}
 
 /**
- * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
- * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet,
- * and how far the first of the consolidations made up for at a start is, once all of them were counted.
- */
-const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
-const BESIDE = new RegExp(
-  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit|` +
-    "WARN {2}memory consolidation deferred requests to a later start",
-);
-
-/**
  * Every five seconds a daemon looks after continued runs, under a lock that it waits 100 ms for. On a busy
  * machine it finds that taken by its own work, says so once, and says when it is over.
  */
@@ -121,12 +110,6 @@ function logged(line) {
   const fields = at < 0 ? undefined : readable(line.slice(at + 1));
   return fields === undefined || "text" in fields ? line : { line: line.slice(0, at), fields };
 }
-
-/** That a judge's session is ready is such a line too: it begins while the run goes on. A step's names its run. */
-const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
-/** So is what is said of the work that ended runs left on a remote: it is looked for every five seconds (#2606). */
-const CLEAN_UP = /work left on a remote by ended runs/;
-const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line) || CLEAN_UP.test(line);
 
 /** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
 const STOPPED_TOGETHER =
@@ -523,9 +506,11 @@ function connect(options) {
       for (let again = 1; again <= 3 && method === "search" && ranOutOfTime(answer); again++) {
         const before = had();
         answer = await ask();
-        const then = ranOutOfTime(answer) ? "out of time again" : "whole";
+        const { result } = answer.body ?? {};
+        const ends = { deadline: "out of time again", limit: "its limit of hits" };
+        const then = result ? (ends[result.truncated] ?? "whole") : "no result";
         console.log(
-          `  asked ${typescript ? "TypeScript" : "Rust"} again (${again} of 3): ${method} ${shown(params)} ran out of time with ${before}; then ${then}, with ${answer.body?.result ? had() : "no result"}`,
+          `  asked ${typescript ? "TypeScript" : "Rust"} again (${again} of 3): ${method} ${shown(params)} ran out of time with ${before}; then ${then}${result ? `, with ${had()}` : ""}`,
         );
       }
       // An event stands in the log, and is told, a moment before the daemon counts it.
