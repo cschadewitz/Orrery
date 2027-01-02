@@ -133,9 +133,11 @@ edges: [{{ from: s, to: ask }}, {{ from: ask, to: after }}, {{ from: after, to: 
             entered: entered.clone(),
             released: released.clone(),
         }));
-        let settles = program.clone();
+        // Held weakly, as `orrery serve` holds it: the service holds the orchestrator.
+        let program = Rc::new(program);
+        let settling = Rc::downgrade(&program);
         orchestrator.request_run_finished.set(Some(Rc::new(move |state| {
-            let settles = settles.clone();
+            let settles = settling.upgrade().expect("the test holds the service");
             Box::pin(async move { settles.settle(&state).await.map(drop) })
         })));
         let told = Rc::new(RefCell::new(Vec::new()));

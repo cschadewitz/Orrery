@@ -82,6 +82,8 @@ pub struct App {
     plugins: Option<Plugins>,
     /// This process, to the store's leases.
     pub holder: String,
+    /// What `orchestrator.request_run_finished` settles Requests with; it holds it weakly (#2808).
+    _settles: Rc<ProgramService>,
     _listening: Vec<Subscription>,
 }
 
@@ -115,8 +117,6 @@ impl App {
 
     /// End the plugin host, and give back what the stores hold open.
     pub async fn close(&self) {
-        // The hook holds the program service, which holds the orchestrator: let both go (#2808).
-        self.orchestrator.request_run_finished.set(None);
         if let Some(lifecycle) = &self.lifecycle {
             lifecycle.close();
         }
@@ -345,12 +345,19 @@ async fn compose(
         },
     )?;
     // However the daemon drives a program run to its end (answered and resumed included), its
-    // Request settles (#2808). The hook holds the service, which holds the orchestrator: `close`
-    // clears it, so neither outlives the app.
-    let settles = program.clone();
+    // Request settles (#2808). The app owns the service the hook settles with, and the hook holds it
+    // weakly: the service holds the orchestrator, so a strong hook would keep both past the app.
+    let settles = Rc::new(program.clone());
+    let settling = Rc::downgrade(&settles);
     orchestrator.request_run_finished.set(Some(Rc::new(move |state| {
-        let settles = settles.clone();
-        Box::pin(async move { settles.settle(&state).await.map(drop) })
+        let settles = settling.upgrade();
+        Box::pin(async move {
+            match settles {
+                Some(settles) => settles.settle(&state).await.map(drop),
+                // The app is gone, and nobody is left to be told.
+                None => Ok(()),
+            }
+        })
     })));
     Ok(App {
         config_dir,
@@ -368,6 +375,7 @@ async fn compose(
         lifecycle: lifecycle_bus,
         plugins,
         holder,
+        _settles: settles,
         _listening: listening,
     })
 }

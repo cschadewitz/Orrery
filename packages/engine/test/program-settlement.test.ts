@@ -47,6 +47,13 @@ it.each([
   }
 });
 
+/** A promise and what resolves it. */
+function opened(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
 /** A program that asks a question, then ends at `after`; `custom:hold` waits for `held`. */
 function asking(after: string, held?: Promise<void>) {
   const stores = memoryStores();
@@ -63,7 +70,7 @@ function asking(after: string, held?: Promise<void>) {
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
   });
-  const entered = Promise.withResolvers<void>();
+  const entered = opened();
   orchestrator.executors.register({
     type: "custom:hold",
     async execute() {
@@ -86,7 +93,7 @@ it.each([
 ])(
   "settles a Request as %s when a plain orchestrator resume ends its run at %s, and tells its listener once (#2808)",
   async (expected, after) => {
-    const held = Promise.withResolvers<void>();
+    const held = opened();
     const { stores, orchestrator, program, told, entered } = asking(after, held.promise);
     const { request, state } = await program.submitAndRun({ title: "Request", body: "Task" });
     expect(request.status).toBe("decomposing");
@@ -120,8 +127,8 @@ it("tells the listener once when two settlements of one Request overlap (#2808)"
   const ended = await orchestrator.resume(state.run.id);
   expect((await stores.requests.get(request.id))?.status).toBe("decomposing");
   const read = stores.requests.get.bind(stores.requests);
-  const reading = Promise.withResolvers<void>(),
-    answer = Promise.withResolvers<void>();
+  const reading = opened(),
+    answer = opened();
   let reads = 0;
   stores.requests.get = async (id) => {
     if (++reads === 1) {

@@ -397,17 +397,20 @@ fn a_renewed_request_runs_under_the_authority_that_renews_it_and_is_done_once_it
 }
 
 #[test]
-fn a_closed_app_lets_its_engine_go() {
+fn an_app_lets_its_engine_go_whether_or_not_it_was_closed() {
     local(async {
-        let w = World::new().await;
-        assert!(w.app.orchestrator.request_run_finished.get().is_some());
-        let engine = Rc::downgrade(&w.app.orchestrator);
-        w.app.close().await;
-        assert!(w.app.orchestrator.request_run_finished.get().is_none());
-        drop(w);
-        orrery_testkit::settle().await;
-        // Nothing the request settlement hook held keeps the engine, its stores or its listeners (#2808).
-        assert!(engine.upgrade().is_none());
+        for close in [false, true] {
+            let w = World::new().await;
+            assert!(w.app.orchestrator.request_run_finished.get().is_some());
+            let engine = Rc::downgrade(&w.app.orchestrator);
+            if close {
+                w.app.close().await;
+            }
+            drop(w);
+            orrery_testkit::settle().await;
+            // The request settlement hook keeps neither the engine nor its stores and listeners (#2808).
+            assert!(engine.upgrade().is_none(), "closed: {close}");
+        }
     });
 }
 
