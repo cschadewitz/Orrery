@@ -31,12 +31,12 @@ export function longMarkdown(results, { minutes }) {
         ...[readings[0], readings[readings.length >> 1], readings.at(-1), again].map((one) => shown(key, one?.[key])),
       ]);
   const head = ["at rest", "", "first", "half-way", "last", "a new daemon on that store"];
-  const verdicts = Object.entries(results).map(([name, { kept: held, perHour, again }]) => {
-    if (!again) return `${name} did not get to the end.`;
+  const verdicts = Object.entries(results).map(([name, { status, why, kept: held, perHour }]) => {
+    if (status !== "completed") return `**${name} did not get to the end, so nothing is said about leaks.** ${why}`;
     const memory = `Its memory changed by ${perHour.toFixed(1)} MB an hour.`;
     return held.length > 0
       ? `**${name} keeps ${held.join(", ")}.** ${memory}`
-      : `No leak was found in ${name}. ${memory}`;
+      : `No leak was found in ${name} under this work. ${memory}`;
   });
   return [
     `### ${minutes} minutes of steady work`,

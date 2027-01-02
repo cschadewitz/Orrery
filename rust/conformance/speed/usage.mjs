@@ -40,7 +40,8 @@ export function fromWindows(processes, launcher) {
   const sum = (of) => [cli, ...rust].reduce((total, one) => total + of(one), 0);
   return {
     memory: sum((one) => one.WorkingSetSize) / 1_048_576,
-    // Windows says this one in kilobytes.
+    // Windows says this one in kilobytes. The two programs may have had theirs at other moments, so the sum is a limit
+    // that they did not pass together, and not what they took at once.
     peak: sum((one) => one.PeakWorkingSetSize) / 1024,
     // In tenths of a microsecond.
     processor: sum((one) => one.KernelModeTime + one.UserModeTime) / 10_000,

@@ -102,6 +102,14 @@ const WORKFLOW = {
 
 const RUN = { workflowId: WORKFLOW.id, steps: STEPS, patience };
 
+/**
+ * On Windows two programs are the Rust daemon, and each has its own peak, perhaps at another moment (speed/usage.mjs):
+ * their sum is a limit that the two together did not pass.
+ */
+const MOST =
+  { win32: "memory, never more than", darwin: "memory, the most that was seen" }[process.platform] ??
+  "memory, the most it took";
+
 const serve = serveWith({ patience, atOnce: AT_ONCE });
 
 const storeOf = ({ workspace }) => join(workspace, ".orrery");
@@ -201,7 +209,7 @@ async function measure(store, impl) {
   same &&= all;
   memory("memory after the runs");
   // Daemons that did not do the same work did not need their memory for the same.
-  if (before) note("memory, the most it took", { status: same ? "completed" : "timeout", values: { MB: most } });
+  if (before) note(MOST, { status: same ? "completed" : "timeout", values: { MB: most } });
   const stopped = all ? await daemon.stop() : await daemon.kill();
   if (stopped !== undefined) note("stop", { status: "completed", values: { ms: stopped } });
   else if (all) note("stop", { status: "timeout", done: 0, atLeast: { ms: patience * 1000 } });
@@ -225,7 +233,7 @@ async function measureLoad(store, impl) {
     const used = daemon.usage();
     const complete = Object.values(readings).every(({ status }) => status === "completed");
     const status = complete ? "completed" : "timeout";
-    if (used) figures[`${name}: memory, the most it took`] = { status, values: { MB: used.peak } };
+    if (used) figures[`${name}: ${MOST}`] = { status, values: { MB: used.peak } };
     await (complete ? daemon.stop() : daemon.kill());
   }
   return figures;

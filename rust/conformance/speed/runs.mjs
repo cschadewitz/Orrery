@@ -20,7 +20,8 @@ export async function submit(daemon, { count, title, workflowId, steps, patience
       if (!["run.completed", "run.failed", "run.cancelled"].includes(type)) return;
       ended.set(runId, type);
       look();
-    });
+    }, until);
+    if (!close) return false;
     for (let next = 0; next < count; next++) {
       const name = `${title} ${next}`;
       const params = { title: name, body: name, workflowId };
@@ -45,7 +46,7 @@ export async function submit(daemon, { count, title, workflowId, steps, patience
   work.catch(() => {});
   clearTimeout(timer);
   const duration = performance.now() - began;
-  close();
+  close?.();
   const failed = started.find((runId) => ended.has(runId) && ended.get(runId) !== "run.completed");
   if (failed) throw new Error(`${ended.get(failed)} ${failed}`);
   const expected = count * steps.length;
