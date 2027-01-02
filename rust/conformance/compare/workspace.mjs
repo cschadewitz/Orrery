@@ -15,6 +15,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { USAGE_LEDGER_EVENT_TYPES } from "../../../packages/core/dist/index.js";
+import { matchesRange } from "../../../packages/store/dist/event-store.js";
 import { fileURLToPath } from "node:url";
 import { inCopy, logsOf } from "./stores.mjs";
 
@@ -446,25 +448,64 @@ function byRun(lines, logOf) {
   return lines.toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
 }
 
+/** What the ledger reads of a run's log. */
+const saysUsage = (event) => matchesRange(event, { types: USAGE_LEDGER_EVENT_TYPES, usageUpdatesOnly: true });
+const ENDS = new Set(["run.completed", "run.failed", "run.cancelled"]);
+
+/** The records of a log that a daemon may be writing: its last line counts only once it is whole. */
+const whole = (file) =>
+  existsSync(file)
+    ? readFileSync(file, "utf8")
+        .split("\n")
+        .slice(0, -1)
+        .flatMap((line) => {
+          try {
+            return [JSON.parse(line)];
+          } catch {
+            return []; // A scenario damaged it: that is for the daemon to say.
+          }
+        })
+    : [];
+
+const entriesOf = (dir) => (statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : []);
+
+/** The log of each run that ended, by the run's id. */
+function endedRuns(workspace) {
+  const runs = join(workspace, ".orrery", "runs");
+  const logs = entriesOf(runs).filter((log) => log.endsWith(".jsonl"));
+  return new Map(
+    logs
+      .map((log) => [basename(log, ".jsonl"), whole(join(runs, log))])
+      .filter(([, events]) => events.some(({ type }) => ENDS.has(type))),
+  );
+}
+
 /**
- * Until the usage of every run that ended is written down. That comes after the end of the run, and a daemon that is
- * killed in between leaves the run to the next `usage.summary`: on which side of it the kill falls is a matter of speed.
- * A daemon that cannot record one never will, so this does not wait for long.
+ * For a daemon with `usage-ledger` on that is about to start: resolves, when it is asked to, once that daemon has
+ * written down the usage of every run that ended since. That comes after the end of the run, and a daemon that is
+ * killed in between leaves the run to the next `usage.summary`: on which side of it the kill falls is a matter of
+ * speed. Each such run must have its receipt, for the last event of its log that says of usage, and nobody may hold
+ * the ledger's lock. Throws when that does not come, for the kill would then compare luck. The runs that had ended
+ * before are left to `usage.summary` by both daemons, whenever they are killed.
  */
-export async function usageWritten(workspace) {
-  const [ledger, runs] = ["usage", "runs"].map((name) => join(workspace, ".orrery", name));
-  const receipts = join(ledger, "runs.jsonl");
-  const entries = (dir) => (statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : []);
-  const ended = (log) => /"type":"run\.(?:completed|failed|cancelled)"/.test(readFileSync(join(runs, log), "utf8"));
-  const written = () => {
-    if (entries(ledger).some((name) => name.endsWith(".lock"))) return false;
-    const text = existsSync(receipts) ? readFileSync(receipts, "utf8") : "";
-    return entries(runs).every(
-      (log) => !log.endsWith(".jsonl") || text.includes(`"${basename(log, ".jsonl")}"`) || !ended(log),
-    );
+export function usageWritten(workspace) {
+  const before = new Set(endedRuns(workspace).keys());
+  const ledger = join(workspace, ".orrery", "usage");
+  const missing = () => {
+    const receipts = new Map(whole(join(ledger, "runs.jsonl")).map((receipt) => [receipt.runId, receipt]));
+    const without = [...endedRuns(workspace)].flatMap(([runId, events]) => {
+      const last = events.findLast(saysUsage);
+      const receipt = receipts.get(runId);
+      return before.has(runId) || (receipt && receipt.seq === last?.seq && receipt.eventId === last.id) ? [] : [runId];
+    });
+    return [...without, ...entriesOf(ledger).filter((name) => name.endsWith(".lock"))];
   };
-  for (const end = Date.now() + 5_000; !written() && Date.now() < end;)
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  return async () => {
+    for (const end = Date.now() + 30_000; missing().length > 0;) {
+      if (Date.now() > end) throw new Error(`the usage of what ended was never written down: ${missing().join(", ")}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
 }
 
 /** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
