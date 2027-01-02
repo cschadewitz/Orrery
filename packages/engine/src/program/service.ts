@@ -45,6 +45,8 @@ export class ProgramService {
    * Called after the state is stored; a listener's failure is its own.
    */
   onSettled: ((request: Request) => void) | undefined;
+  /** The last settlement of each Request in this process: the next waits for it (#2808). */
+  private readonly settling = new Map<string, Promise<unknown>>();
   constructor(
     private readonly orchestrator: Orchestrator,
     private readonly programWorkflowId = "program",
@@ -53,6 +55,11 @@ export class ProgramService {
     private readonly submission?: Omit<RequestSubmissionOptions, "orchestrator"> & { authority?: SubmissionAuthority },
   ) {
     this.submissions = submission ? new RequestSubmissionService({ ...submission, orchestrator }) : undefined;
+    // Every path that drives a program run to its end settles its Request: the daemon resumes a
+    // run answered through it with the plain orchestrator, not with `resume` below (#2808).
+    orchestrator.requestRunFinished = async (state) => {
+      await this.settle(state);
+    };
   }
 
   async submit(
@@ -136,12 +143,30 @@ export class ProgramService {
     return state;
   }
 
-  /** Mirror a finished program run onto its Request; paused or live runs leave it untouched. */
+  /**
+   * Mirror a finished program run onto its Request; paused or live runs leave it untouched. The
+   * settlements of one Request are serialized in this process, so the one that changes its status
+   * is the only one that stores it and tells `onSettled`: the orchestrator's hook and a caller
+   * that drove the run itself may both settle it.
+   */
   async settle(state: RunState): Promise<Request | undefined> {
-    if (!state.run.requestId) return undefined;
-    const cur = await this.orchestrator.stores.requests.get(state.run.requestId);
+    const id = state.run.requestId;
+    if (!id) return undefined;
+    const turn = (this.settling.get(id) ?? Promise.resolve()).then(() => this.settleNow(id, state));
+    const done = turn.catch(() => undefined);
+    this.settling.set(id, done);
+    void done.then(() => {
+      if (this.settling.get(id) === done) this.settling.delete(id);
+    });
+    return turn;
+  }
+
+  private async settleNow(requestId: string, state: RunState): Promise<Request | undefined> {
+    const cur = await this.orchestrator.stores.requests.get(requestId);
     if (!cur || cur.programRunId !== state.run.id || !isTerminal(state)) return cur;
     const status = succeeded(state) ? "completed" : state.run.status === "cancelled" ? "cancelled" : "failed";
+    // Settled already, by the orchestrator when the run ended: the Request and its listeners are told once.
+    if (cur.status === status) return cur;
     const updated: Request = { ...cur, status, updatedAt: this.orchestrator.clock.isoNow() };
     await this.orchestrator.stores.requests.put(updated);
     try {

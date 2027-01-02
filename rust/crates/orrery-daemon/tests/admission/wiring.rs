@@ -379,14 +379,38 @@ fn a_renewed_request_runs_under_the_authority_that_renews_it_and_is_done_once_it
             );
             assert_eq!((&origin.actor, origin.request), (&actor("alice", &original), true));
         }
-        // The run has ended and its Request is not stored yet: an updater still has to wait.
+        // The run has ended and its Request is not stored yet: an updater still has to wait. The run
+        // settles its Request as it ends (#2808), so its execution is still active too.
         orrery_testkit::settle().await;
-        assert_eq!(runtime.activity().snapshot().active, [RuntimeActivityReason::Dispatch]);
+        let active = [
+            RuntimeActivityReason::Dispatch,
+            RuntimeActivityReason::Renewal,
+            RuntimeActivityReason::Execution,
+        ];
+        assert_eq!(runtime.activity().snapshot().active, active);
         assert_eq!(w.request(&admitted.request.id).await.status, RequestStatus::Decomposing);
         w.requests.release.notify_one();
         until(|| runtime.activity().snapshot().active.is_empty()).await;
         assert_eq!(w.request(&admitted.request.id).await.status, RequestStatus::Completed);
         assert_eq!(w.lines.at(LogLevel::Error), [""; 0]);
+    });
+}
+
+#[test]
+fn an_app_lets_its_engine_go_whether_or_not_it_was_closed() {
+    local(async {
+        for close in [false, true] {
+            let w = World::new().await;
+            assert!(w.app.orchestrator.request_run_finished.get().is_some());
+            let engine = Rc::downgrade(&w.app.orchestrator);
+            if close {
+                w.app.close().await;
+            }
+            drop(w);
+            orrery_testkit::settle().await;
+            // The request settlement hook keeps neither the engine nor its stores and listeners (#2808).
+            assert!(engine.upgrade().is_none(), "closed: {close}");
+        }
     });
 }
 
