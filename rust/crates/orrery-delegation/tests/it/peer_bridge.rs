@@ -44,7 +44,7 @@ pub fn peer_service() -> Rc<JournalPeerService> {
 }
 
 /// One whose claims come back `backoff_ms` after a stopped pass gave them back.
-fn peer_service_after(backoff_ms: i64, clock: FakeClock) -> Rc<JournalPeerService> {
+pub fn peer_service_after(backoff_ms: i64, clock: FakeClock) -> Rc<JournalPeerService> {
     let clock = Rc::new(clock);
     let journal = Rc::new(InMemoryMailboxJournal::new(clock.clone()));
     Rc::new(JournalPeerService::new(JournalPeerServiceOptions {
@@ -232,8 +232,15 @@ struct Changed {
     drops: Option<fn(&mut PeersBridgeSendParamsInput)>,
     /// Fails the next confirmation.
     loses_confirm: Cell<bool>,
-    /// Lists copies as a release before 0.12 does: without the recipient.
-    names_no_recipient: bool,
+    /// What becomes of the list of copies.
+    lists: fn(&mut Vec<(String, String)>),
+}
+
+/// As a release before 0.12 lists the copies: without the recipient.
+fn unnamed(pairs: &mut Vec<(String, String)>) {
+    for (_, copied) in pairs {
+        copied.truncate("msg_".len() + 26);
+    }
 }
 
 impl Changed {
@@ -244,7 +251,7 @@ impl Changed {
             on_send: None,
             drops: None,
             loses_confirm: Cell::new(false),
-            names_no_recipient: false,
+            lists: |_| {},
         }
     }
 
@@ -359,11 +366,7 @@ impl PeerBridgeEnd for Changed {
     }
     async fn counterparts(&self) -> Result<Vec<(String, String)>> {
         let mut pairs = self.end.counterparts().await?;
-        if self.names_no_recipient {
-            for (_, copied) in &mut pairs {
-                copied.truncate("msg_".len() + 26);
-            }
-        }
+        (self.lists)(&mut pairs);
         Ok(pairs)
     }
 }
@@ -928,7 +931,10 @@ fn a_copys_key_names_its_original_and_a_refusals_does_not() {
 
 /// A message to two agents, each of whose copies lost its confirmation under the key that `change` made of
 /// it: what the next pass did. Each agent has it once.
-async fn forwarded_again(change: fn(&mut PeersBridgeSendParamsInput), names: bool) -> PeerBridgePass {
+async fn forwarded_again(
+    change: fn(&mut PeersBridgeSendParamsInput),
+    lists: fn(&mut Vec<(String, String)>),
+) -> PeerBridgePass {
     let clock = FakeClock::new();
     let t = two_daemons_from(peer_service_after(1_000, clock.clone())).await;
     let tester = t.remote.join("tester").await;
@@ -949,7 +955,7 @@ async fn forwarded_again(change: fn(&mut PeersBridgeSendParamsInput), names: boo
     }
     clock.advance(10_000);
     let after = Changed {
-        names_no_recipient: !names,
+        lists,
         ..Changed::new(t.remote.end())
     };
     let again = bridge(t.home.end(), after).pump().await;
@@ -962,7 +968,7 @@ async fn forwarded_again(change: fn(&mut PeersBridgeSendParamsInput), names: boo
 
 /// The next pass after a copy of a release before 0.12, which had no copy to name for the message that it
 /// refers to, and was replaced before it was answered. What the next pass did, and what its sender hears.
-async fn copied_without_its_reference(names: bool) -> (PeerBridgePass, Vec<String>) {
+async fn copied_without_its_reference(lists: fn(&mut Vec<(String, String)>)) -> (PeerBridgePass, Vec<String>) {
     let clock = FakeClock::new();
     let t = two_daemons_from(peer_service_after(1_000, clock.clone())).await;
     t.bridge.pump().await;
@@ -981,7 +987,7 @@ async fn copied_without_its_reference(names: bool) -> (PeerBridgePass, Vec<Strin
     assert_eq!(bridge(t.home.end(), before).pump().await.interrupted, interrupted());
     clock.advance(10_000);
     let after = Changed {
-        names_no_recipient: !names,
+        lists,
         ..Changed::new(t.remote.end())
     };
     let after = bridge(t.home.end(), after);
@@ -995,25 +1001,31 @@ async fn copied_without_its_reference(names: bool) -> (PeerBridgePass, Vec<Strin
 #[test]
 fn a_copy_whose_reference_was_another_is_not_sent_a_second_time() {
     local(async {
-        let (again, heard) = copied_without_its_reference(true).await;
+        let (again, heard) = copied_without_its_reference(|_| {}).await;
         assert_eq!(again, PeerBridgePass { replayed: 1, ..pass() });
         assert!(heard.is_empty(), "{heard:?}");
-        // A remote before 0.12 does not say who has it: nobody gets it again, and the sender hears of it.
-        let (again, heard) = copied_without_its_reference(false).await;
-        assert_eq!(again, PeerBridgePass { refused: 1, ..pass() });
-        assert!(heard[0].ends_with("the delegation bridge: PEER_IDEMPOTENCY_CONFLICT."));
-        assert_eq!(heard.len(), 1);
+        // A remote before 0.12 does not say who has it, and a list may end before it: nobody gets it again, and
+        // the sender hears of it.
+        for lists in [unnamed, |pairs: &mut Vec<_>| pairs.truncate(1)] {
+            let (again, heard) = copied_without_its_reference(lists).await;
+            assert_eq!(again, PeerBridgePass { refused: 1, ..pass() });
+            assert!(heard[0].ends_with("the delegation bridge: PEER_IDEMPOTENCY_CONFLICT."));
+            assert_eq!(heard.len(), 1);
+        }
     });
 }
 
 #[test]
 fn a_message_whose_confirmations_were_lost_reaches_each_of_two_agents_once() {
     local(async {
-        let again = forwarded_again(|_| {}, true).await;
-        assert_eq!(again, PeerBridgePass { replayed: 2, ..pass() });
+        // A list that leaves the copies out proves nothing: each is a replay all the same.
+        for lists in [|_: &mut Vec<_>| {}, |pairs: &mut Vec<_>| pairs.clear()] {
+            let again = forwarded_again(|_| {}, lists).await;
+            assert_eq!(again, PeerBridgePass { replayed: 2, ..pass() });
+        }
         // A release before 0.12 wrote no recipient into the key, and could not copy it for the second agent.
         // Nor does such a remote say who has it.
-        for names in [true, false] {
+        for lists in [|_: &mut Vec<_>| {}, unnamed] {
             let old_key =
                 |copy: &mut PeersBridgeSendParamsInput| copy.idempotency_key.truncate("bridge:msg_".len() + 26);
             let expected = PeerBridgePass {
@@ -1021,8 +1033,27 @@ fn a_message_whose_confirmations_were_lost_reaches_each_of_two_agents_once() {
                 forwarded: 1,
                 ..pass()
             };
-            assert_eq!(forwarded_again(old_key, names).await, expected);
+            assert_eq!(forwarded_again(old_key, lists).await, expected);
         }
+    });
+}
+
+#[test]
+fn a_message_that_came_back_and_never_arrived_is_delivered_when_the_far_end_lists_nothing() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker = t.home.mirror_of(&t.worker).await.participant_id;
+        t.home.send(&t.lead, &worker, "late").await;
+        let cut = Changed::on_send(t.remote.end(), || Some(lost()));
+        assert_eq!(bridge(t.home.end(), cut).pump().await.interrupted, interrupted());
+        let after = Changed {
+            lists: Vec::clear,
+            ..Changed::new(t.remote.end())
+        };
+        let again = bridge(t.home.end(), after).pump().await;
+        assert_eq!(again, PeerBridgePass { forwarded: 1, ..pass() });
+        assert_eq!(t.remote.bodies(&t.worker).await, ["late"]);
     });
 }
 

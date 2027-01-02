@@ -5,12 +5,12 @@
 //! checks before the model (the method list, `runs.control`, the audit) is not here.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_auth::errors::code_of;
-use orrery_base::{Json, OrreryError, Promise, Resolver, Result, json};
+use orrery_base::{FakeClock, Json, OrreryError, Promise, Resolver, Result, json};
 use orrery_core::peers::*;
 use orrery_delegation::peer_bridge::PeerBridgeEnd;
 use orrery_delegation::peer_bridge_remote::{BridgedRuns, PeerBridgeModel, RemotePeerBridgeEnd};
@@ -20,12 +20,12 @@ use orrery_model::{PeerArtifactRef, PeerParticipant, PeerParticipantState, RunCo
 use orrery_protocol::{
     PeerBridgeCaller, PeersBridgeClaimParams, PeersBridgeCloseMirrorParams, PeersBridgeConfirmParams,
     PeersBridgeMirrorParams, PeersBridgeParticipantsParams, PeersBridgeReleaseParams, PeersBridgeSendParams,
-    ProtocolError,
+    PeersBridgeSendParamsInput, ProtocolError,
 };
 use orrery_schema::Parse;
 use orrery_testkit::local;
 
-use crate::peer_bridge::{Daemon, GROUP, LIMITS, bridge, peer_service};
+use crate::peer_bridge::{Daemon, GROUP, LIMITS, bridge, peer_service, peer_service_after};
 
 const HOME_ROOT: &str = "run-home";
 const DELEGATED: &str = "run-delegated";
@@ -430,6 +430,9 @@ pub struct Gated {
     waiting: RefCell<HashMap<String, Resolver<()>>>,
     /// Closes begun and never answered, for a service that gates nothing else.
     pub hung_closes: Option<Cell<usize>>,
+    /// How many more forwarded copies than its journal holds it lists before and after them, for a service
+    /// that gates nothing.
+    more: Option<Cell<(usize, usize)>>,
 }
 
 impl Gated {
@@ -439,6 +442,17 @@ impl Gated {
             service,
             waiting: RefCell::default(),
             hung_closes: Some(Cell::default()),
+            more: None,
+        })
+    }
+
+    /// `service`, in a scope that can be made longer.
+    fn long(service: Rc<dyn PeerService>) -> Rc<Self> {
+        Rc::new(Gated {
+            service,
+            waiting: RefCell::default(),
+            hung_closes: None,
+            more: Some(Cell::default()),
         })
     }
     async fn arrivals(&self, count: usize) {
@@ -454,7 +468,7 @@ impl Gated {
 #[async_trait(?Send)]
 impl PeerService for Gated {
     async fn register(&self, input: PeerRegistration) -> Result<PeerParticipant> {
-        if input.bridged.is_some() && self.hung_closes.is_none() {
+        if input.bridged.is_some() && self.hung_closes.is_none() && self.more.is_none() {
             let (gate, opens) = Promise::with_resolver();
             let owner = input.owner_principal_id.clone();
             self.waiting.borrow_mut().insert(owner, opens);
@@ -500,7 +514,35 @@ impl PeerService for Gated {
         self.service.participants(scope_id).await
     }
     async fn messages(&self, scope_id: &str, filter: PeerMessageFilter) -> Result<PeerPage<PeerMessageRecord>> {
-        self.service.messages(scope_id, filter).await
+        let Some((older, newer)) = self.more.as_ref().map(Cell::get) else {
+            return self.service.messages(scope_id, filter).await;
+        };
+        let start: usize = filter.cursor.map_or(0, |cursor| cursor.parse().unwrap());
+        let real = self
+            .service
+            .messages(scope_id, PeerMessageFilter::default())
+            .await?
+            .items;
+        // As a release before 0.12 wrote them: the key says what was copied, not for whom.
+        let old = |record: &&PeerMessageRecord| record.envelope.idempotency_key.len() == "bridge:msg_".len() + 26;
+        let old = real.iter().find(old).cloned();
+        let copies = |count: usize, from: char| {
+            let old = old.clone();
+            (0..old.as_ref().map_or(0, |_| count)).map(move |n| {
+                let mut copy = old.clone().unwrap();
+                let envelope = std::sync::Arc::make_mut(&mut copy.envelope);
+                envelope.message_id = format!("msg_{from}A{n:024}");
+                envelope.idempotency_key = format!("bridge:msg_{from}B{n:024}");
+                copy
+            })
+        };
+        let all = older * usize::from(old.is_some()) + real.len() + newer * usize::from(old.is_some());
+        let end = start + filter.limit.unwrap_or(50) as usize;
+        let listed = copies(older, '0').chain(real).chain(copies(newer, '7'));
+        Ok(PeerPage {
+            items: listed.skip(start).take(end - start).collect(),
+            next_cursor: (end < all).then(|| end.to_string()),
+        })
     }
     async fn message(&self, scope_id: &str, message_id: &str) -> Result<Option<PeerMessageRecord>> {
         self.service.message(scope_id, message_id).await
@@ -513,6 +555,103 @@ impl PeerService for Gated {
     }
 }
 
+/// A retry in a scope with `more` forwarded copies of a release before 0.12, older and newer. The far end holds
+/// "first" under the key of today, then "second" and "third" under the key of such a release: five entries,
+/// two for each further copy, and 10,000 is the most of either. Returns how many entries one answer holds and
+/// how it lists "second" and "third".
+async fn sends_nothing_twice(more: (usize, usize)) -> (usize, [&'static str; 2]) {
+    let clock = FakeClock::new();
+    let service = Gated::long(peer_service_after(0, clock.clone()));
+    let remote = Remote::new(service.clone()).await;
+    let (home, lead) = home(HOME_ROOT).await;
+    let bridge = bridge(home.end(), remote.end("parent"));
+    bridge.pump().await;
+    let worker = home.mirror_of(&remote.worker).await;
+    let first = home.send(&lead, &worker.participant_id, "first").await;
+    bridge.pump().await;
+    let refer = |input: &mut PeerSendInput| input.in_reply_to = Some(first);
+    let second = home.try_send(&lead, &worker.participant_id, "second", refer).await;
+    let second = second.unwrap().message_id;
+    let third = home.send(&lead, &worker.participant_id, "third").await;
+    // Such a release had no copy to name for that reference, and was replaced before it confirmed them.
+    let caller = |mirror: PeerParticipant| PeerBridgeCaller {
+        scope_id: mirror.scope_id,
+        participant_id: mirror.participant_id,
+        generation: mirror.generation,
+    };
+    let worker = caller(worker);
+    let claimed = home.end().claim(&worker, LIMITS).await.unwrap();
+    let sender = caller(remote.daemon.mirror_of(&lead).await);
+    for (message_id, body) in [(&second, "second"), (&third, "third")] {
+        clock.advance(1_000);
+        let to = vec![remote.worker.participant_id.clone()];
+        let copy = PeersBridgeSendParamsInput::new(to, body.into(), format!("bridge:{message_id}"));
+        assert!(!remote.end("parent").send(&sender, copy).await.unwrap().replayed);
+    }
+    let claim = claimed.claim_id.unwrap();
+    home.end().release(&worker, &claim, true).await.unwrap();
+    service.more.as_ref().unwrap().set(more);
+
+    let pairs = remote.end("parent").counterparts().await.unwrap();
+    // What a release before 0.12 reads: every copy among the first 10,000 messages, whoever has it.
+    let copies: HashSet<_> = pairs.iter().map(|(copy_id, _)| copy_id).collect();
+    assert_eq!(copies.len(), (more.0 + 3 + more.1).min(10_000));
+    let how = |message_id: &String| {
+        let of_it = pairs
+            .iter()
+            .map(|(_, copied)| copied)
+            .filter(|copied| copied.starts_with(message_id));
+        match of_it.collect::<Vec<_>>()[..] {
+            [] => "unlisted",
+            [plain] if plain == message_id => "listed",
+            [named, plain]
+                if plain == message_id && *named == format!("{message_id}:{}", remote.worker.participant_id) =>
+            {
+                "named"
+            }
+            ref other => panic!("{other:?}"),
+        }
+    };
+    let listed = [how(&second), how(&third)];
+
+    // "third" is the same as its copy. "second" is not, now that its reference can be translated: where nothing
+    // says that the worker has it, its sender hears that it was not delivered.
+    let told = usize::from(listed[0] != "named");
+    let again = bridge.pump().await;
+    assert_eq!(
+        (again.forwarded, again.replayed, again.refused),
+        (0, 2 - told, told),
+        "{again:?}"
+    );
+    assert_eq!(remote.daemon.bodies(&remote.worker).await, ["first", "second", "third"]);
+    bridge.pump().await;
+    let heard = home.bodies(&lead).await;
+    assert_eq!(heard.len(), told);
+    assert!(
+        heard
+            .iter()
+            .all(|body| body.ends_with("the delegation bridge: PEER_IDEMPOTENCY_CONFLICT."))
+    );
+    assert!(remote.daemon.bodies(&remote.worker).await.is_empty());
+    (pairs.len(), listed)
+}
+
+#[test]
+fn sends_nothing_twice_however_much_of_the_journal_an_answer_leaves_out() {
+    local(async {
+        for (more, entries, listed) in [
+            ((0, 4_997), 9_999, ["named", "named"]),
+            ((0, 4_998), 10_000, ["listed", "named"]),
+            ((0, 9_997), 10_000, ["listed", "listed"]),
+            ((9_997, 0), 10_000, ["listed", "listed"]),
+            ((9_998, 0), 10_000, ["listed", "unlisted"]),
+            ((10_000, 0), 10_000, ["unlisted", "unlisted"]),
+        ] {
+            assert_eq!(sends_nothing_twice(more).await, (entries, listed), "{more:?}");
+        }
+    });
+}
+
 /// Exactly as an unknown id.
 #[test]
 fn refuses_the_loser_of_two_controllers_racing_to_mirror_one_origin() {
@@ -521,6 +660,7 @@ fn refuses_the_loser_of_two_controllers_racing_to_mirror_one_origin() {
             service: peer_service(),
             waiting: RefCell::default(),
             hung_closes: None,
+            more: None,
         });
         let remote = Remote::new(gated.clone()).await;
         let origin = "ppt_0000000000000000000000000A";

@@ -30,6 +30,12 @@
  *   forwarded and then lost its confirmation (a dropped connection, a delegating session recovered
  *   from its receipt) is a replay: one message for each recipient, never two. A claim that is never
  *   confirmed lapses and comes back by the service's own rules.
+ * - **Its bounds.** A release before 0.12 put only the original's id in the key. `counterparts` reads a
+ *   scope's first 10,000 messages and one answer holds 10,000 entries, so a copy that is not listed may
+ *   still exist: before a message that came back is sent under the key of today, the far end is asked
+ *   whether it holds the older one. If it does and nothing says whose copy that is, only a replay under
+ *   the older key passes; anything else is refused and its sender told, rather than delivered twice. A
+ *   key is held as long as the service keeps it (`idempotencyRetentionMs` after its message ended).
  * - **Refusals come back.** When the far end refuses a forward (the recipient closed, a limit,
  *   a grant), the sender gets a `status` message from the recipient's mirror saying so. That
  *   message is the refusal's durable record: the original is settled only once it is written,
@@ -118,9 +124,9 @@ export interface PeerBridgeEnd {
   send(as: PeerCaller, input: PeerSendInput): Promise<PeerSendResult>;
   /**
    * Every forwarded copy this bridge's mirrors sent on this side, as `[copy id, what it copies]`, read
-   * from its journal (`bridgedCopy`, `bridgedOrigin`). A copy whose key names no recipient is listed
-   * with the one it went to, then as its key has it: a release before 0.12 reads only the latter, and
-   * lists nothing else. Absent: the translation is in memory only.
+   * from its journal's first 10,000 messages (`bridgedCopy`, `bridgedOrigin`). A copy whose key names no
+   * recipient is listed with the one it went to, then as its key has it: a release before 0.12 reads
+   * only the latter, and lists nothing else. Absent: the translation is in memory only.
    */
   counterparts?(): Promise<readonly (readonly [string, string])[]>;
 }
@@ -443,24 +449,40 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   /**
    * Whether `recipientId` has a copy of `m` already, from a pass whose confirmation was lost. The
    * journals say so, whatever the copy holds: a reference in it may be translated in another way by
-   * now, and sending it again would then be refused for its content.
+   * now, and sending it again would then be refused for its content. `copy` sends it under a key, to
+   * `recipientId` unless another is given.
    */
   const alreadyCopied = async (
     m: PeerHandedMessage,
     recipientId: string,
-    copy: (idempotencyKey: string) => Promise<PeerSendResult>,
+    sender: PeerCaller,
+    copy: (idempotencyKey: string, to?: string) => Promise<PeerSendResult>,
   ): Promise<boolean> => {
     if (!m.redelivery) return false;
     await recall();
     const known = copies.get(m.messageId) ?? new Map<string, string>();
     if (known.has(recipientId)) return true;
     const unnamed = known.get("");
-    // None, or one that went to another recipient: a release before 0.12 sent no more than one.
-    if (!unnamed || [...known].some(([to, copyId]) => to !== "" && copyId === unnamed)) return false;
-    // The far end is of such a release and does not say whose it is. Sent again under its own key it is
-    // a replay, and this recipient's, or refused. A refusal stands: it may be this recipient's all the
-    // same, who must not get it twice.
-    const { messageId: copyId } = await copy(`${BRIDGE_KEY_PREFIX}${m.messageId}`);
+    // It went to another recipient: a release before 0.12 sent no more than one.
+    if (unnamed && [...known].some(([to, copyId]) => to !== "" && copyId === unnamed)) return false;
+    const older = `${BRIDGE_KEY_PREFIX}${m.messageId}`;
+    // None is listed, but a list has an end: the far end says whether it holds the key. Asked with a
+    // message from the sender to itself, which no release admits: a key that is held is a conflict, and
+    // only then is the recipient looked at.
+    if (!unnamed) {
+      const held = await copy(older, sender.participantId).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof OrreryError && error.code === "PEER_IDEMPOTENCY_CONFLICT") return true;
+          if (error instanceof OrreryError && error.code === "PEER_NOT_FOUND") return false;
+          throw error;
+        },
+      );
+      if (!held) return false;
+    }
+    // Nothing says whose it is. Sent again under its own key it is a replay, and this recipient's, or
+    // refused. A refusal stands: it may be this recipient's all the same, who must not get it twice.
+    const { messageId: copyId } = await copy(older);
     crossed(copyId, { messageId: m.messageId, recipientId });
     return true;
   };
@@ -517,9 +539,9 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
             const threadId = await translate(m.threadId, recipientId);
             const dropped = m.artifactRefs.length + m.droppedRefs;
             const body = dropped > 0 ? `${m.body}${dropNote(dropped)}` : m.body;
-            const copy = (idempotencyKey: string) =>
+            const copy = (idempotencyKey: string, to = recipientId) =>
               ends[far].send(as, {
-                to: [recipientId],
+                to: [to],
                 body,
                 kind: m.kind,
                 priority: m.priority,
@@ -529,7 +551,7 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
                 idempotencyKey,
               });
             try {
-              if (await alreadyCopied(m, recipientId, copy)) {
+              if (await alreadyCopied(m, recipientId, as, copy)) {
                 tally.replayed++;
                 continue;
               }

@@ -245,9 +245,23 @@ export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeMode
     },
     counterparts: async (target, principalId) => {
       const { end } = await endFor(target, principalId);
-      return { pairs: ((await end.counterparts?.()) ?? []).slice(-10_000).map(([a, b]) => [a, b] as [string, string]) };
+      return { pairs: withinOneAnswer((await end.counterparts?.()) ?? []).map(([a, b]) => [a, b] as [string, string]) };
     },
   };
+}
+
+/** The most entries one `peers.bridge.counterparts` answer holds (`PeersBridgeCounterpartsResultSchema`). */
+const MOST_COUNTERPARTS = 10_000;
+
+/**
+ * As many `pairs` as one answer holds. Every copy keeps the entry its key has, which is all that a parent
+ * before 0.12 reads. The recipients of copies whose key names none, each listed just before that entry,
+ * get the room that is left. The newest are kept of both.
+ */
+function withinOneAnswer(pairs: readonly (readonly [string, string])[]): readonly (readonly [string, string])[] {
+  const namesRecipient = (at: number) => pairs[at + 1]?.[0] === pairs[at]![0];
+  let leftOut = Math.max(0, pairs.length - MOST_COUNTERPARTS);
+  return pairs.filter((_, at) => !namesRecipient(at) || leftOut-- <= 0).slice(-MOST_COUNTERPARTS);
 }
 
 /** A call on the remote daemon: resolves with the result, rejects with the remote's error. */

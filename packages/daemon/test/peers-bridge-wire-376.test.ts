@@ -12,6 +12,9 @@ import {
   peerRunScopeId,
   type Clock,
   type PeerCaller,
+  type PeerMessageFilter,
+  type PeerMessageRecord,
+  type PeerPage,
   type PeerParticipant,
   type PeerRegistration,
 } from "@orrery/core";
@@ -54,7 +57,27 @@ afterEach(async () => {
 const START = Date.parse("2026-12-11T09:00:00.000Z");
 let now = START;
 const clock: Clock = { now: () => now, isoNow: () => new Date(now).toISOString() };
-const peerService = () => new JournalPeerService({ journal: new InMemoryMailboxJournal(clock), clock: () => now });
+const serviceOptions = () => ({ journal: new InMemoryMailboxJournal(clock), clock: () => now });
+const peerService = () => new JournalPeerService(serviceOptions());
+
+/** A scope with many more forwarded copies, by the same mirror, than a test sends: some older, some newer. */
+class LongPeerService extends JournalPeerService {
+  more = { older: 0, newer: 0 };
+  override async messages(scopeId: string, filter: PeerMessageFilter = {}): Promise<PeerPage<PeerMessageRecord>> {
+    const { items } = await super.messages(scopeId, { limit: 200 });
+    // As a release before 0.12 wrote them: the key says what was copied, not for whom.
+    const old = items.find(({ envelope }) => /^bridge:[^:]+$/.test(envelope.idempotencyKey));
+    const copies = (count: number, from: string): PeerMessageRecord[] =>
+      Array.from({ length: old ? count : 0 }, (_, i) => {
+        const id = (kind: string) => `msg_${from}${kind}${String(i).padStart(24, "0")}`;
+        return { ...old!, envelope: { ...old!.envelope, messageId: id("A"), idempotencyKey: `bridge:${id("B")}` } };
+      });
+    const all = [...copies(this.more.older, "0"), ...items, ...copies(this.more.newer, "7")];
+    const start = Number(filter.cursor ?? 0);
+    const end = start + (filter.limit ?? 50);
+    return { items: all.slice(start, end), ...(end < all.length ? { nextCursor: String(end) } : {}) };
+  }
+}
 
 /**
  * A peer service that holds every bridged registration at a gate, by its owner, until the test lets
@@ -396,6 +419,8 @@ describe("peers.bridge.* (2.102)", () => {
   it.each([
     ["<message>:<recipient>", (pairs: Pairs) => pairs, { forwarded: 0, replayed: 2 }],
     // That release could not copy it for the second agent: this one does.
+    // A list that leaves them out proves nothing: each is a replay all the same.
+    ["<message>:<recipient>, and the remote lists none of them", () => [], { forwarded: 0, replayed: 2 }],
     ["<message>, as a release before 0.12 wrote it", (pairs: Pairs) => pairs, { forwarded: 1, replayed: 1 }],
     ["<message>, and at a remote before 0.12", unnamed, { forwarded: 1, replayed: 1 }],
   ])("forwards a message once to each when the confirmations were lost, under the key %s", async (key, lists, then) => {
@@ -436,6 +461,12 @@ describe("peers.bridge.* (2.102)", () => {
       { replayed: 0, refused: 1 },
       [expect.stringContaining("PEER_IDEMPOTENCY_CONFLICT")],
     ],
+    [
+      "the remote lists the copy of the first only",
+      (pairs: Pairs) => pairs.slice(0, 1),
+      { replayed: 0, refused: 1 },
+      [expect.stringContaining("PEER_IDEMPOTENCY_CONFLICT")],
+    ],
   ])("sends no second copy when the first had another reference: %s", async (_, lists, then, heard) => {
     const remote = await remoteDaemon();
     const home = await homeSide();
@@ -461,6 +492,86 @@ describe("peers.bridge.* (2.102)", () => {
     expect((await inbox(home.service, home.lead)).map((m) => m.body)).toEqual(heard);
     expect(await inbox(remote.service, remote.worker)).toEqual([]);
   });
+
+  it("delivers a message that came back and had never arrived, when the remote lists nothing", async () => {
+    const remote = await remoteDaemon();
+    const home = await homeSide();
+    await bridgeOf(home, remote).pump();
+    const worker = (await mirrorOf(home.service, home.scope.scopeId, remote.worker.participantId)).participantId;
+    await send(home.service, home.lead, worker, "late");
+    const cut = bridgeOf(home, remote, () => ({ send: () => Promise.reject(new Error("the connection dropped")) }));
+    await expect(cut.pump()).resolves.toMatchObject({ forwarded: 0, interrupted: "the connection dropped" });
+    now += 10_000;
+    const after = bridgeOf(home, remote, () => ({ counterparts: async () => [] }));
+    await expect(after.pump()).resolves.toMatchObject({ forwarded: 1, replayed: 0, refused: 0 });
+    expect((await inbox(remote.service, remote.worker)).map((m) => m.body)).toEqual(["late"]);
+  });
+
+  // The remote holds "first" under the key of today, then "second" and "third" under the key of a release
+  // before 0.12: five entries, two for each further copy, and 10,000 is the most of either.
+  it.each([
+    { older: 0, newer: 4_997, entries: 9_999, second: "named", third: "named" },
+    { older: 0, newer: 4_998, entries: 10_000, second: "listed", third: "named" },
+    { older: 0, newer: 9_997, entries: 10_000, second: "listed", third: "listed" },
+    { older: 9_997, newer: 0, entries: 10_000, second: "listed", third: "listed" },
+    { older: 9_998, newer: 0, entries: 10_000, second: "listed", third: "unlisted" },
+    { older: 10_000, newer: 0, entries: 10_000, second: "unlisted", third: "unlisted" },
+  ])(
+    "sends nothing twice in a scope with $older older and $newer newer copies: $second, $third",
+    async ({ older, newer, entries, ...listed }) => {
+      const service = new LongPeerService(serviceOptions());
+      const remote = await remoteDaemon({ service });
+      const home = await homeSide();
+      const bridge = bridgeOf(home, remote);
+      await bridge.pump();
+      const worker = (await mirrorOf(home.service, home.scope.scopeId, remote.worker.participantId)).participantId;
+      const first = await send(home.service, home.lead, worker, "first");
+      await bridge.pump();
+      now += 1_000;
+      const second = await send(home.service, home.lead, worker, "second", { inReplyTo: first.messageId });
+      const third = await send(home.service, home.lead, worker, "third");
+      const far = remotePeerBridgeEnd({ call: remote.call, runId: DELEGATED, group: GROUP, workspaceId: "ws-remote" });
+      // Such a release had no copy to name for that reference, and was replaced before it confirmed them.
+      const before = createPeerBridge({
+        home: { ...home.end(), confirm: () => Promise.reject(new Error("the connection dropped")) },
+        remote: {
+          ...far,
+          send: (as, { inReplyTo: _, ...input }) => {
+            now += 1_000;
+            return far.send(as, { ...input, idempotencyKey: input.idempotencyKey.replace(/:[^:]*$/, "") });
+          },
+        },
+        limits,
+      });
+      await expect(before.pump()).resolves.toMatchObject({ forwarded: 2, interrupted: "the connection dropped" });
+      now += 10_000;
+      service.more = { older, newer };
+
+      const pairs = await far.counterparts!();
+      expect(pairs).toHaveLength(entries);
+      // What a release before 0.12 reads: every copy among the first 10,000 messages, whoever has it.
+      const messages = Math.min(10_000, older + 3 + newer);
+      expect(new Set(pairs.map(([copyId]) => copyId)).size).toBe(messages);
+      const how = ({ messageId }: { messageId: string }) => {
+        const copied = pairs.map(([, c]) => c).filter((c) => c.startsWith(messageId));
+        if (copied.length === 0) return "unlisted";
+        expect(copied.at(-1)).toBe(messageId);
+        return copied[0] === `${messageId}:${remote.worker.participantId}` ? "named" : "listed";
+      };
+      expect({ second: how(second), third: how(third) }).toEqual(listed);
+
+      // "third" is the same as its copy. "second" is not, now that its reference can be translated: where
+      // nothing says that the worker has it, its sender hears that it was not delivered.
+      const told = listed.second === "named" ? 0 : 1;
+      await expect(bridge.pump()).resolves.toMatchObject({ forwarded: 0, replayed: 2 - told, refused: told });
+      expect((await inbox(service, remote.worker)).map((m) => m.body)).toEqual(["first", "second", "third"]);
+      await bridge.pump();
+      expect((await inbox(home.service, home.lead)).map((m) => m.body)).toEqual(
+        Array(told).fill(expect.stringContaining("PEER_IDEMPOTENCY_CONFLICT")),
+      );
+      expect(await inbox(service, remote.worker)).toEqual([]);
+    },
+  );
 
   it("lets the caller act only as a registered mirror, as an unknown participant otherwise", async () => {
     const remote = await remoteDaemon();

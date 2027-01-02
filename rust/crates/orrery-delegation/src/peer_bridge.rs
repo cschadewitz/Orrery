@@ -28,6 +28,12 @@
 //!   then lost its confirmation (a dropped connection, a delegating session recovered from its receipt) is
 //!   a replay: one message for each recipient, never two. A claim that is never confirmed lapses and comes
 //!   back by the service's own rules.
+//! - **Its bounds.** A release before 0.12 put only the original's id in the key. `counterparts` reads a
+//!   scope's first 10,000 messages and one answer holds 10,000 entries, so a copy that is not listed may
+//!   still exist: before a message that came back is sent under the key of today, the far end is asked
+//!   whether it holds the older one. If it does and nothing says whose copy that is, only a replay under
+//!   the older key passes; anything else is refused and its sender told, rather than delivered twice. A key
+//!   is held as long as the service keeps it (`idempotency_retention_ms` after its message ended).
 //! - **Refusals come back.** When the far end refuses a forward (the recipient closed, a limit, a grant),
 //!   the sender gets a `status` message from the recipient's mirror saying so. That message is the
 //!   refusal's durable record: the original is settled only once it is written, and a write that fails
@@ -122,9 +128,9 @@ pub trait PeerBridgeEnd {
     async fn release(&self, r#as: &PeerBridgeCaller, claim_id: &str, may_have_reached: bool) -> Result<()>;
     async fn send(&self, r#as: &PeerBridgeCaller, input: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult>;
     /// Every forwarded copy this bridge's mirrors sent on this side, as `(copy id, what it copies)`, read
-    /// from its journal ([`bridged_copy`], [`BridgedOrigin::read`]). A copy whose key names no recipient is
-    /// listed with the one it went to, then as its key has it: a release before 0.12 reads only the latter,
-    /// and lists nothing else. An end that has none leaves the translation to memory.
+    /// from its journal's first 10,000 messages ([`bridged_copy`], [`BridgedOrigin::read`]). A copy whose key
+    /// names no recipient is listed with the one it went to, then as its key has it: a release before 0.12
+    /// reads only the latter, and lists nothing else. An end that has none leaves the translation to memory.
     async fn counterparts(&self) -> Result<Vec<(String, String)>> {
         Ok(Vec::new())
     }
@@ -576,16 +582,36 @@ impl Crossed {
     /// Who has a copy of `message_id`, as far as `recipient` is concerned.
     fn held_by(&self, message_id: &str, recipient: &str) -> Held {
         let Some(copies) = self.copies.get(message_id) else {
-            return Held::NotByIt;
+            return Held::NotListed;
         };
         if copies.contains_key(&Some(recipient.to_owned())) {
             return Held::ByIt;
         }
         // A release before 0.12 sent no more than one: where it is said whose that is, it is another's.
         match copies.get(&None) {
-            Some(unnamed) if !copies.iter().any(|(to, copy)| to.is_some() && copy == unnamed) => Held::BySomeone,
-            _ => Held::NotByIt,
+            None => Held::NotListed,
+            Some(unnamed) if copies.iter().any(|(to, copy)| to.is_some() && copy == unnamed) => Held::NotByIt,
+            Some(_) => Held::BySomeone,
         }
+    }
+}
+
+/// Whether `far` holds the key of `copy` for `sender`. Asked with a message from the sender to itself, which no
+/// release admits: a key that is held is a conflict, and only then is the recipient looked at.
+async fn holds_key(
+    far: &dyn PeerBridgeEnd,
+    sender: &PeerBridgeCaller,
+    copy: PeersBridgeSendParamsInput,
+) -> Result<bool> {
+    let to_itself = PeersBridgeSendParamsInput {
+        to: vec![sender.participant_id.clone()],
+        ..copy
+    };
+    match far.send(sender, to_itself).await {
+        Ok(_) => Ok(true),
+        Err(error) if error.is(ErrorCode::PeerIdempotencyConflict) => Ok(true),
+        Err(error) if error.is(ErrorCode::PeerNotFound) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -593,9 +619,10 @@ impl Crossed {
 enum Held {
     ByIt,
     NotByIt,
-    /// There is one under the key of a release before 0.12, and the far end, of such a release, does not say
-    /// whose it is.
+    /// There is one under the key of a release before 0.12, and the far end does not say whose it is.
     BySomeone,
+    /// None that this recipient could have is listed. A list has an end, so that alone proves nothing.
+    NotListed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -971,21 +998,25 @@ impl Inner {
         }
         self.recall().await?;
         let held = self.crossed.borrow().held_by(&message.message_id, recipient);
-        if let Held::BySomeone = held {
-            // Sent again under its own key it is a replay, and this recipient's, or refused. A refusal stands:
-            // it may be this recipient's all the same, who must not get it twice.
-            let old = PeersBridgeSendParamsInput {
-                idempotency_key: format!("{BRIDGE_KEY_PREFIX}{}", message.message_id),
-                ..copy.clone()
-            };
-            let replayed = far.send(sender_mirror, old).await?;
-            let origin = BridgedOrigin {
-                message_id: &message.message_id,
-                recipient_id: Some(recipient),
-            };
-            self.crossed.borrow_mut().add(&replayed.message_id, origin);
+        let older = PeersBridgeSendParamsInput {
+            idempotency_key: format!("{BRIDGE_KEY_PREFIX}{}", message.message_id),
+            ..copy.clone()
+        };
+        match held {
+            Held::ByIt => return Ok(true),
+            Held::NotByIt => return Ok(false),
+            Held::NotListed if !holds_key(far, sender_mirror, older.clone()).await? => return Ok(false),
+            Held::NotListed | Held::BySomeone => {}
         }
-        Ok(!matches!(held, Held::NotByIt))
+        // Nothing says whose it is. Sent again under its own key it is a replay, and this recipient's, or
+        // refused. A refusal stands: it may be this recipient's all the same, who must not get it twice.
+        let replayed = far.send(sender_mirror, older).await?;
+        let origin = BridgedOrigin {
+            message_id: &message.message_id,
+            recipient_id: Some(recipient),
+        };
+        self.crossed.borrow_mut().add(&replayed.message_id, origin);
+        Ok(true)
     }
 
     async fn close_side(&self, side: Side, closing: &RefCell<PeerBridgeClosing>) {

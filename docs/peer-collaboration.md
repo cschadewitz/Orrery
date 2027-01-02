@@ -514,6 +514,14 @@ What an operator needs to know about where things live:
   step from its delegation receipt picks the bridge up again from both journals. A remote daemon that refuses one (a limit it sets lower, a
   closed recipient) sends the sender a `status` message, from the recipient, saying it was not
   delivered and why; the message is not retried.
+- **A message that crossed just as the tunnel dropped is not delivered twice.** The other daemon still holds
+  its key, and answers the second attempt as a repeat. A key is kept for `idempotencyRetentionMs` after its
+  message ended (24 hours unless you set it), so a tunnel that stays down longer than that can still bring a
+  repeat. Messages that an Orrery before 0.12 forwarded have a shorter key, which does not say which agent
+  the copy was for. When the other daemon cannot say either (it is older than 0.12, or the conversation is
+  longer than the 10,000 messages it looks through), such a message counts as delivered only if it is the
+  same in every part. Otherwise its sender is told that it was not delivered, although the agent may
+  have it: a message that is reported wrongly is better than one that is acted on twice.
 
 ### How a delegated step joins
 
