@@ -163,7 +163,8 @@ if [ "$from_checkout" = 1 ]; then
     pnpm --filter @orrery/dashboard run build
     node packages/app/scripts/build-daemon.js --outfile "$scratch/daemon/orrery-daemon.mjs" --server \
       ${rust_daemon:+--rust-daemon "$rust_daemon"}
-    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD) python3 tools/deploy/server-bundle.py assemble \
+    # A bundle for this image only, unpacked again below, so it is compressed fast rather than small.
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD) python3 tools/deploy/server-bundle.py assemble --xz-preset 1 \
       --platform "$host_bundle" --version "$version" --sha "$sha" --node "$(command -v node)" \
       --node-version "$(node --version)" --daemon-dir "$scratch/daemon" --out "$scratch/bundle" \
       ${rust_daemon:+--rust-daemon}
