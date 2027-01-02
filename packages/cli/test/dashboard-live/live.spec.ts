@@ -50,15 +50,6 @@ const electronPath = createRequire(fileURLToPath(new URL("../../../app/package.j
 ) as unknown as string;
 const osSandboxArgs = process.env.ORRERY_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
 
-/** Electron's main process: one hidden window on the URL it is given. */
-const MAIN = `
-const { app, BrowserWindow } = require("electron");
-app.whenReady().then(() => {
-  const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
-  window.loadURL(process.argv[process.argv.length - 1]);
-});
-`;
-
 const GATED = `
 id: gated
 name: gated
@@ -143,13 +134,21 @@ test.beforeAll(async () => {
   });
   cli(hub, ["remote", "enroll", "member-box", "--dashboard", "--host-key", sshd.hostKeyFingerprint]);
   const { token } = cli<{ token: string }>(hub, ["auth", "issue", "live-viewer", "--preset", "viewer"]);
-  await writeFile(join(dir, "main.cjs"), MAIN);
+  // The app opens nothing by itself. Given an `executablePath`, Playwright doesn't hold it back while it attaches, and a
+  // launch whose window opened meanwhile has hung twice. The window is opened below, once Playwright is attached.
+  await writeFile(join(dir, "main.cjs"), "");
   app = await electron.launch({
     timeout: STEP_MS,
     executablePath: electronPath,
-    args: [...osSandboxArgs, `--user-data-dir=${join(dir, "profile")}`, join(dir, "main.cjs"), `${hub.url}/dashboard/`],
+    args: [...osSandboxArgs, `--user-data-dir=${join(dir, "profile")}`, join(dir, "main.cjs")],
   });
-  page = await app.firstWindow();
+  const opened = app.waitForEvent("window", { timeout: STEP_MS });
+  await app.evaluate(async ({ app: self, BrowserWindow }, url) => {
+    await self.whenReady();
+    const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
+    void window.loadURL(url);
+  }, `${hub.url}/dashboard/`);
+  page = await opened;
   await page.getByLabel("Credential").fill(token);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fleet");
