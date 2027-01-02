@@ -17,6 +17,7 @@ import { chance } from "../chance.mjs";
 import { everyFeature } from "../features.mjs";
 import { SSHD } from "../ssh.mjs";
 import { storesOf } from "../stores.mjs";
+import { needsLinux } from "../systems.mjs";
 import { bothEnds, gate, nameless } from "./delegations.mjs";
 import { line } from "./runs-nodes.mjs";
 import { auditOf, credentialsOf } from "./wire-auth.mjs";
@@ -25,6 +26,8 @@ import { configured, endOf, enrollAt, neighbours } from "./wire-remotes.mjs";
 export const about = "files of steps another daemon does: shown through this one and brought back, or why not";
 export const env = everyFeature;
 export const programs = [SSHD];
+export const prepare = () =>
+  needsLinux("only there can a daemon show that a file it opened is in the folder a step works in");
 
 const AGENT = fileURLToPath(new URL("../asking-agent.mjs", import.meta.url));
 const COUNT = Number(process.env.FILES ?? 8);

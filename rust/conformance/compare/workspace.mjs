@@ -461,7 +461,8 @@ function byRun(lines, logOf) {
   const placed = (line) => {
     const place = placeOfUsage(logs.get(runOf(line)));
     const among = (value, name) => {
-      if (name === "throughSeq") return place(value);
+      // A turn's record, and the receipt of a run.
+      if (name === "throughSeq" || name === "seq") return place(value);
       // A turn is known by its run and the number of its start.
       if (typeof value === "string")
         return value.replace(/^(run_[\w-]+#)(\d+)$/, (_, run, n) => run + place(Number(n)));
