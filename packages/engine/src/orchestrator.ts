@@ -867,6 +867,14 @@ export class Orchestrator {
     { runId: string; participant: PeerStepParticipant; live?: LiveDelivery | undefined }
   >();
   /**
+   * Told when a run that carries a Request stops in a final state, on every path that drives it:
+   * a first run, a resume after an answer, a retry (#1400). `ProgramService` sets it to mirror the
+   * run onto its Request, so a request answered through the daemon settles as one answered from
+   * the command line does, and project memory consolidates it (#1402). A failure is logged, never
+   * the run's.
+   */
+  requestRunFinished: ((state: RunState) => Promise<void>) | undefined;
+  /**
    * Reserves what an agent step of a memory consolidation (#1402) may spend, in US dollars, or
    * answers undefined for no cap: asked before each agent step of a consolidation run, or of a
    * run below one, with the consolidation's own run. The step is capped at the reservation
@@ -876,14 +884,6 @@ export class Orchestrator {
    * the step lets its session go, or at once when no session opened. Set by `orrery serve` with
    * consolidation wired.
    */
-  /**
-   * Told when a run that carries a Request stops in a final state, on every path that drives it:
-   * a first run, a resume after an answer, a retry (#1400). `ProgramService` sets it to mirror the
-   * run onto its Request, so a request answered through the daemon settles as one answered from
-   * the command line does, and project memory consolidates it (#1402). A failure is logged, never
-   * the run's.
-   */
-  requestRunFinished: ((state: RunState) => Promise<void>) | undefined;
   consolidationBudget:
     | ((consolidation: {
         runId: string;

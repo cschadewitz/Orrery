@@ -342,6 +342,14 @@ async fn compose(
             }),
         },
     )?;
+    // However the daemon drives a program run to its end (answered and resumed included), its
+    // Request settles (#2808). The hook holds the service, which holds the orchestrator: both live
+    // as long as the daemon.
+    let settles = program.clone();
+    orchestrator.request_run_finished.set(Some(Rc::new(move |state| {
+        let settles = settles.clone();
+        Box::pin(async move { settles.settle(&state).await.map(drop) })
+    })));
     Ok(App {
         config_dir,
         logger,

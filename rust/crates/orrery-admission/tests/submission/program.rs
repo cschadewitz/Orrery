@@ -114,6 +114,9 @@ fn without_a_submission_provider_it_starts_the_run_itself() {
         assert_eq!(request.status, RequestStatus::Completed);
         assert_eq!(*settled.borrow(), std::slice::from_ref(&request.id));
         assert_eq!(program.settle(&ended).await.unwrap().unwrap().id, request.id);
+        // Settling a settled Request again tells nobody (#2808: the daemon's hook and its caller
+        // both settle one run).
+        assert_eq!(*settled.borrow(), std::slice::from_ref(&request.id));
     });
 }
 

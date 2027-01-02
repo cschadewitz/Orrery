@@ -274,6 +274,11 @@ impl ProgramService {
         } else {
             RequestStatus::Failed
         };
+        // Settled already, as when the daemon's hook and the caller both settle one run: nobody is
+        // told twice.
+        if current.status == status {
+            return Ok(Some(current));
+        }
         let updated = Request {
             status,
             updated_at: self.orchestrator.clock().iso_now(),

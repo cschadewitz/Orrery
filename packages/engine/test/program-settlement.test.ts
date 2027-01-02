@@ -46,7 +46,7 @@ it.each([
   }
 });
 
-it("settles a Request whose run a plain orchestrator resume finished, and tells its listener once (#1400)", async () => {
+it("settles a Request whose run a plain orchestrator resume finished, and tells its listener once (#2808)", async () => {
   const stores = memoryStores();
   const workflows = new WorkflowRegistry().register(
     parseWorkflow(

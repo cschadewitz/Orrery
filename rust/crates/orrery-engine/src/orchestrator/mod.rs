@@ -115,6 +115,9 @@ pub type MemoryBriefSource = Rc<dyn Fn(MemoryBriefStep) -> LocalBoxFuture<'stati
 pub type ConsolidationBudget =
     Rc<dyn Fn(ConsolidationBudgetRequest) -> LocalBoxFuture<'static, Result<Option<ConsolidationBudgetHold>>>>;
 
+/// See [`Orchestrator::request_run_finished`].
+pub type RequestRunFinished = Rc<dyn Fn(RunState) -> LocalBoxFuture<'static, Result<()>>>;
+
 /// See [`Orchestrator::refuse_run`].
 pub type RefuseRun = Rc<dyn Fn(&WorkflowDefinition, Option<&GenerationMaterial>) -> Option<OrreryError>>;
 
@@ -316,6 +319,11 @@ pub struct Orchestrator {
     /// `memory_propose` (#1401). Set by `orrery serve` with project memory on; unset, no session is
     /// offered them, and each is offered only where the source says the run may use it.
     pub memory_tools: Setting<Option<Rc<dyn MemoryToolsSource>>>,
+    /// Told once a run that carries a Request has ended here, however it was driven: submitted,
+    /// resumed after an answer, or resumed by hand (#2808). `orrery serve` sets it to
+    /// `ProgramService::settle`, so the Request's status follows its run and project memory can
+    /// consolidate it. Its failure is logged and never changes how the run ended.
+    pub request_run_finished: Setting<Option<RequestRunFinished>>,
     /// Asked before each agent step of a memory consolidation (#1402), or of a run below one. The step
     /// is capped at the reservation (`limits.maxBudgetUsd`, the lower cap holding), refused before it
     /// starts when nothing is left, and refused for an agent that cannot enforce a cap. The
@@ -437,6 +445,7 @@ impl Orchestrator {
                 peer_live_audit: Setting::new(None),
                 memory_brief: Setting::new(None),
                 memory_tools: Setting::new(None),
+                request_run_finished: Setting::new(None),
                 consolidation_budget: Setting::new(None),
                 stores,
                 agents: options.agents,

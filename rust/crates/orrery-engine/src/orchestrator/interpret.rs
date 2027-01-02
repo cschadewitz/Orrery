@@ -98,6 +98,19 @@ impl Orchestrator {
             })
             .await?;
         }
+        let state = rc.state.borrow().clone();
+        let carries_request = state.run.request_id.as_ref().is_some_and(|id| !id.is_empty());
+        if let Some(finished) = self
+            .request_run_finished
+            .get()
+            .filter(|_| carries_request && is_terminal(&state))
+            && let Err(error) = finished(state).await
+        {
+            rc.logger().warn(
+                "the run's request could not be settled",
+                json!({ "error": describe_error(&error) }),
+            );
+        }
         walked
     }
 
