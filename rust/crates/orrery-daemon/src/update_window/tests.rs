@@ -286,6 +286,65 @@ fn enrolls_new_roots_and_leaves_the_others_as_they_were() {
 }
 
 #[test]
+fn waits_for_a_port_that_is_in_use_for_a_moment() {
+    if !takes_folders() {
+        return;
+    }
+    local(async {
+        let f = Fixture::new(1).await;
+        let next = free_directory(&f.dir.path().join("new-config")).await;
+        let identity = fence_directory(&next).unwrap();
+        let original = sync::read_file(f.window()).unwrap();
+        // It stays in use: refused, and nothing is published.
+        let busy = hold(&identity, 7).await.unwrap();
+        let refused = enroll_update_window_roots(&f.control, &[&next]).await.unwrap_err();
+        assert!(refused.is_errno("EADDRINUSE"), "{}", refused.message());
+        assert_eq!(sync::read_file(f.window()).unwrap(), original);
+        assert!(!sync::exists(guard(&next)));
+        // The control folder's first port is the enrollment's own lock.
+        let lock = hold(&fence_directory(&f.control).unwrap(), 0).await.unwrap();
+        let freed = async {
+            sleep(Duration::from_millis(200)).await;
+            drop(lock);
+            sleep(Duration::from_millis(200)).await;
+            drop(busy);
+        };
+        let requested = [next.as_str()];
+        let (enrolled, ()) = tokio::join!(enroll_update_window_roots(&f.control, &requested), freed);
+        assert_eq!(enrolled.unwrap().roots.len(), 2);
+        assert!(enter(&next).await.unwrap().check());
+    });
+}
+
+#[test]
+fn leaves_a_root_to_the_window_that_enrolled_it_during_the_wait() {
+    if !takes_folders() {
+        return;
+    }
+    local(async {
+        let (f, other) = (Fixture::new(1).await, Fixture::new(1).await);
+        let next = free_directory(&f.dir.path().join("new-config")).await;
+        let identity = fence_directory(&next).unwrap();
+        let theirs = anchor_of(
+            &state(&other.control).unwrap().id,
+            &identity,
+            &fence_directory(&other.control).unwrap(),
+        );
+        let busy = hold(&identity, 0).await.unwrap();
+        let taken = async {
+            sleep(Duration::from_millis(200)).await;
+            write(&guard(&next), &theirs).unwrap();
+            drop(busy);
+        };
+        let requested = [next.as_str()];
+        let (enrolled, ()) = tokio::join!(enroll_update_window_roots(&f.control, &requested), taken);
+        assert!(enrolled.is_err());
+        assert!(holds(&guard(&next), &theirs).unwrap());
+        assert_eq!(state(&f.control).unwrap().roots.len(), 1);
+    });
+}
+
+#[test]
 fn enrolls_nothing_into_a_closed_window_or_under_a_broader_root() {
     local(async {
         let f = Fixture::new(1).await;

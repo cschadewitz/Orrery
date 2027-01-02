@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer, type Server } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import {
   assertFenceVolume,
@@ -265,8 +266,27 @@ const replacementSlots = (root: FenceDirectory, roots: readonly FenceDirectory[]
   slotsFor(root, roots)
     .filter((each, index) => index === 0 || each.shared)
     .map((each) => each.slot);
-const hold = (root: z.infer<typeof FenceDirectorySchema>, slot: number) => listen(port(root, slot));
-async function listen(port: number): Promise<Server> {
+const hold = (root: FenceDirectory, slot: number, until?: number) => listen(port(root, slot), until);
+/**
+ * How long enrolling a root waits, in all, for ports that are in use. A slot is an ordinary port, so any
+ * program's connection can have one for a moment (#2782). Longer than that, it may be a writer: refuse.
+ * Only whoever takes every slot waits. A writer takes another slot, and a capture is asked again.
+ */
+const BUSY_PORT_WAIT_MS = 2_000;
+const BUSY_PORT_RETRY_MS = 50;
+const busyPortDeadline = () => performance.now() + BUSY_PORT_WAIT_MS;
+/** Listen on `port`, trying again while it is in use, up to `until` if given. */
+async function listen(port: number, until = 0): Promise<Server> {
+  for (;;) {
+    try {
+      return await listenNow(port);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || performance.now() >= until) throw error;
+    }
+    await sleep(Math.min(BUSY_PORT_RETRY_MS, Math.max(0, until - performance.now())));
+  }
+}
+async function listenNow(port: number): Promise<Server> {
   const server = createServer((socket) => {
     socket.on("error", () => {});
     socket.end();
@@ -285,13 +305,18 @@ async function listen(port: number): Promise<Server> {
 }
 const close = (server: Server) => new Promise<void>((done) => server.close(() => done()));
 /** Every slot of every identity, each port once: two identities may hash to one slot range. */
-async function holdAll(identities: readonly FenceDirectory[], held: Server[], taken = new Set<number>()) {
+async function holdAll(
+  identities: readonly FenceDirectory[],
+  held: Server[],
+  taken = new Set<number>(),
+  until?: number,
+) {
   for (const identity of identities)
     for (let slot = 0; slot < SLOTS; slot++) {
       const value = port(identity, slot);
       if (taken.has(value)) continue;
       taken.add(value);
-      held.push(await listen(value));
+      held.push(await listen(value, until));
     }
 }
 export interface UpdateWriterLease {
@@ -421,7 +446,11 @@ export async function provisionUpdateWindow(
   if (overlaps(control, bindings)) throw unavailable();
   const handles: Server[] = [];
   try {
-    for (const root of bindings) for (let slot = 0; slot < SLOTS; slot++) handles.push(await hold(root, slot));
+    const until = busyPortDeadline();
+    for (const root of bindings) for (let slot = 0; slot < SLOTS; slot++) handles.push(await hold(root, slot, until));
+    // The wait for a busy port is long enough for a directory to be replaced.
+    if (!same(fenceDirectory(control), identity) || bindings.some((root) => !same(fenceDirectory(root.path), root)))
+      throw unavailable();
     if (!exists(join(control, "enrolled.json"))) {
       const temps = [join(control, "window.json.tmp"), join(control, "enrolled.json.tmp")];
       for (const path of [...temps, ...bindings.map((root) => join(root.path, GUARD + ".tmp"))]) discard(path);
@@ -477,7 +506,8 @@ export async function enrollUpdateWindowRoots(
   if (!isAbsolute(control) || resolve(control) !== control || !requested.length || requested.length > 32)
     throw unavailable();
   const identity = fenceDirectory(control);
-  const mutex = await hold(identity, 0);
+  const until = busyPortDeadline();
+  const mutex = await hold(identity, 0, until);
   const held: Server[] = [];
   try {
     const current = state(control);
@@ -505,17 +535,21 @@ export async function enrollUpdateWindowRoots(
     // de-enrolled, or a copy) admits nobody: anchor() refuses it. It is replaced, after
     // also fencing the identity it recorded, unless that identity is still enrolled.
     const former: FenceDirectory[] = [];
-    for (const root of additions) {
-      if (!exists(join(root.path, GUARD))) continue;
-      const stale = AnchorSchema.parse(read(join(root.path, GUARD)));
+    const guardOf = (root: FenceDirectory) =>
+      exists(join(root.path, GUARD)) ? AnchorSchema.parse(read(join(root.path, GUARD))) : undefined;
+    const guards = additions.map(guardOf);
+    for (const stale of guards) {
+      if (!stale) continue;
       if (stale.id !== current.id && stale.control.path !== control) throw unavailable();
       if (!current.roots.some((enrolled) => same(enrolled, stale.root))) former.push(stale.root);
     }
-    await holdAll([...additions, ...former], held, new Set([port(identity, 0)]));
+    await holdAll([...additions, ...former], held, new Set([port(identity, 0)]), until);
     if (
       !same(state(control), current) ||
       !same(fenceDirectory(control), identity) ||
-      additions.some((root) => !same(fenceDirectory(root.path), root))
+      additions.some((root) => !same(fenceDirectory(root.path), root)) ||
+      // Another namespace may have enrolled a root, and released its slots, while this one waited for them.
+      !same(additions.map(guardOf), guards)
     )
       throw unavailable();
     const next = UpdateWindowStateSchema.parse({ ...current, roots });
@@ -568,18 +602,17 @@ export async function reanchorUpdateWindow(
   )
     throw unavailable();
   // A missing or torn enrollment never completed; a complete one must name this window.
-  const published = exists(join(control, "enrolled.json"))
-    ? record(join(control, "enrolled.json"), EnrollmentSchema)
-    : undefined;
-  if (
-    published &&
-    (published.id !== recorded.id || (published.control.path !== control && exists(published.control.path)))
-  )
-    throw unavailable();
-  const refuseLiveOriginal = (guard: ReturnType<typeof anchored>) => {
-    if (typeof guard === "object" && guard.control.path !== control && exists(guard.control.path)) throw unavailable();
+  const enrollment = () =>
+    exists(join(control, "enrolled.json")) ? record(join(control, "enrolled.json"), EnrollmentSchema) : undefined;
+  const published = enrollment();
+  const refuseLiveOriginal = (named: ReturnType<typeof anchored> | typeof published) => {
+    if (typeof named === "object" && named.control.path !== control && exists(named.control.path)) throw unavailable();
   };
+  if (published && published.id !== recorded.id) throw unavailable();
+  refuseLiveOriginal(published);
   const roots: FenceDirectory[] = [];
+  /** What anchored each of `roots` when it was decided to keep it. */
+  const guards = new Map<string, ReturnType<typeof anchored>>();
   for (const root of recorded.roots) {
     if (required.includes(root.path)) continue;
     let current: FenceDirectory;
@@ -595,6 +628,7 @@ export async function reanchorUpdateWindow(
     // A surviving original is a refusal, not an unreadable/deleted root to de-enroll.
     refuseLiveOriginal(guard);
     assertFenceVolume(root.path);
+    guards.set(root.path, guard);
     roots.push(current);
   }
   for (const path of required) {
@@ -602,21 +636,29 @@ export async function reanchorUpdateWindow(
     if (guard === "gone" || (typeof guard === "object" && guard.id !== recorded.id)) throw unavailable();
     refuseLiveOriginal(guard);
     assertFenceVolume(path);
+    guards.set(path, guard);
     roots.push(fenceDirectory(path));
   }
   roots.sort((a, b) => a.path.localeCompare(b.path));
   if (roots.length > 32 || overlaps(control, roots)) throw unavailable();
   const handles: Server[] = [];
   try {
+    const until = busyPortDeadline();
     const mutex = port(identity, 0);
-    handles.push(await listen(mutex));
-    await holdAll([...recorded.roots, ...(published?.roots ?? []), ...roots], handles, new Set([mutex]));
+    handles.push(await listen(mutex, until));
+    await holdAll([...recorded.roots, ...(published?.roots ?? []), ...roots], handles, new Set([mutex]), until);
     if (
       !same(UpdateWindowStateSchema.parse(read(join(control, "window.json"))), recorded) ||
       !same(fenceDirectory(control), identity) ||
-      roots.some((root) => !same(fenceDirectory(root.path), root))
+      roots.some((root) => !same(fenceDirectory(root.path), root)) ||
+      // What was decided above holds only for the records it was decided on. During the wait another namespace may
+      // have taken a root, or a root that is not required may have lost its guard, which de-enrolls it.
+      !same(enrollment() ?? null, published ?? null) ||
+      roots.some((root) => !same(rewritable(root.path), guards.get(root.path)))
     )
       throw unavailable();
+    // The same records may name an original that was gone then and is back now.
+    for (const named of [published, ...guards.values()]) refuseLiveOriginal(named);
     const temps = [join(control, "window.json.tmp"), join(control, "enrolled.json.tmp")];
     for (const path of [...temps, ...roots.map((root) => join(root.path, GUARD + ".tmp"))]) discard(path);
     const next = UpdateWindowStateSchema.parse({ ...recorded, roots });

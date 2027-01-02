@@ -25,6 +25,9 @@ export function failureReason(error: unknown): string | undefined {
   if (code === "ENOENT")
     return "A selected folder or one of its setup files no longer exists. Choose the directories again.";
   if (code === "EBUSY") return "A selected folder or setup file is in use by another program. Close it, then retry.";
+  // Setup holds ports of its own that the workspace folder's identity decides (#2782).
+  if (code === "EADDRINUSE")
+    return "A local network port that setup needs for this app workspace is in use by another program. Try again in a moment. If it stays in use, choose another empty workspace, which uses other ports.";
   if (code === "ENOSPC") return "The app workspace drive is full. Free some space, then retry.";
   if (code === "EROFS") return "The app workspace is on a read-only drive. Choose a writable folder.";
   return undefined;
@@ -57,6 +60,7 @@ export function failureCause(error: unknown): string | undefined {
   if (code === "EACCES" || code === "EPERM") return "your account cannot read and write a selected folder";
   if (code === "ENOENT") return "a selected folder or one of its setup files no longer exists";
   if (code === "EBUSY") return "a selected folder or setup file is in use by another program";
+  if (code === "EADDRINUSE") return "a local network port it needs is in use by another program";
   if (code === "ENOSPC") return "the app workspace drive is full";
   if (code === "EROFS") return "the app workspace is on a read-only drive";
   return undefined;
