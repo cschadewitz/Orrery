@@ -778,9 +778,13 @@ pub struct PeersBridgeSendResult {
     pub expires_at: String,
 }
 
-/// Every message this side admitted as a forwarded copy (`bridge:\<original id>`), as
-/// `\[copy, original]`: how a restarted parent translates `inReplyTo` and `threadId` again without a
-/// map of its own. Bounded; the newest are kept.
+/// Every message this side admitted as a forwarded copy from the caller's own mirrors, as
+/// `\[copy, what it copies]`: how a restarted parent translates `inReplyTo` and `threadId` again without
+/// a map of its own. The second is what the copy's key says after `bridge:`, which is
+/// `\<original id>:\<recipient id>`, or the original's id alone from a parent before 0.12. Such a copy is
+/// listed twice, with the recipient it went to first. Bounded: read from the scope's first 10,000 messages,
+/// and the recipients are left out, of the oldest copies first, before any copy is. So a copy that is not
+/// listed may still exist, and a parent asks for its key before it sends the message again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeersBridgeCounterpartsResult {
     pub pairs: Vec<(String, String)>,

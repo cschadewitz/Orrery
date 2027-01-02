@@ -25,10 +25,17 @@
  *   sender's mirror to the real recipient, and confirms the claim. Each end admits it under its
  *   own rules and grants, so authority is checked at both ends (the remote under its enrolled
  *   principal, the home under the parent run owner).
- * - **Idempotent both ways.** The forwarded copy's idempotency key is the original message's id,
- *   so a pass that forwarded and then lost its confirmation (a dropped connection, a delegating
- *   session recovered from its receipt) sends it again and is answered `replayed`: one message, never two. A claim that is
- *   never confirmed lapses and comes back by the service's own rules.
+ * - **Idempotent both ways.** The forwarded copy's idempotency key is the original message's id and
+ *   the recipient's, and the far end's journal says who has one (`counterparts`). So a pass that
+ *   forwarded and then lost its confirmation (a dropped connection, a delegating session recovered
+ *   from its receipt) is a replay: one message for each recipient, never two. A claim that is never
+ *   confirmed lapses and comes back by the service's own rules.
+ * - **Its bounds.** A release before 0.12 put only the original's id in the key. `counterparts` reads a
+ *   scope's first 10,000 messages and one answer holds 10,000 entries, so a copy that is not listed may
+ *   still exist: before a message that came back is sent under the key of today, the far end is asked
+ *   whether it holds the older one. If it does and nothing says whose copy that is, only a replay under
+ *   the older key passes; anything else is refused and its sender told, rather than delivered twice. A
+ *   key is held as long as the service keeps it (`idempotencyRetentionMs` after its message ended).
  * - **Refusals come back.** When the far end refuses a forward (the recipient closed, a limit,
  *   a grant), the sender gets a `status` message from the recipient's mirror saying so. That
  *   message is the refusal's durable record: the original is settled only once it is written,
@@ -39,6 +46,7 @@
  *   side's ids when this bridge forwarded the message they name; otherwise they are left out.
  *   The translation is read back from the journals when memory does not have it (a forwarded
  *   copy's key names its original, `counterparts`), so it survives a recovered delegating session.
+ *   Only what a bridge's own mirrors sent is a copy: every other participant chooses its keys itself.
  *
  * Transport: a `PeerBridgeEnd` is what one side offers the pump. `localPeerBridgeEnd` serves it
  * over a `PeerService`; the remote end over the delegation connection is the protocol's (the
@@ -46,6 +54,8 @@
  */
 import {
   OrreryError,
+  PeerMessageIdSchema,
+  PeerParticipantIdSchema,
   RunCollaborationSchema,
   type RunCollaboration,
   isPeerErrorCode,
@@ -54,6 +64,7 @@ import {
   type PeerBinding,
   type PeerCaller,
   type PeerClaimBatch,
+  type PeerHandedMessage,
   type PeerParticipant,
   type PeerScope,
   type PeerSendInput,
@@ -112,8 +123,10 @@ export interface PeerBridgeEnd {
   release(as: PeerCaller, claimId: string, mayHaveReached: boolean): Promise<void>;
   send(as: PeerCaller, input: PeerSendInput): Promise<PeerSendResult>;
   /**
-   * Every forwarded copy this side admitted, as `[copy id, original id]`, read from its journal
-   * (the copy's key is `bridgedIdempotencyKey(original)`). Absent: the translation is in memory only.
+   * Every forwarded copy this bridge's mirrors sent on this side, as `[copy id, what it copies]`, read
+   * from its journal's first 10,000 messages (`bridgedCopy`, `bridgedOrigin`). A copy whose key names no
+   * recipient is listed with the one it went to, then as its key has it: a release before 0.12 reads
+   * only the latter, and lists nothing else. Absent: the translation is in memory only.
    */
   counterparts?(): Promise<readonly (readonly [string, string])[]>;
 }
@@ -121,11 +134,29 @@ export interface PeerBridgeEnd {
 /** The prefix of a forwarded copy's idempotency key; `refused:` follows it for a refusal's status. */
 const BRIDGE_KEY_PREFIX = "bridge:";
 
-/** The original a forwarded copy's key names, or undefined for any other key (a refusal's included). */
-export function bridgedOriginal(idempotencyKey: string): string | undefined {
+/** What a forwarded copy copies: the original message, for one of its recipients. */
+export interface BridgedOrigin {
+  readonly messageId: string;
+  /** Absent from a copy that a release before 0.12 sent: its key names the message only. */
+  readonly recipientId?: string;
+}
+
+/**
+ * What a forwarded copy's key says it copies, `<message id>:<recipient id>`, or undefined for any
+ * other key (a refusal's included). Says nothing of who sent it: only a bridge's own mirror sends copies.
+ */
+export function bridgedCopy(idempotencyKey: string): string | undefined {
   if (!idempotencyKey.startsWith(BRIDGE_KEY_PREFIX)) return undefined;
-  const original = idempotencyKey.slice(BRIDGE_KEY_PREFIX.length);
-  return original.startsWith("refused:") ? undefined : original;
+  const copied = idempotencyKey.slice(BRIDGE_KEY_PREFIX.length);
+  return bridgedOrigin(copied) && copied;
+}
+
+/** `copied`, as `counterparts` gives it, read; undefined when it names no message. */
+export function bridgedOrigin(copied: string): BridgedOrigin | undefined {
+  const [messageId = "", recipientId, ...rest] = copied.split(":");
+  if (rest.length > 0 || !PeerMessageIdSchema.safeParse(messageId).success) return undefined;
+  if (recipientId === undefined) return { messageId };
+  return PeerParticipantIdSchema.safeParse(recipientId).success ? { messageId, recipientId } : undefined;
 }
 
 export interface LocalPeerBridgeEndOptions {
@@ -139,11 +170,11 @@ export interface LocalPeerBridgeEndOptions {
   readonly attempt: PeerAttempt;
   /** Whose `peers.use` the mirrors run under on this side. */
   readonly ownerPrincipalId: string;
-  /**
-   * Only the copies sent by these participants count as `counterparts`: on a remote end served to
-   * one bridge among several, that bridge's own mirrors. Absent: every copy in the scope.
-   */
-  readonly copiesFrom?: () => Promise<ReadonlySet<string>>;
+}
+
+/** `p` is a mirror this end registered: under its own binding and owner, not another bridge's. */
+function registeredBy(p: PeerParticipant, options: LocalPeerBridgeEndOptions): boolean {
+  return p.bridged !== undefined && p.ownerPrincipalId === options.ownerPrincipalId && ownMirror(p, options.binding);
 }
 
 /** `mirror` was registered under `binding`: by the bridge of that delegated step, not another's. */
@@ -191,14 +222,25 @@ export function localPeerBridgeEnd(options: LocalPeerBridgeEndOptions): PeerBrid
     send: (as, input) => service.send(as, input),
     counterparts: async () => {
       const pairs: (readonly [string, string])[] = [];
-      const from = await options.copiesFrom?.();
+      // Only what this bridge's own mirrors sent is a copy: any other participant chooses its keys
+      // itself, so one that looks like a copy's says nothing.
+      const mirrors = new Set(
+        (await service.participants(scope.scopeId))
+          .map((s) => s.participant)
+          .filter((p) => registeredBy(p, options))
+          .map((p) => p.participantId),
+      );
       let cursor: string | undefined;
       for (let page = 0; page < 50; page++) {
         const found = await service.messages(scope.scopeId, { limit: 200, ...(cursor ? { cursor } : {}) });
         for (const m of found.items) {
-          if (from && !from.has(m.envelope.sender.participantId)) continue;
-          const original = bridgedOriginal(m.envelope.idempotencyKey);
-          if (original) pairs.push([m.envelope.messageId, original]);
+          if (!mirrors.has(m.envelope.sender.participantId)) continue;
+          const { messageId, idempotencyKey, recipients } = m.envelope;
+          const copied = bridgedCopy(idempotencyKey);
+          if (!copied) continue;
+          if (!bridgedOrigin(copied)!.recipientId && recipients.length === 1)
+            pairs.push([messageId, `${copied}:${recipients[0]}`]);
+          pairs.push([messageId, copied]);
         }
         if (!found.nextCursor) break;
         cursor = found.nextCursor;
@@ -279,9 +321,17 @@ export interface PeerBridge {
   close(): Promise<PeerBridgeClosing>;
 }
 
-/** The key a forwarded copy is admitted under: the original's id, so a repeat is a replay. */
-export function bridgedIdempotencyKey(messageId: string): string {
-  return `${BRIDGE_KEY_PREFIX}${messageId}`;
+/**
+ * The key a forwarded copy is admitted under: the original and the recipient, so a repeat is a
+ * replay, and a message to several agents of the far end is copied for each of them.
+ */
+export function bridgedIdempotencyKey(messageId: string, recipientId: string): string {
+  return `${BRIDGE_KEY_PREFIX}${messageId}:${recipientId}`;
+}
+
+/** The key of the `status` that tells a sender what was refused; the refused recipient's mirror sends it. */
+function refusalKey(messageId: string): string {
+  return `${BRIDGE_KEY_PREFIX}refused:${messageId}`;
 }
 
 function dropNote(dropped: number): string {
@@ -289,22 +339,35 @@ function dropNote(dropped: number): string {
 }
 
 export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
-  /** Message ids across the bridge, both ways: a copy's id → its original's, and back. */
-  const counterpart = new Map<string, string>();
+  /** What crossed the bridge, either way: a copy's id → its original's. */
+  const originals = new Map<string, string>();
+  /** The same from the other end: an original's id → its copies' ids, by recipient ("" when the key named none). */
+  const copies = new Map<string, Map<string, string>>();
+  const crossed = (copyId: string, { messageId, recipientId = "" }: BridgedOrigin) => {
+    originals.set(copyId, messageId);
+    copies.set(messageId, (copies.get(messageId) ?? new Map<string, string>()).set(recipientId, copyId));
+  };
   /** Whether this pass already read the journals' copies (once per pass, only when memory misses). */
   let recalled = false;
-  /** The other side's id for `messageId`: from memory, else from what the journals record. */
-  const translate = async (messageId: string | undefined): Promise<string | undefined> => {
-    if (!messageId) return undefined;
-    const known = counterpart.get(messageId);
-    if (known || recalled) return known;
+  const recall = async (): Promise<void> => {
+    if (recalled) return;
     recalled = true;
     for (const end of [options.home, options.remote])
-      for (const [copy, original] of (await end.counterparts?.()) ?? []) {
-        counterpart.set(copy, original);
-        counterpart.set(original, copy);
+      for (const [copyId, copied] of (await end.counterparts?.()) ?? []) {
+        // Read here again: a remote of an older release lists any key that looks like a copy's.
+        const origin = bridgedOrigin(copied);
+        if (origin) crossed(copyId, origin);
       }
-    return counterpart.get(messageId);
+  };
+  /**
+   * The other side's id for `messageId`, in a message to `recipientId`: from memory, else from what
+   * the journals record. Of several copies the recipient's own, else the latest.
+   */
+  const translate = async (messageId: string | undefined, recipientId: string): Promise<string | undefined> => {
+    if (!messageId) return undefined;
+    const exact = () => originals.get(messageId) ?? copies.get(messageId)?.get(recipientId);
+    if (!exact()) await recall();
+    return exact() ?? [...(copies.get(messageId)?.values() ?? [])].at(-1);
   };
   let running: Promise<PeerBridgePass> | undefined;
 
@@ -383,6 +446,47 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
     return closed;
   };
 
+  /**
+   * Whether `recipientId` has a copy of `m` already, from a pass whose confirmation was lost. The
+   * journals say so, whatever the copy holds: a reference in it may be translated in another way by
+   * now, and sending it again would then be refused for its content. `copy` sends it under a key, to
+   * `recipientId` unless another is given.
+   */
+  const alreadyCopied = async (
+    m: PeerHandedMessage,
+    recipientId: string,
+    sender: PeerCaller,
+    copy: (idempotencyKey: string, to?: string) => Promise<PeerSendResult>,
+  ): Promise<boolean> => {
+    if (!m.redelivery) return false;
+    await recall();
+    const known = copies.get(m.messageId) ?? new Map<string, string>();
+    if (known.has(recipientId)) return true;
+    const unnamed = known.get("");
+    // It went to another recipient: a release before 0.12 sent no more than one.
+    if (unnamed && [...known].some(([to, copyId]) => to !== "" && copyId === unnamed)) return false;
+    const older = `${BRIDGE_KEY_PREFIX}${m.messageId}`;
+    // None is listed, but a list has an end: the far end says whether it holds the key. Asked with a
+    // message from the sender to itself, which no release admits: a key that is held is a conflict, and
+    // only then is the recipient looked at.
+    if (!unnamed) {
+      const held = await copy(older, sender.participantId).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof OrreryError && error.code === "PEER_IDEMPOTENCY_CONFLICT") return true;
+          if (error instanceof OrreryError && error.code === "PEER_NOT_FOUND") return false;
+          throw error;
+        },
+      );
+      if (!held) return false;
+    }
+    // Nothing says whose it is. Sent again under its own key it is a replay, and this recipient's, or
+    // refused. A refusal stands: it may be this recipient's all the same, who must not get it twice.
+    const { messageId: copyId } = await copy(older);
+    crossed(copyId, { messageId: m.messageId, recipientId });
+    return true;
+  };
+
   /** Forward what waits in `side`'s mirrors to the other side's real participants. */
   const forward = async (
     side: Side,
@@ -431,22 +535,28 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
               }
               throw new BridgeRetry(`participant ${m.sender.participantId} is not mirrored yet`);
             }
-            const inReplyTo = await translate(m.inReplyTo);
-            const threadId = await translate(m.threadId);
+            const inReplyTo = await translate(m.inReplyTo, recipientId);
+            const threadId = await translate(m.threadId, recipientId);
             const dropped = m.artifactRefs.length + m.droppedRefs;
-            try {
-              const sent = await ends[far].send(as, {
-                to: [recipientId],
-                body: dropped > 0 ? `${m.body}${dropNote(dropped)}` : m.body,
+            const body = dropped > 0 ? `${m.body}${dropNote(dropped)}` : m.body;
+            const copy = (idempotencyKey: string, to = recipientId) =>
+              ends[far].send(as, {
+                to: [to],
+                body,
                 kind: m.kind,
                 priority: m.priority,
                 intent: m.intent,
                 ...(inReplyTo ? { inReplyTo } : {}),
                 ...(threadId ? { threadId } : {}),
-                idempotencyKey: bridgedIdempotencyKey(m.messageId),
+                idempotencyKey,
               });
-              counterpart.set(sent.messageId, m.messageId);
-              counterpart.set(m.messageId, sent.messageId);
+            try {
+              if (await alreadyCopied(m, recipientId, as, copy)) {
+                tally.replayed++;
+                continue;
+              }
+              const sent = await copy(bridgedIdempotencyKey(m.messageId, recipientId));
+              crossed(sent.messageId, { messageId: m.messageId, recipientId });
               if (sent.replayed) tally.replayed++;
               else tally.forwarded++;
             } catch (error) {
@@ -460,7 +570,7 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
                 kind: "status",
                 body: `Message ${m.messageId} was not delivered across the delegation bridge: ${error.code}.`,
                 inReplyTo: m.messageId,
-                idempotencyKey: bridgedIdempotencyKey(`refused:${m.messageId}`),
+                idempotencyKey: refusalKey(m.messageId),
               });
               tally.refused++;
             }

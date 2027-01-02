@@ -77,6 +77,10 @@ fn delivers_once_per_key_refuses_the_key_reused_for_other_content_and_keeps_per_
         let again = send("one", "k1").await.unwrap();
         assert_eq!((again.message_id, again.replayed), (first.message_id, true));
         assert_eq!(code(send("two", "k1").await), "PEER_IDEMPOTENCY_CONFLICT");
+        // The key comes before the recipient: the delegation bridge asks by this whether one is held.
+        let to_itself = async |key: &str| code(t.service.send(&a, message(&[&a], "one", key)).await);
+        assert_eq!(to_itself("k1").await, "PEER_IDEMPOTENCY_CONFLICT");
+        assert_eq!(to_itself("k2").await, "PEER_NOT_FOUND");
         send("two", "k2").await.unwrap();
         let urgent = PeerSendInput {
             priority: Some(PeerPriority::High),

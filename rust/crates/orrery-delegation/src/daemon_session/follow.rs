@@ -406,7 +406,6 @@ impl Session {
             },
             attempt: PeerAttempt::new(turn.step_run_id.clone()),
             owner_principal_id: collaboration.owner_principal_id.clone(),
-            own_copies_only: false,
         };
         let remote = self.remote.clone();
         let far = RemotePeerBridgeEnd {

@@ -668,10 +668,8 @@ fn a_connection_lost_on_the_way_neither_loses_nor_repeats_a_message() {
         got_there.extend(remote.agents.bodies(&agent).await);
         got_here.extend(home.daemon.bodies(&home.lead).await);
         assert_eq!((&got_there, &got_here), (&sent, &sent));
-        // The copy whose answer was lost was sent again under the same key, and the mirror was found again.
-        let copies = remote.worker.sent("peers.bridge.send");
-        assert_eq!(copies.len(), sent.len() + 1);
-        assert_eq!(copies[0], copies[1]);
+        // The copy whose answer was lost was found in the journal there, and so was the mirror.
+        assert_eq!(remote.worker.sent("peers.bridge.send").len(), sent.len());
         assert_eq!(remote.worker.sent("peers.bridge.mirror").len(), 1);
         assert_eq!(remote.worker.sent("runs.admit").len(), 1);
     });

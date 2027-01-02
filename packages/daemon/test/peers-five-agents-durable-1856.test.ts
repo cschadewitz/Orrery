@@ -127,10 +127,11 @@ async function durableRun(seed: number): Promise<FiveAgentsEvidence> {
         // parent's session would: it reconciles from the journals, never from memory.
         forward: async () => void (await bridge().pump()),
         restore: async () => void (down = false),
-        // A forwarded copy is admitted under the original's id (`bridgedIdempotencyKey`): one per crossing.
+        // A forwarded copy is admitted under the original's id and the recipient's (`bridgedIdempotencyKey`): one per crossing.
         copies: async (messageId) => {
+          const key = bridgedIdempotencyKey(messageId, real.participantId);
           const page = await remote.messages(remoteScope.scopeId, { participantId: real.participantId, limit: 200 });
-          return page.items.filter((m) => m.envelope.idempotencyKey === bridgedIdempotencyKey(messageId)).length;
+          return page.items.filter((m) => m.envelope.idempotencyKey === key).length;
         },
       };
     },

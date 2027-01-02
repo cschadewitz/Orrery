@@ -111,8 +111,6 @@ impl PeerBridgeModel {
                 workspace_id: None,
             },
             owner_principal_id: principal_id.to_owned(),
-            // The copies this bridge forwarded were sent as its own mirrors.
-            own_copies_only: true,
         };
         Ok((end, recorded))
     }
@@ -240,12 +238,31 @@ impl PeerBridgeModel {
         principal_id: &str,
     ) -> Result<PeersBridgeCounterpartsResult> {
         let (end, _) = self.end_for(&params.run_id, &params.group, principal_id).await?;
-        let mut pairs = end.counterparts().await?;
-        let newest = pairs.len().saturating_sub(10_000);
         Ok(PeersBridgeCounterpartsResult {
-            pairs: pairs.split_off(newest),
+            pairs: within_one_answer(end.counterparts().await?),
         })
     }
+}
+
+/// The most entries one `peers.bridge.counterparts` answer holds (its schema).
+const MOST_COUNTERPARTS: usize = 10_000;
+
+/// As many `pairs` as one answer holds. Every copy keeps the entry its key has, which is all that a parent
+/// before 0.12 reads. The recipients of copies whose key names none, each listed just before that entry, get
+/// the room that is left. The newest are kept of both.
+fn within_one_answer(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut left_out = pairs.len().saturating_sub(MOST_COUNTERPARTS);
+    let mut kept = Vec::with_capacity(pairs.len().min(MOST_COUNTERPARTS));
+    let mut pairs = pairs.into_iter().peekable();
+    while let Some(pair) = pairs.next() {
+        let names_recipient = pairs.peek().is_some_and(|next| next.0 == pair.0);
+        if names_recipient && left_out > 0 {
+            left_out -= 1;
+            continue;
+        }
+        kept.push(pair);
+    }
+    kept.split_off(kept.len().saturating_sub(MOST_COUNTERPARTS))
 }
 
 /// A call on the remote daemon: its result, or the remote's error.
