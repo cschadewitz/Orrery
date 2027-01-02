@@ -154,6 +154,13 @@ export default {
           };
           yield { name: `${own.type} ${i}`, input: { inputs: i === 11 ? null : inputs, before, event } };
         }
+      // A value of one or two characters meets ids, fixed words and counters as well.
+      for (const own of TYPES)
+        for (const [i, secrets] of [["a"], ["e", 1], ["n", "o", true], ["r_", "in", 0]].entries()) {
+          const event = eventOf(own, { random, words: WORDS });
+          const inputs = { runId: run, workflowId: "w", workflowVersion: "1", vars: {}, sensitiveNames: [], secrets };
+          yield { name: `${event.type} short ${i}`, input: { inputs, before: [], event } };
+        }
     },
   },
 };

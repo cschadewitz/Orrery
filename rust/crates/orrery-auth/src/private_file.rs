@@ -1,5 +1,7 @@
 //! Files only the daemon's own user may read, and how one is told apart from its earlier contents.
 
+use orrery_sys::durable_file::if_flushed;
+use orrery_sys::error::SysResult;
 use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
 use orrery_sys::fs::{OpenFlags, sync};
 use std::fs::{self, File, Metadata, OpenOptions};
@@ -71,8 +73,10 @@ pub fn write(file: &Path, text: &str) -> Result<()> {
         .node_call("write")
 }
 
-/// Write text to `file` atomically, readable by its owner alone.
-pub fn write_private_file(file: &Path, text: &str) -> Result<()> {
+/// Write text to `file` atomically, readable by its owner alone. The text is on the disk before the file
+/// gets its name, so a power cut leaves no empty file. The name itself may not be: see
+/// [`write_private_file`].
+pub fn replace_private_file(file: &Path, text: &str) -> Result<()> {
     create_parent(file)?;
     let mut name = file.as_os_str().to_owned();
     name.push(format!(
@@ -81,9 +85,36 @@ pub fn write_private_file(file: &Path, text: &str) -> Result<()> {
         orrery_js::buffer::to_hex(&random::<4>()?)
     ));
     let tmp = PathBuf::from(name);
-    write(&tmp, text)?;
-    restrict(&tmp)?;
-    fs::rename(&tmp, file).node_to("rename", &shown(&tmp), &shown(file))
+    let written = write(&tmp, text)
+        .and_then(|()| flush(&tmp, OpenFlags::R_PLUS))
+        .and_then(|()| restrict(&tmp))
+        .and_then(|()| fs::rename(&tmp, file).node_to("rename", &shown(&tmp), &shown(file)));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// [`replace_private_file`], and the new file is still there after a power cut once this returns. Without
+/// that the old one can come back, and with it a credential that was revoked.
+pub fn write_private_file(file: &Path, text: &str) -> Result<()> {
+    replace_private_file(file, text)?;
+    if cfg!(windows) {
+        return Ok(());
+    }
+    Ok(if_flushed(sync_folder(file))?)
+}
+
+/// Flush the folder that names `file`.
+fn sync_folder(file: &Path) -> SysResult<()> {
+    let folder = match file.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let handle = sync::open(folder, OpenFlags::R)?;
+    let flushed = handle.sync();
+    handle.close()?;
+    flushed
 }
 
 /// `readFileSync(file, "utf8")`.

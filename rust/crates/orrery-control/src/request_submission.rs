@@ -117,7 +117,7 @@ pub struct RequestSubmissionOptions {
     /// Reads only, before a renewal. The worker checks again when it attaches under the lease.
     pub check_resume_authority: Option<ExecuteRun>,
     /// Told of background failures of the infrastructure; a failure of the run is in its events.
-    pub execution_failed: Rc<dyn Fn(&str)>,
+    pub execution_failed: Rc<dyn Fn(&str, &OrreryError)>,
     /// Limits automatic dispatch to runs that were never attached.
     pub should_dispatch: Option<Rc<dyn Fn(String) -> LocalBoxFuture<'static, Result<bool>>>>,
 }
@@ -237,8 +237,8 @@ impl RequestSubmissionModel {
                 };
                 let executed =
                     execute_accepted_submission(&*options.service, &admission_id, &run_id, authority, execute).await;
-                if executed.is_err() {
-                    (options.execution_failed)(&run_id);
+                if let Err(error) = executed {
+                    (options.execution_failed)(&run_id, &error);
                 }
                 drop(dispatch);
             });

@@ -113,7 +113,7 @@ it.each([false, true])(
       await closing;
       expect(await readFile(join(f.dir, "verification-settled"), "utf8")).toBe("original write");
       expect(f.execution).not.toHaveBeenCalled();
-      expect(f.failed).toHaveBeenCalledTimes(rejects ? 1 : 0);
+      expect(f.failed.mock.calls).toEqual(rejects ? [[expect.any(String), failure]] : []);
       expect(
         await f.direct.admitRun({ workflowId: "admission-fence" }, { idempotencyKey: "original" }, f.authority),
       ).toEqual({ ...receipt, replayed: true });
@@ -170,7 +170,7 @@ it("shutdown does not await or cancel separately started workflow execution", as
     finish.release();
     await settled.promise;
     await nextTurn();
-    expect(f.failed).toHaveBeenCalledTimes(1);
+    expect(f.failed.mock.calls).toEqual([[expect.any(String), failure]]);
   } finally {
     finish.release();
     await settled.promise;

@@ -8,6 +8,7 @@ mod draft_functions;
 mod draft_rules;
 mod effective_judged_rules;
 mod save_judged_rule;
+mod saved_before_power_cut;
 // Real shells, links and bytes that are not text. What a list shows is the same on every platform.
 #[cfg(unix)]
 mod secrets;

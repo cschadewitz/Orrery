@@ -120,7 +120,7 @@ export class AdmissionRetryModel {
       orchestrator: Orchestrator;
       execute(runId: string, authority?: ExecutionResumeAuthority): Promise<void>;
       checkResumeAuthority?(runId: string, authority?: ExecutionResumeAuthority): Promise<void>;
-      executionFailed(runId: string): void;
+      executionFailed(runId: string, error: unknown): void;
     },
   ) {}
   async admit(
@@ -372,7 +372,7 @@ export class AdmissionRetryModel {
           const releaseExecution = this.options.runtimeActivity?.enter("execution");
           void this.options
             .execute(runId, executionAuthority)
-            .catch(() => this.options.executionFailed(runId))
+            .catch((error) => this.options.executionFailed(runId, error))
             .finally(() => releaseExecution?.());
         })().then(resolve, reject);
       });
@@ -384,9 +384,9 @@ export class AdmissionRetryModel {
     );
     void verification.then(
       () => this.verifying.delete(verification),
-      () => {
+      (error) => {
         this.verifying.delete(verification);
-        this.options.executionFailed(runId);
+        this.options.executionFailed(runId, error);
       },
     );
   }

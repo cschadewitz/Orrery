@@ -146,7 +146,7 @@ async fn fixture() -> Fixture {
             })
         }),
         check_resume_authority: None,
-        execution_failed: Rc::new(move |_| failures.set(failures.get() + 1)),
+        execution_failed: Rc::new(move |_, _| failures.set(failures.get() + 1)),
     });
     let control = ControlModel::new(ControlModelOptions {
         reads: Rc::new(ReadModel::new(orchestrator.clone(), None)),

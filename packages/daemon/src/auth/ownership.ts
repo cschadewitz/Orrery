@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { z } from "zod";
 import { OrreryError } from "@orrery/core";
 import { withFileLock } from "@orrery/store";
-import { writePrivateFile } from "./credentials.js";
+import { replacePrivateFile } from "./credentials.js";
 const OwnershipFileSchema = z.object({ version: z.literal(1), runs: z.record(z.string(), z.string()) });
 interface Change {
   runId: string;
@@ -117,7 +117,7 @@ export class OwnershipStore {
           if (change.remove) {
             if (current.get(change.runId) === change.principalId) current.delete(change.runId);
           } else if (!current.has(change.runId)) current.set(change.runId, change.principalId);
-          writePrivateFile(file, `${JSON.stringify({ version: 1, runs: Object.fromEntries(current) })}\n`);
+          replacePrivateFile(file, `${JSON.stringify({ version: 1, runs: Object.fromEntries(current) })}\n`);
           this.syncExisting(file);
           this.diskCache = undefined;
           this.runs.clear();

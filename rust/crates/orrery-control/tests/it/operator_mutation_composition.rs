@@ -112,7 +112,7 @@ async fn fixture(installed: bool, workflow_id: &str) -> Fixture {
             let runtime = checked.clone();
             Box::pin(async move { runtime.check_resume_authority(&run_id, authority).await })
         })),
-        execution_failed: Rc::new(|_| {}),
+        execution_failed: Rc::new(|_, _| {}),
         should_dispatch: Some(Rc::new(move |run_id| {
             let (dispatches, runs) = (dispatches.get(), unattached.clone());
             Box::pin(async move { Ok(dispatches && never_attached(&*runs, &run_id).await?) })
@@ -127,7 +127,7 @@ async fn fixture(installed: bool, workflow_id: &str) -> Fixture {
         orchestrator: runs.clone(),
         execute,
         check_resume_authority: None,
-        execution_failed: Rc::new(|_| {}),
+        execution_failed: Rc::new(|_, _| {}),
     });
     let models = Installed {
         requests: installed.then(|| Rc::new(requests)),

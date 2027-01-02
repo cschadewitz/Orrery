@@ -23,6 +23,26 @@ pub async fn sync_directory(path: impl AsRef<Path>) -> SysResult<()> {
     synced
 }
 
+/// What a file system says that cannot flush a folder, or a folder that this process may not read.
+const NO_FOLDER_FLUSH: [&str; 7] = ["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EISDIR", "EPERM", "EACCES"];
+
+/// What came of flushing a folder, where a folder that cannot be flushed is no failure.
+pub fn if_flushed(flushed: SysResult<()>) -> SysResult<()> {
+    match flushed {
+        Err(error) if NO_FOLDER_FLUSH.contains(&error.code) => Ok(()),
+        flushed => flushed,
+    }
+}
+
+/// Flush the folder that `file` was just renamed or linked into. Windows has no such thing.
+pub async fn sync_folder_of(file: impl AsRef<Path>) -> SysResult<()> {
+    let folder = match file.as_ref().parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => Path::new("."),
+    };
+    if_flushed(sync_directory(folder).await)
+}
+
 /// Flush an existing file's data and metadata.
 pub async fn sync_file(path: impl AsRef<Path>) -> SysResult<()> {
     let flags = if cfg!(windows) { OpenFlags::R_PLUS } else { OpenFlags::R };

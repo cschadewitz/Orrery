@@ -195,7 +195,7 @@ impl World {
             orchestrator: app.orchestrator.clone(),
             execute,
             check_resume_authority: None,
-            execution_failed: Rc::new(|_| {}),
+            execution_failed: Rc::new(|_, _| {}),
         }));
         let credentials = auth.credentials.clone();
         let engine = EngineSource::new(app.orchestrator.clone());

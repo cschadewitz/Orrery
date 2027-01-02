@@ -7,6 +7,7 @@ import {
   OrreryEventSchema,
   EventJournalCorrelationSchema,
   type EventJournalCorrelation,
+  HookRanPayloadSchema,
   HumanInputLiveIdentitySchema,
   type OrreryEvent,
   EffectReviewDecisionSchema,
@@ -54,6 +55,67 @@ const endsOf = (first: OrreryEvent | undefined, last: OrreryEvent | undefined): 
   created: creationOf(first),
   sealed: last?.executionPayloadRef ? { ref: last.executionPayloadRef, type: last.type } : undefined,
 });
+
+/**
+ * What one kind of event holds besides free text: ids, digests, fixed words and counters. They stay as they
+ * are, like the fields every event may have (`append`). A short value would leave gaps in them that give it
+ * away: `waitingOn: "hum[REDACTED]n-input"` says that it is "a". Where a schema asks for a fixed word or a
+ * number, the event could not be recorded at all.
+ */
+const STRUCTURE: Partial<Record<OrreryEvent["type"], readonly string[]>> = {
+  "run.created": [
+    // What the caller selected, which the provenance shows too.
+    "overrides",
+    "collaboration",
+    "dryRun",
+    "evalTrial",
+    "turnLimit",
+  ],
+  "run.cancelled": ["commandId"],
+  "step.waiting": ["on"],
+  "agent.session.opened": ["continuity", "ownMemory", "acpSessionId", "fork"],
+  // A file checkpoint names Claude Code's own records (#1139): two UUIDs, and counters.
+  "agent.turn.started": ["promptHash", "forkPoint", "fileCheckpoint", "memory", "hookContext"],
+  // Restore records (#1139): enum tags, digests and counters stay structural; paths do not.
+  "agent.file.observed": ["phase", "digest", "toolCallId"],
+  "step.files.restore.started": ["checkpoint"],
+  "step.files.restored": ["checkpoint", "skippedLinks"],
+  "agent.session.controlled": ["control", "route", "guidance"],
+  "agent.peer.delivered": ["participantId", "mode", "messageIds", "redeliveries"],
+  "agent.permission": ["toolCallId", "decision", "rule"],
+  "agent.fs.authorized": ["turnId", "operationId", "access", "linked", "io", "decision", "rule"],
+  "agent.fs.completed": ["turnId", "operationId"],
+  "agent.turn.completed": ["stopReason", "forkPoint"],
+  "hook.ran": Object.keys(HookRanPayloadSchema.shape),
+  "artifact.rejected": ["kind"],
+  "decision.resolved": ["source"],
+  "human.answered": ["commandId"],
+};
+/** What of an artifact's record is structure. Its name, its path and its data are not. */
+const ARTIFACT_STRUCTURE = [
+  "id",
+  "kind",
+  "mediaType",
+  "version",
+  "size",
+  "contentHash",
+  "createdAt",
+  "producedBy",
+  "parents",
+] as const;
+/** Waits whose detail names the request or the child runs that are waited for. Others tell it in words. */
+const WAITS_NAMING_IDS: ReadonlySet<string> = new Set(["human-input", "child-run"]);
+
+/** Put the named fields of `original` back into `target`. */
+function keep(target: unknown, original: object, names: readonly string[]): void {
+  for (const name of names)
+    if (Object.hasOwn(original, name))
+      (target as Record<string, unknown>)[name] = structuredClone((original as Record<string, unknown>)[name]);
+}
+/** A branch is a key of the workflow or a loop's count, unless it has a work item: then an agent named it. */
+function keepBranch(target: unknown, original: { branch?: string | undefined; workItemId?: string | undefined }): void {
+  if (original.workItemId === undefined) keep(target, original, ["branch"]);
+}
 
 export class ProtectedEventStore implements EventStore {
   private readonly publicOnlyRuns = new Set<string>();
@@ -274,6 +336,8 @@ export class ProtectedEventStore implements EventStore {
       // are disclosure authority. Keep their original values in the encrypted payload.
       const publicMetadata =
         input.type === "agent.permission" ? redactExecutionValue(metadata, inputs.secrets) : metadata;
+      // The step, its session and the policy's own record are this daemon's, as for any other permission.
+      if (input.type === "agent.permission") keep(publicMetadata, metadata, ["stepRunId", "sessionId", "rule"]);
       return this.publicEvents.append({
         ...input,
         payload: publicActors(publicMetadata),
@@ -339,6 +403,7 @@ export class ProtectedEventStore implements EventStore {
       "choice",
     ])
       if (Object.hasOwn(original, key)) publicPayload[key] = original[key];
+    keep(publicPayload, original, STRUCTURE[input.type] ?? []);
     if (Object.hasOwn(original, "actor")) publicPayload.actor = publicActors(original).actor;
     for (const key of ["context", "raw", "item"])
       if (Object.hasOwn(original, key)) publicPayload[key] = redactExecutionValue(original[key], inputs.secrets, true);
@@ -373,6 +438,9 @@ export class ProtectedEventStore implements EventStore {
         publicPayload.answer = input.payload.answer;
     }
     if (input.type === "branch.skipped") publicPayload.reason = input.payload.reason;
+    if (input.type === "branch.skipped" || input.type === "child.spawned") keepBranch(publicPayload, input.payload);
+    if (input.type === "step.waiting" && WAITS_NAMING_IDS.has(input.payload.on))
+      keep(publicPayload, input.payload, ["detail"]);
     // Side-effect evidence and decisions (#357) are schema-limited enum tags; the note stays redacted.
     if (input.type === "step.failed" && input.payload.effect === "none") publicPayload.effect = "none";
     if (input.type === "step.effect.reviewed")
@@ -386,8 +454,7 @@ export class ProtectedEventStore implements EventStore {
     }
     if (input.type === "artifact.recorded") {
       const artifact = publicPayload.artifact as Record<string, unknown>;
-      for (const key of ["id", "kind", "version", "size", "contentHash", "createdAt", "producedBy", "parents"] as const)
-        artifact[key] = input.payload.artifact[key];
+      keep(artifact, input.payload.artifact, ARTIFACT_STRUCTURE);
       artifact.data = redactExecutionValue(input.payload.artifact.data, inputs.secrets, true);
     }
     if (input.type === "agent.update") {
@@ -395,8 +462,10 @@ export class ProtectedEventStore implements EventStore {
       for (const field of ["args", "result"] as const)
         if (input.payload.update[field])
           (update[field] as Record<string, unknown>).length = input.payload.update[field].length;
-      for (const key of ["kind", "toolCallId", "status", "toolKind"] as const)
-        if (Object.hasOwn(input.payload.update, key)) update[key] = input.payload.update[key];
+      keep(update, input.payload.update, ["kind", "toolCallId", "status", "toolKind", "cost", "tokens"]);
+      input.payload.update.planEntries?.forEach((entry, i) =>
+        keep((update.planEntries as object[])[i], entry, ["status", "priority"]),
+      );
       // Of stored media (#2536) only the agent's name for it, and of one left out the sentence, are text.
       input.payload.update.media?.forEach(({ id, mediaType, size, contentHash }, i) =>
         Object.assign((update.media as object[])[i]!, { id, mediaType, size, contentHash }),
@@ -405,21 +474,10 @@ export class ProtectedEventStore implements EventStore {
         Object.assign((update.mediaOmitted as object[])[i]!, { reason }),
       );
     }
-    // A file checkpoint names Claude Code's own records (#1139): two UUIDs, and counters.
-    if (input.type === "agent.turn.started" && input.payload.fileCheckpoint)
-      publicPayload.fileCheckpoint = { ...input.payload.fileCheckpoint };
-    // Restore records (#1139): enum tags, digests and counters stay structural; paths do not.
-    if (input.type === "agent.file.observed") {
-      publicPayload.phase = input.payload.phase;
-      publicPayload.digest = input.payload.digest;
-      publicPayload.toolCallId = input.payload.toolCallId;
-    }
-    if (input.type === "step.files.restore.started") publicPayload.checkpoint = { ...input.payload.checkpoint };
     if (input.type === "step.files.restored") {
-      publicPayload.checkpoint = { ...input.payload.checkpoint };
-      if (input.payload.skippedLinks !== undefined) publicPayload.skippedLinks = input.payload.skippedLinks;
-      const files = publicPayload.files as Record<string, unknown>[];
-      input.payload.files.forEach((f, i) => (files[i]!.status = f.status));
+      const { files, notRestored } = publicPayload as Record<string, object[]>;
+      input.payload.files.forEach((file, i) => keep(files![i], file, ["status"]));
+      input.payload.notRestored.forEach((call, i) => keep(notRestored![i], call, ["toolCallId"]));
     }
     if (input.type === "agent.turn.started" && inputs.sensitiveNames.length)
       // A rendered prompt can hold a sensitive value transformed (a YAML-formatted object,
@@ -430,6 +488,25 @@ export class ProtectedEventStore implements EventStore {
       const workspace = publicPayload.workspace as Record<string, unknown>;
       workspace.hostId = input.payload.workspace.hostId;
       if (input.payload.workspace.provider !== undefined) workspace.provider = input.payload.workspace.provider;
+      if (input.payload.workspace.rootProvisioning)
+        keep(workspace.rootProvisioning, input.payload.workspace.rootProvisioning, [
+          "runId",
+          "baseCommit",
+          "refObject",
+        ]);
+      // A run can be handed this daemon's own id of its admission as a sensitive value. It stays hidden then.
+      for (const id of ["requestAdmissionId", "directAdmissionId"])
+        if (publicPayload[id] !== "[REDACTED]") keep(publicPayload, input.payload, [id]);
+      // Which action a caller names is its own word, until this daemon has found it in its own thread.
+      const { coordinator, oneOff } = input.payload;
+      if (coordinator)
+        keep(publicPayload.coordinator, coordinator, [
+          "workspaceId",
+          "threadId",
+          "attribution",
+          ...(coordinator.attribution === "verified" ? ["actionId"] : []),
+        ]);
+      if (oneOff) keep(publicPayload.oneOff, oneOff, ["graphRevision"]);
       // launchProvenance copies vars.itemWorkflow as the dispatch default. When that input is
       // sensitive its value is withheld; an explicit override is a selection and stays visible.
       const item = input.payload.provenance?.itemWorkflow;
@@ -462,22 +539,13 @@ export class ProtectedEventStore implements EventStore {
         step.children.forEach((child, at) => {
           for (const key of ["runId", "workItemId", "resumed", "status", "outcome"] as const)
             if (Object.hasOwn(child, key)) children[at]![key] = child[key];
+          keepBranch(children[at], child);
         });
       });
       const artifacts = publicCheckpoint.artifacts as Record<string, unknown>[];
       checkpoint.artifacts.forEach((artifact, index) => {
         const target = artifacts[index]!;
-        for (const key of [
-          "id",
-          "kind",
-          "version",
-          "size",
-          "contentHash",
-          "createdAt",
-          "producedBy",
-          "parents",
-        ] as const)
-          target[key] = structuredClone(artifact[key]);
+        keep(target, artifact, ARTIFACT_STRUCTURE);
         target.data = redactExecutionValue(artifact.data, inputs.secrets, true);
       });
       publicCheckpoint.vars = publicInputVars({ ...inputs, vars: checkpoint.vars });

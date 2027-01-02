@@ -19,7 +19,7 @@ rust = ["rust/crates/orrery-auth/src/bootstrap.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/credentials.ts"
 state = "ported"
-blob = "e32618cae0a3eed7f139318e2ef74f3578b95e5c"
+blob = "915949f77c86834329e073811f4b7c5974b0e3db"
 rust = ["rust/crates/orrery-auth/src/credentials.rs"]
 
 [[source]]
@@ -79,7 +79,7 @@ rust = ["rust/crates/orrery-auth/src/operations.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/ownership.ts"
 state = "ported"
-blob = "0527903820f4140e2ffd29dce6ef74a191148431"
+blob = "cbae0a9677d58ec061aca8ce150b579b728f98ce"
 rust = ["rust/crates/orrery-auth/src/ownership.rs"]
 
 [[source]]

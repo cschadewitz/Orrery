@@ -26,7 +26,7 @@ export const EXPECTED = [
   ...on("the desktop app on the Rust daemon", "windows-2025", "macos-15"),
   ...shares("both daemons side by side", "ubuntu-24.04", 8),
   ...shares("both daemons side by side", "windows-2025", 10),
-  ...shares("both daemons side by side", "macos-15", 4),
+  ...shares("both daemons side by side", "macos-15", 5),
   ...shares("existing suites on the Rust daemon", "ubuntu-24.04", 4),
   ...shares("existing suites on the Rust daemon", "windows-2025", 4),
   ...shares("existing suites on the Rust daemon", "macos-15", 2),

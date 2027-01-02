@@ -168,6 +168,14 @@ export async function run(plain) {
   });
   await call("runs.events", { runId: typed, types: ["human.answered", "run.completed"] });
 
+  // A single letter stands in ids and fixed words as well, and an event's own fields keep them whole. No
+  // random id has this one.
+  const short = await begin(daemon, "typed", { word: "u", open: "nothing" });
+  await story(daemon, short, { artifacts: true });
+  const waits = await call("inputs.list", { runId: short });
+  await call("inputs.answer", { requestId: waits.result?.inputs[0]?.id ?? "none", optionId: "approve", note: "sure" });
+  await call("runs.events", { runId: short });
+
   plain.record("answers that show a value", shown);
   // Without the ids of runs and steps, which are random and would decide the order.
   const nameless = (path) => path.replaceAll(/\b(run|step)_[\w-]+/g, "$1");

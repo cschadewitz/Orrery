@@ -103,6 +103,10 @@ const MINUTES = {
   "workflow-steps": 1.5,
 };
 
+/** Those that take far longer on GitHub's Macs, by these. */
+const MINUTES_ON_MAC = { "hooks-handover": 12.5, "two-records": 4.5, "two-locks": 1.5 };
+const minutes = (name) => (process.platform === "darwin" && MINUTES_ON_MAC[name]) || (MINUTES[name] ?? 0.5);
+
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -117,7 +121,7 @@ const { values: flags, positionals } = parseArgs({
     receipts: { type: "string" },
   },
 });
-const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => MINUTES[name] ?? 0.5);
+const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, minutes);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);

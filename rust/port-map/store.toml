@@ -432,6 +432,13 @@ blob = "579ce0991b6c77e8d06d8a85a7ddb960ab121757"
 rust = ["rust/crates/orrery-store/tests/store/event_range.rs"]
 
 [[test]]
+ts = "packages/store/test/event-structure-projection.test.ts"
+state = "ported"
+blob = "218c2aba4b57a43ba2245787273ad93f6cadcec5"
+rust = ["rust/crates/orrery-store/tests/store/protected_event_store.rs"]
+note = "the cases named short of the recorded events, every kind of event among them"
+
+[[test]]
 ts = "packages/store/test/experiment-store.test.ts"
 state = "ported"
 blob = "a5c1a562554347e18bb07e3dc75f5e516ab3d043"

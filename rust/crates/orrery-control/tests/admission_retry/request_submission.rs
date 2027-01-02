@@ -133,9 +133,12 @@ impl Fixture {
     }
 }
 
-/// A model over `service`, with the runs whose dispatch failed.
-fn model(service: &Rc<RequestSubmissionService>, execute: ExecuteRun) -> (RequestSubmissionModel, Rc<Cell<usize>>) {
-    let failed = Rc::new(Cell::new(0));
+/// What went wrong with each run whose dispatch failed.
+type Failed = Rc<RefCell<Vec<String>>>;
+
+/// A model over `service`.
+fn model(service: &Rc<RequestSubmissionService>, execute: ExecuteRun) -> (RequestSubmissionModel, Failed) {
+    let failed = Failed::default();
     let failures = failed.clone();
     let model = RequestSubmissionModel::new(RequestSubmissionOptions {
         runtime_activity: None,
@@ -144,7 +147,7 @@ fn model(service: &Rc<RequestSubmissionService>, execute: ExecuteRun) -> (Reques
         retries: None,
         execute,
         check_resume_authority: None,
-        execution_failed: Rc::new(move |_| failures.set(failures.get() + 1)),
+        execution_failed: Rc::new(move |_, error| failures.borrow_mut().push(error.message().to_owned())),
         should_dispatch: None,
     });
     (model, failed)
@@ -359,7 +362,8 @@ fn the_daemon_worker_also_refuses_authority_revoked_during_acceptance() {
         let (model, failed) = model(&f.service, execute);
         let result = model.submit(command(), f.authority.clone(), None).await.unwrap();
         accepted(&result);
-        until(|| failed.get() == 1).await;
+        until(|| !failed.borrow().is_empty()).await;
+        assert_eq!(*failed.borrow(), ["revoked after acceptance"]);
         assert_eq!(*executed.borrow(), []);
     });
 }

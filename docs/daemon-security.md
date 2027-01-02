@@ -81,7 +81,9 @@ The shared lock recovers a provably dead local holder; unknown holders fail clos
 The daemon re-reads `credentials.json` whenever the file changes. A credential issued or
 revoked by another process, such as a CLI, takes effect without a restart. If the file is
 damaged, every credential is refused until it is repaired, and a daemon will not start on a
-damaged file.
+damaged file. Each change is flushed to the disk before it is reported as done, so a power cut
+neither empties the file nor brings back a credential that was revoked. On Windows the file's
+new text is flushed, but its change of name cannot be.
 
 ### Local bootstrap
 

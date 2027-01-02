@@ -1,7 +1,7 @@
 /** Shared sidecar file mechanics. All policy writers use this lock and exact byte revision. */
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readlinkSync, type Stats } from "node:fs";
-import { chmod, lstat, mkdir, readdir, readFile, rmdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, rmdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { OrreryError } from "@orrery/core";
@@ -22,9 +22,9 @@ export async function revisionOf(file: string): Promise<string> {
 }
 
 /**
- * Write `text` to a new file beside `file`, for the caller to rename over it, and return its path. Nobody
- * can guess the name and place a link there, and it has the permissions `file` has, from before its first
- * byte: a file its owner made private stays private.
+ * Write `text` to a new file beside `file`, for the caller to put in its place with `putInPlace`, and return
+ * its path. Nobody can guess the name and place a link there, and it has the permissions `file` has, from
+ * before its first byte: a file its owner made private stays private. It is on the disk when this returns.
  */
 export async function writeBeside(file: string, text: string): Promise<string> {
   let mode: number | undefined;
@@ -35,13 +35,54 @@ export async function writeBeside(file: string, text: string): Promise<string> {
   }
   const beside = `${file}.${randomUUID()}.tmp`;
   try {
-    await writeFile(beside, text, { encoding: "utf8", flag: "wx", ...(mode === undefined ? {} : { mode }) });
-    // The process's umask may have taken some away. Windows keeps its permissions elsewhere.
-    if (mode !== undefined && process.platform !== "win32") await chmod(beside, mode);
+    const handle = await open(beside, "wx", mode);
+    try {
+      await handle.writeFile(text, "utf8");
+      // The process's umask may have taken some away. Windows keeps its permissions elsewhere.
+      if (mode !== undefined && process.platform !== "win32") await handle.chmod(mode);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     return beside;
   } catch (e) {
     await rm(beside, { force: true });
     throw e;
+  }
+}
+
+/**
+ * Rename `beside`, a flushed file, over `file`, so that the change is still there after a power cut. Without
+ * the second flush an old version can come back: a deny that is gone, or an allow that was taken away.
+ */
+export async function putInPlace(beside: string, file: string): Promise<void> {
+  await rename(beside, file);
+  await syncFolderOf(file);
+}
+
+/** What a file system says that cannot flush a folder, or a folder that this process may not read. */
+export const NO_FOLDER_FLUSH: ReadonlySet<string> = new Set([
+  "EINVAL",
+  "ENOTSUP",
+  "EOPNOTSUPP",
+  "ENOSYS",
+  "EISDIR",
+  "EPERM",
+  "EACCES",
+]);
+
+/** Flush the folder that `file` was just renamed or linked into. Windows has no such thing. */
+export async function syncFolderOf(file: string): Promise<void> {
+  if (process.platform === "win32") return;
+  try {
+    const folder = await open(dirname(file), "r");
+    try {
+      await folder.sync();
+    } finally {
+      await folder.close();
+    }
+  } catch (e) {
+    if (!NO_FOLDER_FLUSH.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
   }
 }
 

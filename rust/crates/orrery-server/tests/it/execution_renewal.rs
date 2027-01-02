@@ -192,7 +192,7 @@ impl Files {
                 let checks = checks.clone();
                 Box::pin(async move { checks.check_resume_authority(&run_id, authority).await })
             })),
-            execution_failed: Rc::new(move |run_id| {
+            execution_failed: Rc::new(move |run_id, _| {
                 failed.failed.set(failed.failed.get() + 1);
                 let error = OrreryError::plain(format!("dispatch failed before {run_id} was executed"));
                 failed.of(run_id).complete.resolve(Err(error));

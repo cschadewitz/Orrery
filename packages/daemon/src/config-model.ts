@@ -38,11 +38,17 @@
  * dropped without anybody being told.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isMap, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml, type Document } from "yaml";
-import { permissionOverlayFor, replacePermissionPolicyFile, saveJudgedRule, writeBeside } from "@orrery/agents";
+import {
+  permissionOverlayFor,
+  replacePermissionPolicyFile,
+  putInPlace,
+  saveJudgedRule,
+  writeBeside,
+} from "@orrery/agents";
 import {
   effectivePermissionPolicy,
   isJudgedPermissionRule,
@@ -866,7 +872,7 @@ async function writeAtomically(file: string, text: string, authorize?: () => Pro
   const tmp = await writeBeside(file, text);
   try {
     await authorize?.();
-    await rename(tmp, file);
+    await putInPlace(tmp, file);
   } finally {
     await rm(tmp, { force: true });
   }

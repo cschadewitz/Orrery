@@ -39,10 +39,17 @@
  */
 import { createHash } from "node:crypto";
 import { readlinkSync, realpathSync, statSync } from "node:fs";
-import { readFile, rename, rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
-import { revisionOf, withPolicyLock, writeBeside } from "./permission-file.js";
-export { writeBeside };
+import {
+  NO_FOLDER_FLUSH,
+  putInPlace,
+  revisionOf,
+  syncFolderOf,
+  withPolicyLock,
+  writeBeside,
+} from "./permission-file.js";
+export { NO_FOLDER_FLUSH, putInPlace, syncFolderOf, writeBeside };
 import type { JudgedLane } from "./judged-lane.js";
 import {
   gatePermissionRequest,
@@ -1675,7 +1682,7 @@ async function writePolicyFile(
         actualRevision: now,
       });
     await commit.authorize?.();
-    await rename(tmp, file);
+    await putInPlace(tmp, file);
   } finally {
     await rm(tmp, { force: true });
   }

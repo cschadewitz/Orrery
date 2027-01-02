@@ -1,6 +1,6 @@
 /** File-backed template authoring over the config writer lock; never reads protected run material. */
 import { randomUUID } from "node:crypto";
-import { link, lstat, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, open, readdir, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, extname, isAbsolute, join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { isMap, isScalar, isSeq, parseDocument } from "yaml";
@@ -47,6 +47,7 @@ import {
   type TemplateRenameResult,
   type TemplatePublicationParams,
 } from "@orrery/protocol";
+import { syncFolderOf } from "@orrery/agents";
 import { coveredBy, nextWorkflowVersion, templateCreateTarget } from "./workflow-drafts.js";
 
 type Diagnostic = TemplateSourceReview["errors"][number];
@@ -1225,7 +1226,8 @@ export class TemplateAuthoringService {
 }
 
 /**
- * New sources use exclusive creation; existing files use temp + rename under the shared writer lock.
+ * New sources use exclusive creation; existing files use temp + rename under the shared writer lock. Either
+ * way the text and then its name are flushed, so what was saved is still there after a power cut.
  * Workflow draft publication (workflow-drafts.ts) writes workflow and layout files the same way.
  */
 export async function atomicSource(path: string, text: string, create: boolean): Promise<void> {
@@ -1233,9 +1235,16 @@ export async function atomicSource(path: string, text: string, create: boolean):
   if (stat && (!stat.isFile() || stat.isSymbolicLink())) invalid("Asset is no longer a regular file.");
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temp, text, { encoding: "utf8", flag: "wx", mode: stat ? stat.mode & 0o777 : 0o600 });
+    const handle = await open(temp, "wx", stat ? stat.mode & 0o777 : 0o600);
+    try {
+      await handle.writeFile(text, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     if (create) await link(temp, path);
     else await rename(temp, path);
+    await syncFolderOf(path);
   } finally {
     await unlink(temp).catch(() => {});
   }

@@ -10,7 +10,7 @@ use orrery_base::{ErrorCode, InFlight, OrreryError, Promise, Result, json};
 use serde::Deserialize;
 
 use crate::generated::auth_ownership::OWNERSHIP_FILE_SCHEMA;
-use crate::private_file::{self, write_private_file};
+use crate::private_file::{self, replace_private_file};
 
 /// Root run id to the principal that owns it.
 type Owners = IndexMap<String, String>;
@@ -270,7 +270,7 @@ impl Inner {
                 current.insert(change.run_id.clone(), change.principal_id.clone());
             }
             let text = orrery_js::json::stringify(&json!({ "version": 1, "runs": current }));
-            write_private_file(file, &format!("{text}\n"))?;
+            replace_private_file(file, &format!("{text}\n"))?;
             private_file::sync(file)?;
             self.disk_cache.take();
             self.runs.replace(current);

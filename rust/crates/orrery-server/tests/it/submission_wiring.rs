@@ -60,7 +60,7 @@ fn wires_authenticated_http_and_socket_admission_denies_before_validation_and_pr
                 Box::pin(async { Ok(()) })
             }),
             check_resume_authority: None,
-            execution_failed: Rc::new(|run_id| panic!("{run_id} was not executed")),
+            execution_failed: Rc::new(|run_id, _| panic!("{run_id} was not executed")),
             should_dispatch: None,
         });
         let mut options = token_daemon(&f.orchestrator, &reads, control, &credentials, &ownership);

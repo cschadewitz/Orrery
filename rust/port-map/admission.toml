@@ -31,7 +31,7 @@ rust = ["rust/crates/orrery-model/src/revision_input.rs"]
 [[source]]
 ts = "packages/daemon/src/admission-retry.ts"
 state = "ported"
-blob = "76c2cc4e565a19a826262d8893977a1f17add8e7"
+blob = "a09566084d2fe1210a7d19d6682fb9bec0cc7f5e"
 rust = ["rust/crates/orrery-control/src/admission_retry.rs"]
 
 [[source]]
@@ -133,7 +133,7 @@ rust = ["rust/crates/orrery-control/src/plan_control.rs", "rust/crates/orrery-se
 [[source]]
 ts = "packages/daemon/src/request-submission.ts"
 state = "ported"
-blob = "892b99b30bcc8a8e9ff714332312def9072427c6"
+blob = "c99efac2e8fa0927c4f7cb10c447ffb83a2bb92e"
 rust = ["rust/crates/orrery-control/src/request_submission.rs"]
 
 [[source]]
@@ -340,7 +340,7 @@ rust = ["rust/crates/orrery-model/tests/revision_input.rs"]
 [[test]]
 ts = "packages/daemon/test/admission-dispatch-settlement.test.ts"
 state = "ported"
-blob = "4bb0c876e5d07e25f2dfe6003aa51c46d46c7bfa"
+blob = "ae7fcb225a70459fb12ca997271c3fcf80af0c75"
 rust = ["rust/crates/orrery-control/tests/admission_retry/admission_dispatch_settlement.rs"]
 note = "closes the model itself; that the daemon's close reaches it is for a test of the daemon"
 
@@ -558,7 +558,7 @@ rust = ["rust/crates/orrery-server/tests/it/submission_wiring.rs", "rust/crates/
 [[test]]
 ts = "packages/daemon/test/request-submission.test.ts"
 state = "ported"
-blob = "2d14260a84b80cb192410c1b9b67ca2073e86f49"
+blob = "11282d8c6aed361fa4b4f0b7297bc97ec563d926"
 rust = ["rust/crates/orrery-control/tests/admission_retry/request_submission.rs"]
 
 [[test]]

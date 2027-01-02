@@ -205,7 +205,7 @@ impl Admitting {
             retries: Some(Rc::new(Submits(self.requests.clone()))),
             execute: execute.clone(),
             check_resume_authority: Some(check),
-            execution_failed: Rc::new(|_| ()),
+            execution_failed: Rc::new(|_, _| ()),
             should_dispatch: Some(Rc::new(move |run_id| {
                 let orchestrator = orchestrator.clone();
                 Box::pin(async move { never_attached(&*orchestrator, &run_id).await })
@@ -220,7 +220,7 @@ impl Admitting {
             orchestrator: self.orchestrator.clone(),
             execute,
             check_resume_authority: None,
-            execution_failed: Rc::new(|_| ()),
+            execution_failed: Rc::new(|_, _| ()),
         })));
         let operator = options.operator.as_mut().expect("the operator reads");
         operator.generations = Some(self.generations.clone());

@@ -245,7 +245,7 @@ impl FeedbackDaemon {
             orchestrator: app.orchestrator.clone(),
             execute: execute(&app, &runtime, &executing),
             check_resume_authority: Some(check_resume_authority(&runtime)),
-            execution_failed: Rc::new(move |run_id| failed.borrow_mut().push(run_id.to_owned())),
+            execution_failed: Rc::new(move |run_id, _| failed.borrow_mut().push(run_id.to_owned())),
         }));
 
         // Stores, all under the daemon's directory, observed at the named points of the write order:

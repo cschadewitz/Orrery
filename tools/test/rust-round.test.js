@@ -70,7 +70,7 @@ describe.skipIf(process.platform === "win32")("which jobs a run has", () => {
   ])("is everything on all systems for %s", (_, event) => {
     const chosen = choose(event);
     expect(chosen).toMatchObject({ build: ["ubuntu-24.04", "windows-2025", "macos-15"], full: true });
-    expect(count(chosen.scenarios)).toEqual({ "ubuntu-24.04": 8, "windows-2025": 10, "macos-15": 4 });
+    expect(count(chosen.scenarios)).toEqual({ "ubuntu-24.04": 8, "windows-2025": 10, "macos-15": 5 });
     expect(count(chosen.suites)).toEqual({ "ubuntu-24.04": 4, "windows-2025": 4, "macos-15": 2 });
   });
 
