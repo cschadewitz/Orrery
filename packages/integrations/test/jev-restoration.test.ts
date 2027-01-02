@@ -284,13 +284,15 @@ describe("JEV restoration adapter", () => {
     }
   });
 
-  it("rejects credential echoes in successful responses before they reach artifacts or validation errors", async () => {
+  it.each<[string, (key: string) => object]>([
+    ["model", (key) => ({ model: key, answers: { accepted: { type: "noul", noul: 0.9 } } })],
+    ["type", (key) => ({ answers: { accepted: { type: key, noul: 0.9 } } })],
+    ["name", (key) => ({ answers: { accepted: { type: "noul", noul: 0.9 }, [key]: {} } })],
+  ])("rejects a credential echoed as a %s before it reaches artifacts or validation errors", async (_, body) => {
     for (const apiKey of [KEY, 'synthetic-"escaped\\key']) {
       const authority = context();
       authority.resolveCredential = async () => ({ binding: { ...binding }, apiKey });
-      vi.stubGlobal("fetch", async () =>
-        Response.json({ model: apiKey, answers: { accepted: { type: "noul", noul: 0.9 } } }),
-      );
+      vi.stubGlobal("fetch", async () => Response.json(body(apiKey)));
       const stores = memoryStores();
       const state = await runtime(
         unwrap(createJevEvalRestorationAdapter({ env: {} }, authority).restore(descriptor())),

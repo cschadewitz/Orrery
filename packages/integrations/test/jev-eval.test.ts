@@ -3,7 +3,7 @@
  * provenance, every way a response can be wrong, provider failures, the bounded state, and the
  * downstream routing that reads the answers. No network anywhere.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { needsEffectReview, parseFrontMatter, parseWorkflow, validateWorkflow } from "@orrery/core";
 import { NodeExecutorRegistry } from "@orrery/engine";
 import {
@@ -371,6 +371,58 @@ describe("custom:jev-eval", () => {
       JSON.stringify(state) + (await h.stores.artifacts.content(artifactsOfKind(state, "evaluation")[0]!.id));
     expect(everything).not.toContain("SECRET");
   });
+
+  describe("when a good answer repeats the key", () => {
+    const KEY = "sk-live-SECRET";
+    type Body = Omit<typeof GOOD_ANSWERS, "answers"> & { answers: Record<string, Record<string, unknown>> };
+    /** What a run, its events and its artifacts hold of an answer with `change`, by either way to a provider. */
+    async function answeredWith(change: (body: Body) => void, given: boolean, onError: "fail" | "record") {
+      const body = structuredClone(GOOD_ANSWERS) as Body;
+      change(body);
+      const http = vi.fn<typeof fetch>(async () => Response.json(body));
+      vi.stubGlobal("fetch", http);
+      const yaml = ROUTED.replace("model: jev-1.13.0", `model: jev-1.13.0\n    onError: ${onError}`);
+      const h = jevHarness(yaml, given ? { provider: new JevHttpProvider({ apiKey: KEY }) } : { apiKey: KEY, env: {} });
+      const state = await h.run("routed", { acceptance: ACCEPTANCE });
+      expect(http).toHaveBeenCalledTimes(1);
+      const artifacts = await Promise.all(Object.keys(state.artifacts).map((id) => h.stores.artifacts.content(id)));
+      const kept =
+        JSON.stringify(state) + JSON.stringify(await h.stores.events.read(state.run.id)) + artifacts.join("");
+      expect(kept).not.toContain("SECRET");
+      return { state, kept };
+    }
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it.each<[string, (body: Body) => void]>([
+      ["asked for model 'jev-1.13.0' but 'x-[REDACTED]' answered", (body) => (body.model = `x-${KEY}`)],
+      ["type is '[REDACTED]', asked for 'noul'", ({ answers }) => (answers.tested!.type = KEY)],
+      ["choice '[REDACTED]' is not one of", ({ answers }) => (answers.conflict!.choice = KEY)],
+      ["choice 'a,[REDACTED]' is not one of", ({ answers }) => (answers.conflict!.choice = ["a", KEY])],
+      ["probabilities cover [[REDACTED]]", ({ answers }) => (answers.conflict!.probabilities = { [KEY]: 1 })],
+      ["score '[REDACTED]' is not a number", ({ answers }) => (answers.coverage!.score = KEY)],
+      ["answers.[REDACTED]: not a question that was asked", ({ answers }) => (answers[KEY] = {})],
+    ])("says what is wrong without it: %s", async (message, change) => {
+      for (const given of [false, true])
+        for (const onError of ["fail", "record"] as const) {
+          const { state, kept } = await answeredWith(change, given, onError);
+          expect(kept).toContain(message);
+          if (onError === "fail") expect(state.run.status).toBe("failed");
+          else expect(artifactsOfKind(state, "evaluation")).toHaveLength(1);
+        }
+    });
+
+    it("records the texts of an accepted answer without it, and decides the same", async () => {
+      for (const given of [false, true]) {
+        const legend = { "0": `None, says ${KEY}`, [KEY]: "All" };
+        const change = ({ answers }: Body) => (answers.coverage!.legend = legend);
+        const { state } = await answeredWith(change, given, "fail");
+        expect(endedAt(state)).toBe("agree");
+        expect(stepFor(state, "jev")!.result?.data).toMatchObject({
+          answers: { coverage: { score: 1.6, legend: { "0": "None, says [REDACTED]", "[REDACTED]": "All" } } },
+        });
+      }
+    });
+  });
 });
 
 describe("JevHttpProvider", () => {
@@ -469,6 +521,23 @@ describe("JevHttpProvider", () => {
     });
     await expect(failing(() => Promise.reject(new Error(`no route for ${apiKey}`)))).rejects.toMatchObject({
       message: "request failed: no route for [REDACTED]",
+    });
+  });
+
+  it("leaves the question's own words in an answer when a server that wants no key was given one of them", async () => {
+    const answer = {
+      model: "jev-1.13.0",
+      answers: {
+        q: { type: "choice", choice: "none", probabilities: { none: 1, some: 0 }, legend: { "0": "none left" } },
+      },
+    };
+    const criteria = { none: "Not one", some: "One or more" };
+    const asked = { ...request, questions: { q: { type: "choice" as const, instructions: "?", criteria } } };
+    const local = new JevHttpProvider({ apiKey: "none", fetch: async () => Response.json(answer) });
+    const { legend: _, ...q } = answer.answers.q;
+    await expect(local.evaluate(asked, { signal })).resolves.toEqual({
+      ...answer,
+      answers: { q: { ...q, legend: { "0": "[REDACTED] left" } } },
     });
   });
 

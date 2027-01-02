@@ -229,7 +229,7 @@ export function createJevEvalRestorationAdapter(
           const response = await new JevHttpProvider({
             apiKey,
             baseUrl: descriptor.defaults.baseUrl,
-          }).evaluate(request, execution);
+          }).answer(request, execution);
           // Refuse an echoed key even in a nominally successful response (e.g. a score legend).
           if (JSON.stringify(response)?.includes(JSON.stringify(apiKey).slice(1, -1)))
             throw new JevProviderError("JEV response contains credential material", false);

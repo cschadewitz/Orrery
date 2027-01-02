@@ -538,3 +538,82 @@ fn keeps_the_credential_out_of_the_artifact_the_result_and_the_error() {
         assert!(!format!("{}{recorded}", stringify(&state)).contains("SECRET"));
     });
 }
+
+const KEY: &str = "sk-live-SECRET";
+
+/// What a run and its artifacts hold of a good answer with `change`, and how the run went.
+async fn answered_with(yaml: &str, change: &dyn Fn(&mut Json)) -> (RunState, String) {
+    let mut body = good_answers();
+    change(&mut body);
+    let fetch = async move |_: Request| Ok(Response::json_of(200, &body));
+    let options = JevEvalOptions {
+        provider: Some(Rc::new(JevHttpProvider::with_fetch(KEY, None, Rc::new(fetch)))),
+        ..JevEvalOptions::default()
+    };
+    let h = JevTestHarness::new(yaml, options);
+    let state = h.run("routed", ACCEPTANCE).await;
+    let mut kept = stringify(&state);
+    for artifact in state.artifacts.values() {
+        kept += &h.content(artifact).await;
+    }
+    let events = h.orchestrator.stores().events.read(&state.run.id).await.unwrap();
+    kept += &stringify(&events);
+    assert!(!kept.contains("SECRET"), "{kept}");
+    (state, kept)
+}
+
+#[test]
+fn says_what_is_wrong_with_an_answer_that_repeats_the_key_without_it() {
+    type Case = (&'static str, fn(&mut Json));
+    let cases: [Case; 7] = [
+        ("asked for model 'jev-1.13.0' but 'x-[REDACTED]' answered", |body| {
+            body["model"] = json!(format!("x-{KEY}"));
+        }),
+        ("type is '[REDACTED]', asked for 'noul'", |body| {
+            body["answers"]["tested"]["type"] = json!(KEY);
+        }),
+        ("choice '[REDACTED]' is not one of", |body| {
+            body["answers"]["conflict"]["choice"] = json!(KEY);
+        }),
+        ("choice 'a,[REDACTED]' is not one of", |body| {
+            body["answers"]["conflict"]["choice"] = json!(["a", KEY]);
+        }),
+        ("probabilities cover [[REDACTED]]", |body| {
+            body["answers"]["conflict"]["probabilities"] = json!({ KEY: 1 });
+        }),
+        ("score '[REDACTED]' is not a number", |body| {
+            body["answers"]["coverage"]["score"] = json!(KEY);
+        }),
+        ("answers.[REDACTED]: not a question that was asked", |body| {
+            body["answers"][KEY] = json!({});
+        }),
+    ];
+    local(async {
+        for (message, change) in cases {
+            let (state, kept) = answered_with(&routed(), &change).await;
+            assert_eq!(state.run.status.as_str(), "failed");
+            assert!(kept.contains(message), "{message}: {kept}");
+            let recording = routed().replace(PINNED, &format!("{PINNED}\n    onError: record"));
+            let (state, kept) = answered_with(&recording, &change).await;
+            assert_eq!(artifacts_of_kind(&state, "evaluation").len(), 1);
+            assert!(kept.contains(message), "{message}: {kept}");
+        }
+    });
+}
+
+#[test]
+fn records_the_texts_of_an_accepted_answer_without_the_key_and_decides_the_same() {
+    local(async {
+        let change = |body: &mut Json| {
+            body["answers"]["coverage"]["legend"] = json!({ "0": format!("None, says {KEY}"), KEY: "All" });
+        };
+        let (state, _) = answered_with(&routed(), &change).await;
+        assert_eq!(ended_at(&state), Some("agree"));
+        let coverage = &to_value(&step_for(&state, "jev").result)["data"]["answers"]["coverage"];
+        assert_eq!(coverage["score"], json!(1.6));
+        assert_eq!(
+            coverage["legend"],
+            json!({ "0": "None, says [REDACTED]", "[REDACTED]": "All" })
+        );
+    });
+}
