@@ -612,8 +612,9 @@ rust = ["rust/crates/orrery-server/tests/it/runtime_maintenance_renewal.rs"]
 [[test]]
 ts = "packages/daemon/test/runtime-maintenance.test.ts"
 state = "ported"
-blob = "885a1c98d165dacdf450c6cbeabeeac64db22596"
-rust = ["rust/crates/orrery-server/tests/it/runtime_maintenance.rs"]
+blob = "e7c11f66db0a037657ddcff2b8e80f97948a320d"
+rust = ["rust/crates/orrery-server/tests/it/runtime_maintenance.rs", "rust/crates/orrery-daemon/tests/admission/wiring.rs"]
+note = "Activity while the run settles its own Request (#2808) is held in orrery-daemon's wiring test."
 
 [[test]]
 ts = "packages/engine/test/admission-accepted-evidence.test.ts"

@@ -82,6 +82,8 @@ pub struct App {
     plugins: Option<Plugins>,
     /// This process, to the store's leases.
     pub holder: String,
+    /// What `orchestrator.request_run_finished` settles Requests with; it holds it weakly (#2808).
+    _settles: Rc<ProgramService>,
     _listening: Vec<Subscription>,
 }
 
@@ -342,6 +344,21 @@ async fn compose(
             }),
         },
     )?;
+    // However the daemon drives a program run to its end (answered and resumed included), its
+    // Request settles (#2808). The app owns the service the hook settles with, and the hook holds it
+    // weakly: the service holds the orchestrator, so a strong hook would keep both past the app.
+    let settles = Rc::new(program.clone());
+    let settling = Rc::downgrade(&settles);
+    orchestrator.request_run_finished.set(Some(Rc::new(move |state| {
+        let settles = settling.upgrade();
+        Box::pin(async move {
+            match settles {
+                Some(settles) => settles.settle(&state).await.map(drop),
+                // The app is gone, and nobody is left to be told.
+                None => Ok(()),
+            }
+        })
+    })));
     Ok(App {
         config_dir,
         logger,
@@ -358,6 +375,7 @@ async fn compose(
         lifecycle: lifecycle_bus,
         plugins,
         holder,
+        _settles: settles,
         _listening: listening,
     })
 }
