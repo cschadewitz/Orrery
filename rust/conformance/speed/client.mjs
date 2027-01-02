@@ -58,7 +58,10 @@ export function clientOf({ hostname, port, headers, atOnce }) {
       socket.on("error", reject);
       socket.on("message", (data) => {
         const { kind, ok, error, method, params } = JSON.parse(data);
-        if (kind === "response") return ok ? open(() => socket.close()) : reject(new Error(error.message));
+        if (kind === "response")
+          return ok
+            ? open(({ cut } = {}) => (cut ? socket.terminate() : socket.close()))
+            : reject(new Error(error.message));
         if (params) seen(method, params);
       });
       const subscribe = JSON.stringify({ kind: "request", id: "1", method: "subscribe", params: { methods } });

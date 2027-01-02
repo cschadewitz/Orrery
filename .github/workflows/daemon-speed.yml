@@ -9,9 +9,13 @@
 #
 # Then agents that stream side by side, which are scripts, on a store with 100 runs.
 #
+# Windows and macOS measure shorter histories and fewer agents. On another machine with Linux both daemons work
+# steadily beside each other for four hours, to see what they keep (rust/conformance/long.mjs).
+#
 # It is no check: GitHub's machines differ, and so do their numbers from week to week. Both daemons take turns on
-# one machine, so the last column, Rust / TypeScript, is the one to follow. All sizes are measured on that machine
-# too, one after the other: about two hours with three rounds, as measured on 2027-01-01. The tables are in the run's summary, every number of every round in its artifact.
+# one machine, so the last column, Rust / TypeScript, is the one to follow. On Linux it takes about two and a half
+# hours with three rounds, as measured on 2027-01-01. The tables are in the run's summary, every number of every
+# round in its artifacts.
 name: Daemon speed
 
 on:
@@ -26,15 +30,19 @@ on:
     paths:
       - rust/conformance/speed.mjs
       - rust/conformance/speed/**
+      - rust/conformance/long.mjs
       - .github/workflows/daemon-speed.yml
   workflow_dispatch:
     inputs:
       history:
-        description: Finished runs in the store, the smallest first
-        default: "10,100,1000,5000"
+        description: Finished runs in the store, the smallest first. Empty for what each system measures every week
+        default: ""
       agents:
-        description: Agents that stream side by side, each number measured by itself
-        default: "1,8,24"
+        description: Agents that stream side by side, each number measured by itself. Empty as above
+        default: ""
+      minutes:
+        description: How long both daemons work steadily
+        default: "240"
       rounds:
         description: Rounds of each daemon
         default: "3"
@@ -49,10 +57,23 @@ concurrency:
 
 jobs:
   speed:
-    name: both daemons in turn
-    runs-on: ubuntu-24.04
+    name: both daemons in turn (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, history: "10,100,1000,5000", agents: "1,8,24" }
+          - { os: windows-2025, history: "10,100", agents: "1,8" }
+          - { os: macos-15, history: "10,100", agents: "1,8" }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
     steps:
+      # What is compiled in must have the same bytes on every system.
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -70,6 +91,18 @@ jobs:
           pnpm --filter @orrery/dashboard run build
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # A release has it, and without it the TypeScript daemon creates its files in another way.
+      - name: Build the addon that the TypeScript daemon loads
+        if: runner.os != 'Linux'
+        run: |
+          set -euo pipefail
+          gyp="$(node -e "const {createRequire}=require('module');const r=createRequire(require.resolve('electron-builder',{paths:['packages/app']}));process.stdout.write(r.resolve('node-gyp/bin/node-gyp.js'))")"
+          cd packages/app/native/diagnostics
+          node "$gyp" rebuild
+          addon=$PWD/build/Release/owned_fs.node
+          test -f "$addon"
+          if [ "$RUNNER_OS" = Windows ]; then addon=$(cygpath -w "$addon"); fi
+          echo "ORRERY_OWNED_FS_ADDON=$addon" >> "$GITHUB_ENV"
       - name: The measurement ends in time and says what it cut short
         run: node --test rust/conformance/speed/speed.test.mjs
       - name: Install the Rust toolchain
@@ -91,7 +124,7 @@ jobs:
           CARGO_INCREMENTAL: "0"
       - name: Measure
         env:
-          HISTORY: ${{ inputs.history || (github.event_name == 'pull_request' && '10,100' || '10,100,1000,5000') }}
+          HISTORY: ${{ inputs.history || (github.event_name == 'pull_request' && (runner.os == 'Linux' && '10,100' || '10')) || matrix.history }}
           ROUNDS: ${{ inputs.rounds || (github.event_name == 'pull_request' && '1' || '3') }}
         run: |
           set -euo pipefail
@@ -101,7 +134,7 @@ jobs:
       - name: Measure with many agents at work
         if: ${{ !cancelled() }}
         env:
-          AGENTS: ${{ inputs.agents || (github.event_name == 'pull_request' && '2' || '1,8,24') }}
+          AGENTS: ${{ inputs.agents || (github.event_name == 'pull_request' && '2') || matrix.agents }}
           ROUNDS: ${{ inputs.rounds || (github.event_name == 'pull_request' && '1' || '3') }}
           STEADY: ${{ github.event_name == 'pull_request' && '10' || '30' }}
         run: |
@@ -112,9 +145,67 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: daemon-speed
+          name: daemon-speed-${{ matrix.os }}
           path: |
             daemon-speed.json
             daemon-load.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  long:
+    name: hours of steady work
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      # What is compiled in must have the same bytes on every system.
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The dashboard's page is compiled into the daemon.
+      - name: Install and build the TypeScript
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @orrery/dashboard run build
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      # As a release would build it: no `faults`.
+      - name: Build the Rust daemon
+        working-directory: rust
+        run: cargo build --locked --release -p orrery-daemon
+        env:
+          CARGO_TERM_COLOR: always
+          CARGO_INCREMENTAL: "0"
+      - name: Work steadily and look at what each daemon keeps
+        env:
+          MINUTES: ${{ inputs.minutes || (github.event_name == 'pull_request' && '6' || '240') }}
+          EVERY: ${{ github.event_name == 'pull_request' && '2' || '10' }}
+        run: |
+          set -euo pipefail
+          node rust/conformance/long.mjs --minutes "$MINUTES" --every "$EVERY" \
+            --dir "$RUNNER_TEMP/long" --json daemon-long.json --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: daemon-long
+          path: daemon-long.json
           if-no-files-found: ignore
           retention-days: 90

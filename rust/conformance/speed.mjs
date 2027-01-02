@@ -25,9 +25,9 @@
  *
  * The client runs on the same machine and takes a processor of its own. Where it is slower than the
  * daemon, requests per second are its limit, not the daemon's: compare the processor time of a request.
- * Memory and processor time come from /proc, so they are measured on Linux only.
+ * On Windows the command line stays beside the Rust daemon that it started, and counts as a part of it. macOS does
+ * not say how much memory a program took at the most, so there it is the most that was seen once a second.
  */
-import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -43,8 +43,9 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { demoStore } from "./compare/workspace.mjs";
+import { copy, demoStore } from "./compare/workspace.mjs";
 import { work as loadWork } from "./speed/apps.mjs";
+import { addAgent } from "./speed/workflow.mjs";
 import { HELLO, serveWith } from "./speed/daemon.mjs";
 import { lengthen, newestRun, runsOf } from "./speed/history.mjs";
 import { measureReads } from "./speed/reads.mjs";
@@ -128,7 +129,7 @@ async function makeHistory(dir, store, history) {
   const copies = history - present - originals;
   if (copies > 0) lengthen(storeOf(store), "speed", copies);
   rmSync(parts, { recursive: true, force: true });
-  execFileSync("cp", ["-a", join(dir, "at"), parts]);
+  copy(join(dir, "at"), parts);
   rmSync(kept, { recursive: true });
   renameSync(parts, kept);
 }
@@ -208,38 +209,15 @@ async function measure(store, impl) {
   return figures;
 }
 
-const AGENT = fileURLToPath(new URL("./speed/agent.mjs", import.meta.url));
-
 /** The agents stream until there is a file here. */
 const stopOf = ({ workspace }) => join(workspace, "load.stop");
-
-/** Give the workspace a workflow of one step, done by the agent that streams (speed/agent.mjs). */
-function addAgent({ workspace }) {
-  const [config, workflow] = [join(workspace, "orrery.config.yaml"), join(workspace, "load.yaml")];
-  const nodes = {
-    start: { type: "start" },
-    write: { type: "agent", agent: { id: "load" }, prompt: "Write." },
-    done: { type: "end", outcome: "success" },
-  };
-  const edges = [
-    { from: "start", to: "write" },
-    { from: "write", to: "done" },
-  ];
-  writeFileSync(workflow, JSON.stringify({ id: "load", name: "Load", version: "1", start: "start", nodes, edges }));
-  const command = { command: process.execPath, args: [AGENT, stopOf({ workspace })] };
-  const agent = { id: "load", name: "Load", type: "acp", ...command, hostId: "local" };
-  const text = readFileSync(config, "utf8")
-    .replace(/^workflows:\n/m, `workflows:\n  - ${workflow}\n`)
-    .replace(/^agents:\n/m, `agents:\n  - ${JSON.stringify(agent)}\n`);
-  writeFileSync(config, text);
-}
 
 /** One round of one daemon under each load: many agents that stream at once, and apps that watch (speed/apps.mjs). */
 async function measureLoad(store, impl) {
   const figures = {};
   for (const agents of loads) {
     store.restore();
-    addAgent(store);
+    addAgent(store, stopOf(store));
     const daemon = await serve(store, impl);
     const name = `${agents} ${agents === 1 ? "agent" : "agents"}`;
     const readings = await loadWork(daemon, { agents, apps, steady, patience, stop: stopOf(store) });

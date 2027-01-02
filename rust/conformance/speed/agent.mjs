@@ -5,6 +5,8 @@
  * so whoever sees it knows how old it is. It goes on until there is a file at `stop`, and says which beat is its last.
  *
  *   node agent.mjs <stop>
+ *
+ * A number for `stop` is how many beats it writes.
  */
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -29,7 +31,7 @@ async function prompt(sessionId) {
       await until(beat * BEAT_MS + ((piece + 1) * BEAT_MS) / PIECES);
     }
     const toolCallId = `beat-${beat}`;
-    last = existsSync(stop);
+    last = /^\d+$/.test(stop) ? beat + 1 >= Number(stop) : existsSync(stop);
     const title = `${last ? "last beat" : "beat"} ${beat} at ${Date.now()}`;
     update({ sessionUpdate: "tool_call", toolCallId, title, kind: "read", status: "in_progress" });
     update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed" });

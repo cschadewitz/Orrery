@@ -8,9 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { work } from "./apps.mjs";
 import { clientOf } from "./client.mjs";
+import { kept } from "./long-report.mjs";
 import { measureReads } from "./reads.mjs";
 import { rowsOf } from "./report.mjs";
 import { submit } from "./runs.mjs";
+import { fromPs, fromWindows } from "./usage.mjs";
 
 const { WebSocketServer } = createRequire(new URL("../../../packages/daemon/package.json", import.meta.url))("ws");
 
@@ -227,4 +229,42 @@ test("a load whose agents do not all start is measured no further", async () => 
     "from a submission until its agent writes": "timeout",
   });
   assert.equal(figures["a submission's answer"].done, 1);
+});
+
+/** Nine readings of a daemon at rest, whose memory and connections are what the functions say. */
+const rested = (memory, connections = () => 0) =>
+  Array.from({ length: 9 }, (_, at) => ({
+    ...{ memory: memory(at) * 1_048_576, helpers: 0, threads: 10, descriptors: 30 + connections(at) },
+    ...{ connections: connections(at), children: 0 },
+  }));
+const fresh = (memory) => rested(() => memory)[0];
+
+test("only what grew and a new daemon on the same store does not hold was kept", () => {
+  const growing = rested((at) => 50 + at * 5);
+  assert.deepEqual(kept({ readings: growing, again: fresh(50) }), ["memory"]);
+  // The store grew, and a new daemon needs as much for it.
+  assert.deepEqual(kept({ readings: growing, again: fresh(89) }), []);
+  // A cache that is full.
+  assert.deepEqual(kept({ readings: rested((at) => Math.min(70, 50 + at * 10)), again: fresh(50) }), []);
+  const connected = rested(
+    () => 50,
+    (at) => at,
+  );
+  assert.deepEqual(kept({ readings: connected, again: fresh(50) }), ["descriptors", "connections"]);
+});
+
+test("what macOS and Windows print is read as megabytes and milliseconds", () => {
+  assert.deepEqual(fromPs("  51200   1:02.50\n"), { memory: 50, processor: 62_500 });
+  const one = (Name, ProcessId, ParentProcessId, megabytes) => ({
+    ...{ Name, ProcessId, ParentProcessId, WorkingSetSize: megabytes * 1_048_576 },
+    ...{ PeakWorkingSetSize: megabytes * 2048, KernelModeTime: 10_000, UserModeTime: 20_000 },
+  });
+  const cli = one("node.exe", 20, 10, 40);
+  const agent = one("node.exe", 40, 30, 60);
+  // The agents and other programs do not count. The command line that waits for the Rust daemon does.
+  const rust = [one("node.exe", 7, 1, 500), cli, one("orrery-daemon.exe", 30, 20, 50), agent];
+  assert.deepEqual(fromWindows(rust, 10), { memory: 90, peak: 180, processor: 6 });
+  // One process alone is no list.
+  assert.deepEqual(fromWindows(cli, 10), { memory: 40, peak: 80, processor: 3 });
+  assert.equal(fromWindows([agent], 10), undefined);
 });

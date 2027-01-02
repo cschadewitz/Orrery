@@ -160,7 +160,7 @@ export async function work(daemon, { agents, apps, steady, stop, patience }) {
   const answered = unanswered === 0 ? "completed" : "timeout";
   note("an app's read", answered, reads.length, reads.length + unanswered, reads.length > 0 ? usual(reads) : {});
   if (before) {
-    const used = (after.processor - before.processor) / (to.ms - from.ms);
+    const used = (after.processor - before.processor) / (after.at - before.at);
     note("processors in use", "completed", 1, undefined, { "": used });
   }
   const lastBeat = Math.max(...beats.map(({ sent }) => sent));
