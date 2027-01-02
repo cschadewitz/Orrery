@@ -83,9 +83,13 @@ complete. A log follows its end, unless you scroll up. A video that changed stay
 No file is ever replaced: if the name is taken, the new one gets a number. What takes longer than a second shows
 its progress and **Cancel** in the status bar.
 
-**Open** makes a copy, so changes to it do not go back to the run. Copies are deleted after a day. Programs,
-SVG, office files with macros and tables with formulas can be saved but not opened from Orrery. On Windows and
-macOS, a saved file carries the system's mark for files from the internet.
+**Open** makes a copy, so changes to it do not go back to the run. The app clears up copies older than a day when
+it starts and about once an hour. One that a program still holds open can stay longer. Programs, SVG, office
+files with macros and tables with formulas can be saved but not opened from Orrery.
+
+On Windows and macOS, files from the internet carry a mark that makes the system careful with them. A copy you
+open or drag out always has it: without the mark it is not opened. **Save** tries to set it and warns you when it
+could not, so treat that file with the same care yourself.
 
 ## While the machine is away
 
@@ -99,7 +103,13 @@ screen, up to 25 MiB for a file and 200 MiB for a run. A workspace file is there
 - **Space for files from other machines** in Settings sets how much is kept, 1 GiB unless you choose. **None**
   keeps nothing and fetches nothing ahead. **Clear** deletes what is there.
 
-Removing a connection or signing out of it deletes the files that came only from it.
+**Taking away a permission does not take back what is here.** While the app cannot reach the daemon, a file you
+were allowed to open before can still be opened and saved, even if you may no longer read it. When it is back, the
+app asks again: about a file on screen at once, about any other when you open it. What the daemon then refuses is
+closed and deleted here. A copy you saved stays.
+
+Removing a connection or signing out of it deletes the files that came only from it, but not the copies you
+saved.
 
 ## In a browser or on an iPhone
 
@@ -110,15 +120,27 @@ deliverables. Workspace files never do.
 
 ## Who can read a file
 
+The daemon checks this each time the app asks it for a file. It cannot while the app is
+[away from it](#while-the-machine-is-away).
+
 - **Deliverables and agents' pictures:** whoever may see the run and holds `artifacts.read`.
 - **Workspace files:** whoever may see the run and also holds `files.read`. The `owner`, `operator` and
   `client` presets have it, `viewer` does not. Every read is in the daemon's audit log.
-- **Nothing outside the workspace.** A path that leads out of it, a link that leaves it, Orrery's own files and a
-  file that is not there are all refused in the same words.
+- **Paths and links that lead out of the workspace** are refused, and so are Orrery's own files, in the words
+  used for a file that is not there.
 - **Secret values the run was given** are hidden in text. Any other file that contains one is not sent.
-  This finds a value as it is written, not one that is drawn in a picture or compressed.
 
-The [daemon security](daemon-security.md) page has the exact rules.
+What these checks do not do:
+
+- **They do not keep runs in one folder apart.** Runs that share a workspace share its files: who may read one
+  run's files reads what the others left there. Give runs
+  [their own checkout](root-worktree-isolation.md) where that matters.
+- **They do not find every secret.** Only the values of the run you are looking at are looked for, as they are
+  written. A secret of another run, a password an agent came across, and a value drawn in a picture or
+  compressed are not noticed.
+- **A hard link to a file elsewhere, and a folder mounted into the workspace,** count as part of it and are served.
+
+The rules, and the exceptions to them, are in [daemon security](daemon-security.md#a-file-in-a-runs-workspace).
 
 ## Limits
 
