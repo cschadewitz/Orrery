@@ -40,15 +40,15 @@ Code 2.1.358) is an experimental feature, off by default: turn it on with
 `experimental: { claude-agent-sdk: true }` in `orrery.config.yaml`. The integration is not
 officially approved by Anthropic and is used at your own risk (#1132). It has an acceptance run against the real Claude Code with a scripted model
 (`claude-sdk-acceptance.yml`). Its support tier stays none. The support matrix
-(`tools/guard-qualification/support-matrix.json`) holds no scoped claim for it now. The scoped A
-claim for Claude Code 2.1.340 (#1128) was withdrawn when the pinned version moved on (now 2.1.358), and
-a new one needs a signed run on that version. The last signed receipt stays recorded as a
-historical result for one tested build. It is not a qualification of current or released builds,
-and not a general fail-closed guarantee. That receipt, from
-`guard-receipts.yml` run 49951665968, shows that the route connected and failed closed for Orrery
-build `c173031a18a1817491e8f0fe9074b114c7a6c80b`, with that build's bundled session factory
-(the pinned `bridgeSha256`). It ran Claude Code 2.1.340 through SDK 0.3.340, on Linux x64 on the
-daemon's own computer, with `nativeToolHook: experimental`. Any other build is outside it. It covers no judge review, no B and no C. It
+(`tools/guard-qualification/support-matrix.json`) holds a narrower scoped A claim for it
+(#1128). That claim is a historical result for one tested build, not a qualification of current
+or released builds, and not a general fail-closed guarantee. The signed installed receipt from
+`guard-receipts.yml` run 53231883466 shows that the route connected and failed closed for Orrery
+build `083f880a6f95b614c15f78e89a0abb82cbc35106`, with that build's bundled session factory
+(the pinned `bridgeSha256`). It ran Claude Code 2.1.358 through SDK 0.3.358, on Linux x64 on the
+daemon's own computer, with `nativeToolHook: experimental`. Any other build is outside it until
+a new signed run covers it, and `check-support-matrix.js --release` reports it as stale for any
+build whose certified files changed. It covers no judge review, no B and no C. It
 runs your own signed-in `claude` on the daemon's own computer or an SSH host. A Windows
 daemon runs it on its own computer only, with no signed run of its own yet. The pinned-image check
 (`nativeToolHook: experimental`) is local only: the session factory refuses it on an SSH host,
