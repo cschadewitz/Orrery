@@ -6,11 +6,13 @@ import hashlib
 import importlib.util
 import io
 import json
+import lzma
 import re
 import os
 from pathlib import Path
 import platform
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -105,6 +107,26 @@ class ServerBundleTests(unittest.TestCase):
         self.assertTrue(any(name.startswith(stem + "templates/") for name in members))
         self.assertEqual(self.manifest["compatibility"],
                          json.loads((Path(__file__).parents[2] / "release-compatibility.json").read_text()))
+
+    def test_a_faster_preset_changes_only_the_compression(self):
+        def assemble(out, *extra):
+            subprocess.run([sys.executable, str(Path(__file__).with_name("server-bundle.py")), "assemble",
+                            "--version", "0.8.0", "--sha", SHA, "--node", str(self.tmp / "node-runtime" / "bin" / "node"),
+                            "--node-version", "v24.1.0", "--daemon-dir", str(self.tmp / "daemon"),
+                            "--mtime", "1700000000", "--out", str(self.tmp / out), *extra],
+                           check=True, capture_output=True)
+            return (self.tmp / out / self.archive().name).read_bytes()
+
+        # Nothing asked for: the same bytes a release gets.
+        self.assertEqual(assemble("default"), self.archive().read_bytes())
+        fast = assemble("fast", "--xz-preset", "1")
+        self.assertNotEqual(fast, self.archive().read_bytes())
+        self.assertEqual(lzma.decompress(fast), lzma.decompress(self.archive().read_bytes()))
+
+    def test_only_local_bundles_ask_for_a_faster_preset(self):
+        repo = Path(__file__).resolve().parents[2]
+        for workflow in (repo / ".github" / "workflows").glob("*.yml"):
+            self.assertNotIn("--xz-preset", workflow.read_text(), workflow.name)
 
     def test_the_windows_bundle_is_a_deterministic_zip_with_node_exe(self):
         runtime = self.tmp / "node-win"

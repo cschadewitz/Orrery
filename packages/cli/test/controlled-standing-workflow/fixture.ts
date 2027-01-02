@@ -99,9 +99,11 @@ export async function supervisor(
     assert.equal(holder.exitCode, null);
     assert.match(fs.readFileSync(`/proc/${holder.pid}/fdinfo/${fd}`, "utf8"), /FLOCK\s+ADVISORY\s+WRITE /);
     for (const [path, stamp] of originals) assert.equal(identity(path), stamp);
-    assert.equal(digest(fs.readFileSync(id)), digest(identityBytes));
+    // Byte for byte, which says no less than equal digests and hashes nothing: this runs
+    // thousands of times in a scenario.
+    assert.ok(fs.readFileSync(id).equals(identityBytes));
     assert.equal(identity(image.pathname), imageStamp);
-    assert.equal(digest(fs.readFileSync(image)), digest(imageBytes));
+    assert.ok(fs.readFileSync(image).equals(imageBytes));
     return undefined;
   };
   const originalRead = fs.readSync;
@@ -163,13 +165,10 @@ export async function bootstrap() {
     evidenceRef: `test-supervisor-bootstrap:${digest(protectedBytes)}`,
     assertCurrent: (): undefined => {
       s.check();
-      assert.equal(
-        digest(
-          fs.readFileSync(
-            join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
-          ),
-        ),
-        digest(protectedBytes),
+      assert.ok(
+        fs
+          .readFileSync(join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`))
+          .equals(protectedBytes),
       );
       assert.deepEqual(s.observed, [{ phase: "bootstrap", offset: 2, length: 4, bytes: "spos" }]);
       return undefined;

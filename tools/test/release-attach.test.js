@@ -13,141 +13,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startReleaseGh } from "./release-gh-fixture.js";
 
 const ATTACH = resolve("tools/deploy/release-attach.sh");
 const FEED_AUTO = resolve("tools/deploy/feed-auto.sh");
 
-// A tiny GitHub: releases, run artifacts and signed runs live in FAKE_STATE and change as the
-// script writes. `workflow run` and every write are logged to FAKE_LOG. FAKE_PUBLISH_AT_READ=k
-// publishes the release on the k-th read of `releases/ID` (before answering it), which is how
-// a person publishing the draft mid-run looks to the script.
-const FAKE_GH = String.raw`#!/usr/bin/env node
-const fs = require("node:fs");
-const crypto = require("node:crypto");
-const { execFileSync } = require("node:child_process");
-const args = process.argv.slice(2);
-const log = (entry) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(entry) + "\n");
-if (args[0] === "workflow") { log(args); process.exit(0); }
-const state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
-if (args[0] === "run" && args[1] === "download") {
-  const evidence = (state.evidence || {})[args[2]];
-  if (!evidence) { process.stderr.write("no artifact\n"); process.exit(1); }
-  const dir = args[args.indexOf("--dir") + 1];
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(dir + "/evidence.json", JSON.stringify(evidence));
-  process.exit(0);
-}
-const save = () => fs.writeFileSync(process.env.FAKE_STATE, JSON.stringify(state));
-const x = args.indexOf("-X");
-const method = x < 0 ? "GET" : args[x + 1];
-const url = args.find((a) => a.startsWith("repos/") || a.startsWith("https://"));
-const path = url.replace(/^https:\/\/uploads\.github\.com\//, "").replace(/^repos\/o\/r\//, "");
-const input = () => { const i = args.indexOf("--input"); return args[i + 1] === "-" ? fs.readFileSync(0) : fs.readFileSync(args[i + 1]); };
-if (process.env.FAKE_ERROR_PATH && new RegExp(process.env.FAKE_ERROR_PATH).test(path)) {
-  process.stderr.write("gh: Service Unavailable (HTTP 503)\n");
-  process.exit(1);
-}
-const byId = (id) => state.releases.find((r) => String(r.id) === id);
-let out;
-let m;
-if (method === "GET" && args.includes("Accept: application/octet-stream") && (m = path.match(/^releases\/assets\/(\d+)$/))) {
-  const asset = state.releases.flatMap((r) => r.assets).find((a) => String(a.id) === m[1]);
-  if (!asset || asset.content === undefined) { process.stderr.write("HTTP 404\n"); process.exit(1); }
-  process.stdout.write(asset.content);
-  process.exit(0);
-}
-if ((m = path.match(/^compare\/([0-9a-f]+)\.\.\.release\/\d+\.\d+$/))) {
-  out = { status: (state.onLine || []).includes(m[1]) ? "ahead" : "diverged" };
-} else if ((m = path.match(/^rules\/branches\/release\/\d+\.\d+$/))) {
-  const check = (context) => ({ context, integration_id: 15368 });
-  out = state.unprotectedLine ? [] : [
-    { type: "pull_request" }, { type: "non_fast_forward" }, { type: "deletion" },
-    { type: "required_status_checks", parameters: { strict_required_status_checks_policy: true,
-      required_status_checks: [check("check (node 24)"), check("release line check")] } },
-  ];
-} else
-if (method === "DELETE" && (m = path.match(/^releases\/assets\/(\d+)$/))) {
-  for (const r of state.releases) r.assets = r.assets.filter((a) => String(a.id) !== m[1]);
-  log(["delete", m[1]]);
-  out = {};
-} else if (method === "POST" && (m = path.match(/^releases\/(\d+)\/assets\?name=(.+)$/))) {
-  const r = byId(m[1]);
-  const digest = "sha256:" + crypto.createHash("sha256").update(input()).digest("hex");
-  state.nextAsset = (state.nextAsset || 1000) + 1;
-  r.assets.push({ id: state.nextAsset, name: m[2], digest, content: input().toString() });
-  log(["upload", m[1], m[2]]);
-  out = {};
-} else if ((m = path.match(/^releases\/(\d+)$/))) {
-  const r = byId(m[1]);
-  if (!r) { process.stderr.write("HTTP 404\n"); process.exit(1); }
-  if (method === "PATCH") {
-    const fields = {};
-    args.forEach((a, i) => {
-      if (a === "-f") { const [k, ...v] = args[i + 1].split("="); fields[k] = v.join("="); }
-      if (a === "-F") { const [k, ...v] = args[i + 1].split("="); fields[k] = JSON.parse(v.join("=")); }
-    });
-    Object.assign(r, args.includes("--input") ? JSON.parse(input().toString()) : fields);
-    if (fields.draft === false) {
-      r.published_at = "2026-11-21T22:00:00Z";
-      state.tags[r.tag_name] = r.target_commitish;
-      // As GitHub does: only an explicit make_latest moves Latest.
-      if (fields.make_latest === "true") state.latest = r.id;
-    }
-    log(["patch", m[1], ...Object.keys(fields)]);
-  } else {
-    state.reads = (state.reads || 0) + 1;
-    // FAKE_RENAME_AT_READ=k:ID:NAME renames asset ID on the k-th read, as a maintainer editing
-    // the draft between two of the script's reads would.
-    if (process.env.FAKE_LOG_READS) log(["read", m[1], state.reads]);
-    const rename = (process.env.FAKE_RENAME_AT_READ || "").split(":");
-    if (rename.length === 3 && String(state.reads) === rename[0])
-      for (const a of r.assets) if (String(a.id) === rename[1]) a.name = rename[2];
-    // FAKE_PUBLISH_DRAFT_AT_READ=k: a maintainer publishes the draft on the k-th read.
-    if (String(state.reads) === process.env.FAKE_PUBLISH_DRAFT_AT_READ) {
-      r.draft = false;
-      r.published_at = "2026-11-21T22:00:00Z";
-    }
-    if (String(state.reads) === process.env.FAKE_PUBLISH_AT_READ) {
-      r.draft = false;
-      r.published_at = "2026-11-21T22:00:00Z";
-    }
-  }
-  out = r;
-} else if (path === "releases/latest") {
-  out = byId(String(state.latest));
-} else if ((m = path.match(/^git\/ref\/tags\/(.+)$/))) {
-  if (state.tags[m[1]]) out = { object: { sha: state.tags[m[1]] } };
-} else if ((m = path.match(/^actions\/runs\/(\d+)$/))) {
-  out = state.runs[m[1]];
-  // A run still going for its first reads (wait-run polls it).
-  const seq = (state.statusSeq || {})[m[1]];
-  if (out && seq && seq.length) out = { ...out, status: seq.shift() };
-} else if ((m = path.match(/^actions\/runs\/(\d+)\/jobs/))) {
-  if (state.runs[m[1]]) out = { jobs: (state.jobs || {})[m[1]] || [] };
-} else if ((m = path.match(/^contents\/tools\/deploy\/server-bundle\.py\?ref=([0-9a-f]{40})$/))) {
-  // A release commit's server-bundle.py: it assembles linux-arm64 unless the state says not.
-  const platforms = (state.noArm64Commits || []).includes(m[1]) ? '"linux-x64": {}' : '"linux-x64": {},\n    "linux-arm64": {}';
-  out = { content: Buffer.from("PLATFORMS = {\n    " + platforms + "\n}\n").toString("base64") };
-} else if ((m = path.match(/^commits\/(.+)$/))) {
-  if (state.tags[m[1]]) out = { sha: state.tags[m[1]] };
-} else if ((m = path.match(/^releases\/tags\/(.+)$/))) {
-  out = state.releases.find((r) => r.tag_name === m[1]);
-} else if (/^releases(\?|$)/.test(path)) {
-  out = state.releases;
-} else if ((m = path.match(/^actions\/runs\/(\d+)\/artifacts/))) {
-  out = { artifacts: state.artifacts[m[1]] || [] };
-} else if (path.startsWith("actions/workflows/release-upgrade-check.yml/runs")) {
-  out = { workflow_runs: state.upgradeRuns || [] };
-} else if (path.startsWith("actions/workflows/windows-signed.yml/runs")) {
-  out = { workflow_runs: state.signedRuns.map((id) => ({ id })) };
-}
-if (out === undefined) { process.stderr.write("HTTP 404 " + path + "\n"); process.exit(1); }
-save();
-const json = JSON.stringify(out);
-const q = args.indexOf("--jq");
-process.stdout.write(q < 0 ? json + "\n" : execFileSync("jq", ["-r", args[q + 1]], { input: json }));
-`;
+// The stand-in `gh`: what it answers, and the FAKE_* variables it reads, are in release-gh-fixture.js.
+const gh = process.platform === "win32" ? undefined : await startReleaseGh();
+afterAll(() => gh?.stop());
 
 const dirs = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -230,7 +104,7 @@ function setup({
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "orrery-release-attach-"));
   dirs.push(root);
-  writeFileSync(join(root, "gh"), FAKE_GH);
+  writeFileSync(join(root, "gh"), gh.client);
   chmodSync(join(root, "gh"), 0o755);
   writeFileSync(
     join(root, "state.json"),
