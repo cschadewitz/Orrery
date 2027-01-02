@@ -43,11 +43,12 @@ import type { WorkspaceSnapshot, WorkspaceSource } from "../bridge.js";
 import type { DaemonClient } from "../client/daemon-client.js";
 import type { DaemonSubscription } from "../client/subscription.js";
 import type { StreamTransport } from "../client/stream-transport.js";
-import { daemonStartReason, type BundledDaemon, type DaemonExit } from "./daemon-process.js";
+import { daemonStartReason, type BundledDaemon, type BundledDaemonOptions, type DaemonExit } from "./daemon-process.js";
 import type { MacOwnedStopResult } from "./mac-update-restart.js";
 import {
   assertNoFirstRunOwnership,
   FirstRunOwnershipRefusal,
+  renewFirstRunOwnership,
   reserveFirstRunOwnership,
   type FirstRunOwnership,
 } from "./first-run/ownership.js";
@@ -106,6 +107,8 @@ export interface WorkspaceDeps {
     readOnly: boolean;
     configPath?: string;
     firstRunToken?: string;
+    /** The launch after one whose daemon lost its port (#2760), or undefined to let that failure stand. */
+    renewFirstRun?: NonNullable<BundledDaemonOptions["renewFirstRun"]>;
     /** Ask this launch's daemon to switch its store in place (#339). First-run launches only. */
     storeSwitch?: { to: "sqlite" | "files"; after: string };
     onExit: (exit: DaemonExit) => void;
@@ -866,7 +869,8 @@ export class Workspace {
       if (!daemon) {
         const entry = this.deps.findEntry();
         if (!entry) throw new NoBundledDaemonError(path);
-        ownership = (this.deps.reserveFirstRunOwnership ?? reserveFirstRunOwnership)(path);
+        const reserve = this.deps.reserveFirstRunOwnership ?? reserveFirstRunOwnership;
+        ownership = reserve(path);
         ownership.check();
         startupAttempted = true;
         // Never on an update recovery's launch: only an ordinary start switches the store.
@@ -878,6 +882,28 @@ export class Workspace {
           // A workspace set up before the rename keeps its pre-rename config and store (#2192).
           configPath: firstRunLayout(path).config,
           ...(ownership.launchToken ? { firstRunToken: ownership.launchToken() } : {}),
+          renewFirstRun: (ended) => {
+            try {
+              if (recovery) checkRecovery();
+              else this.assertEpoch(epoch);
+              if (
+                !ownership ||
+                this.closed ||
+                (this.updating && !recovery) ||
+                this.macUpdateHold ||
+                this.pending ||
+                this.firstRunHold !== hold
+              )
+                return undefined;
+              const after = ownership.claimHash;
+              ownership = renewFirstRunOwnership(path, ownership, ended, reserve);
+              const token = ownership.launchToken?.();
+              return token ? { token, after } : undefined;
+            } catch (error) {
+              this.deps.onError?.("a start that lost its port could not be settled, so it is not tried again", error);
+              return undefined;
+            }
+          },
           ...(storeSwitch ? { storeSwitch } : {}),
           onExit: () => {
             exited = true;

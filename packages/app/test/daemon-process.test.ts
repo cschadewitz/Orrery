@@ -323,6 +323,125 @@ describe("starting the bundled daemon", () => {
     expect(h.calls[1]!.args).toContain("7002");
   });
 
+  describe("a first-run start whose port another program took (#2760)", () => {
+    const loses = (port: number) => (child: FakeChild) => {
+      child.say("stderr", `error: listen EADDRINUSE: address already in use 127.0.0.1:${port}\nusage: orrery\n`);
+      child.exit(1);
+      return false;
+    };
+    const firstRun = (
+      h: ReturnType<typeof harness>,
+      renewFirstRun?: BundledDaemonOptions["renewFirstRun"],
+      extra: Partial<BundledDaemonOptions> = {},
+    ) => {
+      // A first-run daemon is believed once it has named its credential file.
+      const spawn: SpawnDaemon = (...args) => {
+        const child = h.seams.spawn!(...args);
+        queueMicrotask(() =>
+          (child as unknown as FakeChild).say(
+            "stdout",
+            `authentication: token; local token file: ${join("/home/casey", "auth", "local-client.token")}\n`,
+          ),
+        );
+        return child;
+      };
+      return start(h.seams, {
+        spawn,
+        env: {},
+        firstRunToken: "one",
+        ...(renewFirstRun && { renewFirstRun }),
+        ...extra,
+      });
+    };
+
+    it("tries the next port with a launch of its own, its store switch bound to the settled one", async () => {
+      const h = harness({ ports: [7001, 7002], probes: [loses(7001), true] });
+      const renew = vi.fn(() => ({ token: "two", after: "b".repeat(64) }));
+      h.seams.storeSwitch = { to: "sqlite", after: "a".repeat(64) };
+      expect((await firstRun(h, renew)).url).toBe("http://127.0.0.1:7002");
+      expect(renew).toHaveBeenCalledExactlyOnceWith({ pid: 4242, exited: true });
+      expect(h.calls.map((call) => [call.env.ORRERY_FIRST_RUN_LAUNCH, call.env.ORRERY_STORE_SWITCH])).toEqual([
+        ["one", `sqlite:${"a".repeat(64)}`],
+        ["two", `sqlite:${"b".repeat(64)}`],
+      ]);
+    });
+
+    it.each([{}, { attempts: 1 }, { attempts: 9 }])(
+      "gives up after three ports with %o, and tells of the first and the last",
+      async (extra) => {
+        const h = harness({ ports: [7001, 7002, 7003], probes: [loses(7001), loses(7002), loses(7003)] });
+        const renew = vi.fn(() => ({ token: "next", after: "b".repeat(64) }));
+        const failure = (await firstRun(h, renew, extra).catch((e: unknown) => e)) as DaemonStartError;
+        expect(failure).toBeInstanceOf(DaemonStartError);
+        expect(failure.message).toContain("127.0.0.1:7001");
+        expect(failure.message).toContain("127.0.0.1:7003");
+        expect(h.calls).toHaveLength(3);
+        expect(renew).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it.each([
+      [
+        "the port of the workspace's writer fence",
+        "error: listen EADDRINUSE: address already in use 127.0.0.1:70011\n",
+      ],
+      ["another reason", "error [WORKFLOW_INVALID]: no\n"],
+    ])("asks for no new launch when it ended for %s", async (_, said) => {
+      const h = harness({
+        probes: [
+          (child) => {
+            child.say("stderr", said);
+            child.exit(1);
+            return false;
+          },
+        ],
+      });
+      const renew = vi.fn(() => ({ token: "two", after: "b".repeat(64) }));
+      await expect(firstRun(h, renew)).rejects.toThrow("exited with code 1");
+      expect(renew).not.toHaveBeenCalled();
+      expect(h.calls).toHaveLength(1);
+    });
+
+    it.each([{}, { attempts: 9 }])("never starts a launch again that was not renewed, with %o", async (extra) => {
+      const ended = (said: string) => (child: FakeChild) => {
+        child.say("stderr", said);
+        child.exit(1);
+        return false;
+      };
+      const taken = harness({ probes: [loses(7001)] });
+      await expect(firstRun(taken, undefined, extra)).rejects.toThrow("EADDRINUSE");
+      const refused = harness({ probes: [loses(7001)] });
+      await expect(firstRun(refused, () => undefined, extra)).rejects.toThrow("EADDRINUSE");
+      const silent = harness({ probes: [false] });
+      await expect(firstRun(silent, undefined, extra)).rejects.toThrow("did not answer hello");
+      const other = harness({ probes: [ended("error: no\n")] });
+      await expect(firstRun(other, undefined, extra)).rejects.toThrow("error: no");
+      for (const h of [taken, refused, silent, other]) expect(h.calls).toHaveLength(1);
+      // Any other start still tries again.
+      const ordinary = harness({ probes: [ended("error: no\n")] });
+      await expect(start(ordinary.seams, extra)).rejects.toThrow("error: no");
+      expect(ordinary.calls).toHaveLength(extra.attempts ?? 3);
+    });
+
+    it("asks for no new launch while its daemon may still live", async () => {
+      const h = harness({ probes: [false] });
+      const renew = vi.fn(() => ({ token: "two", after: "b".repeat(64) }));
+      await expect(firstRun(h, renew)).rejects.toThrow("did not answer hello");
+      expect(renew).not.toHaveBeenCalled();
+    });
+  });
+
+  it("tells of the first failure too when a later attempt ends otherwise", async () => {
+    const ends = (said: string) => (child: FakeChild) => {
+      child.say("stderr", said);
+      child.exit(1);
+      return false;
+    };
+    const h = harness({ probes: [ends("error: the cause\n"), ends("error: what followed\n")] });
+    const failure = await start(h.seams, { attempts: 2 }).catch((e: unknown) => e);
+    expect((failure as DaemonStartError).message).toMatch(/the cause[^]*what followed/);
+  });
+
   it("fails with what the daemon said when it exits before answering", async () => {
     const h = harness({
       probes: [

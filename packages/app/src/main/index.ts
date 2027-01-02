@@ -1451,7 +1451,7 @@ const workspace = new Workspace({
       // A build run from the repository: `dist/`, one level up from `dist/main`.
       fileURLToPath(new URL("../", import.meta.url)),
     ]),
-  start: ({ entry, cwd, readOnly, configPath, firstRunToken, storeSwitch: switchStore, onExit }) =>
+  start: ({ entry, cwd, readOnly, configPath, firstRunToken, renewFirstRun, storeSwitch: switchStore, onExit }) =>
     startBundledDaemon({
       entry,
       cwd,
@@ -1485,7 +1485,9 @@ const workspace = new Workspace({
           }
         : {}),
       ...(firstRunToken ? { firstRunToken } : {}),
-      // A first-run startup never retries an owned child whose exit could be uncertain.
+      ...(renewFirstRun ? { renewFirstRun } : {}),
+      // A first-run startup never retries an owned child whose exit could be uncertain. One that
+      // is known to have ended for want of its port gets a new launch (#2760).
       ...(configPath ? { attempts: 1 } : {}),
       // The one flag the app passes, through the seam `daemon-process.ts` left for it:
       // file mode *is* a read-only daemon, because ADR 0008 forbids a second store path
