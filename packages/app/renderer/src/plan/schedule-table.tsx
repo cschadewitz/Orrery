@@ -74,7 +74,9 @@ export function ScheduleTable(props: ScheduleTableProps): JSX.Element {
     () =>
       items.flatMap((item, index) => {
         const mark = TICKS[item.classification];
-        return mark ? [{ index, kind: mark, label: `${item.slug}, ${item.classification}` }] : [];
+        return mark
+          ? [{ index, kind: mark, label: `${item.slug}, ${item.classification}`, word: item.classification }]
+          : [];
       }),
     [items],
   );

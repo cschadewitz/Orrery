@@ -182,7 +182,7 @@ describe("the Runs surface", () => {
   });
 
   /* The gutter is over the whole filtered list rather than the rendered window, and only
-     the three statuses `.orrery-minimap__tick--*` has a colour for get a mark: a run that
+     the three statuses `.orrery-minimap__mark--*` has a colour for get a mark: a run that
      failed, one waiting on a person, one that cannot proceed. The other five are on their
      rows and nowhere else. `virtual-list.test.tsx` proves a mark can be off screen. */
   it("marks the failed and the waiting run in the status gutter, and nothing else", async () => {
@@ -194,8 +194,8 @@ describe("the Runs surface", () => {
       `SSO rollout, ${STATUS_PRESENTATION.failed.word}`,
       `Document the rollout, ${STATUS_PRESENTATION.waiting.word}`,
     ]);
-    expect(ticks[0]!.classList.contains("orrery-minimap__tick--failed")).toBe(true);
-    expect(ticks[1]!.classList.contains("orrery-minimap__tick--waiting")).toBe(true);
+    const marks = [...document.querySelectorAll(".orrery-minimap__mark")];
+    expect(marks.map((mark) => mark.className.split("--")[1])).toEqual(["failed", "waiting"]);
 
     // Clicking one selects nothing — it takes you to the row, which is a different act.
     fireEvent.click(ticks[0]!);

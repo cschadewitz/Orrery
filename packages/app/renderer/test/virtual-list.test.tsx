@@ -277,8 +277,8 @@ describe("a measured list", () => {
 
   describe("the status gutter", () => {
     const ticks: VirtualListTick[] = [
-      { index: 31_234, kind: "failed", label: "row-31234, failed" },
-      { index: 40_000, kind: "waiting", label: "row-40000, waiting" },
+      { index: 31_234, kind: "failed", label: "row-31234, failed", word: "failed" },
+      { index: 40_000, kind: "waiting", label: "row-40000, waiting", word: "waiting" },
     ];
 
     it("marks a failed row that is nowhere near the rendered window", () => {
@@ -288,8 +288,9 @@ describe("a measured list", () => {
       // it is there is to scroll thirty thousand rows past it.
       expect(mounted(31_234)).toBeNull();
       const failed = screen.getByRole("button", { name: "row-31234, failed" });
-      expect(failed.classList.contains("orrery-minimap__tick--failed")).toBe(true);
       expect(failed.style.top).toBe(`${(31_234 / 50_000) * 100}%`);
+      const mark = document.querySelector<HTMLElement>(".orrery-minimap__mark--failed")!;
+      expect(mark.style.top).toBe(`${(31_234 / 50_000) * 100}%`);
       expect(screen.getByRole("button", { name: "row-40000, waiting" })).toBeTruthy();
     });
 
@@ -315,6 +316,27 @@ describe("a measured list", () => {
       fireEvent.scroll(scroller());
 
       expect(document.querySelector(".orrery-pane__head")!.classList.contains("orrery-pane__head--sticky")).toBe(true);
+    });
+
+    it("covers none of the row a key goes to (#2774)", () => {
+      const HEADER = 36;
+      const offsetHeight = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, "offsetHeight")!;
+      Object.defineProperty(window.HTMLElement.prototype, "offsetHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("orrery-pane__head") ? HEADER : 0;
+        },
+      });
+      try {
+        renderList({ count: 200, header: "Today" });
+        press("End");
+        // As far as the scroller goes: the header and all rows, less what it shows.
+        expect(scroller().scrollTop).toBe(HEADER + 200 * ROW - VIEWPORT);
+        press("Home");
+        expect(scroller().scrollTop).toBe(0);
+      } finally {
+        Object.defineProperty(window.HTMLElement.prototype, "offsetHeight", offsetHeight);
+      }
     });
 
     it("takes its type class, since a component class no longer carries a size", () => {
@@ -594,7 +616,7 @@ describe("follow, for a stream", () => {
           renderRow={(item) => <span>{item}</span>}
           selectedIndex={selected}
           onSelect={setSelected}
-          ticks={[{ index: 20, kind: "failed", label: "Earlier failure" }]}
+          ticks={[{ index: 20, kind: "failed", label: "Earlier failure", word: "failed" }]}
         />
       </div>
     );

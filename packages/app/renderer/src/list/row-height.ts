@@ -35,8 +35,13 @@ export function parseRowHeight(value: string): number {
 }
 
 /** `--row-h` as it resolves on this element, in pixels; 0 when nothing resolves it. */
-export function measureRowHeight(element: Element): number {
+export const measureRowHeight = (element: Element): number => measureHeight(element, ROW_HEIGHT_PROPERTY);
+
+/** The same read of the smallest height a control may have. */
+export const measureHitMin = (element: Element): number => measureHeight(element, "--hit-min");
+
+function measureHeight(element: Element, property: string): number {
   const view = element.ownerDocument.defaultView;
   if (!view || typeof view.getComputedStyle !== "function") return 0;
-  return parseRowHeight(view.getComputedStyle(element).getPropertyValue(ROW_HEIGHT_PROPERTY));
+  return parseRowHeight(view.getComputedStyle(element).getPropertyValue(property));
 }

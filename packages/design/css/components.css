@@ -686,56 +686,74 @@
   width: var(--space-2);
   background: var(--surface-canvas);
   flex: none;
-  /* Its height is what `cqh` below is a percentage of, as `top` is. */
-  container-type: size;
 }
 
-/* A tick is a button, not a mark: the one reason to draw a failure you cannot see is to be
-   able to go to it. So the mark and the target are two boxes — the button is `hit-min` tall
-   and transparent, around the row it names, and the visible mark is drawn by `::before`
-   at `mark-sm`. A 4×3px target was the old answer and it was not one (#240). Ticks close
-   together share the space between them (#2774): `--room-above` and `--room-below`, from the
-   list, are half the way to the next one, in percent of the gutter. */
+/* A tick is a button, not only a mark: the one reason to draw a failure you cannot see is to be
+   able to go to it. So the mark and the target are two boxes — the button is `hit-min` tall or
+   more and transparent, and the visible mark lies over it at `mark-sm`. A 4×3px target was the
+   old answer and it was not one (#240). Marks too close together for that share a button that
+   opens a menu of their rows (#2774). The list places the buttons (`tickTargets`). */
 .orrery-minimap__tick {
   position: absolute;
   left: 0;
   right: 0;
-  --above: min(var(--hit-min) / 2, var(--room-above) * 1cqh);
-  --below: min(var(--hit-min) / 2, var(--room-below) * 1cqh);
-  height: calc(var(--above) + var(--below));
-  margin-top: calc(var(--above) * -1);
-  background: none;
+  top: var(--tick-top);
+  height: var(--tick-height);
 }
-/* Around the button's point on the row, which is not its middle when one neighbour is closer. A
-   mark may reach past a small target, and takes no click there. */
-.orrery-minimap__tick::before {
-  content: "";
+.orrery-minimap__tick:hover,
+.orrery-minimap__tick[aria-expanded="true"] {
+  background: var(--surface-hover);
+}
+/* Before the list has a size, around the row it names. */
+.orrery-minimap__tick--unmeasured {
+  height: var(--hit-min);
+  margin-top: calc(var(--hit-min) / -2);
+}
+.orrery-minimap__mark {
   position: absolute;
   left: 0;
   right: 0;
-  top: var(--above);
   height: var(--mark-sm);
   transform: translateY(-50%);
   background: currentcolor;
   pointer-events: none;
 }
-.orrery-minimap__tick--failed {
+.orrery-minimap__mark--failed {
   color: var(--status-failed);
 }
-.orrery-minimap__tick--waiting {
+.orrery-minimap__mark--waiting {
   color: var(--status-waiting);
 }
-.orrery-minimap__tick--blocked {
+.orrery-minimap__mark--blocked {
   color: var(--status-blocked);
 }
 /* Where the rendered window is, so a gutter over fifty thousand rows says where you are as
    well as where the trouble is. Taller than a status tick rather than only a different
    colour — position is not a status and must not read as one. */
-.orrery-minimap__tick--current {
+.orrery-minimap__mark--current {
+  height: var(--space-2);
   color: var(--accent);
 }
-.orrery-minimap__tick--current::before {
-  height: var(--space-2);
+
+/* The menu is placed in the gutter, not in its button: beside it, level with the button where it
+   fits, and never higher than the list, in which it scrolls. A pane can be too low for a menu
+   over or under the button. */
+.orrery-minimap__crowd > .orrery-menu-anchor {
+  position: static;
+}
+.orrery-minimap__crowd .orrery-menu {
+  --menu-h: calc(var(--tick-rows) * var(--control-md) + 2 * var(--space-1) + 2 * var(--stroke-hairline));
+  top: max(0px, min(var(--tick-top), 100% - var(--menu-h)));
+  bottom: auto;
+  left: auto;
+  right: 100%;
+  /* The room `Menu` measures reaches over the gutter. */
+  --beside: calc(var(--menu-room, var(--pane-max-side)) - var(--space-2));
+  min-width: min(var(--panel-width), var(--beside));
+  max-width: min(var(--pane-max-side), var(--beside));
+  max-height: 100%;
+  margin: 0;
+  overflow-y: auto;
 }
 
 /* ---------- event timeline ---------- */
