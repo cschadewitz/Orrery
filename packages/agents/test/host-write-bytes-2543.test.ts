@@ -158,9 +158,10 @@ describe.skipIf(windows)("writeFileBytes over an SSH connection that fails", () 
   });
 
   it("publishes nothing when more bytes come than were promised, though the host goes on without us", async () => {
-    // As over a real connection: the remote command does not end with `ssh`, only its input does.
+    // As over a real connection: the remote command does not end with `ssh`, only its input does. The `exit`
+    // keeps the stand-in a process of its own, which alone is killed.
     const host = await sshHost(
-      `setsid /bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" "$(dirname "$0")" <&0`,
+      `/bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" "$(dirname "$0")" <&0; exit $?`,
     );
     const tooMany = async function* () {
       yield everyByte;

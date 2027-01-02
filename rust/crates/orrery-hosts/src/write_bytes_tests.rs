@@ -248,9 +248,10 @@ fn publishes_nothing_when_the_connection_is_cut_before_the_last_byte() {
 fn publishes_nothing_when_more_bytes_come_than_were_promised_though_the_host_goes_on_without_us() {
     local(async {
         let dir = TempWorkspace::new();
-        // As over a real connection: the remote command does not end with `ssh`, only its input does.
+        // As over a real connection: the remote command does not end with `ssh`, only its input does. The `exit`
+        // keeps the stand-in a process of its own, which alone is killed.
         let body =
-            r#"setsid /bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" WORK <&0"#;
+            r#"/bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" WORK <&0; exit $?"#;
         let host = ssh_host(&dir, &body.replace("WORK", &p(&dir, "")), None);
         make_folder(&dir, "out");
         std::fs::write(dir.join("out/a.bin"), "old").unwrap();
