@@ -17,8 +17,15 @@ use sha2::{Digest, Sha256};
 use super::facts::filled;
 use super::views::artifact_view;
 use super::{ListScope, ReadModel, page};
+use crate::run_media::{RunMediaList, list_run_media};
 
 impl ReadModel {
+    /// The newest pictures and recordings `run_id`'s log names (#2547), for the dashboard's facade. It
+    /// checks no caller: the facade asks after the caller's own `runs.get` answered for the run.
+    pub async fn run_media(&self, run_id: &str, limit: usize) -> Result<RunMediaList> {
+        list_run_media(self.orc.stores(), run_id, limit).await
+    }
+
     /// The artifact index, filtered: a run's artifacts, one name's versions, one step's
     /// output. Metadata only - a version list must not cost the bodies it lists.
     pub async fn artifacts_list(

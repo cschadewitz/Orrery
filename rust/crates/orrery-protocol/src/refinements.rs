@@ -12,6 +12,7 @@ mod requests;
 pub static FUNCTIONS: &[&[Function]] = &[
     crate::coordinator::FUNCTIONS,
     crate::dashboard::FUNCTIONS,
+    crate::dashboard_files::FUNCTIONS,
     crate::dashboard_sessions::FUNCTIONS,
     crate::dashboard_signin::FUNCTIONS,
     crate::devices::FUNCTIONS,

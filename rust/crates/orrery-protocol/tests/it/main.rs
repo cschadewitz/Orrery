@@ -3,9 +3,11 @@
 
 mod container_deployment_1866;
 mod event_support_1401;
+mod file_list_2544;
 mod files_2534;
 mod legacy_wire;
 mod media_ref_2536;
+mod mobile_files_contract;
 mod peers;
 mod protocol;
 mod protocol_window;

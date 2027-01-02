@@ -146,7 +146,8 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | Permission           | Grants                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
 | `runs.read`          | Read runs, their events, open inputs and claims; run notifications.        |
-| `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, a run's files as bytes (`files.stat`, `files.read`, #2534). |
+| `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, what a run recorded as bytes (`files.stat`, `files.read` of an artifact or a recording, #2534). |
+| `files.read`         | With `runs.read`: any file in the workspace of a run the principal may see (`files.stat`, `files.read` of a workspace ref, #2539; their names in `files.list`, #2544; incubating flag `remote-files`), far more than the artifacts a run chose to record. Not workspace-wide: a restricted principal may hold it for its own runs. Given with the owner, operator and client presets only while the flag is on, or by `--permission files.read`, which is refused with it off. Never in the viewer, dashboard or coordinator preset, and never a device's. A credential issued before does not gain it, by turning the flag on or by `rotate`: issue a new one. The desktop app does that for the credential it issued itself for a saved SSH profile ([#2540](daemon-connection.md#signing-in-again-for-workspace-files-2540)). A stored grant counts only while the flag is on. Kept in the record's separate `filePermissions`, so a release from before it reads the file and grants none. |
 | `workflows.read`     | Workflow definitions; `workflows.changed`.                                 |
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
@@ -327,10 +328,10 @@ Presets are expanded into the record at issue time:
 
 | Preset     | Permissions                                                                 | Scope                    |
 | ---------- | --------------------------------------------------------------------------- | ------------------------ |
-| `owner`    | All existing operator grants, including `host.telemetry.read` (#491). Grants every secret reference (`secrets: "*"`). | Unrestricted.            |
-| `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. | Unrestricted.            |
+| `owner`    | All existing operator grants, including `host.telemetry.read` (#491). Grants every secret reference (`secrets: "*"`). `files.read` while `remote-files` is on (#2539). | Unrestricted.            |
+| `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. `files.read` while `remote-files` is on (#2539). | Unrestricted.            |
 | `viewer`   | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`. | Unrestricted.            |
-| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
+| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). `files.read` while `remote-files` is on (#2539). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
 | `coordinator` | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read` (#1897; offered only with the incubating `coordinator-remote` flag, #1908: it is the coordinator's remote use). Read-only: no `runs.start`, `runs.control` or `inputs.answer` yet, and no configuration, standing-rule, secret, memory, maintenance, telemetry, plan-write, claim or agent-ping grant. | Unrestricted. |
 
 The `coordinator` preset (#1897) is what another workspace's coordinator holds on this daemon when it
@@ -512,8 +513,10 @@ flag on, on a token daemon that has the operator read sources. Beside them a pho
 `mobile.watch` and `mobile.renew` (protocol 2.122), described under
 [Mobile feed, renewal and rate limits](#mobile-feed-renewal-and-rate-limits), and
 `mobile.pushRegister` and `mobile.pushUnregister` (protocol 2.123), described under
-[Mobile attention alerts](#mobile-attention-alerts), and the four command methods (protocol
-2.124), described under [Mobile commands](#mobile-commands), and nothing else.
+[Mobile attention alerts](#mobile-attention-alerts), the four command methods (protocol
+2.124), described under [Mobile commands](#mobile-commands), and, with the `remote-files` flag on
+as well, `mobile.fileStat` and `mobile.filePiece` (protocol 2.198), described under
+[Files of a run](#files-of-a-run-on-a-phone), and nothing else.
 
 **Who may call.** Only a device credential holding `mobile.read`. The facade then re-reads the
 credential and the device registry: the credential must be live, and its enrollment must be on
@@ -534,7 +537,8 @@ from identifiers, statuses and times, and then validates it with the contract's 
 which drops any field the contract does not name. A phone is never sent:
 
 - launch variables, prompts, configuration or secrets;
-- agent output, tool arguments or tool results;
+- agent output, tool arguments or tool results (with `remote-files` on, the pictures and recordings
+  among them are files: see [Files of a run](#files-of-a-run-on-a-phone));
 - paths, host names or agent ids;
 - a gate's question, options, context or answer;
 - work item and request titles (a run's title is its workflow id);
@@ -580,6 +584,44 @@ serves commands. See [Mobile commands](#mobile-commands).
 `mobile-facade.test.ts` holds this: packets against the shared fixtures, planted secrets that
 must not appear in any reply, artifact substitution, revocation during a read, and a device
 holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the ingress listener.
+
+### Files of a run on a phone
+
+Incubating, behind the `mobile-companion` and `remote-files` flags together (#2548, protocol 2.198).
+With either off, `mobile.fileStat` and `mobile.filePiece` do not exist, a session does not list the
+`files` and `fileBodies` capabilities, and no packet names a file.
+
+**Names.** `mobile.run` and `mobile.attention` name the files that belong to what they show: name,
+type, size and the step that made each. A run lists what its steps recorded and its agents returned.
+A gate lists the artifacts its step had in hand. A permission ask lists what the asking step has made
+so far. Files are matched by the ids in the run's log and by nothing else, so a picture an agent
+returned in an earlier step is listed on the run and not on the gate after it. A name is what an agent
+wrote: it has no folders, and the run's protected values are replaced in it. An alert never carries
+one.
+
+**Bytes.** Only with the owner's grant for this enrollment, `artifactBodies: "allowlisted"`, which
+until 2.198 was the grant for artifact text alone: **an enrollment that already has it can fetch
+pictures, sounds, videos and PDFs once a daemon runs with both flags on.** Without it, a phone is told
+a file's name, type and size and gets no content hash, and `mobile.filePiece` answers
+`AUTH_FORBIDDEN`. With it, bytes are sent only for the types in `MOBILE_FILE_TYPES`, which the daemon
+holds to the file's first bytes. Text still comes only through `mobile.artifact`.
+
+**Which files.** An artifact a step produced, or a media item of a run. The contract lists these two
+kinds itself: a kind `files.stat` serves and this list does not have is refused `PROTOCOL_MESSAGE`.
+
+**The same read as everywhere else.** Bytes, redaction, omission and types come from the reader behind
+`files.stat` and `files.read`. A file that reader would send nobody is a fixed state, `protected`,
+`gone` or `tooLarge`, without its sentence. Each piece names the hash of the version it belongs to.
+For every piece the daemon asks again whether the credential and the enrollment are live, whether the
+grant is there and whether the run is in the device's scope, before the read and after it, so
+revoking a phone ends its download at the next piece.
+
+**Errors** are the ones above. A file that does not exist, a file of a run outside the scope and a
+piece of a version that is not the current one all answer `ARTIFACT_MISSING`.
+
+**On the phone.** `apps/ios/README.md` says how the iPhone app checks, keeps and removes files.
+
+`mobile-files.test.ts` holds this section, and `mobile-files-contract.test.ts` the shared fixtures.
 
 ## Mobile feed, renewal and rate limits
 
@@ -689,20 +731,32 @@ enrollment. Each limit is a token bucket of that size that refills evenly over a
 | Bucket | Size | Spent by |
 | --- | --- | --- |
 | reads | 120 a minute | every `mobile.*` read, and `mobile.watch` |
-| artifact reads | 20 a minute | `mobile.artifact`, which also spends a read |
+| artifact reads | 20 a minute | `mobile.artifact` and `mobile.fileStat`, which also spend a read, and a `mobile.filePiece` for which the daemon has to prepare the file |
+| file pieces | 120 a minute | `mobile.filePiece`, and nothing else |
 | renewals | 6 a minute | `mobile.renew`, with or without a proof |
 
 A call past a limit answers `MOBILE_RATE_LIMITED` with `{ retryable: true }`. That is decided
 after the daemon knows who is asking and before the parameters are read or anything is looked
 up, so a refused call costs one map lookup. It spends nothing: an artifact read refused by the
-artifact bucket does not use up a read. The buckets are keyed by enrollment and not by
+artifact bucket does not use up a read. (The one exception: a file piece that also needs an
+artifact read and is refused it, just before the file would be prepared, has spent its piece.) The buckets are keyed by enrollment and not by
 credential, so a renewal refills nothing. A restart forgets them. A rate-limited call is not a
 denial and is not audited.
+
+A piece is at most 256 KiB, so a 25 MiB file is 100 pieces. They fit in one full bucket of their own;
+a longer file goes on at two pieces, 512 KiB, a second. A download therefore takes nothing from the
+other reads, and none of their limits was raised for it. Before the daemon sends any of a file it
+reads, searches and hashes all of it, and that is what the artifact bucket bounds: describing a file
+spends one, and so does each piece for which the daemon has to do that work. The result is held for
+everybody, 256 MiB at most, so a piece of a held file spends none, and a file that another one pushed
+out is paid for again by the phone that asks for it. Neither a phone that alternates between files
+nor two phones that push out each other's can have more than 20 prepared for each of them in a
+minute.
 
 `mobile-watch.test.ts` holds this section: the watch-then-snapshot order, coalescing, a device
 revoked while a change is being authorized, runs outside the scope, a run-scoped device that
 sees the same frames and lifecycle with and without a flood of runs it may not read, the close
-codes, the three buckets, and renewal with the key, without it and with a replayed nonce.
+codes, the buckets, and renewal with the key, without it and with a replayed nonce.
 
 ## Mobile attention alerts
 
@@ -1068,13 +1122,14 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
 | `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
 | `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. In the browser session's method list, under the same rules (#2012, opened to a browser for the Fleet screen of #2013). | — |
+| `dashboard.files` | any authenticated principal | Only with the `daemon-dashboard` and `remote-files` flags both on, token daemons. The files of one run: its deliverables and the pictures and audio an agent returned, never a workspace file. Needs `artifacts.read` in the facade, else the part answers `forbidden`; the run is found by the caller's own guarded `runs.get` (a run outside the scope, one that does not exist and a dry run answer the same `RUN_NOT_FOUND`), the deliverables by its own guarded `artifacts.list`, and each file described by its own guarded `files.stat`. A file that is not sent says why in one fixed sentence and has no address. In the browser session's method list, under the same rules; the bytes are at [the address of a file](#the-address-of-a-file-2547) (2.197, #2547). | — |
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.98, #2017). | mutation |
 | `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.99, #2018). A change to the list is pushed as `dashboard.signin.changed` (2.106) to subscribers holding the same grant, with no code in it (see Notifications). | — |
 | `dashboard.signin.approve` | `permissions.grant` | additionally `config.write`. On the same terms. An approval transfers authority, so it is not an ordinary configuration write: the approver needs `permissions.grant` (which only the owner preset holds), an unrestricted scope, and every grant of the preset it issues, read from its credential as the file holds it now, before the code is compared and again inside the transaction that mints the credential, under the credentials file's lock after the file is reloaded and before anything is written (so an approver revoked, narrowed or shortened while the issue waited for the lock is judged as it is then). Refused at either point (`AUTH_FORBIDDEN`, or `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong answer is counted and the request keeps waiting. The issued credential ends no later than the approver's own, as read in that same transaction. Approves the waiting request a code names, compared in constant time with every waiting code: issues a fresh credential from a read-only preset (`dashboard`, or `viewer`) for a principal that names the browser, ending in 7 days unless `expiresAt` (at most 30) says otherwise, and binds it to that request. Its token is discarded as it is issued; only the browser holding the request's pre-session cookie claims a session from it. A code that matches no waiting request answers `approved: false` and counts a wrong answer against every waiting request; the third voids one. The audit target is the issued `credentialId` only, never the code. Not in the browser session's method list (2.99, #2018). | mutation |
 | `dashboard.signin.deny` | `config.write` | On the same terms. Ends the waiting request a code names (`denied: false` when none, which counts as a wrong answer too). Its browser's next wait is refused. A denial issues and transfers nothing, so `config.write` is enough. No target in the audit record. Not in the browser session's method list (2.99, #2018). | mutation |
-| `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.97, #2012). | — |
+| `dashboard.runs` / `run` / `attention` / `agents` / `files` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.97, #2012). A member's files (`files`, 2.197, #2547) are listed without an address: the bytes are never relayed. | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -1102,8 +1157,9 @@ that the two match. A method that is missing from the table is refused with
 | `claims.list` | `runs.read` | filtered to claims held by visible runs | — |
 | `artifacts.list` | `artifacts.read` | filtered to visible runs; `total` recomputed | — |
 | `artifacts.get` | `artifacts.read` | the artifact's run | — |
-| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534) | — |
-| `files.read` | `artifacts.read` | as `files.stat`, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | — |
+| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534). A ref to a file in a run's workspace needs `runs.read` and `files.read` instead, and that run (#2539) | workspace refs: one record for each caller, file and version, and every refusal |
+| `files.read` | `artifacts.read` | as `files.stat`, a workspace ref included, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | as `files.stat` |
+| `files.list` | `artifacts.read` | only with the incubating `remote-files` flag on; the run. Names, sizes and times, never contents. Files in the run's workspace are listed for a caller who also holds what a workspace ref needs, and are otherwise left out with `withheld` (#2544) | one record a minute for each caller and run, without the names |
 | `workflows.list` | `workflows.read` | filtered to the workflow scope | — |
 | `workflows.get` | `workflows.read` | the workflow (by root id) | — |
 | `workflows.validateInputs` | `runs.start` | the selected workflow, before any schema or input diagnostic (reserved for #330) | — |
@@ -1192,6 +1248,7 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
+| `usage.summary` | `runs.read` | only with the incubating `usage-ledger` flag on; sums of the visible runs only, and the ids of the agents that ran in them; no prompt, output or credential (#345) | — |
 | `devices.pairBegin` | `devices.manage` | workspace-wide; only with the `mobile-companion` flag on, on a token daemon; at most five pairings open at once; issues a pairing credential that expires within ten minutes; the device will act as the caller's principal; the audit target names no token (#472) | mutation |
 | `devices.pairConfirm` | `devices.manage` | flag on; only the principal that began the pairing; the code must be the one derived from the key that claimed; three wrong codes void the pairing; the audit target is the `pairingId` (#472) | decision |
 | `devices.list` | `devices.manage` | flag on; every enrollment and every pairing in progress, a device key as its fingerprint only, never a token (#472); each device's push health, never its push token (#475) | — |
@@ -1206,6 +1263,8 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.run` | `mobile.read` | an enrolled device only; one run within the scope with its steps and artifact references; a run outside the scope is `RUN_NOT_FOUND` (#472) | — |
 | `mobile.attention` | `mobile.read` | an enrolled device only; what waits within the scope and the `inputs.list` count of it, never a question, an option or an answer (#472) | — |
 | `mobile.artifact` | `mobile.read` | an enrolled device only; the artifact must belong to the run named and the run must be in scope, else `ARTIFACT_MISSING`; text only for allowlisted types (#472) | — |
+| `mobile.fileStat` | `mobile.read` | an enrolled device only; with the `remote-files` flag on too; an artifact or media ref whose run is in the device's scope, else `ARTIFACT_MISSING`; name, type and size, and a content hash only with the enrollment's body grant (#2548) | — |
+| `mobile.filePiece` | `mobile.read` | as `mobile.fileStat`; at most 256 KiB of the version named, only with the enrollment's body grant (else `AUTH_FORBIDDEN`) and for allowlisted types; every check is made for every piece (#2548) | — |
 | `mobile.watch` | `mobile.read` | an enrolled device only, over `/socket` only; starts the connection's one `mobile.invalidated` feed; each invalidation is checked against the device's scope as it is sent; counted as a read (#472) | — |
 | `mobile.renew` | `mobile.read` | an enrolled device only; without `proof` a single-use, sixty-second nonce and never a credential; with `proof` the challenge is spent, and only the enrolled device key's signature over it rotates the credential; six a minute (#472) | mutation |
 | `mobile.pushRegister` | `mobile.read` | an enrolled device only; flag on; stores that device's own push address in `device-push.json` and writes nothing else; the audit target names no token (#475) | mutation |
@@ -1225,8 +1284,8 @@ that the two match. A method that is missing from the table is refused with
 | `peers.bridge.claim` | `runs.control` | as `peers.bridge.closeMirror`; claims a mirror's deliveries, bodies included, for the parent to forward; the bridge's poll, so not audited each pass: its `confirm` or `release` is (2.102) | — |
 | `peers.bridge.confirm` | `runs.control` | as `peers.bridge.closeMirror`; confirms a claim once its copies are admitted on the parent (2.102) | mutation |
 | `peers.bridge.release` | `runs.control` | as `peers.bridge.closeMirror`; releases a claim the parent could not forward (2.102) | mutation |
-| `peers.bridge.send` | `runs.control` | as `peers.bridge.closeMirror`; sends as a mirror under its own grants, keyed `bridge:<original id>` so a repeat is replayed, never doubled (2.102) | mutation |
-| `peers.bridge.counterparts` | `runs.control` | as `peers.bridge.participants`; the forwarded copies' `[copy, original]` ids that the caller's own mirrors sent, bounded, so a restarted parent translates replies again (2.102) | — |
+| `peers.bridge.send` | `runs.control` | as `peers.bridge.closeMirror`; sends as a mirror under its own grants, keyed `bridge:<original id>:<recipient id>` so a repeat is replayed, never doubled; for a message that came back after a lost answer the parent first asks whether the key of a release before 0.12 is held, with a message from the mirror to itself, which is always refused, so the audit then has one `refused` more (2.102) | mutation |
+| `peers.bridge.counterparts` | `runs.control` | as `peers.bridge.participants`; the forwarded copies that the caller's own mirrors sent, each with the original and the recipient its key names, from the scope's first 10,000 messages and at most 10,000 entries, so a restarted parent translates replies again (2.102) | — |
 | `peers.join` | `peers.participate` | the run, and `runs.control` on it (for a restricted principal, on its tree's root too); only with the `peer-collaboration` and `coordinator` flags on, a peer service, a coordinator service and control; registers the calling coordinator thread as a principal participant (binding `principal`, delivery `pull`) in groups the scope's step participants already use, as the thread's owner; made only as an approved coordinator action (`via`), so a direct call answers `PEER_UNSUPPORTED`; a thread that is not the caller's own open one answers `PEER_NOT_FOUND` as a missing participant (#1890, 2.104) | mutation |
 | `peers.send` | `peers.participate` | as `peers.join`; one message from the thread's participant to peers it shares a group with, never `steer`, under the action's idempotency key; the participant is derived from the caller and the action's thread, never named (#1890, 2.104) | mutation |
 | `peers.inbox` | `peers.participate` | the run, and `runs.read` on it; as `peers.join`'s flags and services; the coordinator's read for one of its owner's open threads: the thread participant's received, unacknowledged messages again (same ids, flagged `redelivery`), or when there are none its next waiting messages, which become `received` before it answers; with the verified sender, the peers it can see and a fixed notice that their text is data (#1890, 2.104) | — |
@@ -1419,8 +1478,9 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
   still needs migration. A credential revoked between two pieces gets no further piece. Bytes the
   daemon holds in memory between pieces are reached only after those checks, and only while the
   store still has the same file they were read from.
-- **A ref names a record, never a path**, so the run it belongs to is always known. A ref to
-  something the caller may not see answers as one that names nothing.
+- **A ref names a run or a record of one**, so the run it belongs to is always known. A ref to
+  something the caller may not see answers as one that names nothing. Only a ref to a file in a run's
+  workspace has a path, and it has rules of its own (below).
 - **Protected values are replaced in text**, over the whole file before it is cut into pieces, so a
   value that lies across two pieces is replaced too. The values are read again on every call: one
   protected since the last piece changes the file's hash, and the next piece is refused
@@ -1436,6 +1496,173 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
 - **A picture or recording an agent returned** (#2536) is named by its run and its id in that run's
   log. Another run's id answers as one that names nothing, also when both runs kept the same bytes.
   It is searched for protected values when it is kept and again when it is read.
+
+### A file in a run's workspace
+
+A workspace ref (#2539, protocol 2.195, incubating flag `remote-files`) names a run and a path in the
+folder it works in, or a step and a path in the folder that step's agent worked in. The caller picks
+the path, so this is held tighter than a file a run recorded. It only reads: nothing writes or
+uploads. What may be listed is [below](#the-files-of-a-run-as-a-list).
+
+**Who.** `runs.read` and `files.read`, and the run, asked again on every piece. Only over `/rpc` and
+`/socket`: a dashboard page, a hook and the coordinator are refused whatever they hold. A daemon run
+with `--unauthenticated-loopback` serves none, since it has no caller to write down.
+
+**One refusal.** A path outside the workspace, one that a link leads out of it, one of Orrery's own
+files, a folder, a FIFO, a device, a file the daemon's account may not read, a path with nothing there,
+a run that does not exist and a run the caller may not see are all answered `FILE_NOT_FOUND`, with the
+same words and no details. A refusal of a path is given only at whole quarters of a second after the
+call, so a quick look and a longer one take the same time. A look that takes longer than that, such as
+one through a large store for a hard link, shows as one step more: the time is coarse, not constant.
+The audit log has the reason. Whether the workspace itself is there is looked at before the path, so
+`gone` is the same for every path in it.
+
+**Contained by what was opened.** Where the file is, is decided on the host from the file that was
+found, never from a path checked earlier:
+
+| Host | How | What is left open |
+| --- | --- | --- |
+| Linux | The path is looked up from the open workspace folder without opening what it finds; the kernel says where that file is; that same file is then opened and copied. A link swapped at any moment is judged by where it led. | A hard link to a file outside is a name in the workspace like any other, and is served, unless it is one of Orrery's own files. So is a folder mounted into the workspace. |
+| An SSH host with `python3`, on Linux | The same, by Orrery's helper on that host. | The same. |
+
+**On any other host no workspace file is served**, `NOT_SUPPORTED` for every path, before the path is
+looked at: a daemon on macOS or Windows, and an SSH host that is not Linux or whose `python3` cannot run
+the helper. A file is opened there by its path only (SFTP, and Node outside Linux), so a link swapped in
+and out again around the open would send a file from outside the workspace, and no check before or after
+shows it. The run's artifacts and pictures are not affected.
+
+**Orrery's own files are never served**, wherever a workspace has them: `auth/`, the configuration
+under every name Orrery reads, the permission file, the whole store (its `work/` and `program/`
+folders too, where shipped workflows have agents write; what a run recorded there is an artifact), and
+the folder for copies. They are known by path, by device and inode, and through a hard link, for which
+the refused folders are looked through; a file with a second name is refused when they hold more than
+100,000 entries or cannot be read. On an SSH host the same paths are refused there. Not known: a hard
+link to a version of the configuration that Orrery has since replaced, a folder from inside the store
+that is mounted elsewhere, and the files of another Orrery setup in the same workspace, which are
+ordinary files to this daemon.
+
+**One version.** The file is opened once and copied whole, with its size, identity and times compared
+before and after. One that changed is copied once more, and then refused as `FILE_CHANGED`. Every
+piece comes from that copy, so a file that is rewritten or removed meanwhile does not mix in, and the
+rest of a version still arrives. A copy is reached only through the ref it was made for: another run's
+ref is refused though its file has the same hash. Not seen: a write through a memory map that was
+already written to, a clock set back, and a network file system that reports times late.
+
+**The copies** are in `$XDG_CACHE_HOME/orrery/workspace-files/` (`~/.cache` where it is not set), in a
+folder for each store, outside the store and its backups. The folder is 0700 and each file 0600. It
+holds at most 1 GiB, those being written included, the least recently used going first; a copy goes
+half an hour after its last use, or two minutes after it once the file has a newer version, and all of
+them when the daemon starts. What was prepared from a copy is not sent once the copy is gone.
+A file that is written again and again (#2545) is copied for one question at a time, however many ask,
+and at most four versions are kept besides its newest: a reader that is more than four behind, or stops
+for two minutes, is told `FILE_CHANGED` and starts over. Another process of the same account, an agent included, can
+read them there, as it can the workspace. Describing a file again does not copy it again while its
+device, inode, size and both times, in nanoseconds, are those of the last copy, with the same limits
+as above. A caller that says
+which version it has (`knownHash`, protocol 2.199) is told only whether the daemon would send that one
+under the values that are protected now. A hash it was never given gets it nothing: the answer is then
+the one it would have had without it, and a run it may not see is refused as always.
+
+**Protected values** are looked for in the whole copy before anything is sent, by the code and with the
+limits of an artifact's. They are the values of the run the ref names. **Runs that share a folder**, as
+all do with the `local` provider and as runs of one work item do in one worktree, share its files: who
+may read the files of one reads what the others left there, and a value only another run protects is not
+looked for.
+
+**Audit.** Each file described or read is one record with the run, the path relative to the workspace
+and the version's hash, never what is in it: one for each caller, file and version while the daemon
+runs, whichever method came first, and not one for each piece. One that is not sent or fails is
+recorded the same way with why, and a refused path every time. Protected values are taken out of the
+path. A caller refused for the grant or the run is recorded with the run alone.
+
+### A file of a step another daemon ran (#2543)
+
+A workspace ref to a step that this daemon delegated is read from the daemon that ran it. All of the
+section above holds, with this difference in where the file comes from:
+
+- **This daemon decides who.** Its own guard lets the caller see the run first, as for a local step.
+  Until then nothing is asked of the other daemon, and a caller who may not see the run gets the answer
+  of one that does not exist. The caller names a run and a step here. Which daemon ran it, and as which
+  run, is what this daemon recorded for that attempt (`delegations/steps/` in the store), and nothing a
+  caller sends changes it.
+- **The other daemon decides again**, for this daemon's own credential: `runs.read`, `files.read` and
+  the run, which must be one that credential may see. It judges the path in its workspace, refuses its
+  own files, takes out what its run protects and writes its own audit log. It is not told which person
+  asked here.
+- **It must be the one that ran the step.** The connection is made as delegation makes one: the enrolled
+  route, host keys and credential. The daemon must then name the workspace and the principal the run was
+  admitted under, before any file is asked for. A remote enrolled since as another principal is refused.
+- **This run's protected values are looked for too.** The other daemon does not know them all. The file is
+  copied here whole, its hash checked, and searched as a local one before a piece of it is sent.
+- **What a person is told** names the remote as this daemon's configuration does, with what to do about a
+  missing method or permission. It has no address, no run id and none of the other daemon's words. A path it
+  refuses is `FILE_NOT_FOUND` here, with the words of any refusal.
+- **Both audit logs** have the read: here with the person, this run and the remote's name, there with
+  this daemon's principal and the run there.
+
+**What is left open.** The files are those of the remote run's workspace as it is now, which later work
+there may have changed. Each time a file is described this daemon signs in to the remote again, and a
+file that changed is copied again whole. An attempt from before the flag was on is found by its
+delegation receipt, and not at all once that delegation started a second remote run. Nothing removes
+the records.
+
+### Files the desktop app keeps
+
+With the same flag on, the app keeps the files it fetched in its own data folder (#2537) and, for a
+daemon on another machine, fetches a run's artifacts and returned media before anybody opens them
+(#2546). The daemon is asked about a file each time it is opened. When it cannot be reached:
+
+- **A file opens only if this connection was given that very record before.** The connection is the
+  saved profile or URL together with the workspace id the daemon gave when it connected, so the same
+  address leading to another workspace opens nothing; until a daemon has said which workspace it is,
+  as after the app restarts, the connection's last one counts. The file has to be here, and its SHA-256 is
+  checked again as it is opened. It is shown with when the daemon was last asked about it.
+- **It is asked about again when the connection is back.** If the daemon then refuses it, leaves it
+  out or has another file there, it closes and is deleted here.
+- **A permission withdrawn while the app cannot reach the daemon is not known to the app** until it
+  reconnects. Until then a file it was given before still opens. To take files back from a computer
+  that stays away, delete them there.
+- **A refused credential, a removed connection, or a credential removed or replaced** deletes the
+  files that only that connection held, and what is remembered of them.
+- What is remembered is in the cache's index (mode 0600, replaced whole): the file's name, type, hash
+  and time, and digests of the connection, the workspace and the record. No host, run id or path. The
+  files themselves are not encrypted.
+
+### The files of a run, as a list
+
+`files.list` (#2544, protocol 2.196, incubating flag `remote-files`) names the files of a run or of one
+of its steps. It opens none: a file is judged again, on the file that is opened, when it is asked for.
+
+**Who.** `artifacts.read` and the run. That lists what the run recorded: artifacts and what agents
+returned. Files in the run's workspace are added for a caller who could also read them there
+(`runs.read` and `files.read`, over `/rpc` or `/socket`). Anybody else gets `withheld: true`, whether or
+not there are any, and the workspace is not looked at. A paired phone and a dashboard page do not have
+the method.
+
+**Which files of the workspace.** Never a listing of the folder. A file is on the list because an
+agent's own file tool reported that it wrote it, or because git calls it changed or untracked, and not
+ignored, since the commit that was recorded when the run began. Such a commit is recorded only for a
+run in a checkout of its own (`workspace.isolateRoots`); for any other the first source is the only
+one, and the answer says so. Each path must then pass the rules of a workspace ref on the host: inside
+the workspace with links followed, an ordinary file this account may read, and none of Orrery's own.
+One that does not is left out silently. On a host that serves no workspace file none is listed, and the
+answer says so. Nor are the files of a step that another daemon ran: the paths that daemon reports
+are its own, so none is looked for here, and the answer says that they are missing. A name that holds one of the run's protected values, or cannot
+be sent as a path, is left out too, and the answer says that some names were.
+
+**git and a repository nobody vouches for.** An agent can write `.git/config`, and git runs programs a
+configuration names. So git is never given the repository's configuration. It runs on the run's host,
+in a new and empty environment, with a `GIT_DIR` made for the call that holds a configuration of
+Orrery's, and it reads the repository's index and objects through that. No hook, filter, diff or
+textconv driver, file system monitor, credential helper or pager is then known to it, and system and
+personal configuration are off as well, but for the person's own ignore file. It takes no lock and
+writes nothing in the repository. Submodules, and repositories inside the folder, are not looked into,
+since git would read their configuration; the answer says that there are some. git is stopped after 20
+seconds or 64 MiB of names. What is left open: git itself still parses the index and the objects,
+which an agent can write.
+
+**The cursor** may hold the name of a file that was left out, so it is encrypted with a key of the
+running daemon, and bound to the run and step it was given for. No other is accepted.
 
 ## Gate decisions
 
@@ -1582,14 +1809,17 @@ so a revocation or expiry answers `AUTH_INVALID` on the next request and a narro
 applies at once.
 
 - `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
-  `/rpc`, but only for the seven dashboard reads `dashboard.session`, `dashboard.overview`
+  `/rpc`, but only for the eight dashboard reads `dashboard.session`, `dashboard.overview`
   (#2004), `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
-  (#2005, opened to a browser for the screens of #2009), and `dashboard.fleet` (#2012, opened to
-  a browser for the Fleet screen of #2013), with the row reads' `daemon` on a hub, as the
+  (#2005, opened to a browser for the screens of #2009), `dashboard.fleet` (#2012, opened to
+  a browser for the Fleet screen of #2013), and, only while the `remote-files` flag is on too,
+  `dashboard.files` (#2547), with the row reads' `daemon` on a hub, as the
   session's principal, each under
   its own grants (a list holds only the runs the principal can see; a section it lacks the
   permission for reads `forbidden`) and the per-session read limit (`RATE_LIMITED`). They carry
-  status and structure; no read returns agent output, artifacts or a run's inputs. That list is written out in `dashboard/methods.ts`, an explicit subset of the
+  status and structure; no read returns agent output, the content of a file or a run's inputs.
+  `dashboard.files` names a run's files and says how large they are; their content is served at
+  [one address of its own](#the-address-of-a-file-2547). That list is written out in `dashboard/methods.ts`, an explicit subset of the
   protocol's `DASHBOARD_METHODS` checked by type and at load; a method added to the protocol does
   not reach a browser without its own reviewed change to that list. Every other
   operation is `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The
@@ -1623,6 +1853,8 @@ applies at once.
   audited. A comment is written every 15 seconds so a dropped connection is noticed, the
   response is sent unbuffered (`Cache-Control: no-store, no-transform`), and a reader more than
   64 KiB behind is ended. Nothing is replayed: a page that connects again rereads.
+- `GET /dashboard/api/files/<reference>` (#2547) sends the bytes of one file of a run, only while
+  `remote-files` is on: see [the address of a file](#the-address-of-a-file-2547).
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
@@ -1635,7 +1867,8 @@ applies at once.
   configured `https://` origin, never one derived from the backend `Host` (#2010).
 - Every API request needs `X-Orrery-Dashboard: 1`, `Sec-Fetch-Site: same-origin` when sent, and
   an `Origin` equal to the listener's own (required on every non-GET); every non-GET needs a
-  JSON content type. No dashboard response carries a CORS header.
+  JSON content type. The one exception is the address of a file, which a page's `<img>` asks for
+  and so cannot carry the header: its own rule is below. No dashboard response carries a CORS header.
 - Sign-in allows 5 failures a minute per client address and 30 per daemon, then answers 429
   with `Retry-After`. Every invalid credential gets the same answer. Each attempt takes a slot
   before its body is read and holds it until it succeeds or fails, so attempts in flight count
@@ -1647,6 +1880,58 @@ applies at once.
 - On the loopback listener the dashboard also needs the socket's own peer to be a loopback
   address (#2016). The bind already makes that so; the rule makes the route say it rather than
   assume it, and refuses (`dashboard-peer-not-loopback`) anything else.
+
+#### The address of a file (#2547)
+
+With the incubating `remote-files` flag on beside `daemon-dashboard`, a signed-in browser can see
+the files of a run and fetch them. With either flag off there is neither `dashboard.files` nor this
+address (404, as any unknown path).
+
+**What this opens, and to whom.** Every credential preset already holds `artifacts.read`, so its
+*token* could always read a run's deliverables on `/rpc`. Its *cookie* could not: the session's
+fixed list held no read of one. While both flags are on, a session whose credential holds
+`artifacts.read` can read the deliverables, and the pictures and audio an agent returned, of the
+runs in its scope. That includes a browser the owner let in by approval, whose credential comes from
+one of those presets. A session without that grant gets `forbidden`, and the same 403 for every
+address. No other artifact read is open to a cookie.
+
+- **The reference.** `dashboard.files` gives each file an opaque reference, which is no secret and
+  no proof of anything: it names a kind, a run and an id, and every request for it is authorized
+  from nothing. Two kinds are accepted, by an explicit list: a deliverable and agent-returned
+  media. A workspace file, or any other kind, is no file here. A reference that is malformed, made
+  up, of a kind not listed, or of a run the session may not see gets one 404 with one body.
+- **One read path.** The bytes come from the guarded `files.stat` and `files.read` (#2534) as the
+  session's principal, so what is redacted, what is withheld and what a file is said to be are
+  decided there. A withheld file answers 409 with the fixed sentence.
+- **Every piece is asked for again.** A file is read at most 1 MiB at a time, and the next piece is
+  read only when the browser has taken the last. Before and after each piece the session and its
+  credential are read again and the guard checks the run again, so a sign-out, a revocation, an
+  expiry or a lost grant ends a download there by closing the connection. The pieces already sent
+  are sent, and a download that stands still is ended only when it asks for its next piece. A file
+  that changed is ended the same way, never continued with other bytes. A session has at most 32
+  files open; one more gets 429.
+- **Another site gets nothing.** The listener's rules and the cookie's `SameSite=Strict` come
+  first. Then an `Origin`, when sent, must be the listener's own, and `Sec-Fetch-Site` must be
+  `same-origin` or `none` (an address the person opened). A request with no `Sec-Fetch-Site` is
+  refused unless it carries `X-Orrery-Dashboard: 1`, so a browser that does not send fetch metadata
+  shows no preview. Every answer carries `Cross-Origin-Resource-Policy: same-origin` and no CORS
+  header.
+- **A file cannot act as the dashboard.** Only checked PNG, JPEG, GIF, WebP and AVIF pictures and a
+  short list of audio and video types are sent under their own type. Everything else, HTML, SVG, PDF
+  and text included, is `application/octet-stream` with `Content-Disposition: attachment`. All of it
+  carries `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store` and
+  `Content-Security-Policy: default-src 'none'; sandbox`, so even a document a browser did show
+  would have no origin and run no script. The name in `Content-Disposition` is a run's own text and
+  is written so that it cannot end the header or name a path.
+- **Ranges** are of the version the first answer named (`ETag` is the hash of what is sent):
+  one range gets 206 or 416, several get the whole file.
+- **The page's own policy** gains `media-src 'self'` while the flag is on, and nothing else;
+  `img-src 'self'` was there.
+- **On a hub** a member's files are listed without a reference, and their bytes are not relayed.
+
+`packages/daemon/test/dashboard-files-2547.test.ts` holds this section on every listener, and
+`packages/dashboard/test/browser/files.spec.ts` shows in Chromium that an HTML and an SVG file run
+no script.
 
 ### The coordinator's gateway
 
@@ -2082,7 +2367,8 @@ does not start, when:
 That is the page's static files, sign-in and sign-out (`/dashboard/api/session`), the event
 stream (`/dashboard/api/events`) and the six reads `dashboard.session`, `dashboard.overview`,
 `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
-(`/dashboard/api/rpc`). Nothing in it writes.
+(`/dashboard/api/rpc`), and with the `remote-files` flag on too a run's files
+(`dashboard.files` and `/dashboard/api/files/`, #2547). Nothing in it writes.
 `orrery serve` prints each address at start. Every rule in
 [the transport section](#dashboard-dashboard-experimental) applies; the expected origin on the
 ingress is `https://` and the first `CertDomains` name, which `X-Forwarded-Host` and `Origin` must
@@ -2100,11 +2386,11 @@ every workflow and run. The record names only permissions earlier releases know,
 
 **Cookie and token are not the same scope.** The session cookie a browser receives at sign-in is
 accepted only on the dashboard routes, and only for the dashboard allowlist (`dashboard.session`,
-`dashboard.overview`, `dashboard.runs`, `dashboard.run`, `dashboard.attention`,
-`dashboard.agents`). The token typed in to get it is not narrowed by the dashboard: it is an
-ordinary bearer credential, accepted on every daemon API with its full grants. A token from
-`--preset dashboard` reads every workflow and run plus host telemetry through any read method a
-client could call, not only through the page. Treat it as any other daemon credential: set
+`dashboard.overview`, `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents`,
+and a run's files while `remote-files` is on). The token typed in to get it is not narrowed by the
+dashboard: it is an ordinary bearer credential, accepted on every daemon API with its full grants. A
+token from `--preset dashboard` reads every workflow and run plus host telemetry through any read
+method a client could call, not only through the page. Treat it as any other daemon credential: set
 `--expires-at`, keep it off shared devices, and revoke it when the device is done with it.
 
 **A hub's credential on a member (#2011).** A daemon that will read another daemon for its
@@ -2115,6 +2401,12 @@ one delegation uses. Enrollment has a *purpose*:
 | --- | --- | --- | --- |
 | `delegation` (the default) | `orrery remote enroll <id>` | `client` preset, scoped to the delegated workflows and the parent's own runs; until revoked | `<id>.json`, `<id>.<credential id>.token`, `<id>.json.pending-revoke` |
 | `dashboard` | `orrery remote enroll <id> --dashboard` | `dashboard` preset: reads only, every workflow and run; expires (90 days, or `--expires-at`) | `<id>.dashboard.json`, `<id>.dashboard.<credential id>.token`, `<id>.dashboard.json.pending-revoke` |
+
+**A delegation credential changes only when you enroll.** Nothing renews it, so one issued before its
+remote had `files.read` stays without it. Enrollment names the `client` preset and no permission
+besides, and the remote decides what that preset holds. If the incubating `remote-files` flag is on for
+the `orrery` command in an SSH session on the remote, a credential enrolled or rotated from then on holds
+`files.read`, for the runs that the parent started there (#2540).
 
 What the purposes share is what says which machine the remote is: the host-key pins
 (`<id>.known_hosts`, and `.jump`) and one enrollment lock per remote. Every purpose verifies the
@@ -2208,8 +2500,9 @@ ssh starts otherwise. Everything else is per purpose, so:
   reads each member with that credential, only through `enrolledLink` and `withLinkedDaemon`, so
   every read makes the checks above on its own connection. On its own schedule it asks the member
   one method by fixed name, `dashboard.overview`. A caller's row read that names the member
-  (`daemon`, 2.97) makes one more read, again by fixed name from a table of four
-  (`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents`) with only the
+  (`daemon`, 2.97) makes one more read, again by fixed name from a table of five
+  (`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` and, from a member
+  with `remote-files` on, `dashboard.files`, whose rows lose their address here) with only the
   params the hub parsed: a method name a caller sends is never passed on, and the strict params
   refuse anything else before a member is reached. A browser session names a member under the same
   clamps as a bearer caller (#2013). What it keeps is the last
@@ -2299,10 +2592,11 @@ orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
   authentication; `--dashboard-name`, `--dashboard-allow` and the certificate flags are refused
   without `--dashboard-lan`. The desktop app's bundled daemon never passes it: that daemon stays
   on loopback.
-- **Dashboard routes only.** It is a separate TLS listener with its own gate. It answers the
-  page, sign-in and sign-out, the event stream and the six reads under `/dashboard/`, and 404 for
-  everything else: `/rpc`, `/socket` (no upgrade is answered), `/health` and the workspace proof
-  `/link/proof`. A bearer credential is never accepted there.
+- **Dashboard routes only.** It is a separate TLS listener with its own gate. It answers the page,
+  sign-in and sign-out, the event stream and the six reads under `/dashboard/`, with `remote-files`
+  on also [a run's files](#the-address-of-a-file-2547), and 404 for everything else: `/rpc`,
+  `/socket` (no upgrade is answered), `/health` and the workspace proof `/link/proof`. A bearer
+  credential is never accepted there.
 - **One private address of this machine.** The bind address must be held by an interface of
   this machine and lie in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`,
   `fc00::/7` or `fe80::/10` (a link-local IPv6 address with its zone, `[fe80::…%en0]:6723`). The
@@ -2391,8 +2685,9 @@ cookie, listener binding and asking limiter.
 | DNS rebinding | `Host` must be a loopback name on loopback, the configured tailnet name (`X-Forwarded-Host`) on the ingress, the address or a configured name on the local network listener; checked even when the rebound page's `Origin` agrees with its `Host` | "refuses a Host the listener does not answer to, on every route" |
 | A credential where it can leak | Never in a URL on any route; never echoed in a body, a header, an audit record or a log line, and neither is a cookie or the hash of either | "refuses a credential in the query on every route of every listener"; "never echoes a token, a secret, a cookie or its hash …" |
 | Cookie theft or a credential that should no longer work | `HttpOnly`, `Secure` off loopback, idle and absolute limits; every request re-reads the credential: revocation, expiry and a narrowed grant apply on the next request and end open streams; the owner can revoke one session (#2017) | "refuses the next request of every session once its credential is revoked"; "ends a session, and its open event stream, when its credential is revoked mid-stream"; "ends a session at its credential's expiry"; "ends a stream with one session event when the credential's scope is narrowed mid-stream"; `dashboard-lifecycle-2006.test.ts` (a read pending at revocation is withheld); `dashboard-session-management-2017.test.ts` |
-| A signed-in browser escalates to a write | The cookie route dispatches only the seven `DASHBOARD_METHODS` reads, whatever the credential holds; `/rpc` and `/socket` ignore the cookie; the local network listener has neither | "refuses every OPERATIONS entry outside the allowlist to owner, operator, viewer, client and dashboard sessions"; "refuses a write hidden in a batch, a duplicated key or a notification envelope"; "does not take the cookie as a credential on /rpc or /socket" |
+| A signed-in browser escalates to a write | The cookie route dispatches only the eight `DASHBOARD_METHODS` reads, whatever the credential holds; `/rpc` and `/socket` ignore the cookie; the local network listener has neither | "refuses every OPERATIONS entry outside the allowlist to owner, operator, viewer, client and dashboard sessions"; "refuses a write hidden in a batch, a duplicated key or a notification envelope"; "does not take the cookie as a credential on /rpc or /socket" |
 | Script injection through titles, workflow or agent names | Every daemon string is a text node; strict CSP with no inline script on every response; bidirectional controls and zero-width characters removed from shown names | "puts the strict policy headers on every response under /dashboard/, refusals included"; `packages/dashboard/test/deceptive-text-2016.test.tsx`; `row-screens.test.tsx` ("renders a title made of markup as text") |
+| A file a run produced acts as the dashboard, or is read by another site or another person (#2547) | Off unless `remote-files` is on; one guarded read path; a reference proves nothing; HTML and SVG are downloads, never shown; `nosniff`, `sandbox` with `default-src 'none'`, `Cross-Origin-Resource-Policy: same-origin`; fetch metadata required; session, credential, grant and run read again for every piece | `dashboard-files-2547.test.ts` (the whole file); `packages/dashboard/test/browser/files.spec.ts` in Chromium |
 | Path tricks on the static files | No decoding or normalising: `%`, `\`, empty, `.` and `..` segments and anything outside a small character set are 404 before the bundle is asked | "answers 404 to every unusual path on every listener …" |
 | Load: slow or large bodies, many streams, many sessions, sign-in floods | 10 second body deadline (408, connection closed, slot released as a failure); 4 KiB sign-in and 64 KiB rpc bodies (413); 4 streams a session; 32 sessions a daemon, least recently used ended; per-session read limit | "answers 408 and closes a sign-in or rpc whose body is slower than the deadline"; the deadline tests on a moved clock; "answers 413 …"; "holds a session to four event streams …"; "holds the daemon to its session cap …"; read limit in `dashboard-sessions-2006.test.ts` |
 | Malformed input to the parsers | The cookie parser and the packet decoders never throw and accept nothing malformed | the two fuzzing tests |

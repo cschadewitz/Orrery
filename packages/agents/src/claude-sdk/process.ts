@@ -173,7 +173,7 @@ export function ownedClaudeProcess(o: {
     });
     // The SDK's forwarded signal fires only after its own stdin-EOF grace, on a normal close too:
     // it stops Claude Code itself (#1951). On another machine the local process is ssh, whose
-    // group is killed as before (#1952).
+    // group is killed: what is stopped there is the host's (`remote.ts`).
     s.signal.addEventListener(
       "abort",
       () => {

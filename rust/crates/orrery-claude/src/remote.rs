@@ -29,13 +29,15 @@
 //! - `running <pid> <start>`: that process carries the marker, or has exited.
 //! - `stopping [<pid> <start>]`: a stop was asked for and is not confirmed yet.
 //! - `stopped`: a stop confirmed that no marked process runs and nothing can start.
-//! - `done`: `claude` exited and the launch confirmed that nothing of it is left.
+//! - `done`: `claude` exited and the launch confirmed that nothing of it is left, or what it started was left
+//!   running on purpose.
 //!
 //! The remote shell holds the lock from before `claude` starts until `claude` carries the marker, and
 //! again while it stops what `claude` left; a stop (Orrery's, or the host's own) holds it while it marks
 //! the launch `stopping` and kills what carries the marker. So a stop never runs while a launch is
 //! started but not yet visible, and a launch a stop overtook never starts. `stopped` and `done` are
-//! written only on evidence that no marked process runs or can start; otherwise it stays `stopping`,
+//! written only on evidence that no marked process runs or can start (after a normal close, below, that
+//! `claude` itself does not); otherwise it stays `stopping`,
 //! the stop is reported unconfirmed, and the watchdog keeps trying ([`claude_sdk_remote_script`],
 //! [`claude_sdk_remote_stop_script`]).
 //!
@@ -49,8 +51,17 @@
 //! needs a connection back, and the relay and the watchdog end by themselves once the launch is `done`
 //! or `stopped`.
 //!
+//! **A normal close leaves what `claude` started (#1952).** As on Orrery's own machine (#1951), a dev
+//! server or a watcher goes on. Orrery says so with a line on the input just before it ends it
+//! ([`CLAUDE_SDK_REMOTE_LEAVE`]), which the relay records. Only then does the host end `claude` alone
+//! (`orrery_leave`: by its pid and start time, SIGTERM and then SIGKILL). Without that line, every end stops
+//! everything: a connection that was lost, a heartbeat that stopped, a session that failed, and a `claude`
+//! that ended by itself, which the host cannot tell from one that crashed. A full stop that was already
+//! asked for is finished, never weakened. What is left running is no longer watched by anything.
+//!
 //! **Orrery confirms it.** After every session end Orrery also runs the stop over a new SSH connection
-//! and checks that no marked process of the launch runs ([`ClaudeSdkRemoteLaunch::stop`]). A stop that
+//! and checks that no marked process of the launch runs, or after a normal close that `claude` itself does
+//! not ([`ClaudeSdkRemoteLaunch::stop`]). A stop that
 //! cannot be confirmed (the host unreachable, the lock not free in time) is not reported as closure: the
 //! session's `terminated` fails with reason `remote-cleanup-unconfirmed`, and the host's own heartbeat
 //! stop is what remains.
@@ -76,7 +87,7 @@
 
 mod script;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
@@ -102,6 +113,8 @@ use crate::process::{Launch, SpawnOptions, SpawnRefused, spawn_detached};
 pub const CLAUDE_SDK_REMOTE_ENV_END: &str = "Orrery-CLAUDE-SDK-ENV-END";
 /// Orrery's heartbeat line on `claude`'s input, which the remote relay drops.
 pub const CLAUDE_SDK_REMOTE_PING: &str = "Orrery-CLAUDE-SDK-PING";
+/// Orrery's line that the end of the input is a normal close, which the remote relay drops too.
+pub const CLAUDE_SDK_REMOTE_LEAVE: &str = "Orrery-CLAUDE-SDK-LEAVE";
 /// The environment marker every process of a launch carries.
 pub const CLAUDE_SDK_LAUNCH_VARIABLE: &str = "ORRERY_CLAUDE_SDK_LAUNCH";
 /// How long the stop's own SSH connection may take beyond the host's connect timeout: the lock's wait,
@@ -198,8 +211,8 @@ fn ssh_bounded(
     run_bounded(host.ssh_binary(), &ssh_args(host, script), bounded)
 }
 
-/// What a stop found: `Ok` once no marked process of the launch runs on the host, otherwise why it
-/// could not be confirmed: the stop's own exit, timeout or cancellation.
+/// What a stop found: `Ok` once no marked process of the launch runs on the host (or, when what `claude`
+/// started is left, once `claude` itself does not), otherwise why it could not be confirmed: the stop's own exit, timeout or cancellation.
 pub type ClaudeSdkRemoteStop = Result<(), String>;
 
 fn stopped(r: &BoundedResult) -> ClaudeSdkRemoteStop {
@@ -225,8 +238,8 @@ fn stopped(r: &BoundedResult) -> ClaudeSdkRemoteStop {
 }
 
 /// Stop the launch `token` on `host` over a connection of its own, bounded.
-async fn stop_remote(host: &dyn SshTransport, token: &str) -> ClaudeSdkRemoteStop {
-    let script = claude_sdk_remote_stop_script(token).map_err(|error| error.message().to_owned())?;
+async fn stop_remote(host: &dyn SshTransport, token: &str, everything: bool) -> ClaudeSdkRemoteStop {
+    let script = claude_sdk_remote_stop_script(token, everything).map_err(|error| error.message().to_owned())?;
     let timeout_ms = host.connect_timeout_ms() + STOP_MARGIN_MS;
     stopped(&ssh_bounded(host, &script, timeout_ms, None, None).await)
 }
@@ -303,7 +316,7 @@ pub async fn claude_sdk_ssh_preflight(o: ClaudeSdkSshPreflightOptions<'_>) -> Re
         let result = ssh_bounded(&**host, &script, o.timeout_ms, o.signal.clone(), input).await;
         // A probe cut short may still run there; it is stopped before the preflight answers.
         if (result.timed_out || result.aborted || result.over_limit || result.signal.is_some())
-            && let Err(reason) = stop_remote(&**host, &token).await
+            && let Err(reason) = stop_remote(&**host, &token, true).await
         {
             return Err(claude_sdk_remote_cleanup_unconfirmed(&agent.id, host_id, &reason));
         }
@@ -338,9 +351,11 @@ pub struct ClaudeSdkRemoteLaunch {
     pub host_id: String,
     /// Start `claude`; the environment is written to its stdin before the SDK writes anything.
     pub spawn: Launch,
-    /// Stop what this launch started on the host and confirm it is gone. A confirmed stop is kept; a failed
-    /// one is tried again.
-    pub stop: Rc<dyn Fn() -> Promise<ClaudeSdkRemoteStop>>,
+    /// Whether the end of the input is a normal close, which leaves what `claude` started running there.
+    pub leave_on_end: Rc<dyn Fn(bool)>,
+    /// Stop `claude` on the host, with `true` also what it started, and confirm it is gone. A confirmed stop is
+    /// kept, one of everything for both; a failed one is tried again.
+    pub stop: Rc<dyn Fn(bool) -> Promise<ClaudeSdkRemoteStop>>,
 }
 
 /// The launch of one session's `claude` on `host`: ssh, in its own process group so a kill reaches it, stdin
@@ -358,7 +373,9 @@ pub fn claude_sdk_ssh_launch(
         withheld,
         heartbeat,
         token: claude_sdk_remote_token(),
-        stop: RefCell::new(None),
+        leave: Rc::default(),
+        everything_stopped: RefCell::new(None),
+        claude_stopped: RefCell::new(None),
     });
     ClaudeSdkRemoteLaunch {
         host_id: launch.host.id().to_owned(),
@@ -366,7 +383,11 @@ pub fn claude_sdk_ssh_launch(
             let launch = launch.clone();
             move |o| launch.spawn(&o)
         }),
-        stop: Rc::new(move || launch.stop()),
+        leave_on_end: Rc::new({
+            let leave = launch.leave.clone();
+            move |on| leave.set(on)
+        }),
+        stop: Rc::new(move |everything| launch.stop(everything)),
     }
 }
 
@@ -376,8 +397,10 @@ struct SshLaunch {
     withheld: Vec<String>,
     heartbeat: ClaudeSdkRemoteHeartbeat,
     token: String,
-    /// The stop that runs, or the last one that did.
-    stop: RefCell<Option<Promise<ClaudeSdkRemoteStop>>>,
+    leave: Rc<Cell<bool>>,
+    /// The stop of everything, and the one of `claude` alone: the one that runs, or the last one that did.
+    everything_stopped: RefCell<Option<Promise<ClaudeSdkRemoteStop>>>,
+    claude_stopped: RefCell<Option<Promise<ClaudeSdkRemoteStop>>>,
 }
 
 impl SshLaunch {
@@ -400,31 +423,49 @@ impl SshLaunch {
         if let Some(stdin) = child.take_stdin() {
             // First on stdin, ahead of anything the SDK writes.
             let environment = claude_sdk_remote_env_input(&env);
-            let relay = with_heartbeat(stdin, environment, self.heartbeat.interval_ms, child.exited());
+            let relay = with_heartbeat(
+                stdin,
+                environment,
+                self.heartbeat.interval_ms,
+                self.leave.clone(),
+                child.exited(),
+            );
             child.put_stdin(Box::new(relay));
         }
         Ok(child)
     }
 
-    fn stop(self: &Rc<Self>) -> Promise<ClaudeSdkRemoteStop> {
-        let mut stop = self.stop.borrow_mut();
-        let kept = stop.as_ref().filter(|stop| stop.peek().is_none_or(|stop| stop.is_ok()));
-        if let Some(kept) = kept {
-            return kept.clone();
+    fn stop(self: &Rc<Self>, everything: bool) -> Promise<ClaudeSdkRemoteStop> {
+        let kept = |stop: &RefCell<Option<Promise<ClaudeSdkRemoteStop>>>| {
+            let stop = stop.borrow();
+            stop.clone().filter(|stop| stop.peek().is_none_or(|stop| stop.is_ok()))
+        };
+        if let Some(kept) = kept(&self.everything_stopped) {
+            return kept;
+        }
+        let own = if everything {
+            &self.everything_stopped
+        } else {
+            &self.claude_stopped
+        };
+        if let Some(kept) = kept(own) {
+            return kept;
         }
         let launch = self.clone();
-        let attempt = Promise::spawn(async move { stop_remote(&*launch.host, &launch.token).await });
-        *stop = Some(attempt.clone());
+        let attempt = Promise::spawn(async move { stop_remote(&*launch.host, &launch.token, everything).await });
+        *own.borrow_mut() = Some(attempt.clone());
         attempt
     }
 }
 
 /// A writer that sends `first`, then forwards the SDK's input to `stdin` and, while it is between lines,
-/// adds Orrery's heartbeat, until the input ends or the process exits.
+/// adds Orrery's heartbeat, until the input ends or the process exits. When `leave` says so at the end, the
+/// line that makes it a normal close goes first.
 fn with_heartbeat(
     mut stdin: ChildStdin,
     first: String,
     interval_ms: u64,
+    leave: Rc<Cell<bool>>,
     ended: Promise<ProcessExit>,
 ) -> impl AsyncWrite + Unpin {
     let (writer, mut lines) = tokio::io::duplex(64 * 1024);
@@ -446,6 +487,10 @@ fn with_heartbeat(
                     }
                     // The input ended, so the connection's does too. It may be gone already.
                     _ => {
+                        // In the middle of a line it would be part of that line, and the host then stops everything.
+                        if leave.get() && at_line_start {
+                            let _ = write(&mut stdin, format!("{CLAUDE_SDK_REMOTE_LEAVE}\n").as_bytes()).await;
+                        }
                         let _ = stdin.shutdown().await;
                         return;
                     }

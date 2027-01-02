@@ -13,13 +13,16 @@
  * - one that no longer answers when its turn is cancelled is killed with every command it started, one
  *   that took a session of its own included;
  * - after a normal close, a command left in the background keeps running (#1951).
+ *
+ * On an SSH host (#1952), over a throwaway loopback sshd where there is one (`ORRERY_REQUIRE_SSHD=1` requires
+ * it), the last two are the same, and a crashed daemon leaves nothing: the host stops everything itself.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { loopbackSshd, startTestDaemon, type LoopbackSshd, type TestDaemon } from "@orrery/testing/two-daemons";
 import { modelStandIn } from "./claude-model-stand-in.js";
 
 const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
@@ -51,13 +54,24 @@ async function marked(mark: string): Promise<Running[]> {
 describe.runIf(CLAUDE !== undefined && process.platform === "linux")(
   "what a real Claude Code leaves running (#1954, #1953)",
   () => {
+    let sshd: LoopbackSshd | undefined;
+    beforeAll(async () => {
+      sshd = await loopbackSshd({ commands: true });
+    }, 60_000);
+    afterAll(() => sshd?.close());
     const ending: (() => Promise<unknown>)[] = [];
     afterEach(async () => {
       for (const end of ending.splice(0).reverse()) await end();
     });
 
-    /** A daemon whose one agent runs `prompt`, started on it; `claude` and `sleeps` say what runs. */
-    async function started(prompt: string): Promise<{
+    /**
+     * A daemon whose one agent runs `prompt`, started on it; `claude` and `sleeps` say what runs. With
+     * `over`, Claude Code runs on that SSH host, which is this machine.
+     */
+    async function started(
+      prompt: string,
+      over?: LoopbackSshd,
+    ): Promise<{
       daemon: TestDaemon;
       runId: string;
       claude: () => Promise<Running | undefined>;
@@ -83,9 +97,23 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux")(
               version: 1,
               workflows: [join(dir, "workflows", "*.yaml")],
               templates: [],
+              ...(over
+                ? {
+                    hosts: [
+                      {
+                        id: "box",
+                        type: "ssh",
+                        host: "127.0.0.1",
+                        user: over.user,
+                        sshArgs: over.sshArgs.slice(0, -1),
+                      },
+                    ],
+                  }
+                : {}),
               agents: [
                 {
                   id: "claude",
+                  ...(over ? { hostId: "box" } : {}),
                   driver: "claude-agent-sdk",
                   command: CLAUDE,
                   cancelGraceMs: 100,
@@ -119,7 +147,7 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux")(
         daemon,
         runId: (answer.result as { runId: string }).runId,
         claude: async () => (await marked(mark)).find((p) => p.command.startsWith(CLAUDE!)),
-        sleeps: async () => (await marked(mark)).filter((p) => p.command.startsWith("sleep ")),
+        sleeps: async () => (await marked(mark)).filter((p) => p.command.startsWith("sleep 19")),
       };
     }
     const bash = (command: string, more = {}) =>
@@ -167,5 +195,66 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux")(
       await vi.waitFor(async () => expect(await claude()).toBeUndefined(), WAIT);
       expect(await sleeps()).toHaveLength(1);
     }, 120_000);
+
+    describe("on an SSH host (#1952)", () => {
+      /** A person's answer: no rule allows a call on another machine, so Claude Code's one call waits for it. */
+      async function allow(daemon: TestDaemon, runId: string): Promise<void> {
+        const { id, live } = await vi.waitFor(async () => {
+          const listed = await daemon.call("inputs.list", { runId });
+          const asked = listed.ok
+            ? (listed.result as { inputs: { id: string; live: { target: unknown } }[] }).inputs[0]
+            : undefined;
+          if (!asked) throw new Error(`nothing is asked yet: ${JSON.stringify(listed)}`);
+          return asked;
+        }, WAIT);
+        const answered = await daemon.call("inputs.answer", {
+          runId,
+          requestId: id,
+          live: live.target,
+          optionId: "allow",
+        });
+        if (!answered.ok) throw new Error(JSON.stringify(answered.error));
+      }
+
+      it("a normal close leaves what Claude started in the background", async (context) => {
+        if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
+        const { daemon, runId, claude, sleeps } = await started(
+          bash("setsid nohup sleep 1961 >/dev/null 2>&1 &"),
+          sshd,
+        );
+        await allow(daemon, runId);
+        await vi.waitFor(async () => expect(await status(daemon, runId)).toBe("succeeded"), WAIT);
+        await vi.waitFor(async () => expect(await claude()).toBeUndefined(), WAIT);
+        // Longer than the host's own grace after the input ended.
+        await new Promise((r) => setTimeout(r, 12_000));
+        expect(await sleeps()).toHaveLength(1);
+      }, 120_000);
+
+      it("a Claude Code that no longer answers is killed with every command it started", async (context) => {
+        if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
+        const { daemon, runId, claude, sleeps } = await started(
+          bash("sleep 1962 & setsid sleep 1963 & sleep 1964", { timeout: 600_000 }),
+          sshd,
+        );
+        await allow(daemon, runId);
+        await vi.waitFor(async () => expect(await sleeps()).toHaveLength(3), WAIT);
+        process.kill((await claude())!.pid, "SIGSTOP");
+        expect((await daemon.call("runs.cancel", { runId })).ok).toBe(true);
+        await vi.waitFor(async () => expect([await claude(), await sleeps()]).toEqual([undefined, []]), WAIT);
+      }, 120_000);
+
+      it("a crashed daemon leaves nothing: the host stops everything by itself", async (context) => {
+        if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
+        const { daemon, runId, claude, sleeps } = await started(
+          bash("sleep 1965 & setsid nohup sleep 1966 >/dev/null 2>&1 & sleep 1967"),
+          sshd,
+        );
+        await allow(daemon, runId);
+        await vi.waitFor(async () => expect(await sleeps()).toHaveLength(3), WAIT);
+        process.kill(daemon.pid!, "SIGKILL");
+        await daemon.stop();
+        await vi.waitFor(async () => expect([await claude(), await sleeps()]).toEqual([undefined, []]), WAIT);
+      }, 120_000);
+    });
   },
 );

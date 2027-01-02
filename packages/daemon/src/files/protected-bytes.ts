@@ -71,7 +71,8 @@ export async function redactTextBytes(
 /** Whether `bytes` holds the UTF-8 bytes of any of `needles`. */
 export async function holdsProtected(bytes: Buffer, needles: readonly string[]): Promise<boolean> {
   for (const needle of needles) {
-    if (bytes.includes(needle, 0, "utf8")) return true;
+    // As bytes: Node ends the whole process over a string that holds half of a surrogate pair.
+    if (bytes.includes(Buffer.from(needle, "utf8"))) return true;
     await nextTurn();
   }
   return false;

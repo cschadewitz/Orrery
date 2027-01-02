@@ -96,6 +96,7 @@ pub mod ui_view_reduce;
 pub mod ui_view_spec;
 pub mod usage_ledger;
 pub mod usage_run_entries;
+pub mod usage_sources;
 pub mod util_clock;
 pub mod util_jsonl;
 pub mod util_legacy_names;
@@ -358,13 +359,13 @@ pub use model_agent::{
     PERMISSION_LIFETIME_VERSION, PERMISSION_POLICY_FILE_SCHEMA, PERMISSION_POLICY_FILENAME, PERMISSION_POLICY_SCHEMA,
     PERMISSION_RULE_SCHEMA, PermissionDecision, PermissionPolicy, PermissionPolicyFile, PermissionRule,
     PermissionRuleMatch, PermissionRuleMatchScope, RECORDED_PERMISSION_RULE_SCHEMA, REMOTE_DAEMON_SPEC_SCHEMA,
-    REMOTE_POOL_SPEC_SCHEMA, RecordedPermissionRule, RemoteDaemonSpec, RemoteDaemonSpecTailnet, RemotePoolSpec,
-    SAVED_JUDGED_KINDS, SAVED_TITLE_PATTERN_MAX, SESSION_CONFIG_OPTION_SCHEMA, SESSION_CONFIG_SELECT_GROUP_SCHEMA,
-    SESSION_CONFIG_SELECT_OPTION_SCHEMA, SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA, SIDECAR_PERMISSION_RULE_SCHEMA,
-    SSH_HOST_SCHEMA, SessionConfigOption, SessionConfigOptionBoolean, SessionConfigOptionSelect,
-    SessionConfigOptionSelectOptions, SessionConfigSelectGroup, SessionConfigSelectOption, SidecarJudgedPermissionRule,
-    SidecarPermissionRule, SidecarPermissionRuleGrantedFor, SshHost, TOOL_KIND_SCHEMA, ToolKind,
-    WRITABLE_PERMISSION_POLICY_FILE_SCHEMA, WritablePermissionPolicyFile,
+    REMOTE_POOL_SPEC_SCHEMA, RESERVED_AGENT_ID, RecordedPermissionRule, RemoteDaemonSpec, RemoteDaemonSpecTailnet,
+    RemotePoolSpec, SAVED_JUDGED_KINDS, SAVED_TITLE_PATTERN_MAX, SESSION_CONFIG_OPTION_SCHEMA,
+    SESSION_CONFIG_SELECT_GROUP_SCHEMA, SESSION_CONFIG_SELECT_OPTION_SCHEMA, SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA,
+    SIDECAR_PERMISSION_RULE_SCHEMA, SSH_HOST_SCHEMA, SessionConfigOption, SessionConfigOptionBoolean,
+    SessionConfigOptionSelect, SessionConfigOptionSelectOptions, SessionConfigSelectGroup, SessionConfigSelectOption,
+    SidecarJudgedPermissionRule, SidecarPermissionRule, SidecarPermissionRuleGrantedFor, SshHost, TOOL_KIND_SCHEMA,
+    ToolKind, WRITABLE_PERMISSION_POLICY_FILE_SCHEMA, WritablePermissionPolicyFile,
 };
 pub use model_agent_media::{
     AGENT_MEDIA_ID, AGENT_MEDIA_ITEM_MAX_BYTES, AGENT_MEDIA_OMITTED_REASONS, AGENT_MEDIA_OMITTED_SCHEMA,
@@ -610,9 +611,10 @@ pub use model_ui_view::{
     UiViewTitle,
 };
 pub use model_usage_ledger::{
-    USAGE_COST_SCHEMA, USAGE_ENTRY_SCHEMA, USAGE_LEDGER_FLAG, USAGE_RECORD_SCHEMA, USAGE_TOKENS_SCHEMA,
-    USAGE_UNKNOWN_REASON_SCHEMA, UsageCost, UsageCostActual, UsageCostEstimated, UsageCostEstimatedMethod, UsageEntry,
-    UsageRecord, UsageTokens, UsageTokensReported, UsageUnknownReason,
+    USAGE_COST_SCHEMA, USAGE_ENTRY_SCHEMA, USAGE_LEDGER_FLAG, USAGE_RECEIPT_SCHEMA, USAGE_RECORD_SCHEMA,
+    USAGE_TOKENS_SCHEMA, USAGE_UNKNOWN_REASON_SCHEMA, UsageCost, UsageCostActual, UsageCostEstimated,
+    UsageCostEstimatedMethod, UsageEntry, UsageReceipt, UsageRecord, UsageTokens, UsageTokensReported,
+    UsageUnknownReason,
 };
 pub use model_workflow::{
     AGENT_NODE_SCHEMA, AgentNode, AgentNodeFork, AgentNodeForkAt, AgentNodeSubagents, COMPLETION_POLICY_SCHEMA,
@@ -697,6 +699,7 @@ pub use trackers_sync::{
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use usage_ledger::USAGE_GROUPS;
 pub use usage_run_entries::USAGE_LEDGER_EVENT_TYPES;
+pub use usage_sources::{USAGE_AVAILABILITY_SCHEMA, USAGE_SOURCE_SCHEMA, UsageAvailability, UsageSource};
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
 pub use workflow_phone_gate::{PHONE_GATE_SHAPE, PHONE_GATE_STEP_NAME_MAX};
 

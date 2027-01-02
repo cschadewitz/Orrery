@@ -17,7 +17,7 @@ use orrery_contracts::agents::model::{AgentSpec, HostSpec};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AskPermission, ExecOptions, ExecResult, HostFileSystem,
     OpenSessionOptions, PermissionBasis, PermissionRuleRecord, PromptOptions, ProtectedPaths, ReadBytesOptions,
-    SpawnAgentOptions,
+    SpawnAgentOptions, WriteBytesSource,
 };
 use orrery_core::util::frontmatter::parse_front_matter;
 use orrery_guards::permissions::{PermissionContext, PermissionEvalContext, resolve_permission};
@@ -213,6 +213,9 @@ impl HostFileSystem for Files {
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.0.borrow_mut().insert(path.to_owned(), content.to_owned());
         Ok(())
+    }
+    async fn write_file_bytes(&self, _: &str, _: WriteBytesSource) -> Result<()> {
+        Err(OrreryError::plain("unused"))
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         Ok(self.0.borrow().contains_key(path))

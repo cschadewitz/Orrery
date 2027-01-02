@@ -437,6 +437,7 @@ impl Live {
         if group {
             self.stopping.take_everything();
         }
+        self.stopping.close();
         if let Some(ending) = &*self.terminating.borrow() {
             return ending.clone();
         }

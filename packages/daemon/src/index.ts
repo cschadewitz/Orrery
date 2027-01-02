@@ -13,6 +13,8 @@
  */
 export * from "./read-model.js";
 export * from "./run-media.js";
+export { delegatedWorkspaces } from "./files/delegated.js";
+export { Snapshots, workspaceCopiesDir } from "./files/snapshots.js";
 export * from "./workflow-model.js";
 export * from "./plan-model.js";
 export * from "./control.js";
@@ -98,6 +100,7 @@ export * from "./judge-budget.js";
 export * from "./judge-agents.js";
 export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
+export * from "./usage-model.js";
 export * from "./session-rpc.js";
 export * from "./peers-toolset.js";
 export * from "./triggers/trigger-principal.js";

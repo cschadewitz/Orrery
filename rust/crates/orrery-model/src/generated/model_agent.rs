@@ -101,6 +101,11 @@ pub const PERMISSION_LIFETIME_VERSION: i64 = 3;
 /// and every later `allow` becomes `ask`, never a judged rule read as a plain allow.
 pub const PERMISSION_JUDGED_VERSION: i64 = 4;
 
+/// The one name that no agent can have. What is kept for each agent, such as its saved rules, is an
+/// object keyed by the agent's id, and there this name is no key like another: reading such an object
+/// drops it, and setting it makes no entry. A deny saved for that agent would be lost without a word.
+pub const RESERVED_AGENT_ID: &str = "__proto__";
+
 /// What runs a step for an agent. `acp` (the default) spawns `command` on the agent's host and
 /// speaks ACP to it. `orrery-daemon` (#883) delegates the step to another Orrery daemon instead: it
 /// reaches the daemon named by `profile` (one of the config's `remotes`) over that profile's SSH
@@ -673,7 +678,9 @@ impl From<SidecarJudgedPermissionRule> for SidecarPermissionRule {
     }
 }
 
-/// The sidecar document, keyed by agent id.
+/// The sidecar document, keyed by agent id. `RESERVED_AGENT_ID` is looked for before the record is
+/// read, which would drop it: a file with rules under that name is refused, so that every later
+/// `allow` becomes an `ask`, and no writer leaves those rules out of what it writes.
 ///
 /// There is deliberately no `default` here. A layer can only ever add rules: answering one
 /// prompt with "always" never changes what happens to every *other* request, and leaving the
@@ -1667,33 +1674,33 @@ pub static SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GR
 /// `SidecarPermissionRuleSchema`
 pub static SIDECAR_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 187);
 /// `PermissionPolicyDocumentSchema`
-pub static PERMISSION_POLICY_DOCUMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 197);
+pub static PERMISSION_POLICY_DOCUMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 199);
 /// `PermissionPolicyFileSchema`
-pub static PERMISSION_POLICY_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 198);
+pub static PERMISSION_POLICY_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 200);
 /// `WritablePermissionPolicyFileSchema`
-pub static WRITABLE_PERMISSION_POLICY_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 201);
+pub static WRITABLE_PERMISSION_POLICY_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 203);
 /// `McpServerConfigSchema`
-pub static MCP_SERVER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 202);
+pub static MCP_SERVER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 204);
 /// `AgentTypeSchema`
-pub static AGENT_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 203);
+pub static AGENT_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 205);
 /// `AgentDriverSchema`
-pub static AGENT_DRIVER_SCHEMA: Schema = Schema::at(&super::GRAPH, 204);
+pub static AGENT_DRIVER_SCHEMA: Schema = Schema::at(&super::GRAPH, 206);
 /// `SandboxDomainSchema`
-pub static SANDBOX_DOMAIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 205);
+pub static SANDBOX_DOMAIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 207);
 /// `SandboxPathSchema`
-pub static SANDBOX_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 206);
+pub static SANDBOX_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 208);
 /// `ClaudeSandboxRulesSchema`
-pub static CLAUDE_SANDBOX_RULES_SCHEMA: Schema = Schema::at(&super::GRAPH, 213);
+pub static CLAUDE_SANDBOX_RULES_SCHEMA: Schema = Schema::at(&super::GRAPH, 215);
 /// `AgentSpecSchema`
-pub static AGENT_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 252);
+pub static AGENT_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 255);
 /// `AgentSelectorSchema`
-pub static AGENT_SELECTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 255);
+pub static AGENT_SELECTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 258);
 /// `SessionConfigSelectOptionSchema`
-pub static SESSION_CONFIG_SELECT_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 256);
+pub static SESSION_CONFIG_SELECT_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 259);
 /// `SessionConfigSelectGroupSchema`
-pub static SESSION_CONFIG_SELECT_GROUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 258);
+pub static SESSION_CONFIG_SELECT_GROUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 261);
 /// `SessionConfigOptionSchema`
-pub static SESSION_CONFIG_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 265);
+pub static SESSION_CONFIG_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 268);
 orrery_schema::parsed!(SshHost, SSH_HOST_SCHEMA);
 orrery_schema::parsed!(LocalHost, LOCAL_HOST_SCHEMA);
 orrery_schema::parsed!(HostSpec, HOST_SPEC_SCHEMA);

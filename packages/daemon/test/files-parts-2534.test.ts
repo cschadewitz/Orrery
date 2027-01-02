@@ -89,9 +89,24 @@ describe("servedMediaType", () => {
     expect(servedMediaType("image/JPG", HEADS.jpeg!)).toBe("image/jpeg");
     expect(servedMediaType("Image/PNG; foo=bar", HEADS.png!)).toBe("image/png");
     expect(servedMediaType("audio/x-wav", HEADS.wav!)).toBe("audio/wav");
-    for (const claimed of ["text/plain; charset=utf-8", "image/svg+xml", "application/zip", "image/tiff"])
+    for (const claimed of [
+      "text/plain; charset=utf-8",
+      "text/plain \t; charset=utf-8",
+      "image/svg+xml",
+      "application/zip",
+      "image/tiff",
+    ])
       expect(servedMediaType(claimed, latin("anything"))).toBe(claimed);
-    for (const broken of ["", "png", "text/html\r\nx-other: 1", "text/ html", "constructor"])
+    for (const broken of [
+      "",
+      "png",
+      "text/html\r\nx-other: 1",
+      "text/html\r\n",
+      "text/html\n; charset=utf-8",
+      "text/html\u2028",
+      "text/ html",
+      "constructor",
+    ])
       expect(servedMediaType(broken, latin("anything"))).toBe(OPAQUE_MEDIA_TYPE);
   });
 });
@@ -178,6 +193,13 @@ describe("redaction by segments", () => {
     expect(await holdsProtected(around(Buffer.from("clé-9")), ["other", "clé-9"])).toBe(true);
     expect(await holdsProtected(around(Buffer.from("clé-9", "utf16le")), ["clé-9"])).toBe(false);
     expect(await holdsProtected(around(Buffer.from(Buffer.from("clé-9").toString("base64"))), ["clé-9"])).toBe(false);
+  });
+
+  it("looks for a value with half of a surrogate pair, as the bytes it is written with", async () => {
+    // Node's own search for such a string ends the process.
+    const half = "value-\ud83d";
+    expect(await holdsProtected(Buffer.from(`a ${half} b`), [half])).toBe(true);
+    expect(await holdsProtected(Buffer.from("value-"), [half])).toBe(false);
   });
 });
 

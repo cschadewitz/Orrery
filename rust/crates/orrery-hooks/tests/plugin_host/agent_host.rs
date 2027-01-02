@@ -1,19 +1,25 @@
 //! `PluginAgentHost`: files, commands and agent processes of a host object that lives in the plugin host.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{AbortController, ErrorCode, Json, json, silent_logger};
+use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Result, json, silent_logger};
 use orrery_contracts::agents::host::{
-    AgentHost, AgentStdio, BoundReadOptions, ExecOptions, HostFileSystem, HostFileTooLarge, ProcessExit,
-    ReadBytesOptions, RemoteOwnedTarget, SecretDelivery, Signal, SpawnAgentOptions, is_host_file_missing,
+    AgentHost, AgentStdio, BoundReadOptions, BytePieces, ChangesGap, ExecOptions, HostFileSystem, HostFileTooLarge,
+    ProcessExit, ReadBytesOptions, RemoteOwnedTarget, SecretDelivery, Signal, SpawnAgentOptions, WorkspaceChanges,
+    WorkspaceChangesRequest, WorkspaceCopy, WorkspaceCopyRequest, WorkspaceEntry, WorkspaceLook, WorkspaceLookRequest,
+    WorkspacePieces, WorkspaceRefusal, WorkspaceWithheld, WriteBytesSource, is_host_file_missing,
 };
 use orrery_contracts::agents::{
     OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge,
 };
 use orrery_guards::owned_fs_io::bind_owned_fs;
-use orrery_hooks::plugin_host::registered::{BoundBy, OwnHost, RegisteredHost, RegisteredRemoteOwned};
+use orrery_hooks::plugin_host::registered::{
+    BoundBy, OwnHost, RegisteredHost, RegisteredRemoteOwned, RegisteredWorkspace,
+};
 use orrery_hooks::plugin_host::{PluginAgentHost, PluginHost, PluginHostProgram};
 use orrery_js::json::from_value;
 use orrery_model::{AgentSpec, HostSpec};
@@ -34,6 +40,7 @@ fn registered(id: &str) -> RegisteredHost {
         own: None,
         bound: None,
         remote_owned: None,
+        workspace: None,
     }
 }
 
@@ -86,6 +93,7 @@ fn it_is_the_host_that_the_plugin_registered() {
         assert_eq!(host.join_path(&["/work", "a", "..", "b"]), "/work/b");
         assert!(!host.is_local_host() && host.ssh_transport().is_none());
         assert!(host.fs().bound().is_none() && host.fs().remote_owned().is_none());
+        assert!(host.fs().workspace().is_none());
 
         let plain = RegisteredHost {
             exec_status: false,
@@ -139,6 +147,229 @@ async fn checked(plugins: &PluginHost, helper: bool) -> Rc<dyn HostFileSystem> {
         ..registered("box")
     };
     PluginAgentHost::new(plugins, &registered).fs()
+}
+
+/// A host with reads of a run's workspace of its own.
+async fn with_workspace(plugins: &PluginHost, by: BoundBy) -> Rc<dyn HostFileSystem> {
+    let registered = RegisteredHost {
+        workspace: Some(RegisteredWorkspace {
+            by,
+            look: true,
+            changes: true,
+        }),
+        ..registered("box")
+    };
+    PluginAgentHost::new(plugins, &registered).fs()
+}
+
+/// What a copy gave. The daemon has no room for a piece that is `too_much`.
+#[derive(Default)]
+struct Given {
+    pieces: RefCell<Vec<String>>,
+    too_much: Option<&'static str>,
+}
+
+#[async_trait(?Send)]
+impl WorkspacePieces for Given {
+    async fn write(&self, piece: &[u8]) -> Result<()> {
+        // Long enough for the next one to be there before this one has been dealt with.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let piece = String::from_utf8(piece.to_vec()).unwrap();
+        if self.too_much == Some(piece.as_str()) {
+            return Err(OrreryError::new(ErrorCode::StoreWrite, "no space").with_details(json!({ "left": 0 })));
+        }
+        self.pieces.borrow_mut().push(piece);
+        Ok(())
+    }
+}
+
+fn file(path: &str) -> WorkspaceCopyRequest {
+    WorkspaceCopyRequest {
+        root: "/work".to_owned(),
+        root_may_be_link: true,
+        path: path.to_owned(),
+        refuse: vec!["/work/.orrery".to_owned()],
+        max_bytes: 9,
+        known: None,
+    }
+}
+
+/// A host that a plugin wraps keeps them, as in the TypeScript daemon: without, no file of its runs is served.
+#[test]
+fn a_file_of_a_workspace_is_read_by_the_plugins_host() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = with_workspace(&plugins, BoundBy::Plugin).await;
+        let workspace = fs.workspace().unwrap();
+        let given = Given::default();
+        let mut request = file("whole");
+        let mut asked = json!({
+            "root": "/work", "rootMayBeLink": true, "path": "whole", "refuse": ["/work/.orrery"], "maxBytes": 9,
+        });
+        let copied = |asked: &Json| WorkspaceCopy::Copied {
+            size: 6,
+            version: "1:2".to_owned(),
+            path: orrery_js::json::stringify(asked),
+            redacted: false,
+        };
+        assert_eq!(workspace.copy(&request, &given).await.unwrap(), copied(&asked));
+        assert_eq!(*given.pieces.borrow(), ["abc", "def"]);
+        request.known = Some("1:1".to_owned());
+        asked["known"] = "1:1".into();
+        assert_eq!(workspace.copy(&request, &given).await.unwrap(), copied(&asked));
+        assert_eq!(*given.pieces.borrow(), ["abc", "def", "abc", "def"]);
+
+        let given = Given::default();
+        let path = || "a.txt".to_owned();
+        for (name, copy) in [
+            ("unchanged", WorkspaceCopy::Unchanged { path: path() }),
+            ("too-large", WorkspaceCopy::TooLarge { size: 9 }),
+            ("changed", WorkspaceCopy::Changed),
+            ("gone", WorkspaceCopy::Gone),
+            (
+                "withheld",
+                WorkspaceCopy::Withheld {
+                    reason: WorkspaceWithheld::TooLarge,
+                    detail: "not sent".to_owned(),
+                },
+            ),
+        ] {
+            assert_eq!(workspace.copy(&file(name), &given).await.unwrap(), copy, "{name}");
+        }
+        let reason = WorkspaceRefusal::NotAFile;
+        let refused = workspace.copy(&file("refused"), &given).await.unwrap();
+        assert_eq!(refused, WorkspaceCopy::Refused { reason });
+        let detail = "not here".to_owned();
+        let unsupported = workspace.copy(&file("unsupported"), &given).await.unwrap();
+        assert_eq!(unsupported, WorkspaceCopy::Unsupported { detail });
+        for name in ["refused-oddly", "nonsense"] {
+            let error = workspace.copy(&file(name), &given).await.unwrap_err();
+            assert!(
+                error.is(ErrorCode::Internal) && !error.message().contains("s3cret"),
+                "{error}"
+            );
+        }
+        assert!(given.pieces.borrow().is_empty());
+    });
+}
+
+#[test]
+fn a_piece_that_cannot_be_kept_ends_the_copy_with_that_error() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = with_workspace(&plugins, BoundBy::Plugin).await;
+        let workspace = fs.workspace().unwrap();
+        let given = Given {
+            too_much: Some("def"),
+            ..Given::default()
+        };
+        let error = workspace.copy(&file("whole"), &given).await.unwrap_err();
+        assert!(
+            error.is(ErrorCode::StoreWrite) && error.message() == "no space",
+            "{error}"
+        );
+        assert_eq!(error.detail("left"), Some(&json!(0)));
+        assert_eq!(*given.pieces.borrow(), ["abc"]);
+
+        // A piece that comes when the copy is over is nobody's, and the plugin is told.
+        let given = Given::default();
+        workspace.copy(&file("overdue"), &given).await.unwrap();
+        let told = plugins.call("test.overdue", json!({}), None).await.unwrap();
+        assert_eq!(told, Some(json!("the copy of this file is over")));
+        assert!(given.pieces.borrow().is_empty());
+
+        assert!(plugins.call("test.die", json!({}), None).await.is_err());
+        assert!(workspace.copy(&file("whole"), &given).await.is_err());
+    });
+}
+
+#[test]
+fn the_files_of_a_workspace_are_looked_at_and_named_by_the_plugins_host() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = with_workspace(&plugins, BoundBy::Plugin).await;
+        let workspace = fs.workspace().unwrap();
+        assert!(workspace.has_look() && workspace.has_changes());
+        let look = async |path: &str| {
+            let request = WorkspaceLookRequest {
+                root: "/work".to_owned(),
+                root_may_be_link: false,
+                paths: vec![path.to_owned()],
+                refuse: vec![],
+            };
+            workspace.look(&request).await
+        };
+        let entry = |path: &str, size, changed_at| {
+            let path = path.to_owned();
+            Some(WorkspaceEntry { path, size, changed_at })
+        };
+        let files = vec![None, entry("a.txt", 1, 1), entry("b.txt", 2, i64::MAX)];
+        assert_eq!(look("now").await.unwrap(), WorkspaceLook::Looked { files });
+        let files = vec![entry("a.txt", 1, i64::MAX)];
+        assert_eq!(look("far").await.unwrap(), WorkspaceLook::Looked { files });
+        assert_eq!(look("gone").await.unwrap(), WorkspaceLook::Gone);
+        let detail = "not here".to_owned();
+        assert_eq!(
+            look("unsupported").await.unwrap(),
+            WorkspaceLook::Unsupported { detail }
+        );
+        let error = look("nonsense").await.unwrap_err();
+        assert!(
+            error.is(ErrorCode::Internal) && !error.message().contains("s3cret"),
+            "{error}"
+        );
+
+        let named = RefCell::new(Vec::new());
+        let changes = async |base: &str, timeout_ms: Option<u64>| {
+            let request = WorkspaceChangesRequest {
+                root: "/work".to_owned(),
+                root_may_be_link: timeout_ms.is_some(),
+                base: base.to_owned(),
+                timeout_ms,
+                max_bytes: timeout_ms.map(|limit| limit + 1),
+            };
+            let name = |name: Option<&str>| named.borrow_mut().push(name.map(str::to_owned));
+            workspace.changes(&request, &name).await
+        };
+        use ChangesGap::{Changed, Nested, Size, Time, Untracked};
+        let gaps = vec![Changed, Untracked, Nested, Time, Size];
+        assert_eq!(changes("abc", None).await.unwrap(), WorkspaceChanges::Listed { gaps });
+        let text = |text: &str| Some(text.to_owned());
+        let asked = text(r#"{"root":"/work","rootMayBeLink":false,"base":"abc"}"#);
+        assert_eq!(named.take(), [text("b.txt"), None, asked]);
+        assert_eq!(changes("gone", Some(5)).await.unwrap(), WorkspaceChanges::Gone);
+        let asked = text(r#"{"root":"/work","rootMayBeLink":true,"base":"gone","timeoutMs":5,"maxBytes":6}"#);
+        assert_eq!(named.take(), [text("b.txt"), None, asked]);
+        assert_eq!(changes("no-git", None).await.unwrap(), WorkspaceChanges::NoGit);
+        let detail = "no answer".to_owned();
+        assert_eq!(
+            changes("failed", None).await.unwrap(),
+            WorkspaceChanges::Failed { detail }
+        );
+        assert!(changes("oddly", None).await.unwrap_err().is(ErrorCode::Internal));
+    });
+}
+
+/// Orrery's own reads on this machine are not asked of the plugin host, which would be a way round for nothing.
+#[test]
+fn orrerys_own_reads_of_a_workspace_are_made_by_the_daemon() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = with_workspace(&plugins, BoundBy::Orrery).await;
+        assert!(plugins.call("test.die", json!({}), None).await.is_err());
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "text").unwrap();
+        let mut request = file("a.txt");
+        request.root = dir.path().to_string_lossy().into_owned();
+        let given = Given::default();
+        let copy = fs.workspace().unwrap().copy(&request, &given).await.unwrap();
+        if cfg!(target_os = "linux") {
+            assert!(matches!(copy, WorkspaceCopy::Copied { size: 4, .. }), "{copy:?}");
+            assert_eq!(*given.pieces.borrow(), ["text"]);
+        } else {
+            assert!(matches!(copy, WorkspaceCopy::Unsupported { .. }), "{copy:?}");
+        }
+    });
 }
 
 fn binding(io: &str) -> OwnedFsBinding {
@@ -365,6 +596,93 @@ fn a_caller_that_stops_waiting_for_bytes_is_let_go_and_the_plugin_hears_of_it() 
         // The second was not asked at all.
         let cancelled = plugins.call("test.cancelled", json!({}), None).await.unwrap();
         assert_eq!(cancelled, Some(json!(["enough"])));
+    });
+}
+
+/// Pieces, and how the source ends after the last one.
+struct Pieces {
+    pieces: Vec<&'static [u8]>,
+    fails: bool,
+    /// Aborts after the first piece, and then has no more for a long time.
+    stop: Option<AbortController>,
+}
+
+#[async_trait(?Send)]
+impl BytePieces for Pieces {
+    async fn next(&mut self) -> Result<Option<Vec<u8>>> {
+        if self.pieces.len() == 1
+            && let Some(stop) = self.stop.take()
+        {
+            stop.abort(OrreryError::plain("no longer wanted"));
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+        if !self.pieces.is_empty() {
+            return Ok(Some(self.pieces.remove(0).to_vec()));
+        }
+        if self.fails {
+            return Err(OwnedFsNotDispatched("the source broke".to_owned()).into());
+        }
+        Ok(None)
+    }
+}
+
+fn two_pieces(fails: bool) -> WriteBytesSource {
+    WriteBytesSource {
+        size: 5,
+        pieces: Box::new(Pieces {
+            pieces: vec![&[0xff, 0x00, 0x80], b"ab"],
+            fails,
+            stop: None,
+        }),
+        signal: None,
+    }
+}
+
+#[test]
+fn a_file_is_written_byte_for_byte_and_not_when_its_source_fails() {
+    local(async {
+        let dir = TempDir::new().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let plugins = plugins().await;
+        let fs = PluginAgentHost::new(&plugins, &registered("box")).fs();
+        fs.write_file_bytes(&at("a.bin"), two_pieces(false)).await.unwrap();
+        assert_eq!(std::fs::read(at("a.bin")).unwrap(), b"\xff\x00\x80ab");
+        // One that asks for more when the write is over is told so.
+        let told = plugins.call("test.overdue", json!({}), None).await.unwrap();
+        assert_eq!(told, Some(json!("the write of this file is over")));
+
+        // What the source fails with is what the caller gets, also of a type that the wire does not have.
+        let error = fs.write_file_bytes(&at("b.bin"), two_pieces(true)).await.unwrap_err();
+        assert!(error.downcast_ref::<OwnedFsNotDispatched>().is_some(), "{error}");
+        // What the plugin fails with is its own.
+        let error = fs.write_file_bytes(&at("lost"), two_pieces(false)).await.unwrap_err();
+        assert_eq!(error.message(), "the disk is gone");
+        assert!(!dir.path().join("b.bin").exists() && !dir.path().join("lost").exists());
+    });
+}
+
+#[test]
+fn a_write_of_bytes_that_is_no_longer_wanted_ends_at_once_and_the_plugin_hears_of_it() {
+    local(async {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("a.bin").to_string_lossy().into_owned();
+        let plugins = plugins().await;
+        let fs = PluginAgentHost::new(&plugins, &registered("box")).fs();
+        let stop = AbortController::new();
+        let source = WriteBytesSource {
+            signal: Some(stop.signal().clone()),
+            size: 2,
+            pieces: Box::new(Pieces {
+                pieces: vec![b"a", b"b"],
+                fails: false,
+                stop: Some(stop),
+            }),
+        };
+        let error = fs.write_file_bytes(&path, source).await.unwrap_err();
+        assert_eq!(error.message(), "no longer wanted");
+        let cancelled = plugins.call("test.cancelled", json!({}), None).await.unwrap();
+        assert!(cancelled.unwrap().to_string().contains("no longer wanted"));
+        assert!(!dir.path().join("a.bin").exists());
     });
 }
 

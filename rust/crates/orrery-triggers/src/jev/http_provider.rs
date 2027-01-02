@@ -1,6 +1,9 @@
 //! The TypeSafe HTTP API as a [`JevProvider`]: one POST to `/v1/systemone` with a bearer key. A test
 //! can hand in a fake `fetch`. The key lives in this object and goes into the Authorization header and
-//! nowhere else: not into errors, not into logs, not into anything the executor records.
+//! nowhere else: not into errors, not into logs, not into anything the executor records. So a key that no
+//! header can carry is refused here with words of our own, and an error that repeats the key is quoted
+//! without it. A good answer is handed on as it came, to be checked for what it says; whoever quotes or
+//! records it takes the key out with [`JevProvider::without_key`].
 
 use std::rc::Rc;
 
@@ -39,6 +42,7 @@ impl JevHttpProvider {
     }
 
     fn request(&self, request: &JevRequest, signal: &AbortSignal) -> Result<Request> {
+        let authorization = self.authorization()?;
         let url = Url::parse(&self.endpoint).map_err(|_| {
             JevProviderError::new(
                 format!("request failed: Failed to parse URL from {}", self.endpoint),
@@ -47,10 +51,21 @@ impl JevHttpProvider {
             )
         })?;
         Ok(Request::new("POST", url)
-            .header("authorization", format!("Bearer {}", self.api_key))
+            .header("authorization", authorization)
             .header("content-type", "application/json")
             .body(string::to_utf8(&json::stringify(request)).into_owned())
             .signal(signal.clone()))
+    }
+
+    /// The header's value, or a refusal where `new Headers()` of the TypeScript refuses it: a line break
+    /// or a zero byte inside it, or a character that is more than a byte. White space at its end is dropped.
+    fn authorization(&self) -> Result<String> {
+        let value = format!("Bearer {}", self.api_key.trim_end_matches(['\t', '\n', '\r', ' ']));
+        if value.chars().any(|c| matches!(c, '\0' | '\n' | '\r' | '\u{100}'..)) {
+            let message = "the API key holds a character that an HTTP header cannot carry";
+            return Err(JevProviderError::new(message, false, None).into());
+        }
+        Ok(value)
     }
 }
 
@@ -63,13 +78,14 @@ impl JevProvider for JevHttpProvider {
             Ok(response) => response,
             Err(error) if signal.aborted() => return Err(error),
             Err(error) => {
-                let message = format!("request failed: {}", error.message());
+                let message = format!("request failed: {}", self.without_key(error.message()));
                 return Err(JevProviderError::new(message, true, None).into());
             }
         };
         let status = response.status;
         if !response.ok() {
-            let text = string::slice(&response.text().await.unwrap_or_default(), 0, Some(BODY_EXCERPT));
+            let text = self.without_key(&response.text().await.unwrap_or_default());
+            let text = string::slice(&text, 0, Some(BODY_EXCERPT));
             let text = if text.is_empty() { text } else { format!(": {text}") };
             let retryable = status == 429 || status >= 500;
             return Err(JevProviderError::new(format!("HTTP {status}{text}"), retryable, Some(status)).into());
@@ -78,6 +94,13 @@ impl JevProvider for JevHttpProvider {
             .json()
             .await
             .map_err(|_| JevProviderError::new("response body is not JSON", false, Some(status)).into())
+    }
+
+    fn without_key(&self, text: &str) -> String {
+        match string::trim(&self.api_key) {
+            "" => text.to_owned(),
+            sent => text.replace(sent, "[REDACTED]"),
+        }
     }
 }
 

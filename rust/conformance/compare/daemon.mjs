@@ -10,7 +10,7 @@ import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
 import { besideInOrder } from "./beside.mjs";
 import { letGo } from "./stores.mjs";
-import { homeEnv, inOrder } from "./workspace.mjs";
+import { homeEnv, inOrder, usageWritten } from "./workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 export const CLI = join(ROOT, "packages/cli/dist/main.js");
@@ -232,6 +232,7 @@ export function openSession(options) {
     const serves = program !== CLI || args[0] === "serve";
     const [command, given, how] = launched([program, ...args], serves);
     const [first, ...before] = [...starter, command];
+    const wroteUsage = incubating.split(",").includes("usage-ledger") ? usageWritten(workspace) : undefined;
     const child = spawn(first, [...before, ...given], {
       ...how,
       cwd: workspace,
@@ -258,7 +259,7 @@ export function openSession(options) {
         resolve({ code, signal });
       }),
     );
-    return { child, output, exited, earlier };
+    return { child, output, exited, earlier, wroteUsage };
   };
   const serving = ({ stdout }) => /listening on \S+/.test(stdout) && /authentication: /.test(stdout);
   /** Resolves with whether `process` serves; it may also end, or say nothing for too long. */
@@ -415,7 +416,8 @@ function tell(pid, signal) {
 
 /** A daemon that serves, as an object whose calls are recorded. */
 function connect(options) {
-  const { child, output, exited, kill, impl, typescript, workspace, home, transcript, revocations } = options;
+  const { child, output, exited, kill, impl, typescript, workspace, home, transcript, revocations, wroteUsage } =
+    options;
   const { record, recordEnd } = options;
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
   const tokenFile = /local token file: (.+)/.exec(output.stdout)?.[1].trim();
@@ -564,6 +566,7 @@ function connect(options) {
         const held = await letGo(workspace);
         if (held.length > 0) record("runs that rest and are held", held);
       }
+      if (signal === "SIGKILL") await wroteUsage?.();
       const others = everyone ? descendants(child.pid) : [];
       kill(child, signal);
       for (const pid of others) tell(pid, signal);

@@ -40,6 +40,9 @@ extension SessionState {
         case .closeArtifact:
             openArtifact = nil
             artifact = nil
+        case .openRun(let runId):
+            openRun = runId
+            readFilesOfOpenRun()
         case .background:
             // Stop work and drop what is memory only. Nothing held is current any more.
             outstanding.removeAll()
@@ -217,10 +220,26 @@ extension SessionState {
             }
             runs = current
         default:
+            // A page names no files. The open run keeps the ones it had until it is read again.
+            if let openRun, let index = data.items.firstIndex(where: { $0.runId == openRun }), data.items[index].files == nil {
+                data.items[index].files = held[openRun]?.files
+            }
             runs = Held(value: data, asOf: packet.asOf, receivedAt: now)
             needsRead.remove(.runs)
+            readFilesOfOpenRun()
         }
         return nil
+    }
+
+    /// Ask for the open run on its own, when this session names files to phones. Only for a run the
+    /// held list has: reading one this phone may not see would clear everything it holds.
+    private mutating func readFilesOfOpenRun() {
+        guard let runId = openRun else { return }
+        guard runs?.value.items.contains(where: { $0.runId == runId }) == true else {
+            openRun = nil
+            return
+        }
+        if session?.value.capabilities.contains(MobileFileContract.filesCapability) == true { needsRead.insert(.run(runId)) }
     }
 
     private mutating func refuse(_ refusal: MobileRefusal) -> DeliveryOutcome {

@@ -272,6 +272,10 @@ describe("api.lifecycle", () => {
     expect(() => api.gate("run.finished" as never, () => undefined)).toThrow(/run\.finished is an observe event/);
     expect(() => api.on("peer.message.delivered" as never, () => {})).toThrow(/reserved for another feature/);
     expect(() => api.gate("coordinator.action.decided" as never, () => undefined)).toThrow(/reserved/);
+    for (const name of ["tool.pre", "permission.request"])
+      expect(() => api.gate(name as never, () => undefined)).toThrow(
+        `a plugin's gate is not asked at ${name}: configure a hook there`,
+      );
     expect(() => api.on("run.done" as never, () => {})).toThrow(/not a hook event/);
     expect(registry.observing).toBe(false);
     expect(registry.gating).toBe(false);
@@ -288,7 +292,7 @@ describe("api.lifecycle", () => {
     const registry = new LifecycleRegistry();
     for (let i = 0; i < 8; i++) registry.api.gate("step.pre", () => undefined);
     expect(() => registry.api.gate("step.pre", () => undefined)).toThrow(/at most 8 plugin gates/);
-    expect(() => registry.api.gate("tool.pre", () => undefined, { id: "g".repeat(HOOK_LIMITS.idChars + 1) })).toThrow(
+    expect(() => registry.api.gate("prompt.pre", () => undefined, { id: "g".repeat(HOOK_LIMITS.idChars + 1) })).toThrow(
       /at most 64 characters/,
     );
     registry.seal();
@@ -298,9 +302,10 @@ describe("api.lifecycle", () => {
   it("asks registered gates in order and records their failures", async () => {
     const failures: GateFailure[] = [];
     const registry = new LifecycleRegistry({ gateFailed: (f) => void failures.push(f) });
-    registry.api.gate("tool.pre", () => ({ decision: "continue" }), { id: "loosen" });
-    const verdict = await registry.decide(toolPre, "ask");
-    expect(verdict.decision).toBe("deny");
+    registry.api.gate("step.completing", () => ({ decision: "continue" }), { id: "loosen" });
+    const completing = gateEvent("step.completing", at(0), ids, { artifacts: [], followUpsLeft: 1 });
+    const verdict = await registry.decide(completing, "retry");
+    expect(verdict.decision).toBe("fail");
     expect(failures).toEqual([expect.objectContaining({ gateId: "loosen", reason: "weaker" })]);
   });
 

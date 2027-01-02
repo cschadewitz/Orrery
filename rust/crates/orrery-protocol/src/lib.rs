@@ -16,6 +16,7 @@ pub mod config_presentation;
 pub mod coordinator;
 pub mod coordinator_relay;
 pub mod dashboard;
+pub mod dashboard_files;
 pub mod dashboard_sessions;
 pub mod dashboard_signin;
 pub mod devices;
@@ -96,7 +97,7 @@ pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_erro
 pub use event_support::event_type_readable;
 pub use handshake::{announced_capabilities, deployment_for_reader};
 pub use legacy_wire::reading_legacy_version;
-pub use operator_reads::discovered_operations;
+pub use operator_reads::{discovered_operations, discovered_permissions};
 pub use operator_tools::*;
 pub use runs::{
     RunsListPlace, compare_runs_list_order, is_after_runs_list_cursor, parse_runs_list_cursor, runs_list_cursor,

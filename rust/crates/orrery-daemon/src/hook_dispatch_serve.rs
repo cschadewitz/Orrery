@@ -136,7 +136,7 @@ impl ServeHookDispatchOptions {
 }
 
 pub struct ServeHookDispatch {
-    /// The gates `memory.admitting` asks, for the consolidation source.
+    /// The gates `memory.admitting` asks, for the consolidation source: plugins' first, then the hooks'.
     pub admission_gates: Rc<dyn LifecycleGateRunner>,
     /// The route command hooks run in here, or why they are refused.
     pub containment: HookContainmentChoice,
@@ -202,10 +202,10 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
     app.orchestrator.session_factory.set(factory);
 
     let dispatcher = dispatcher(&contexts, &setup, &bus, &options.store_dir, options.journal, &logger)?;
-    let admission_gates = gates(&contexts, &setup, &logger)?;
+    let own = gates(&contexts, &setup, &logger)?;
     let plugins = app.orchestrator.lifecycle_gates.get();
-    let chained = chain_gate_runners([plugins, Some(admission_gates.clone())]);
-    app.orchestrator.lifecycle_gates.set(chained);
+    let admission_gates = chain_gate_runners([plugins, Some(own.clone())]).unwrap_or(own);
+    app.orchestrator.lifecycle_gates.set(Some(admission_gates.clone()));
     // The gates are asked from here on, so a run with gate hooks may be driven (#2600).
     app.orchestrator.refuse_run.set(None);
     app.orchestrator.tool_hooks.set({

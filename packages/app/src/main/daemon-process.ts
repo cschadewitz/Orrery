@@ -46,6 +46,8 @@ const DEFAULT_HOST = "127.0.0.1";
  * hold its last lines then, and a process it left behind can keep them open for good.
  */
 const LAST_OUTPUT_MS = 2_000;
+/** How many ports a first-run start tries, each with a launch of its own. */
+const FIRST_RUN_PORTS = 3;
 
 /** The child processes this module drives, as much of one as it uses. */
 export type DaemonChild = Pick<
@@ -66,6 +68,12 @@ export interface DaemonExit {
   signal: NodeJS.Signals | null;
   /** The tail of what it wrote to stdout and stderr — the only diagnosis there is. */
   output: string;
+}
+
+/** A direct child of this app that is known to have ended. */
+export interface EndedDaemon {
+  readonly pid: number | undefined;
+  readonly exited: true;
 }
 
 /** A daemon this app started, and owns until `stop()`. */
@@ -109,6 +117,13 @@ export interface BundledDaemonOptions {
   configPath?: string;
   /** Main-only first-run launch capability; never inherited for unrelated children. */
   firstRunToken?: string;
+  /**
+   * A first-run launch that lost its port: its daemon entered as the workspace's writer, which uses
+   * the launch up, and then ended because another program held the port (#2760). Settles that
+   * launch on its proven exit and returns the next one, with the settled launch's claim, or
+   * undefined to let the failure stand. Asked at most twice; `attempts` does not count for a first-run launch.
+   */
+  renewFirstRun?: (ended: EndedDaemon) => { token: string; after: string } | undefined;
   /** Closed replacement child keeps its ownership on failed/late startup; never force-killed. */
   closedUpdate?: { attempt: string; token: string };
   onChild?: (child: DaemonChild) => void;
@@ -164,6 +179,8 @@ export class DaemonStartError extends Error {
   constructor(
     message: string,
     readonly output: string,
+    /** The child, when it ended by itself because another program held the port it was given. */
+    readonly lostPort?: EndedDaemon,
   ) {
     super(output ? `${message}\n${output}` : message);
   }
@@ -287,21 +304,47 @@ class OutputTail {
  * daemon binds it, so a failed attempt is retried on a fresh port rather than reported: the
  * race is rare, real, and indistinguishable from the daemon being broken until the second
  * attempt fails the same way.
+ *
+ * A first-run launch is spent on one daemon, so it is never started a second time, whatever
+ * `attempts` says: only a launch of its own from `renewFirstRun` gives a first-run start another port.
  */
 export async function startBundledDaemon(options: BundledDaemonOptions): Promise<BundledDaemon> {
   if (options.closedUpdate && (!options.args?.includes("--read-only") || !options.args.includes("--no-resume")))
     throw new DaemonStartError("Closed validation requires read-only startup without resume", "");
-  const attempts = options.closedUpdate ? 1 : (options.attempts ?? 3);
-  let failure: DaemonStartError | undefined;
-  for (let attempt = 0; attempt < attempts; attempt++) {
+  const firstRun = options.firstRunToken !== undefined;
+  const attempts = options.closedUpdate || firstRun ? 1 : (options.attempts ?? 3);
+  if (attempts < 1) throw new DaemonStartError(`the bundled daemon was never started (attempts: ${attempts})`, "");
+  let launch = options;
+  let first: DaemonStartError | undefined;
+  for (let attempt = 1; ; attempt++) {
     try {
-      return await startOnce(options);
+      return await startOnce(launch);
     } catch (e) {
       if (!(e instanceof DaemonStartError)) throw e;
-      failure = e;
+      first ??= e;
+      const renewed =
+        firstRun && !options.closedUpdate && e.lostPort && attempt < FIRST_RUN_PORTS
+          ? options.renewFirstRun?.(e.lostPort)
+          : undefined;
+      if (renewed)
+        launch = {
+          ...launch,
+          firstRunToken: renewed.token,
+          // A store switch is bound to the claim right before its launch's own, now the settled one.
+          ...(launch.storeSwitch ? { storeSwitch: { ...launch.storeSwitch, after: renewed.after } } : {}),
+        };
+      else if (attempt >= attempts) throw first === e ? e : bothFailures(first, e, attempt);
     }
   }
-  throw failure ?? new DaemonStartError(`the bundled daemon was never started (attempts: ${attempts})`, "");
+}
+
+/** What the last attempt ran into can follow from the first, so both are told. */
+function bothFailures(first: DaemonStartError, last: DaemonStartError, attempts: number): DaemonStartError {
+  if (first.message === last.message) return last;
+  return new DaemonStartError(
+    `the bundled daemon did not start in ${attempts} attempts; the first and the last of them:`,
+    `${first.message}\n${last.message}`,
+  );
 }
 
 async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> {
@@ -417,9 +460,15 @@ async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> 
   const died = async (e: DaemonExit): Promise<DaemonStartError> => {
     const spawned = e.code !== null || e.signal !== null;
     if (spawned) await Promise.race([drained, sleep(LAST_OUTPUT_MS)]);
+    const output = spawned ? tail.toString() : e.output;
+    // This port only: the workspace's writer fence is a port too, and one in use there is another writer.
+    const lostPort =
+      e.code !== null &&
+      output.split("\n").some((line) => line.endsWith(`EADDRINUSE: address already in use ${host}:${port}`));
     return new DaemonStartError(
       `the bundled daemon ${describeExit(e)} before it answered hello`,
-      spawned ? tail.toString() : e.output,
+      output,
+      lostPort ? { pid: child.pid, exited: true } : undefined,
     );
   };
 

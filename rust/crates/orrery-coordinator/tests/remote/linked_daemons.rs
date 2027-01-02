@@ -365,6 +365,7 @@ fn refuses_a_credential_the_daemon_there_now_reads_as_broader_than_the_coordinat
                 let mut permissions = coordinator_preset_permissions();
                 permissions.push(Permission::RunsStart);
                 result["scope"]["permissions"] = json!(permissions);
+                result["scope"]["allPermissions"] = json!(permissions);
             }
         })));
         let row = here.links(&linked).one().await;

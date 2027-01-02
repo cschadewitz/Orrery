@@ -193,8 +193,8 @@ orrery_schema::string_enum! {
 }
 
 /// `DelegationBindingSchema`
-pub static DELEGATION_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+pub static DELEGATION_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 3);
 /// `DelegationReceiptSchema`
-pub static DELEGATION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 14);
+pub static DELEGATION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 15);
 orrery_schema::parsed!(DelegationBinding, DELEGATION_BINDING_SCHEMA);
 orrery_schema::parsed!(DelegationReceipt, DELEGATION_RECEIPT_SCHEMA);

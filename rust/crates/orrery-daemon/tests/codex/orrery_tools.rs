@@ -29,7 +29,7 @@ use orrery_contracts::acp::{PermissionOptionKind, RequestPermissionRequest, Stop
 use orrery_contracts::agents::{
     AgentHost, AgentSession, AskPermission, BoundFs, BoundReadOptions, FsAccess, FsAuthorizationRecord, FsIoMode,
     FsOperationOutcome, FsOutcomeRecorder, HostFileSystem, HostLayer, LiveSessionControl, LiveSessionControlKind,
-    OwnedFsBinding, PromptOptions, ReadBytesOptions, TurnContext, TurnDeliverable, TurnResult,
+    OwnedFsBinding, PromptOptions, ReadBytesOptions, TurnContext, TurnDeliverable, TurnResult, WriteBytesSource,
 };
 use orrery_js::json::{Value, json, parse, stringify, to_value};
 use orrery_testkit::assert_includes;
@@ -72,6 +72,9 @@ impl HostFileSystem for CountingFs {
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.inner.write_file(path, content).await
+    }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        self.inner.write_file_bytes(path, source).await
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         self.inner.exists(path).await
@@ -398,6 +401,7 @@ fn takes_the_steps_plan_and_a_reported_deliverable() {
             name: Some("result".to_owned()),
             path: out.clone(),
             required: true,
+            media_type: None,
         };
         let turn = TurnContext {
             run_id: "r".to_owned(),

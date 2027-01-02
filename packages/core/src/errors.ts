@@ -32,6 +32,12 @@ export type OrreryErrorCode =
    * when there is one.
    */
   | "FILE_CHANGED"
+  /**
+   * A workspace file that is not served (#2539, incubating flag `remote-files`). One answer whether
+   * the path is outside the workspace, protected, not an ordinary file or not there, or the run is
+   * not one the caller may see; it never says which.
+   */
+  | "FILE_NOT_FOUND"
   | "AGENT_HOST_NOT_FOUND"
   | "AGENT_NOT_FOUND"
   | "AGENT_TRANSPORT"
@@ -168,9 +174,11 @@ export type OrreryErrorCode =
    */
   | "EXPERIMENT_INVALID"
   /**
-   * A file of the usage ledger is damaged (#345). `details` has its `month` and the first bad `line`,
-   * never what the line holds. The run logs it was read from are not affected. Also an entry given to it
-   * that is not of the turn its `id` names, when `details` has the `id` and the `field`; nothing is written.
+   * A file of the usage ledger is damaged (#345). `details` has its `month` (none for the receipts) and
+   * the first bad `line`, never what the line holds. The run logs it was read from are not affected.
+   * Also an entry given to it that is not of the turn its `id` names, when `details` has the `id` and the
+   * `field`; and a run recorded before from another log than it has now, when `details` has its `runId`.
+   * Nothing is written.
    */
   | "USAGE_INVALID"
   /**

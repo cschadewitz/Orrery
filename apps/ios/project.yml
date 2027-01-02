@@ -59,6 +59,9 @@ targets:
       - path: ../../packages/protocol/fixtures/mobile-v1/commands.json
         buildPhase: resources
         group: Fixtures
+      - path: ../../packages/protocol/fixtures/mobile-v1/files.json
+        buildPhase: resources
+        group: Fixtures
       - path: ../../packages/protocol/fixtures/mobile-v1/phone-gates.json
         buildPhase: resources
         group: Fixtures

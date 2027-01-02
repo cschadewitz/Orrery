@@ -10,8 +10,9 @@ use orrery_base::child_process::read_text;
 use orrery_base::node_path::posix;
 use orrery_base::{AbortSignal, LocalBoxFuture, OrreryError, Promise, Result, Signal, Timeout, finish, system_clock};
 use orrery_contracts::agents::{
-    ExecOptions, ExecResult, HostFileSystem, HostFileTooLarge, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched,
-    ReadBytesOptions, RemoteOwnedTarget, StderrTail, is_host_file_missing, mark_host_file_missing, shell_quote,
+    BytePieces, ExecOptions, ExecResult, HostFileSystem, HostFileTooLarge, OwnedFsFailedWithoutEffect,
+    OwnedFsNotDispatched, ReadBytesOptions, RemoteOwnedTarget, StderrTail, WriteBytesSource, is_host_file_missing,
+    mark_host_file_missing, shell_quote,
 };
 use orrery_js::string;
 use orrery_sys::fs::sync::to_text;
@@ -23,11 +24,29 @@ use crate::sftp::{
 use crate::ssh_file_bytes::shell_file_bytes;
 use crate::ssh_host::Connection;
 use crate::ssh_owned_fs::{sftp_owned_read, sftp_owned_target, sftp_owned_write};
+use crate::ssh_write_bytes::shell_write_bytes;
 use crate::until_aborted::until_aborted;
 
 /// Whether a failed byte read is told as it is: the file is too large, or its caller stopped it.
 fn passes(error: &OrreryError, options: &ReadBytesOptions) -> bool {
     error.downcast_ref::<HostFileTooLarge>().is_some() || options.signal.as_ref().is_some_and(AbortSignal::aborted)
+}
+
+/// A source's pieces, and the failure it ended with.
+struct Noted {
+    pieces: Box<dyn BytePieces>,
+    failed: Rc<RefCell<Option<OrreryError>>>,
+}
+
+#[async_trait(?Send)]
+impl BytePieces for Noted {
+    async fn next(&mut self) -> Result<Option<Vec<u8>>> {
+        let next = self.pieces.next().await;
+        if let Err(error) = &next {
+            self.failed.replace(Some(error.clone()));
+        }
+        next
+    }
 }
 
 /// A command per call.
@@ -76,6 +95,28 @@ impl HostFileSystem for SshFileSystem {
         let command = format!("mkdir -p {dir} && cat > {}", shell_quote(path));
         let written = self.exec(command, Some(content)).await?;
         self.succeeded("write", path, written).map(drop)
+    }
+
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        let (host, path) = (self.0.clone(), path.to_owned());
+        finish(async move {
+            let idle_ms = host.options.request_timeout_ms.unwrap_or(REQUEST_TIMEOUT_MS);
+            // What the source fails with is its own failure, not the host's.
+            let own = Rc::new(RefCell::new(None));
+            let signal = source.signal.clone();
+            let pieces = Box::new(Noted {
+                pieces: source.pieces,
+                failed: own.clone(),
+            });
+            let source = WriteBytesSource { pieces, ..source };
+            let written = shell_write_bytes(|script| host.spawn_ssh(script), &path, source, idle_ms).await;
+            written.map_err(|error| match own.take() {
+                Some(own) => own,
+                None if signal.is_some_and(|signal| signal.aborted()) => error,
+                None => host.transport_error("write", &path, error),
+            })
+        })
+        .await
     }
 
     async fn exists(&self, path: &str) -> Result<bool> {
@@ -500,6 +541,11 @@ impl HostFileSystem for SftpFileSystem {
             written.await.map_err(fs.failed("write", &path))
         })
         .await
+    }
+
+    /// Through a command, also where there is SFTP: its rename does not replace a file on every server.
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        self.0.fallback.write_file_bytes(path, source).await
     }
 
     async fn exists(&self, path: &str) -> Result<bool> {

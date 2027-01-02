@@ -1,24 +1,47 @@
 // SHA-256 (FIPS 180-4) in plain Swift, so the pairing code and the key fingerprint are computed
 // the same way on Linux, where the tests run, and on the phone. It hashes a few hundred bytes per
 // pairing; it is not a general-purpose or constant-time primitive and never touches a secret.
+// `State` takes the bytes in parts, for the files of a run where CryptoKit is missing (FileDigest).
 
 /// A SHA-256 digest of `bytes`.
 public enum OrrerySHA256 {
     public static func digest<Bytes: Sequence>(_ bytes: Bytes) -> [UInt8] where Bytes.Element == UInt8 {
-        var message = Array(bytes)
-        let bitLength = UInt64(message.count) &* 8
-        message.append(0x80)
-        while message.count % 64 != 56 { message.append(0) }
-        for shift in stride(from: 56, through: 0, by: -8) { message.append(UInt8(truncatingIfNeeded: bitLength >> UInt64(shift))) }
+        var state = State()
+        state.update(Array(bytes))
+        return state.finish()
+    }
 
-        var h: [UInt32] = [
+    /// A digest under way: any number of `update`s, then one `finish`.
+    struct State {
+        private var h: [UInt32] = [
             0x6a09_e667, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a, 0x510e_527f, 0x9b05_688c, 0x1f83_d9ab, 0x5be0_cd19,
         ]
-        var w = [UInt32](repeating: 0, count: 64)
-        for chunk in stride(from: 0, to: message.count, by: 64) {
+        private var w = [UInt32](repeating: 0, count: 64)
+        /// The bytes after the last whole block.
+        private var tail: [UInt8] = []
+        private var count: UInt64 = 0
+
+        mutating func update(_ bytes: [UInt8]) {
+            count &+= UInt64(bytes.count)
+            tail.append(contentsOf: bytes)
+            let whole = tail.count - tail.count % 64
+            for chunk in stride(from: 0, to: whole, by: 64) { compress(at: chunk) }
+            tail.removeFirst(whole)
+        }
+
+        mutating func finish() -> [UInt8] {
+            let bitLength = count &* 8
+            var padding: [UInt8] = [0x80]
+            while (tail.count + padding.count) % 64 != 56 { padding.append(0) }
+            for shift in stride(from: 56, through: 0, by: -8) { padding.append(UInt8(truncatingIfNeeded: bitLength >> UInt64(shift))) }
+            update(padding)
+            return h.flatMap { word in [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: word >> UInt32($0)) } }
+        }
+
+        private mutating func compress(at chunk: Int) {
             for i in 0..<16 {
                 let j = chunk + i * 4
-                w[i] = UInt32(message[j]) << 24 | UInt32(message[j + 1]) << 16 | UInt32(message[j + 2]) << 8 | UInt32(message[j + 3])
+                w[i] = UInt32(tail[j]) << 24 | UInt32(tail[j + 1]) << 16 | UInt32(tail[j + 2]) << 8 | UInt32(tail[j + 3])
             }
             for i in 16..<64 {
                 let s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3)
@@ -51,7 +74,6 @@ public enum OrrerySHA256 {
             h[6] = h[6] &+ g
             h[7] = h[7] &+ hh
         }
-        return h.flatMap { word in [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: word >> UInt32($0)) } }
     }
 
     /// Lowercase hex of the digest.

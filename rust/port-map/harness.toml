@@ -105,7 +105,7 @@ rust = ["rust/crates/orrery-peers/tests/peers/injection.rs"]
 [[source]]
 ts = "packages/testing/src/scripted-agent/agent.ts"
 state = "ported"
-blob = "e39cb0c4afd94ef2c81c6d3c92d3bd76db7b1bdc"
+blob = "a7168a7652e1c5cee3a85d111caeb471c3f5adeb"
 rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs", "rust/crates/orrery-testkit/src/scripted_agent/calls.rs", "rust/crates/orrery-testkit/src/scripted_agent/rpc.rs"]
 note = "Played inside the test over ScriptedHost; the state file's lock is a directory of its own."
 
@@ -118,7 +118,7 @@ rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs"]
 [[source]]
 ts = "packages/testing/src/scripted-agent/playbook.ts"
 state = "ported"
-blob = "89fe2ff32d2a50fa7627817570bf88415309c2b3"
+blob = "9bb0237a7505c8c4e66961dbb914cd6cf60b1f35"
 rust = ["rust/crates/orrery-testkit/src/scripted_agent/playbook.rs"]
 
 [[source]]
@@ -148,7 +148,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/testing/src/two-daemons.ts"
 state = "not-needed"
-blob = "4f577b1cecc41ff3b67b65cc4a2a354037e212b2"
+blob = "ef6bc232f3bc1d51bac58dab3c27ba1001424e8b"
 note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[source]]
@@ -207,6 +207,12 @@ blob = "657f91835b19478eb10f7e3d635457888133ff19"
 note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
 
 [[test]]
+ts = "packages/cli/test/auth-files-2539.test.ts"
+state = "covered"
+blob = "212f47e8f6816df179d93e7a5ec8410eb22531a2"
+note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
+
+[[test]]
 ts = "packages/cli/test/auth-judge-disclosure-701.test.ts"
 state = "not-needed"
 blob = "60859240689a52b74cd6db133e63c3139dd257b9"
@@ -262,9 +268,15 @@ rust = ["rust/crates/orrery-daemon/tests/claude/consolidation.rs"]
 note = "The live case, which asks a real model with a paid key, stays in TypeScript."
 
 [[test]]
+ts = "packages/cli/test/claude-model-stand-in.test.ts"
+state = "not-needed"
+blob = "3041dd2e668c80a5aba3ecb4bdc80c97cf160e3d"
+note = "Tests the stand-in model of the TypeScript suites, not the daemon."
+
+[[test]]
 ts = "packages/cli/test/claude-model-stand-in.ts"
 state = "ported"
-blob = "f3afef602fc34faa2d0291d9dbad9fc8a31ca970"
+blob = "8a0b26c8aac164cd16a65bc70c621dc9489fecba"
 rust = ["rust/crates/orrery-daemon/tests/claude/model.rs"]
 
 [[test]]
@@ -276,7 +288,7 @@ rust = ["rust/crates/orrery-daemon/tests/claude/own_memory.rs"]
 [[test]]
 ts = "packages/cli/test/claude-sdk-acceptance-1120.test.ts"
 state = "ported"
-blob = "d556ff74c7fe2dc83915ad5c221af49c7084a737"
+blob = "808386e24bfeb41446643a74812b7c5189453eaf"
 rust = ["rust/crates/orrery-daemon/tests/claude/main.rs", "rust/crates/orrery-daemon/tests/claude/session.rs", "rust/crates/orrery-daemon/tests/claude/permissions.rs", "rust/crates/orrery-daemon/tests/claude/caps.rs", "rust/crates/orrery-daemon/tests/claude/settings.rs", "rust/crates/orrery-daemon/tests/claude/sandbox.rs", "rust/crates/orrery-daemon/tests/claude/network.rs", "rust/crates/orrery-daemon/tests/claude/mcp.rs", "rust/crates/orrery-daemon/tests/claude/live.rs", "rust/crates/orrery-daemon/tests/claude/own_memory.rs", "rust/crates/orrery-daemon/tests/claude/processes.rs"]
 
 [[test]]
@@ -300,7 +312,7 @@ rust = ["rust/crates/orrery-daemon/tests/claude/isolation.rs"]
 [[test]]
 ts = "packages/cli/test/claude-sdk-left-running-real-1954.test.ts"
 state = "covered"
-blob = "01b2212982d2d5ff11beb8c211a9013202e1ffd1"
+blob = "bb7569a87208298e1184014e88fa1b1678626f44"
 note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]
@@ -779,6 +791,12 @@ blob = "5bbe45f6fb1966950c5997a37fb66f8a53f92363"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
+ts = "packages/cli/test/delegation-files-2543.test.ts"
+state = "covered"
+blob = "89aadfba3f2ef6b68b323e8223a73b020f6f2da5"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/delegation-lost-connection-2606.test.ts"
 state = "covered"
 blob = "434c6db750a065544a53b1d463fbf54ae5a47c7e"
@@ -942,6 +960,12 @@ ts = "packages/cli/test/feedback-triggers-experimental-warning-1852.test.ts"
 state = "ported"
 blob = "7fa697819b3a137c770c19a611cd29dc18ec7576"
 rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
+
+[[test]]
+ts = "packages/cli/test/files-serve-2539.test.ts"
+state = "covered"
+blob = "0200b23b1acb0330ca7e420284ca887d4940f218"
+note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]
 ts = "packages/cli/test/first-run-sample.test.ts"
@@ -1178,7 +1202,7 @@ note = "The command line stays TypeScript, and these commands run the TypeScript
 [[test]]
 ts = "packages/cli/test/lifecycle-plugin-1932.test.ts"
 state = "ported"
-blob = "8b8d578fd2d3dcfc78595936ed1042596a12fbc5"
+blob = "c5125113499aaea41ed453c5bca0763e930d18d2"
 rust = ["rust/crates/orrery-daemon/tests/plugins/lifecycle.rs"]
 
 [[test]]
@@ -1202,7 +1226,7 @@ rust = ["rust/crates/orrery-daemon/tests/program/secret_use.rs"]
 [[test]]
 ts = "packages/cli/test/main.test.ts"
 state = "ported"
-blob = "11ad5274270943d0f109d61de8b45ac68b90557f"
+blob = "4dae97189b19f21978a24d9e517385d37aea62c8"
 rust = ["rust/crates/orrery-daemon/tests/program/process.rs"]
 note = "what the daemon's program does; the command line stays TypeScript"
 
@@ -1227,7 +1251,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/memory-command-1397.test.ts"
 state = "covered"
-blob = "64a1f776bdbd499958ea9362f1c921a2bdf7601a"
+blob = "7dc7247f89a667bf4cc3db222245f2019dff27f4"
 note = "the command stays TypeScript; scenario agent-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
@@ -1263,7 +1287,7 @@ rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
 [[test]]
 ts = "packages/cli/test/one-off-graph-authoring-2441.test.ts"
 state = "not-needed"
-blob = "4427b7446f2d6a88aac6cd6305505adc08ffefb3"
+blob = "553adf05a0f6d755ddbf5590386a5804da90e26e"
 note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
 
 [[test]]
@@ -1281,7 +1305,7 @@ note = "Measures a model with checkOneOffWorkflow, whose port has its own tests.
 [[test]]
 ts = "packages/cli/test/one-off-graph-tasks.ts"
 state = "not-needed"
-blob = "0e81f0d7eeda6befff7bf905710bda2cfc125127"
+blob = "f214f88a95403cc2f07a7b58fca7d3e8b0df19d2"
 note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
 
 [[test]]
@@ -1335,7 +1359,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/peers-live-five-1856.test.ts"
 state = "covered"
-blob = "7fde85fc6a244010e53bb61044325f38e4ffbd00"
+blob = "e4c59084f0532efb1ad0a8b5b5321e2880fa5f97"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1643,7 +1667,7 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs", "rust/crates/
 [[test]]
 ts = "packages/cli/test/trackers-command-349.test.ts"
 state = "not-needed"
-blob = "8dd3c6f6e855056bd1e7097a38f090785167a75c"
+blob = "8306a670a228e7bd026fbb72eed7283ff5c152c4"
 note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]
@@ -1694,6 +1718,12 @@ ts = "packages/cli/test/update-bootstrap.test.ts"
 state = "covered"
 blob = "a9bf7495cced95e043f3c4ea0ddcc68f17a4c2ab"
 note = "the ledger runs it with the Rust daemon"
+
+[[test]]
+ts = "packages/cli/test/usage-command-345.test.ts"
+state = "not-needed"
+blob = "cdecbe4f9fd070dbb673c80eba77fbc0bc46d68f"
+note = "The command line is its own, and no daemon runs; usage_summary.rs has what it asks."
 
 [[test]]
 ts = "packages/cli/test/validate-paths.test.ts"

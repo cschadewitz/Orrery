@@ -996,7 +996,6 @@ fn a_parents_bridge_pumps_a_question_and_its_answer_through_the_daemon() {
                 binding: PeerBindingStep::new("run-home".to_owned(), "step-delegate".to_owned(), "delegate".to_owned()),
                 attempt: PeerAttempt::new("step-delegate".to_owned()),
                 owner_principal_id: "bot".to_owned(),
-                own_copies_only: false,
             }),
             Rc::new(remote.end()),
         );

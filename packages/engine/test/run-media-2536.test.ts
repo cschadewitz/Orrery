@@ -182,6 +182,15 @@ describe("with remote-files on", () => {
     expect(log).not.toContain(token);
   });
 
+  it("leaves out a picture that holds a value with half of a surrogate pair, as the bytes it is written with", async () => {
+    // Node's own search for such a string ends the process.
+    const token = "tok-\ud83d-sentinel";
+    const holds = Buffer.concat([PNG, Buffer.from(`tEXt${token}`)]);
+    const { logged } = await run([returned(image(holds), image(PNG))], { vars: { token } });
+    expect(logged[0]!.mediaOmitted).toMatchObject([{ reason: "protected" }]);
+    expect(mediaOf(logged).map((m) => m.contentHash)).toEqual([sha256(PNG)]);
+  });
+
   it("does not take a short protected value for one found by chance", async () => {
     const { logged } = await run([returned(image(PNG))], { vars: { token: "PNG" } });
     expect(mediaOf(logged)).toHaveLength(1);
@@ -252,6 +261,28 @@ describe("the limits of what a run keeps", () => {
       ],
     });
     expect((await keep([item(PNG)])).media).toHaveLength(1);
+    expect(await store.list()).toEqual([sha256(PNG)]);
+    expect([...media.keys()]).toEqual(["earlier", sha256(PNG)]);
+  });
+
+  it("fetches items that are on another daemon one at a time, under the same limits, and says which did not come (#2543)", async () => {
+    const { store, keep, media } = keeper(new Map([["earlier", AGENT_MEDIA_RUN_MAX_BYTES - PNG.length]]));
+    const order: string[] = [];
+    const remote = (name: string, answer: Uint8Array | { reason: string; detail: string }) => ({
+      mediaType: "image/png",
+      name,
+      fetch: async () => {
+        order.push(`${name} asked`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        order.push(`${name} came`);
+        return answer;
+      },
+    });
+    const notCopied = { reason: "notCopied", detail: "A picture was left out: it did not come." };
+    const kept = await keep([remote("a", PNG), remote("b", notCopied), remote("c", OTHER)]);
+    expect(kept.media).toMatchObject([{ name: "a", contentHash: sha256(PNG), mediaType: "image/png" }]);
+    expect(kept.mediaOmitted).toEqual([notCopied, expect.objectContaining({ reason: "runLimit" })]);
+    expect(order).toEqual(["a asked", "a came", "b asked", "b came", "c asked", "c came"]);
     expect(await store.list()).toEqual([sha256(PNG)]);
     expect([...media.keys()]).toEqual(["earlier", sha256(PNG)]);
   });

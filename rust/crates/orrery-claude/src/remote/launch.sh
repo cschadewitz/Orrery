@@ -14,6 +14,7 @@ orrery_relay() {
       orrery_line=$orrery_buf$orrery_line
       orrery_buf=
       [ "$orrery_line" = @PING@ ] && continue
+      if [ "$orrery_line" = @LEAVE@ ]; then : > "$orrery_kp"; continue; fi
       printf '%s\n' "$orrery_line" || return 1
     elif [ "$orrery_r" -gt 128 ]; then
       if [ -n "$orrery_line" ]; then orrery_buf=$orrery_buf$orrery_line; orrery_up; printf '%s\n' "$orrery_u" > "$orrery_hb"; fi
@@ -38,7 +39,7 @@ trap : HUP INT TERM
 #: The watchdog, apart from the relay so a relay blocked on a claude that stopped reading
 #: cannot hold it: no beat for the timeout, or the grace over after the input ended, and the
 #: launch is stopped under the lock (its own descriptor, so the lock is really taken). It only
-#: ever signals through orrery_reap.
+#: ever signals through orrery_reap and orrery_leave.
 (
   exec </dev/null >/dev/null 2>&1 8>>"$orrery_lk"
   while :; do
@@ -55,7 +56,7 @@ trap : HUP INT TERM
     case $orrery_st in stopping|invalid) orrery_w=0 ;; esac
     case $orrery_w in ''|*[!0-9]*) sleep 1; continue ;; esac
     if [ $((orrery_u - orrery_w)) -ge "$orrery_lim" ] && flock -w @LOCK_WAIT@ 8; then
-      orrery_stop && exit 0
+      if [ -e "$orrery_kp" ]; then orrery_leave; else orrery_stop; fi && exit 0
       flock -u 8
     fi
     sleep 1
@@ -98,13 +99,15 @@ flock -u 9
 trap - HUP INT TERM
 wait "$orrery_p"
 orrery_x=$?
-#: The end, under the lock: what claude left is stopped and checked gone, then done.
+#: The end, under the lock: what claude left is stopped and checked gone, then done. After a
+#: normal close it is left, and a launch that Orrery's own close took to done is over already.
 flock -w @LOCK_WAIT@ 9 || exit "$orrery_x"
 orrery_was=
 if orrery_state && [ "$orrery_st" = running ]; then
   orrery_was=running
-  orrery_reap && orrery_set done || orrery_set "stopping $orrery_sp $orrery_ss"
-else
+  if [ -e "$orrery_kp" ]; then orrery_set done
+  else orrery_reap && orrery_set done || orrery_set "stopping $orrery_sp $orrery_ss"; fi
+elif [ "$orrery_st" != done ]; then
   orrery_stop
 fi
 flock -u 9

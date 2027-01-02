@@ -187,13 +187,13 @@ rust = ["rust/crates/orrery-core/src/ids.rs"]
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "ported"
-blob = "9bd194c62f5c2f5f01d4872a6ff02f5503a5fe78"
+blob = "7daf53bb05cbf2e52c12ad9d855280f1409d97ec"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
 ts = "packages/core/src/model/agent-media.ts"
 state = "ported"
-blob = "12f3b5e2f354d9eae90f3df689c029fc5a128d6a"
+blob = "5c92a8ad0d85aa3d65112283429081a2f1c03b51"
 rust = ["rust/crates/orrery-model/src/agent_media.rs", "rust/crates/orrery-model/src/generated/model_agent_media.rs"]
 
 [[source]]
@@ -223,7 +223,7 @@ rust = ["rust/crates/orrery-model/src/media_types.rs"]
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
 state = "ported"
-blob = "85465182b8b390e4e29748b97d439e790ebcdb3f"
+blob = "b2bd0a686b448cbe4cb261f3e39cbf6be350f019"
 rust = ["rust/crates/orrery-model/src/one_off.rs", "rust/crates/orrery-model/src/generated/model_one_off.rs"]
 
 [[source]]
@@ -253,7 +253,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/core/src/model/usage-ledger.ts"
 state = "ported"
-blob = "88483ce49696442dcfe419a4da56b6340041963d"
+blob = "cddb8b748e7adc03a9c2dbb9d7da1def58c7bfcd"
 rust = ["rust/crates/orrery-model/src/generated/model_usage_ledger.rs", "rust/crates/orrery-model/src/refinements/model.rs"]
 
 [[source]]
@@ -355,7 +355,7 @@ rust = ["rust/crates/orrery-core/src/template/registry.rs"]
 [[source]]
 ts = "packages/core/src/template/render.ts"
 state = "ported"
-blob = "d57d93bca518f896d46b34b784bf282df2738bd2"
+blob = "4cc552106acba0bf182f20d5e868ac6473d3c5ec"
 rust = ["rust/crates/orrery-core/src/template/render.rs"]
 
 [[source]]
@@ -379,7 +379,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/core/src/trackers/sync.ts"
 state = "not-needed"
-blob = "890d762fcca49a39f01dc9261679f31f81390245"
+blob = "372721ac54875e0744670ac685f55ff71018d198"
 note = "Only `orrery trackers` uses it."
 
 [[source]]
@@ -390,15 +390,21 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/usage/ledger.ts"
-state = "not-needed"
-blob = "447c3846875b9bb28c0e46e02ef21865bfd08892"
-note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+state = "ported"
+blob = "1f3d46df975dee6209716cabd99115ec6b201b02"
+rust = ["rust/crates/orrery-core/src/usage/ledger.rs"]
 
 [[source]]
 ts = "packages/core/src/usage/run-entries.ts"
-state = "not-needed"
+state = "ported"
 blob = "2de483fc419be902af575a07d2f109857acc679a"
-note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+rust = ["rust/crates/orrery-core/src/usage/run_entries.rs"]
+
+[[source]]
+ts = "packages/core/src/usage/sources.ts"
+state = "ported"
+blob = "39b256dcf8b129480ea42685eee42cd05abafde4"
+rust = ["rust/crates/orrery-core/src/usage/sources.rs"]
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
@@ -469,7 +475,7 @@ rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 [[source]]
 ts = "packages/core/src/workflow/one-off.ts"
 state = "ported"
-blob = "1b4961ef6915eabf5c69addc7ed6715575bba8da"
+blob = "c385349f65ab27f22716f2e56fa157109767f581"
 rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
 
 [[source]]
@@ -477,6 +483,12 @@ ts = "packages/core/src/workflow/phone-gate.ts"
 state = "ported"
 blob = "1787c723a474f4ff8f43d5a6ec05a7a285f5e930"
 rust = ["rust/crates/orrery-core/src/workflow/phone_gate.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/shown-files.ts"
+state = "ported"
+blob = "a270785097c41e428e26637b59be7ad8414eaf8b"
+rust = ["rust/crates/orrery-core/src/workflow/shown_files.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/unlisted.ts"
@@ -704,7 +716,7 @@ rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 [[test]]
 ts = "packages/core/test/one-off-2442.test.ts"
 state = "ported"
-blob = "73602b508273d65721243ba6e2508ee5f915c6f8"
+blob = "a52e2d5175964ca2f422d0eaa3759a709622e654"
 rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
 
 [[test]]

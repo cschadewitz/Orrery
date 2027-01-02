@@ -8,6 +8,7 @@ import { z } from "zod";
 import { OrreryError, type OrreryEventInput } from "@orrery/core";
 import {
   observePrivateReads,
+  observingPrivateReads,
   privateJsonNames,
   protectedRecordInvalid,
   readPrivateJson,
@@ -64,6 +65,15 @@ export interface ExecutionStore {
   getPayload(runId: string, ref: string, type: string): Promise<OrreryEventInput["payload"]>;
   /** Authenticate one replay batch with fresh inputs/sensitivity per run, never caller-supplied state. */
   getPayloads?(references: readonly ExecutionPayloadReference[]): Promise<OrreryEventInput["payload"][]>;
+  /**
+   * Refuse what `getPayload` would refuse of the payload, the run's inputs and every overlay the
+   * payload was sealed with, and give nothing back. An overlay that came later is not looked for:
+   * no payload names it yet, and to find it takes a list of every record in the store (#408). So
+   * this is for readers of the public log only. Who needs the run's secrets asks `getInputs`.
+   */
+  checkPayload?(runId: string, ref: string, type: string): Promise<void>;
+  /** Whether the run has readable inputs, without looking for overlays: for the same readers. */
+  hasInputs?(runId: string): Promise<boolean>;
   putPayload(ref: string, input: OrreryEventInput): Promise<void>;
 }
 
@@ -222,6 +232,10 @@ export class InMemoryExecutionStore implements ExecutionStore {
   }
 }
 
+const payloadName = (ref: string) => `${encodeURIComponent(ref)}.payload.json`;
+const overlayPrefix = (runId: string) => `${encodeURIComponent(runId)}.sensitivity.`;
+const overlayName = (runId: string, ref: string) => `${overlayPrefix(runId)}${encodeURIComponent(ref)}.json`;
+
 export class FileExecutionStore implements ExecutionStore {
   private readonly dir: string;
   constructor(storeDir: string) {
@@ -258,32 +272,49 @@ export class FileExecutionStore implements ExecutionStore {
     }
     return true;
   }
-  private async overlays(runId: string): Promise<z.infer<typeof OverlaySchema>[]> {
-    const prefix = `${encodeURIComponent(runId)}.sensitivity.`;
-    const names = await privateJsonNames(this.dir, prefix);
-    return Promise.all(
-      names.map(async (name) => {
-        const result = OverlaySchema.safeParse(await readPrivateJson(this.dir, name));
-        if (
-          !result.success ||
-          result.data.runId !== runId ||
-          name !== `${prefix}${encodeURIComponent(result.data.ref)}.json`
-        )
-          throw unavailable();
-        return result.data;
-      }),
-    );
+  private async overlay(runId: string, name: string): Promise<z.infer<typeof OverlaySchema>> {
+    const result = OverlaySchema.safeParse(await readPrivateJson(this.dir, name));
+    if (!result.success || result.data.runId !== runId || name !== overlayName(runId, result.data.ref))
+      throw unavailable();
+    return result.data;
   }
-  async getInputs(runId: string): Promise<ExecutionInputs | undefined> {
+  private async overlays(runId: string): Promise<z.infer<typeof OverlaySchema>[]> {
+    const names = await privateJsonNames(this.dir, overlayPrefix(runId));
+    return Promise.all(names.map((name) => this.overlay(runId, name)));
+  }
+  /** The inputs as they were first put, without what overlays add. */
+  private async firstInputs(runId: string): Promise<ExecutionInputs | undefined> {
     const value = await readPrivateJson(this.dir, `${encodeURIComponent(runId)}.inputs.json`);
-    const overlays = await this.overlays(runId);
-    if (value === undefined) {
-      if (overlays.length) throw unavailable();
-      return undefined;
-    }
+    if (value === undefined) return undefined;
     const result = ExecutionInputsSchema.safeParse(value);
     if (!result.success || result.data.runId !== runId) throw unavailable();
-    return mergeSensitivity(result.data, overlays);
+    return result.data;
+  }
+  async getInputs(runId: string): Promise<ExecutionInputs | undefined> {
+    const inputs = await this.firstInputs(runId);
+    const overlays = await this.overlays(runId);
+    if (inputs) return mergeSensitivity(inputs, overlays);
+    if (overlays.length) throw unavailable();
+    return undefined;
+  }
+  async hasInputs(runId: string): Promise<boolean> {
+    // An observation also vouches for which overlays there are.
+    return (await (observingPrivateReads() ? this.getInputs(runId) : this.firstInputs(runId))) !== undefined;
+  }
+  async checkPayload(runId: string, ref: string, type: string): Promise<void> {
+    if (observingPrivateReads()) return void (await this.getPayload(runId, ref, type));
+    await validatePrivateJson(
+      async () => [await readPrivateJson(this.dir, payloadName(ref))],
+      async ([value]) => {
+        const payload = PayloadSchema.safeParse(value);
+        if (!payload.success || payload.data.runId !== runId || payload.data.type !== type) throw unavailable();
+        // After the payload, as in getPayloads.
+        if (!(await this.firstInputs(runId))) throw unavailable();
+        await Promise.all(
+          payload.data.sensitivityRefs.map((sealed) => this.overlay(runId, overlayName(runId, sealed))),
+        );
+      },
+    );
   }
   async putInputs(inputs: ExecutionInputs): Promise<void> {
     if (!(await writePrivateJson(this.dir, `${encodeURIComponent(inputs.runId)}.inputs.json`, inputs)))
@@ -293,7 +324,7 @@ export class FileExecutionStore implements ExecutionStore {
     if (!(await this.getInputs(runId))) throw unavailable();
     const ref = randomUUID();
     if (
-      !(await writePrivateJson(this.dir, `${encodeURIComponent(runId)}.sensitivity.${ref}.json`, {
+      !(await writePrivateJson(this.dir, overlayName(runId, ref), {
         ...sensitivity,
         runId,
         ref,
@@ -305,7 +336,7 @@ export class FileExecutionStore implements ExecutionStore {
     const inputs = await this.getInputs(input.runId);
     if (!inputs) throw unavailable();
     if (
-      !(await writePrivateJson(this.dir, `${encodeURIComponent(ref)}.payload.json`, {
+      !(await writePrivateJson(this.dir, payloadName(ref), {
         ...input,
         sensitivityRefs: inputs.sensitivityRefs ?? [],
       }))
@@ -319,7 +350,7 @@ export class FileExecutionStore implements ExecutionStore {
     // Snapshot caller-owned references before any I/O. Only multi-record replay shares
     // an entry key; empty and single-record reads keep their existing fresh-read path.
     const requested = references.map(({ runId, ref, type }) => ({ runId, ref, type }));
-    const names = requested.map(({ ref }) => `${encodeURIComponent(ref)}.payload.json`);
+    const names = requested.map(({ ref }) => payloadName(ref));
     const validate = async (values: unknown[]): Promise<OrreryEventInput["payload"][]> => {
       const records = values.map((value, index) => {
         const { runId, type } = requested[index]!;

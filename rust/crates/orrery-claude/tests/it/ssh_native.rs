@@ -28,7 +28,7 @@ use tokio::time::sleep;
 
 use self::loopback::{LoopbackSshd, over};
 use crate::remote::machine::{
-    LOG, Remote, SIGNED_IN, argv, processes, run_within, runs, started, until_within, write_claude,
+    LOG, Remote, SIGNED_IN, argv, kill, processes, run_within, runs, started, until_within, write_claude,
 };
 use crate::stand::{Stand, begin, fails_as, on_stand, turn};
 use crate::support::{TempDir, agent};
@@ -146,9 +146,10 @@ fn hands_claude_its_environment_without_a_value_in_any_argument_list_on_either_s
         let session = async {
             let session = open(s, &remote).await;
             assert_eq!(turn(&session, "hello").await.unwrap().stop_reason, StopReason::EndTurn);
-            started(s).await;
+            let [_, left] = started(s).await;
             assert_eq!(s.logged(LOG, "env")[0]["ANTHROPIC_API_KEY"], SECRET);
             session.close().await.unwrap();
+            kill(left);
         };
         tokio::select! {
             () = sampling => {}
@@ -159,14 +160,17 @@ fn hands_claude_its_environment_without_a_value_in_any_argument_list_on_either_s
 }
 
 #[test]
-fn close_stops_claude_there_and_what_it_started_even_one_that_ignores_the_end_of_its_input() {
-    over_sshd(async |s, here| {
-        let session = open(s, &here.remote(&STUBBORN, CLAUDE_SDK_REMOTE_HEARTBEAT)).await;
-        turn(&session, "hello").await.unwrap();
-        let pids = started(s).await;
-        session.close().await.unwrap();
-        assert_eq!(pids.map(runs), [false, false]);
-    });
+fn close_stops_claude_there_and_leaves_what_it_started_also_when_it_ignores_the_end_of_its_input() {
+    for env in [&STUBBORN[..], &[("STAND_IN_DESCENDANT", "1")]] {
+        over_sshd(async |s, here| {
+            let session = open(s, &here.remote(env, CLAUDE_SDK_REMOTE_HEARTBEAT)).await;
+            turn(&session, "hello").await.unwrap();
+            let pids = started(s).await;
+            session.close().await.unwrap();
+            assert_eq!(pids.map(runs), [false, true]);
+            kill(pids[1]);
+        });
+    }
 }
 
 #[test]
@@ -213,8 +217,11 @@ fn a_cleanup_connection_that_cannot_be_made_close_reports_it_unconfirmed_and_the
         );
         let terminated = session.terminated().unwrap().await;
         fails_as(terminated, ErrorCode::AgentTransport, "could not confirm");
-        // The host's own stop: the session's connection ended, so after the grace nothing runs.
-        until_none_runs(ITSELF, pids).await;
+        // The host's own stop: the session's connection ended, so after the grace claude is gone. It was a
+        // normal close, so what it started is left.
+        until_within(ITSELF, || !runs(pids[0])).await;
+        assert!(runs(pids[1]));
+        kill(pids[1]);
     });
 }
 

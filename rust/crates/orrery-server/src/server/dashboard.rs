@@ -9,13 +9,14 @@ use orrery_auth::{Authorizer, DaemonAuthOptions, MethodContext, MethodTable, Pri
 use orrery_base::{Result, system_clock};
 use orrery_core::features::feature_enabled;
 use orrery_dashboard::dashboard::daemon::{DashboardDaemon, DashboardDaemonOptions, mount_dashboard};
-use orrery_dashboard::dashboard::facade::DashboardIdentity;
+use orrery_dashboard::dashboard::facade::{DashboardIdentity, ListRunMedia};
 use orrery_dashboard::dashboard::hub::DashboardHubOptions;
 use orrery_dashboard::dashboard::options::{
     DASHBOARD_FLAG, DashboardBindings, DashboardMount, DashboardOptions, MainBinding,
 };
 use orrery_dashboard::dashboard::routes::{Clamp, DashboardDispatch, DispatchedAnswer};
 use orrery_protocol::generated::dashboard::{DASHBOARD_WATCH_METHOD, DASHBOARD_WATCH_PARAMS_SCHEMA};
+use orrery_reads::read_model::ReadModel;
 
 use super::dispatch::{dispatch, published};
 use crate::methods::{MethodSources, socket_only};
@@ -71,10 +72,22 @@ pub(super) fn dashboard_of(
         source: sources.source.clone(),
         agents: sources.agents.clone().map(|agents| agents as _),
         live_inputs: sources.live_inputs.clone().map(|live| Rc::new(live) as _),
+        run_media: sources
+            .reads
+            .clone()
+            .filter(|_| feature_enabled("remote-files"))
+            .map(run_media_of),
         revalidate_ms,
         clock: system_clock(),
     })?;
     Ok(Some(Rc::new(dashboard)))
+}
+
+fn run_media_of(reads: Rc<ReadModel>) -> ListRunMedia {
+    Rc::new(move |run_id, limit| {
+        let reads = reads.clone();
+        async move { reads.run_media(&run_id, limit).await }.boxed_local()
+    })
 }
 
 /// The dashboard's rows of the daemon's table.

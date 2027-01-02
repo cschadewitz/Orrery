@@ -3,6 +3,8 @@
 pub mod delegation_enrollment;
 pub mod delegation_peer_bridge;
 pub mod delegation_receipts;
+pub mod delegation_remote_media;
+pub mod delegation_step_runs;
 #[cfg(test)]
 mod typed;
 

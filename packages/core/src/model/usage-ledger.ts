@@ -110,3 +110,19 @@ export const UsageRecordSchema = z.strictObject({
   entry: UsageEntrySchema,
 });
 export type UsageRecord = z.infer<typeof UsageRecordSchema>;
+
+/**
+ * That all a run had used up to an event of its log is in the ledger, written once it is. Without one the
+ * entries of a run may be of a part of its log: recorded while it went on, or cut short by a crash.
+ */
+export const UsageReceiptSchema = z.strictObject({
+  v: z.literal(1),
+  runId: Id,
+  /** The last event read of those that entries are made from. Its `id` tells this log from one that replaced it. */
+  seq: Count,
+  eventId: Id,
+  /** SHA-256 of the lines of the run's records, in the order of the months: with any other lines it does not hold. */
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  recordedAt: z.iso.datetime(),
+});
+export type UsageReceipt = z.infer<typeof UsageReceiptSchema>;

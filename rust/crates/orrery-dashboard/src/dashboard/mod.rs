@@ -3,6 +3,8 @@
 pub mod daemon;
 pub mod events;
 pub mod facade;
+pub mod file_route;
+pub mod files;
 pub mod gate;
 pub mod headers;
 pub mod http;

@@ -3,8 +3,9 @@
  * again adds nothing, a late report corrects an entry and leaves the old one in the file, what a
  * provider charged stands over an estimate, and windows share no turn.
  */
+import { createHash } from "node:crypto";
 import { readdirSync, rmSync } from "node:fs";
-import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -324,6 +325,76 @@ describe("UsageLedger", () => {
     await rm(join(usage, "record.lock"), { recursive: true, force: true });
     // Recorded again, the rest follows.
     expect(await l.record(batch)).toBe(1);
+  });
+
+  it("has a receipt for how far a run was read, which holds only for that log and with all its records", async () => {
+    const { dir, ledger: l } = await ledger();
+    const store = () => new InMemoryEventStore(new FakeClock(Date.parse("2026-12-01T00:00:00.000Z")));
+    const events = store();
+    const recorded = async (log = events) => {
+      const receipt = (await l.receipts()).get(RUN);
+      return receipt !== undefined && (await l.recorded(log, receipt));
+    };
+    await expect(l.recordRun(events, RUN)).rejects.toMatchObject({ code: "RUN_NOT_FOUND" });
+    // A run no agent has worked in uses nothing, and that is known too.
+    await events.append(created);
+    expect(await l.recordRun(events, RUN)).toBe(0);
+    expect((await l.receipts()).get(RUN)).toMatchObject({ seq: 0, digest: createHash("sha256").digest("hex") });
+    expect(await recorded()).toBe(true);
+    for (const e of [opened("a"), turn("a")]) await events.append(e);
+    expect(await recorded()).toBe(false);
+    await l.recordRun(events, RUN);
+    // What no entry is made from changes nothing.
+    await events.append({ type: "run.completed", runId: RUN, payload: { outcome: "success" } });
+    expect(await recorded()).toBe(true);
+    const file = join(dir, "usage", "runs.jsonl");
+    const receipts = await readFile(file, "utf8");
+    await l.recordRun(events, RUN);
+    expect(await readFile(file, "utf8")).toBe(receipts);
+    await events.append(said("a", 1, 100));
+    expect(await recorded()).toBe(false);
+    await l.recordRun(events, RUN);
+    expect(await recorded()).toBe(true);
+
+    // A log that took the place of this one, just as long.
+    const other = store();
+    for (const e of [created, opened("a"), turn("a"), turn("a"), said("a", 2, 200)]) await other.append(e);
+    expect(await recorded(other)).toBe(false);
+    const all = await readFile(join(dir, "usage", "2026-12.jsonl"), "utf8");
+    const refused = { code: "USAGE_INVALID", details: { runId: RUN } };
+    await expect(l.recordRun(other, RUN)).rejects.toMatchObject(refused);
+    // Nor with no receipt to tell it by: a log with no turn, one that ends before the turn was last read.
+    await rename(file, `${file}.away`);
+    const shorter = store();
+    await shorter.append(created);
+    await expect(l.recordRun(shorter, RUN)).rejects.toMatchObject(refused);
+    for (const e of [opened("a"), turn("a")]) await shorter.append(e);
+    await expect(l.recordRun(shorter, RUN)).rejects.toMatchObject(refused);
+    await rename(`${file}.away`, file);
+    expect(await readFile(join(dir, "usage", "2026-12.jsonl"), "utf8")).toBe(all);
+    expect(await recorded()).toBe(true);
+    // A row nobody read from the log, in the place of one that was or beside it.
+    const [held] = await l.entries();
+    const more = { ...held!, tokens: { state: "reported", input: 7, cachedInput: 0, output: 7 } } as UsageEntry;
+    await l.record([more]);
+    expect(await recorded()).toBe(false);
+    await l.recordRun(events, RUN);
+    expect(await recorded()).toBe(true);
+    expect((await l.entries())[0]!.tokens).toEqual(held!.tokens);
+    // A month that was moved away, or a part of it.
+    const month = join(dir, "usage", "2026-12.jsonl");
+    const lines = (await readFile(month, "utf8")).split("\n");
+    await writeFile(month, lines[0] + "\n");
+    expect(await recorded()).toBe(false);
+    await rm(month);
+    expect(await recorded()).toBe(false);
+    await l.recordRun(events, RUN);
+    expect(await recorded()).toBe(true);
+
+    await appendFile(file, '{"v":1,"run');
+    expect(await recorded()).toBe(true);
+    await appendFile(file, "\n");
+    await expect(l.receipts()).rejects.toMatchObject({ code: "USAGE_INVALID", details: { line: expect.any(Number) } });
   });
 
   it("sums a window by its first and last instant, across months, by group", async () => {

@@ -94,12 +94,18 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.182 | a new source for `workflowDrafts.create`: `from: { kind: "run", runId }` makes a draft of the graph a one-off run recorded, and `workflowDrafts.listNew` answers the optional `sources`, the kinds of `from` the daemon takes (#2446). A client offers a run only where `sources` has it: 2.183, 2.193 and 2.200 landed first, so the version does not say |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.185 | an optional `tokens` on the `usage` of a `runs.get`'s `operations` (`RunTokensViewSchema`): the input, cached input and output tokens the run's own agent sessions reported, how many sessions that counts and how many of those leave work out; and `tokens` beside `cost` on an `agent.update` (#345). 2.172-2.178, 2.180-2.182 and 2.184 are assigned to other changes |
+| 2.186 | the usage ledger, behind the incubating `usage-ledger` flag: `usage.summary` (`runs.read`), what the agent turns of a window used, in total and by agent, model, project, account, workflow or step, with reported, estimated, charged and unknown figures apart (#345). Landed after 2.201, so read `hello.methods`, never the minor |
 | 2.187 | the daemon dashboard, behind the `daemon-dashboard` flag: optional `configuredMembers` in a hub's `dashboard.fleet` packet (dashboard schema minor 4), the member ids its saved configuration lists while they are not the ones the running daemon reads, so a restart is pending (#2331). 2.184-2.186 are assigned to other changes. It landed after 2.200, so ask for the field, never the minor |
 | 2.188 | agent-designed UI, behind the `agent-ui` flag: an optional `subject` (`{ idKind, id, workflowId? }`) on the `rows` of a `ui.data.query` answer, the one object every row belongs to. Sent for `run.steps` (the run, with the workflow it ran) and `workflow.nodes` (the workflow), so a client can open the step or the node a row names (#2253). The view spec stays 1.1. 2.180-2.182 and 2.184-2.187 are assigned to other changes. Landed after 2.200 |
 | 2.189 | what answers in a coordinator thread, behind the `coordinator` flag: the optional `host` (`agentId`, `model`) on an open thread's view, and on `coordinator.threads.list` with the agent alone. The agent is the one configured now and the model the one the thread's session last reported; a `host` without `agentId` means no coordinator agent is configured, and no `host` an older daemon (#2255). 2.172–2.178, 2.180–2.182 and 2.184–2.188 are assigned to other changes |
 | 2.192 | removes `templates.assign`, which rewrote a workflow file outside its draft (#1810); a client reads `hello.methods`, where it was already absent on a read-only daemon. `inputs.answer`'s recorded-but-not-continued refusal gains `details.executionDenied: "AUTH_FORBIDDEN"`, for the run's own principal, when the credential running the run was narrowed rather than revoked (#409). 2.180-2.191 are assigned to other changes |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
+| 2.195 | remote files, behind the `remote-files` flag: a `workspace` file ref (`runId`, optional `stepRunId`, `path`) names a file in the folder a run works in, for `files.stat` and `files.read`. It needs the new permission `files.read` beside `runs.read`, and what is not served is refused with the new error code `FILE_NOT_FOUND` (#2539). `operator.discover` gains the optional `scope.allPermissions`: `scope.permissions` holds at most 32 and leaves out what was added since. 2.180-2.194 are assigned to other changes |
+| 2.196 | remote files, behind the `remote-files` flag: `files.list`, the files of a run or of one of its steps, a page at a time: what it delivered, what its agents returned, and the files in the folder it worked in that its file tools wrote or git calls changed (#2544). Names and refs, never contents. `artifacts.read` and the run; without what a `workspace` ref needs the last kind is left out with `withheld: true`. 2.180-2.195 are assigned to other changes: ask `hello.methods` |
+| 2.197 | the files of a run on the daemon dashboard, behind both the `daemon-dashboard` and the `remote-files` flag: `dashboard.files` and its `files` packet (packet schema minor 5), a run's deliverables and the pictures and audio its agents returned, under `artifacts.read`, each with an opaque `file` or the sentence that says why it is not sent; a hub relays the list without `file`; and optional `files: true` on the `session` packet of a daemon that answers it. The bytes come from `GET /dashboard/api/files/<file>` under the session cookie, not over RPC (#2547). 2.195 and 2.196 are assigned to other changes |
+| 2.198 | the pictures and files of a run on a paired phone, behind the `mobile-companion` and `remote-files` flags together: `mobile.fileStat` and `mobile.filePiece` (pieces of at most 256 KiB, each of exactly the version its hash names) for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional `files` on the run of `mobile.run` and on `mobile.attention` items (#2548). 2.195-2.197 are assigned to other changes |
+| 2.199 | remote files, behind the `remote-files` flag: optional `knownHash` on `files.stat`, the version the caller has, answered `{ unchanged: true, contentHash }` while the daemon would send that very one (#2545). The params are strict, so a daemon that takes it lists `knownHash` in the new `hello.fileFields`; ask that list and not the minor. 2.180-2.198 are assigned to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 | 2.201 | hooks, behind the `hooks` flag: `hooks.test` may answer `containment: "job-object"`, the Windows route, and its answer, a delivery of `hooks.deliveries.list` and `hook.ran` may carry `assurance: "job"` beside `completion: "observed"` (the hook's Job Object was shown empty; accepted, but not `verified`). The two answers' schemas are strict, so both values go only to a client that sends the new optional `assurance: true`; anyone else, and any `hook.ran` reader without the field, sees the bare `observed`. A daemon without the parameter refuses it, so a client sends it only to one whose `hello.hookFields` lists `assurance`, whatever its minor (#2073). 2.172–2.178, 2.180–2.182 and 2.184–2.199 are assigned to other work |
 
@@ -387,7 +393,8 @@ The conditions use these words:
 | `hello` | any authenticated principal | always |
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
-| `files.stat`, `files.read` | `artifacts.read` | store, flag `remote-files` |
+| `files.stat`, `files.read` | `artifacts.read`; for a `workspace` ref `runs.read` and `files.read` | store, or the run's workspace; flag `remote-files` |
+| `files.list` | `artifacts.read`; files of the run's workspace only with `runs.read` and `files.read` | store, and the run's workspace; flag `remote-files` |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
 | `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
@@ -427,6 +434,7 @@ The conditions use these words:
 | `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` | `devices.manage` | a devices source, which `orrery serve` builds only with flag `mobile-companion` on a token daemon |
 | `devices.pairClaim`, `devices.pairStatus` | the mobile grant `mobile.pair`, which only a device's pairing credential holds | a devices source (flag `mobile-companion`) |
 | `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention`, `mobile.artifact` | the mobile grant `mobile.read`, which only an enrolled device's credential holds | a devices source (flag `mobile-companion`) and the operator read sources with a lease store |
+| `mobile.fileStat`, `mobile.filePiece` | the mobile grant `mobile.read`; bytes also need the enrollment's `artifactBodies` policy | as the mobile reads, with flag `remote-files` as well |
 | `hooks.list`, `hooks.get` | `config.read` | a hooks source, which `orrery serve` builds only with flag `hooks`; reads, so also on `--read-only` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
@@ -459,6 +467,7 @@ The conditions use these words:
 | `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
 | `dashboard.session`, `dashboard.overview` | any authenticated principal; each section checks its own grant | flag `daemon-dashboard`, token, identity |
 | `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` | any authenticated principal; each part checks its own grant | flag `daemon-dashboard`, token, identity |
+| `dashboard.files` | any authenticated principal; its part checks `artifacts.read` | flags `daemon-dashboard` and `remote-files`, token, identity |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -521,8 +530,8 @@ remote and memory methods, `admissions.find` / `admissions.fence`, recovery, liv
 params: { client: string; protocol: { major, minor }; fallback?: { major, minor } }
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[];
-          sessionSlots?; deployment?; admitFields?: string[]; hostReadingMethods?: string[];
-          hookFields?: string[]; store? }
+          sessionSlots?; deployment?; admitFields?: string[]; fileFields?: string[];
+          hostReadingMethods?: string[]; hookFields?: string[]; store? }
 ```
 
 The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
@@ -531,6 +540,8 @@ the agent methods; `deployment` (2.2, #879) names the managed server updater tha
 the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists the optional
 `runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
 #339) is the store's metadata backend and whether the app may switch it;
+`fileFields` (2.199, #2545) lists the optional `files.stat` parameters the daemon takes, present when
+it serves that method;
 `hostReadingMethods` (2.200, #1819) lists which of `operator.hostResources` and
 `dashboard.overview` take the optional `protocol`, for a caller that may call them;
 `hookFields` (2.201, #2073) lists the optional `hooks.test` and `hooks.deliveries.list`
@@ -876,9 +887,12 @@ Protocol 2.193 (#2534), only with the incubating flag `remote-files` on.
 
 ```ts
 FileRef = { kind: "artifact"; artifactId }
+        | { kind: "media"; runId; mediaId }                     // 2.194
+        | { kind: "workspace"; runId; stepRunId?; path }        // 2.195
 
-"files.stat"  params: { ref }
+"files.stat"  params: { ref; knownHash? }                      // knownHash: 2.199
               result: { file: { ref; name; mediaType; size; contentHash; redacted? } }
+                    | { unchanged: true; contentHash }          // only to a call with knownHash
                     | { omitted: { reason: "tooLarge" | "protected" | "gone"; detail } }
 "files.read"  params: { ref; contentHash; offset; length }      // length: 1 to 1,048,576
               result: { contentHash; offset; data; size }       // data: base64
@@ -890,15 +904,30 @@ arrived, and check the whole against `contentHash`. A piece is shorter than aske
 file ends, and an `offset` equal to `size` answers an empty one. After a dropped connection,
 go on at the next offset.
 
-- **A file is named by what it is**, never by a host path. A kind the daemon does not know is
-  refused as invalid params.
+- **A file is named by what it is.** Only a `workspace` ref has a path. A kind the daemon does not know
+  is refused as invalid params.
+- **A file in a run's workspace** (#2539) is named by the run and a path: relative to the folder the run
+  works in, or absolute and inside it. `stepRunId` means the folder that step's agent worked in, where
+  it had one of its own. A path has 1 to 4096 characters and no control characters. It needs
+  `runs.read` and `files.read`. Whatever is not served is `FILE_NOT_FOUND`, without saying why:
+  outside the workspace, protected, not an ordinary file, not there, or a run the caller may not see.
+  `omitted: gone` means the whole workspace is not there any more. `FILE_CHANGED` from `files.stat`
+  means the file is being written: ask again later. `NOT_SUPPORTED` means that the run's host has no
+  contained way to read one, whatever the path. A file nobody declared a type for has the one its name
+  suggests, and is `text/plain` when it is text. What each host guarantees is in
+  [daemon security](../../docs/daemon-security.md#a-file-in-a-runs-workspace).
 - **One version.** `contentHash` is the SHA-256 of the bytes as they are sent. When the daemon no
   longer sends that version, `read` is refused with `FILE_CHANGED` and nothing is sent:
   `details.contentHash` is the version there is now, and is absent when the file is not sent at all
   any more. Describe it again and start over; never join pieces of two versions.
+- **Asking again** (2.199, #2545). A caller that has a version sends its hash as `knownHash`. While the
+  daemon would send that very version, protected values as they are now, the answer is `unchanged` and
+  repeats the hash; in any other case it is what it would have been without `knownHash`. For a file in a
+  run's workspace that takes no copy while its identity, size and times are what they were. Only a daemon that lists `knownHash`
+  in `hello.fileFields` takes it: another refuses the call as invalid.
 - **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
-  artifact's run. An artifact the caller may not see is `ARTIFACT_MISSING`, as one that does not
-  exist.
+  artifact's run, or the grants of a `workspace` ref. An artifact the caller may not see is
+  `ARTIFACT_MISSING`, as one that does not exist.
 - **Protected values.** Text is sent with the run's protected values replaced by `[REDACTED]`;
   `redacted: true` says so, and `size` and `contentHash` are of the text after that, not the
   artifact's own. A value protected later changes the version. A file that is not text, or not valid
@@ -916,6 +945,39 @@ go on at the next offset.
 
 The daemon keeps the files it is sending in memory between two pieces, at most 256 MiB together and
 for a minute after the last call, so that it does not read and hash one again for each piece.
+
+### `files.list` — which files a run has
+
+Protocol 2.196 (#2544), only with the incubating flag `remote-files` on.
+
+```ts
+"files.list"  params: { runId; stepRunId?; cursor?; limit? }    // limit: 1 to 200, default 100
+              result: { entries: { ref: FileRef; name; dir?; mediaType; size?; stepRunId?;
+                                   source: "artifact" | "media" | "written" | "changed"; at? }[];
+                        nextCursor?; incomplete?; withheld? }
+```
+
+Names, never contents: `ref` goes to `files.stat` and `files.read`, which decide again whether the file
+is sent. First what the run recorded, newest first: artifacts, each in its latest version, and what
+agents returned. Then files in the folder it worked in, by path.
+
+- **`written`** is a file that a file tool of the run reported it wrote. **`changed`** is one that git
+  calls changed or untracked, and not ignored, since the commit the run began at; nothing says which
+  step did it, so it has no `stepRunId`. A file whose size or time changed counts as changed, without
+  a look at what is in it. There is no other source: this does not list the folder.
+- **One entry for each file.** One that a step delivered is listed as that and not from its folder.
+- **With `stepRunId`**: what that step delivered, returned and wrote, and in a folder it shared with
+  the run also what is `changed` there, without the files another step wrote or delivered. An id the run does
+  not have answers an empty list.
+- **`incomplete`** says in sentences why files may be missing, for all pages so far: no recorded start
+  commit (every run that is not in a checkout of its own, `workspace.isolateRoots`), submodules, a
+  host that did not answer, or a folder that could not be read. **`withheld`** says that files of the workspace are left out because the
+  caller may not read them.
+- **Pages.** `nextCursor` is opaque and good for the same run and step until the daemon restarts; any
+  other is `PROTOCOL_MESSAGE`, and the client starts again. A file that did not change is on exactly one
+  page, whatever came or went meanwhile. A page may have fewer entries than asked for, or none, and not
+  be the last: only a missing `nextCursor` says that.
+- `name`, `dir` and `incomplete` are text to show. `mediaType` is by the name or the producer's word.
 
 ### `config.get` — the workspace's configuration, as two documents
 
@@ -2090,7 +2152,7 @@ authority it had when it connected. See [schemas](src/operator-reads.ts) and
 ```ts
 operator.discover    params: {}
                      result: { target; protocol; orreryVersion; principalId; authentication: "credential";
-                               scope: { runs; workflows; permissions }; operations: string[];
+                               scope: { runs; workflows; permissions; allPermissions? }; operations: string[];
                                collections: string[]; hostReadingMethods?: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
                                requestId?; status?; planId?; itemId?; cursor?;
@@ -2114,7 +2176,9 @@ operator.hostResources params: { target; protocol? }  // protocol: only if hostR
 ```
 
 `operator.discover` says who the caller is, what it may do (`operations`, from the same
-filter as `hello.methods`) and which `collections` it may page. `operator.preflight`
+filter as `hello.methods`) and which `collections` it may page. `scope.allPermissions` (2.195) is every
+permission it holds; `scope.permissions`, which earlier clients read, takes at most 32 and leaves out
+those added since. `operator.preflight`
 resolves a launch against the active generation, with no side effects, and returns the guards
 (`workflowVersion`, `expectedWorkflowRevision`, `expectedConfigGeneration`) that
 `operator.admitRun` and `operator.submitRequest` require. `operator.hostResources` is the
@@ -2343,7 +2407,7 @@ limit, the run id), the rows and each part's state. It holds no clock. A status 
 because time passed is a row field (a run whose lease lapsed turns `stale`, a live ask whose
 turn is gone turns `expired`), so it moves the revision with no new event.
 
-**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over the six methods
+**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over all the methods
 together, counted in memory per daemon process. Past it the answer is the error
 `RATE_LIMITED` with `details: { retryable: true, retryAfterMs, limit: 120, windowMs: 60000 }`
 and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
@@ -2497,6 +2561,42 @@ methods a browser session may call.
 "While someone watches" is counted, not guessed (2.97): it is while at least one `dashboard.watch`
 is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
 Reading the fleet without watching it does not speed the reads up.
+
+### The files of a run: `dashboard.files` (2.197)
+
+Only with the incubating flag `remote-files` on beside `daemon-dashboard` (#2547). A daemon that
+answers it says `files: true` in its `session` packet; without that the page asks nothing.
+
+```
+dashboard.files      params: { runId; since?; daemon? }
+                     result: packet "files" — data: { files: { items; completeness } }
+```
+
+The part `files` needs `artifacts.read`. Its rows are the run's deliverables, from the caller's own
+`artifacts.list { runId }`, and the pictures and audio its agents returned (2.194), newest first, at
+most 100. A run the caller may not see, one that does not exist and a dry run answer the one
+`RUN_NOT_FOUND`. A row (`DashboardFileSchema` in [`dashboard-files.ts`](src/dashboard-files.ts)) has a
+name, a type, a size, when it was made, its step and, for a deliverable, its version; `redacted` when
+protected values were replaced in it; and either `file` or `omitted`, the sentence that says why the
+file is not sent. It carries no path and no content. `revision` is opaque and changes when the bytes
+this caller would be sent change, as when a value in a text becomes protected: a page then drops the
+text it shows. Every row with `preview: "text"` has one.
+
+Name, type, size and `omitted` are what `files.stat` answers the caller, for the newest files up to
+64 MiB together. A file past that is listed as it was recorded, because describing one means reading
+it whole; its address then has the last word, and a text there has no `preview`. What an agent returned and the daemon did not keep
+(`mediaOmitted`) is not listed.
+
+**The bytes are not RPC.** `GET /dashboard/api/files/<file>` answers them to a browser session, on
+the daemon's own origin, with byte ranges: [Daemon security](../../docs/daemon-security.md) says who
+is let through and with which headers. `file` is opaque and grants nothing. Only a deliverable and
+what an agent returned have such an address; a file of the workspace has none.
+
+With `daemon`, a hub relays the list as it does the other rows, and leaves out `file`, `preview` and
+`revision`: a relay carries
+one packet of at most 256 KiB, not a file. A member that does not answer `dashboard.files` makes the
+part `unavailable` with `no-source`. A caller without `runs.read` and `artifacts.read` on the hub gets
+`forbidden`, and the member is not asked.
 
 ### Reading one member's rows through a hub: `daemon` (2.97)
 

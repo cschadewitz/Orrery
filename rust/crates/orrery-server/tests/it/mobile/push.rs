@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use orrery_base::{Clock, Json, SystemClock, json, system_clock};
+use orrery_core::features::only_features;
 use orrery_dashboard::generated::mobile_outbox::{OutboxEntryState, OutboxEntryTier};
 use orrery_dashboard::mobile_outbox::GATE_ALERT_DELAY_MS;
 use orrery_dashboard::push::{FakePushProvider, FakePushSend, push_provider_of};
@@ -21,6 +22,7 @@ use orrery_server::DevicePush;
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 
+use super::files::{PNG, recorded};
 use super::{Device, Enrolling, World, assert_fixed_error};
 use crate::auth_device_fence::{WORKSPACE, assert_code, device_owner, unparseable};
 use crate::phone::text;
@@ -419,7 +421,7 @@ async fn alerts_from_what_really_waits(register: Json, provider: MobilePushProvi
     let waiting = attention["result"]["data"]["waiting"].as_i64().unwrap();
     assert!(waiting > 0);
     assert_eq!(sent[1].request.badge, waiting);
-    for sent in &sent {
+    for (push, sent) in sent.iter().enumerate() {
         let payload = to_value(&sent.payload);
         assert_eq!(MOBILE_PUSH_PAYLOAD_SCHEMA.safe_parse(&payload).unwrap(), payload);
         assert_eq!(push_provider_of(&sent.request.address), provider);
@@ -429,8 +431,8 @@ async fn alerts_from_what_really_waits(register: Json, provider: MobilePushProvi
             assert_eq!(MOBILE_PUSH_FCM_DATA_SCHEMA.safe_parse(&data).unwrap(), data);
         }
         let wire = wire(sent);
-        for secret in [VARIABLE, PROMPT, OPTION, PATH, HOST, ERROR] {
-            assert!(!wire.contains(secret), "{secret}: {wire}");
+        for (at, canary) in [VARIABLE, PROMPT, OPTION, PATH, HOST, ERROR].into_iter().enumerate() {
+            assert!(!wire.contains(canary), "push {push} holds canary {at}");
         }
         for id in [&started, &failed, alice, "ask-canary-open", "secret", "gated", "other"] {
             assert!(!wire.contains(id), "{id}: {wire}");
@@ -462,4 +464,36 @@ fn alerts_an_apns_address_from_what_really_waits_reports_health_and_sends_no_pla
 fn alerts_an_fcm_address_from_what_really_waits_reports_health_and_sends_no_planted_secret() {
     let healthy = json!({ "provider": "fcm", "acceptedBy": "fcm" });
     run(alerts_from_what_really_waits(fcm(), MobilePushProvider::Fcm, healthy));
+}
+
+/// From packages/daemon/test/mobile-files.test.ts (#2548).
+#[test]
+fn the_names_of_files_stay_out_of_an_alert() {
+    run(async {
+        let _flags = only_features(&["mobile-companion", "remote-files"]);
+        let alerting = Alerting::start().await;
+        let (world, h) = (&alerting.world, &alerting.world.h);
+        let device = alerting.enroll().await;
+        alerting.register(&device, apns()).await;
+        let alice = &*h.runs.alice;
+        let gate = h.orchestrator.pending_inputs(Some(alice), None).await.unwrap();
+        let shot = recorded(world, alice, PNG, json!({ "name": "CANARY-NAME" })).await;
+        let inputs = json!({ "stepRunId": gate[0].step_run_id, "artifactIds": [shot.id] });
+        h.append("step.inputs", alice, inputs).await;
+        let attention = alerting.call(&device, "mobile.attention", json!({})).await;
+        assert!(stringify(&attention).contains("CANARY-NAME"));
+        let outbox = h.daemon.mobile_outbox.as_ref().unwrap();
+        for _ in 0..2 {
+            h.clock.advance(3_600_000);
+            outbox.reconcile().await.unwrap();
+        }
+        let sent = alerting.provider.sent();
+        assert!(!sent.is_empty());
+        for wire in sent.iter().map(wire) {
+            for text in ["CANARY-NAME", &shot.id, &shot.hash, "image/png"] {
+                assert!(!wire.contains(text), "{text}: {wire}");
+            }
+        }
+        world.close().await;
+    });
 }

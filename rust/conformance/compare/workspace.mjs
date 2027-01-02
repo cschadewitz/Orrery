@@ -15,6 +15,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { USAGE_LEDGER_EVENT_TYPES } from "../../../packages/core/dist/index.js";
+import { matchesRange } from "../../../packages/store/dist/event-store.js";
 import { fileURLToPath } from "node:url";
 import { inCopy, logsOf } from "./stores.mjs";
 
@@ -434,6 +436,105 @@ function withDeliveriesEarly(events) {
 export const inOrder = (events) =>
   withDeliveriesEarly(withSettingsFirst(withNamesLate(withFilesSeenLate(withDecisions(withQuestionsLast(events))))));
 
+/**
+ * What to know an event by whose number the usage ledger holds. It is that number, but where notes of a run's log are
+ * kept apart (`withNotesApart`) their places are a matter of speed: then it is how many other events come before the
+ * event, and what the event is.
+ */
+function placeOfUsage(log) {
+  const events = log.filter(({ type }) => type);
+  if (!events.some(isApart)) return String;
+  const steady = events.filter((event) => !isApart(event));
+  return (number) =>
+    `${steady.filter(({ seq }) => seq < number).length} ${events.find(({ seq }) => seq === number)?.type}`;
+}
+
+/**
+ * A file of the usage ledger, run by run in the order the runs began. A daemon that catches up records them in the
+ * order of their ids, which are random. What is recorded of one run keeps its own order.
+ */
+const USAGE = /^\.orrery\/usage\/[^/]+\.jsonl$/;
+function byRun(lines, logOf) {
+  const runOf = (line) => line?.runId ?? line?.entry?.runId;
+  const logs = new Map(lines.map(runOf).map((run) => [run, logOf(run)]));
+  const at = (line) => logs.get(runOf(line))[0]?.at ?? "";
+  const placed = (line) => {
+    const place = placeOfUsage(logs.get(runOf(line)));
+    const among = (value, name) => {
+      // A turn's record, and the receipt of a run.
+      if (name === "throughSeq" || name === "seq") return place(value);
+      // A turn is known by its run and the number of its start.
+      if (typeof value === "string")
+        return value.replace(/^(run_[\w-]+#)(\d+)$/, (_, run, n) => run + place(Number(n)));
+      if (Array.isArray(value)) return value.map((item) => among(item));
+      if (typeof value !== "object" || value === null) return value;
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, among(item, key)]));
+    };
+    return among(line);
+  };
+  return lines.toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).map(placed);
+}
+
+/** What the ledger reads of a run's log. */
+const saysUsage = (event) => matchesRange(event, { types: USAGE_LEDGER_EVENT_TYPES, usageUpdatesOnly: true });
+const ENDS = new Set(["run.completed", "run.failed", "run.cancelled"]);
+
+/** The records of a log that a daemon may be writing: its last line counts only once it is whole. */
+const whole = (file) =>
+  existsSync(file)
+    ? readFileSync(file, "utf8")
+        .split("\n")
+        .slice(0, -1)
+        .flatMap((line) => {
+          try {
+            return [JSON.parse(line)];
+          } catch {
+            return []; // A scenario damaged it: that is for the daemon to say.
+          }
+        })
+    : [];
+
+const entriesOf = (dir) => (statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : []);
+
+/** The log of each run that ended, by the run's id. */
+function endedRuns(workspace) {
+  const runs = join(workspace, ".orrery", "runs");
+  const logs = entriesOf(runs).filter((log) => log.endsWith(".jsonl"));
+  return new Map(
+    logs
+      .map((log) => [basename(log, ".jsonl"), whole(join(runs, log))])
+      .filter(([, events]) => events.some(({ type }) => ENDS.has(type))),
+  );
+}
+
+/**
+ * For a daemon with `usage-ledger` on that is about to start: resolves, when it is asked to, once that daemon has
+ * written down the usage of every run that ended since. That comes after the end of the run, and a daemon that is
+ * killed in between leaves the run to the next `usage.summary`: on which side of it the kill falls is a matter of
+ * speed. Each such run must have its receipt, for the last event of its log that says of usage, and nobody may hold
+ * the ledger's lock. Throws when that does not come, for the kill would then compare luck. The runs that had ended
+ * before are left to `usage.summary` by both daemons, whenever they are killed.
+ */
+export function usageWritten(workspace, withinMs = 30_000) {
+  const before = new Set(endedRuns(workspace).keys());
+  const ledger = join(workspace, ".orrery", "usage");
+  const missing = () => {
+    const receipts = new Map(whole(join(ledger, "runs.jsonl")).map((receipt) => [receipt.runId, receipt]));
+    const without = [...endedRuns(workspace)].flatMap(([runId, events]) => {
+      const last = events.findLast(saysUsage);
+      const receipt = receipts.get(runId);
+      return before.has(runId) || (receipt && receipt.seq === last?.seq && receipt.eventId === last.id) ? [] : [runId];
+    });
+    return [...without, ...entriesOf(ledger).filter((name) => name.endsWith(".lock"))];
+  };
+  return async () => {
+    for (const end = Date.now() + withinMs; missing().length > 0;) {
+      if (Date.now() > end) throw new Error(`the usage of what ended was never written down: ${missing().join(", ")}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+}
+
 /** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
 export function replaced(file, text) {
   writeFileSync(`${file}.new`, text, existsSync(file) ? { mode: statSync(file).mode & 0o777 } : {});
@@ -449,6 +550,7 @@ function content(file, text, logOf) {
   }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text), logOf);
   if (HOOK_EFFECTS.test(file)) return byEffect(lines(text));
+  if (USAGE.test(file)) return { lines: byRun(lines(text), logOf) };
   if (RUN_LOG.test(file)) return withNotesApart(inOrder(lines(text)));
   return document(text) ?? { lines: lines(text) };
 }

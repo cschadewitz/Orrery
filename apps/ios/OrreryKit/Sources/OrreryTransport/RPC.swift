@@ -166,7 +166,7 @@ public struct RPCClient: Sendable {
         if let url = reply.url, !origin.admits(url) { return .failure(.originMismatch) }
         guard reply.body.count <= maxBodyBytes else { return .failure(.tooLarge) }
         let envelope: JSONValue
-        switch MobileWire.decodeEnvelope(reply.body) {
+        switch MobileWire.decodeEnvelope(reply.body, maxBytes: maxBodyBytes) {
         case .success(let value): envelope = value
         case .failure(let refusal):
             if refusal.reason == .tooLarge { return .failure(.tooLarge) }

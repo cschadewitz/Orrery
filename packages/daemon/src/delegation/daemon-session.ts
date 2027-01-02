@@ -33,7 +33,8 @@
  * - **Artifacts come back** once the remote run succeeds: each of the step's deliverables is
  *   matched to an artifact of the run's own succeeded steps by name (else kind), checked
  *   against the remote's record of it (size and sha256), and written to the deliverable's path
- *   on the agent's host, where the step collects it like any agent's output.
+ *   on the agent's host, where the step collects it like any agent's output. A binary one is read
+ *   in pieces first (#2543, incubating `remote-files`; `bring-binary.ts`).
  * - **Gates are answered only on the delegated run** or a descendant the remote's own run
  *   records tie to it, and every remote call is bounded by the turn's signal and deadline.
  * - **Collaboration is bridged** (#376; experimental `peer-collaboration`). A step in a
@@ -54,6 +55,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
+  featureEnabled,
   newId,
   OrreryError,
   RunOriginSchema,
@@ -83,6 +85,7 @@ import {
   ArtifactsGetResultSchema,
   ArtifactsListResultSchema,
   daemonRelation,
+  FILE_METHODS,
   formatProtocolVersion,
   helloOffer,
   HelloResultSchema,
@@ -95,7 +98,10 @@ import {
   type ArtifactView,
   type OpenInputView,
 } from "@orrery/protocol";
+import { bringBinary } from "./bring-binary.js";
+import { RemoteMedia, type RelayedMedia } from "./remote-media.js";
 import { RemoteDaemonClient, RemoteFault, RemoteUnreachable, type ConnectionCall } from "./remote-client.js";
+import { RemoteFileInvalid, RemoteFileStalled, type RemoteFileLimits } from "./remote-file.js";
 import {
   delegationKey,
   ReceiptConflict,
@@ -104,6 +110,7 @@ import {
   type DelegationReceipt,
   type DelegationReceipts,
 } from "./receipts.js";
+import { StepRuns } from "./step-runs.js";
 import {
   boundedPeerBridgeEnd,
   createPeerBridge,
@@ -230,6 +237,10 @@ export interface OpenDaemonSessionOptions {
   pollMs?: number;
   /** Per-call limit for remote calls. Default 30 s. */
   callTimeoutMs?: number;
+  /** How long a file being brought over may bring nothing new (#2543). Default 5 min. */
+  fileStallMs?: number;
+  /** How long one picture's copy may take, and all left after the remote run ended (#2543). Default 60 s each. */
+  mediaMs?: { item: number; afterEnd: number };
   /**
    * This daemon's workspace id. With it, each admission states its origin (this workspace,
    * the parent run and the step) to a remote whose `hello.admitFields` lists `origin` (#883).
@@ -276,6 +287,8 @@ interface Turn {
   answers: Map<string, ForwardedAnswer>;
   /** The delegation bridge (#376), for a step in a collaboration group: pumped on every poll. */
   bridge?: PeerBridge;
+  /** Brings the run's pictures and recordings over (#2543); absent with `remote-files` off. */
+  media?: RemoteMedia;
 }
 
 interface ForwardedAnswer {
@@ -308,6 +321,8 @@ function parentOf(path: string): string {
   return at <= 0 ? path.slice(0, 1) : path.slice(0, at);
 }
 
+/** How long a remote that stopped sending is waited for in the middle of a deliverable (#2543). */
+const FILE_STALL_MS = 5 * 60_000;
 /** How long a cancel is read for before it is left to a later session to confirm. */
 const CANCEL_CONFIRM_MS = 30_000;
 /** Refusals of `runs.cancel` that say only that the run is busy right now: send it again. */
@@ -323,6 +338,11 @@ const BRIDGE_FINISH_ATTEMPTS = 3;
 const MAX_PAGES_PER_ROUND = 50;
 /** How deep a remote input's run may sit below the delegated run. */
 const MAX_CHILD_DEPTH = 8;
+
+/** Whether a daemon sends files (#2534): only when its `hello` lists both methods. */
+export function sendsFiles(hello: { methods?: readonly string[] | undefined }): boolean {
+  return FILE_METHODS.every((m) => hello.methods?.includes(m));
+}
 
 /** The workspace and principal every remote mutation for a receipt is scoped to. */
 /**
@@ -447,7 +467,7 @@ async function discover(options: EnrolledPeer, client: RemoteCaller) {
 
 /**
  * A remote agent's update as the parent run logs it, without the media the remote run kept (#2536):
- * those bytes are in the remote's store under the remote run's id. Bringing them over is #2543.
+ * those bytes are in the remote's store under the remote run's id. `RemoteMedia` brings them over.
  */
 export function relayedUpdate(update: AgentUpdateSummary): AgentUpdateSummary {
   const { media: _media, mediaOmitted: _omitted, ...rest } = update;
@@ -505,6 +525,7 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
       recordsOrigin(hello),
       takesSensitiveVars(hello),
       takesBridge(hello),
+      sendsFiles(hello),
     );
     await session.sweep();
     return session;
@@ -848,6 +869,8 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
   private rejectTerminated!: (error: unknown) => void;
   /** The remote run of the turn in flight, for `cancel()`. */
   private current: Turn | undefined;
+  /** Aborted once the session is closed: a file being brought over ends with it (#2543). */
+  private readonly ending = new AbortController();
 
   constructor(
     options: OpenDaemonSessionOptions,
@@ -861,6 +884,8 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
     private readonly takesSensitive = false,
     /** The remote lists `collaboration` in `hello.admitFields` and serves every bridge method (#376). */
     private readonly bridges = false,
+    /** The remote lists both `files.*` methods in `hello.methods` (#2534). */
+    private readonly sendsFiles = false,
   ) {
     super(options, { call: (...call) => client.call(...call) }, clock, logger);
     this.id = newId("sess", clock.now());
@@ -915,6 +940,7 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
 
   close(): Promise<void> {
     return (this.closing ??= (async () => {
+      this.ending.abort();
       this.client.close();
       try {
         await this.options.transport.close();
@@ -969,6 +995,7 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
     const signal = options.signal;
     let receipt = await this.resolve(turn, task, deadline, signal);
     const runId = receipt.remoteRunId!;
+    this.recordStepRun(turn, runId);
     if (receipt.state === "settled") {
       // This delegation's run already succeeded (an earlier attempt, or this daemon before a
       // restart, did not get to record the step): its artifacts are brought back again.
@@ -985,6 +1012,7 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
       abort: new AbortController(),
       deadline,
       owned: new Set([runId]),
+      ...(featureEnabled("remote-files") ? { media: this.mediaOf(runId, signal) } : {}),
       answers: new Map(),
       ...(receipt.collaboration && turn.collaboration
         ? {
@@ -1032,6 +1060,7 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
       }
       await this.finishBridge(turn, receipt);
       settle(outcome.status);
+      current.media?.ended();
       if (outcome.status !== "succeeded")
         throw new OrreryError(
           "DELEGATED_RUN_FAILED",
@@ -1050,10 +1079,26 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
       if (current.cancelling) await afterCancel(await current.cancelling);
       throw error;
     } finally {
+      current.media?.ended();
       // Questions still being asked belong to this turn only.
       signal?.removeEventListener("abort", withdraw);
       current.abort.abort();
       if (this.current === current) this.current = undefined;
+    }
+  }
+
+  /** Which run this attempt follows, for reading its files later (#2543). The step goes on without it. */
+  private recordStepRun({ runId: parentRunId, stepRunId }: TurnContext, remoteRunId: string): void {
+    if (!featureEnabled("remote-files")) return;
+    const { profile, receipts } = this.options;
+    try {
+      new StepRuns(receipts.dir).record({ parentRunId, stepRunId, profile, remoteRunId, ...this.scope });
+    } catch (error) {
+      this.logger.warn("the remote run of a delegated step was not recorded", {
+        profile,
+        stepRunId,
+        error: String(error),
+      });
     }
   }
 
@@ -1574,7 +1619,7 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
             ),
           );
           for (const event of page.events) {
-            this.relay(event);
+            this.relay(event, current);
             if (TERMINAL_EVENTS.has(event.type)) terminal = true;
           }
           if (page.nextCursor !== undefined) cursor = page.nextCursor;
@@ -1634,12 +1679,14 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
   }
 
   /** One remote event as this session's update: the remote agents' own, and step milestones. */
-  private relay(event: { type: string; payload?: unknown }): void {
+  private relay(event: { type: string; payload?: unknown }, turn: Turn): void {
     const payload = (event.payload ?? {}) as Record<string, unknown>;
     switch (event.type) {
-      case "agent.update":
-        this.emit(relayedUpdate(payload.update as AgentUpdateSummary));
+      case "agent.update": {
+        const update = payload.update as AgentUpdateSummary;
+        this.emit(relayedUpdate(update), turn.media?.of(update));
         return;
+      }
       case "step.scheduled":
         this.note(`${this.options.remoteName}: step ${String(payload.nodeId)} started.`);
         return;
@@ -1928,9 +1975,13 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
         await this.call("artifacts.get", { artifactId: match.id }, deadline, signal),
       );
       if (got.text === undefined) {
+        const binary = got.omitted?.reason === "binary" && featureEnabled("remote-files");
+        const why = binary ? await this.bring(match, d, deadline, signal) : undefined;
+        if (binary && !why) continue;
         this.note(
           `${this.options.remoteName}: artifact ${match.name} was not brought back (${got.omitted?.reason ?? "no text"}).`,
         );
+        if (why) this.note(why);
         continue;
       }
       const mismatch = artifactMismatch(match, got.artifact, got.text, got.redacted);
@@ -1943,6 +1994,107 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
       await this.options.host.fs.mkdirp(parentOf(d.path));
       await this.options.host.fs.writeFile(d.path, got.text);
     }
+  }
+
+  /** One binary deliverable (`bring-binary.ts`, #2543): brought back, or the sentence that says why not. */
+  private async bring(
+    artifact: ArtifactView,
+    deliverable: TurnDeliverable,
+    deadline: number,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    const { profile, remoteName, transport, host } = this.options;
+    try {
+      return await this.proven((call) =>
+        bringBinary({
+          call,
+          sendsFiles: this.sendsFiles,
+          artifact,
+          deliverable,
+          fs: host.fs,
+          remoteName,
+          profile,
+          limits: this.fileLimits(this.options.fileStallMs ?? FILE_STALL_MS, deadline, signal),
+        }),
+      );
+    } catch (error) {
+      if (signal?.aborted) throw new OrreryError("CANCELLED", "cancelled");
+      const details = { profile, artifactId: artifact.id };
+      if (error instanceof RemoteFileInvalid)
+        throw new OrreryError(
+          "AGENT_PROTOCOL",
+          `the remote daemon's copy of artifact ${artifact.name} does not match its record (${error.message})`,
+          details,
+        );
+      if (error instanceof RemoteFileStalled)
+        throw this.clock.now() >= deadline
+          ? new OrreryError(
+              "STEP_TIMEOUT",
+              `artifact ${artifact.name} did not come from ${remoteName} within the turn timeout`,
+              details,
+            )
+          : new OrreryError(
+              "AGENT_TRANSPORT",
+              `${remoteName} stopped sending artifact ${artifact.name}. The remote run is finished; a retry of this step brings its files over again.`,
+              details,
+            );
+      if (error instanceof RemoteFault || error instanceof RemoteUnreachable) throw classify(profile, transport, error);
+      if (this.ending.signal.aborted)
+        throw new OrreryError("AGENT_TRANSPORT", `the session on ${remoteName} was closed`, details);
+      throw error;
+    }
+  }
+
+  /** How the pictures and recordings `runId`'s updates name are brought over (`remote-media.ts`, #2543). */
+  private mediaOf(runId: string, signal: AbortSignal | undefined): RemoteMedia {
+    const { profile, remoteName, mediaMs } = this.options;
+    const { signal: ends, callMs, retryMs, lost } = this.fileLimits(0, 0, signal);
+    return new RemoteMedia({
+      proven: (use) => this.proven(use),
+      sendsFiles: this.sendsFiles,
+      runId,
+      remoteName,
+      profile,
+      signal: ends!,
+      limits: { callMs, retryMs, lost: lost! },
+      itemMs: mediaMs?.item,
+      afterEndMs: mediaMs?.afterEnd,
+    });
+  }
+
+  /**
+   * Runs `use`, which reads files of the remote, with calls that reach only the daemon this session was
+   * opened with: each connection is proven to be to it before it carries one. A file's bytes go into this
+   * run, so they never come from a daemon that took its place after a lost connection.
+   */
+  private proven<T>(use: (call: ConnectionCall) => Promise<T>): Promise<T> {
+    return this.client.onProvenConnections(async (send) => {
+      // A connection lost while it is proven is a lost connection, and the read tries another one.
+      let lost: RemoteUnreachable | undefined;
+      const call: ConnectionCall = (method, params, options) =>
+        send(method, params, options).catch((error: unknown) => {
+          if (error instanceof RemoteUnreachable) lost = error;
+          throw error;
+        });
+      try {
+        await greet(this.options, { call });
+        await discover(this.options, { call });
+      } catch (error) {
+        throw lost ?? classify(this.options.profile, this.options.transport, error);
+      }
+    }, use);
+  }
+
+  /** What ends a file read from the remote: `signal`, this session's end, `deadline`, and a remote gone quiet. */
+  private fileLimits(stallMs: number, deadline: number, signal: AbortSignal | undefined): RemoteFileLimits {
+    return {
+      signal: signal ? AbortSignal.any([signal, this.ending.signal]) : this.ending.signal,
+      deadline: Date.now() + (deadline - this.clock.now()),
+      stallMs,
+      callMs: this.options.callTimeoutMs ?? 30_000,
+      retryMs: this.pollMs,
+      lost: () => this.options.transport.failed() !== undefined,
+    };
   }
 
   /** A read that may be repeated: retried across a lost connection until the deadline. */
@@ -1969,13 +2121,13 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
     this.emit({ kind: "agent_thought_chunk", text: `${text}\n` });
   }
 
-  private emit(summary: AgentUpdateSummary | undefined): void {
+  private emit(summary: AgentUpdateSummary | undefined, media?: RelayedMedia): void {
     if (!summary || typeof summary.kind !== "string") return;
     const raw = {
       sessionUpdate: summary.kind === "agent_message_chunk" ? "agent_message_chunk" : "agent_thought_chunk",
       content: { type: "text", text: summary.text ?? "" },
     } as RawUpdate;
-    const event: SessionUpdateEvent = { sessionId: this.acpSessionId, raw, summary, at: this.clock.now() };
+    const event: SessionUpdateEvent = { sessionId: this.acpSessionId, raw, summary, ...media, at: this.clock.now() };
     for (const listener of this.listeners) {
       try {
         listener(event);

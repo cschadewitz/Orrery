@@ -143,16 +143,16 @@ orrery_schema::string_enum! {
 }
 
 /// `WorkflowInputUnknownPolicySchema`
-pub static WORKFLOW_INPUT_UNKNOWN_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1661);
+pub static WORKFLOW_INPUT_UNKNOWN_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1664);
 /// `count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1662);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1665);
 /// `EnumValueSchema`
-pub static ENUM_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1663);
+pub static ENUM_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1666);
 /// `DeclarationShape`
-pub static DECLARATION_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1664);
+pub static DECLARATION_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1667);
 /// `WorkflowInputDeclarationSchema`
-pub static WORKFLOW_INPUT_DECLARATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1664);
+pub static WORKFLOW_INPUT_DECLARATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1667);
 /// `WorkflowInputSchemaSchema`
-pub static WORKFLOW_INPUT_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1667);
+pub static WORKFLOW_INPUT_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1670);
 orrery_schema::parsed!(EnumValue, ENUM_VALUE_SCHEMA);
 orrery_schema::parsed!(WorkflowInputSchema, WORKFLOW_INPUT_SCHEMA_SCHEMA);

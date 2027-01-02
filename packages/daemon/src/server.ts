@@ -71,10 +71,14 @@ import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
 import { createServer as createTlsServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
   DASHBOARD_SIGNIN_LIMITS,
+  FILES_READ_METHOD,
+  FILES_STAT_METHOD,
+  FilesStatResultSchema,
+  type FilesReadResult,
   isProtocolFault,
   LINK_PROOF_PATH,
   LINKED_DAEMONS_MAX,
@@ -104,12 +108,14 @@ import {
   type Principal,
 } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
+import { UsageModel, type UsageModelOptions } from "./usage-model.js";
 import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
 import { MobileFacade, mobileDeviceAuthority, operatorMobileSource, type MobileViewer } from "./mobile-facade.js";
 import { MobileCommands, deviceCommandPrincipal, operatorMobileCommandHandlers } from "./mobile-commands.js";
+import { MobileFileMethods, mobileFileLists } from "./mobile-files.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import { MOBILE_OUTBOX_FILE, MobileOutbox, readPushHealth, type OutboxBoundary } from "./mobile-outbox.js";
 import { PushAddressBook } from "./push/addresses.js";
@@ -239,6 +245,8 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /** The usage ledger (#345): given only while the `usage-ledger` flag is on. */
+  usageSource?: UsageModelOptions;
   /**
    * Device pairing, inventory and revocation (#472): given only while the `mobile-companion`
    * flag is on (the CLI passes it only then), and served only by a token daemon that knows its
@@ -1137,6 +1145,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  const usage = opts.usageSource && new UsageModel(opts.usageSource);
+  if (usage) ctx.usage = usage;
   // The mobile command surface (#476, protocol 2.124) is served only beside the read facade, with
   // the control model and #474's keyed operator commands it routes answer and cancel through.
   const mobileServed = Boolean(
@@ -1229,6 +1239,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     const devices = ctx.devices?.model;
     // The feed needs somewhere to push to: the socket, which exists only with an event feed.
     const watch = ctx.source !== undefined;
+    // A run's files on a phone (#2548) need both flags.
+    const filesServed = featureEnabled("remote-files");
     // Whether a device may answer a phone gate of a run (#476, protocol 2.172): exactly what a
     // `mobile.commandPrepare` of an answer checks first, so an item never offers what its
     // preparation would refuse for who the device is. Set once the command surface exists.
@@ -1249,6 +1261,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       commands: mobileCommandsServed,
       phoneGates,
       ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
+      ...(filesServed ? { files: mobileFileLists(mobileReads.runFiles) } : {}),
       source,
     });
     const workspaceId = ctx.submissionWorkspaceId;
@@ -1282,6 +1295,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ctx.mobile = {
       facade,
       ...(commands ? { commands } : {}),
+      ...(filesServed
+        ? {
+            files: new MobileFileMethods({
+              facade,
+              files: mobileReads.files,
+              index: mobileReads.runFiles,
+              allowsRun,
+            }),
+          }
+        : {}),
       authority: (invocation) => authority.for(principalOf(invocation)?.principal),
       ...(watch
         ? {
@@ -1927,6 +1950,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // A hub reads its members for `dashboard.fleet` (#2012), only beside the reads it serves.
     dashboardHub = opts.dashboardHub?.members.length ? new DashboardHub(opts.dashboardHub) : undefined;
     const hub = dashboardHub;
+    const runReads = ctx.reads;
     ctx.dashboardReads = {
       identity,
       role: hub ? "hub" : "standalone",
@@ -1946,6 +1970,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               },
             },
           }
+        : {}),
+      // A run's files (#2547): with the `remote-files` flag on too, like the reads it is made of.
+      ...(runReads && featureEnabled("remote-files")
+        ? { runMedia: (runId, limit) => runReads.runMedia(runId, limit) }
         : {}),
       startedAt: new Date(),
       readOnly: !ctx.control,
@@ -2269,6 +2297,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       streams: dashboardWatches
         ? new DashboardEventStreams({ watches: dashboardWatches, revalidateMs: gate.revalidateMs })
         : undefined,
+      // A file's bytes (#2547), where `dashboard.files` lists it: the two reads of `/rpc`, through
+      // the guarded table with the session's principal bound, so every piece is authorized.
+      files:
+        ctx.dashboardReads?.runMedia && Object.hasOwn(methods, FILES_STAT_METHOD)
+          ? {
+              stat: async (params, principal, meta) =>
+                FilesStatResultSchema.parse(
+                  await methods[FILES_STAT_METHOD]!.handle(params, bindPrincipal(ctx, principal, meta)),
+                ),
+              read: async (params, principal, meta) =>
+                (await methods[FILES_READ_METHOD]!.handle(
+                  params,
+                  bindPrincipal(ctx, principal, meta),
+                )) as FilesReadResult,
+            }
+          : undefined,
       // The same guarded table `/rpc` dispatches through, with the session's principal bound;
       // the route's clamp runs first, then the operation check, then the params.
       dispatch: (body, principal, meta, clamp) =>
@@ -2466,6 +2510,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // when the mount resolved one (the flag on, `lan` listed and its settings checked). No socket
   // is attached to it, and its handler answers nothing outside `/dashboard/`.
   let lanServer: Server | undefined;
+  // `closeAllConnections` knows a connection only once its TLS handshake is done. One that says
+  // nothing would hold up the daemon's end until Node gives the handshake up, two minutes later.
+  const lanSockets = new Set<Socket>();
+  const endLanSockets = () => {
+    for (const socket of lanSockets) socket.destroy();
+  };
   const lan = dashboard?.lan;
   if (lan) {
     try {
@@ -2478,6 +2528,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         handlerFor(lanGate, "lan"),
       );
       const listening = lanServer;
+      listening.on("connection", (socket: Socket) => {
+        lanSockets.add(socket);
+        socket.once("close", () => lanSockets.delete(socket));
+      });
       await new Promise<void>((resolve, reject) => {
         listening.once("error", reject);
         lan.platform.listen(listening, lan.bindHost, lan.port, () => resolve());
@@ -2491,6 +2545,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               listener.closeAllConnections();
             })
           : undefined;
+      endLanSockets();
       await Promise.allSettled([
         stop(server),
         stop(ingress?.server),
@@ -2573,6 +2628,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ? new Promise<void>((resolve, reject) => {
               lanServer.close((e) => (e ? reject(e) : resolve()));
               lanServer.closeAllConnections();
+              endLanSockets();
             })
           : undefined;
         await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.(), lanStopped]);
@@ -2584,6 +2640,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         await outboxStopped;
         await evalsStopped;
         await ctx.ui?.close();
+        await usage?.close();
         await hubClosed;
       });
       return closing;

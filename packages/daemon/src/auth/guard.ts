@@ -79,6 +79,7 @@ import { actorOf, targetOf, type AuditRecord, type AuditSink } from "./audit.js"
 import {
   artifactNotFound,
   mediaNotFound,
+  workspaceFileNotFound,
   authForbidden,
   authRequired,
   claimNotFound,
@@ -87,7 +88,13 @@ import {
   runNotFound,
   workflowNotFound,
 } from "./errors.js";
-import { CAPABILITY_PERMISSIONS, MOBILE_OPERATIONS, OPERATIONS, type OperationSpec } from "./operations.js";
+import {
+  CAPABILITY_PERMISSIONS,
+  FILE_REF_PERMISSIONS,
+  MOBILE_OPERATIONS,
+  OPERATIONS,
+  type OperationSpec,
+} from "./operations.js";
 import type { OwnershipStore } from "./ownership.js";
 import {
   PERMISSIONS,
@@ -103,6 +110,7 @@ import {
   type Principal,
 } from "./principal.js";
 import { RunAccess, type ResourceResolver } from "./resources.js";
+import type { WorkspaceRead } from "../files/model.js";
 
 export interface RequestMeta {
   /**
@@ -200,6 +208,10 @@ const RUN_NOTIFICATIONS = new Set<string>([
 
 /** Pages are read this long when a restricted list has to see everything to filter it. */
 const PAGE = 500;
+/** How many workspace reads are remembered as written to the audit log. */
+const MAX_READS_SEEN = 4096;
+/** How long after a listing (`auditListing`) another by the same caller of the same run is not recorded. */
+const LISTING_AUDIT_MS = 60_000;
 /** Reads taken through the list scope before a moving ownership fails the list closed. */
 const SCOPED_ATTEMPTS = 3;
 
@@ -255,6 +267,10 @@ export class Authorizer {
   private readonly audit: AuditSink | undefined;
   private readonly now: () => Date;
   private readonly currentPrincipal: AuthorizerOptions["currentPrincipal"];
+  /** The workspace reads already in the audit log (`workspaceRead`), oldest first. */
+  private readonly readsSeen = new Set<string>();
+  /** When a listing was last written to the audit log (`listed`), by caller and run, oldest first. */
+  private readonly listingsSeen = new Map<string, number>();
 
   constructor(opts: AuthorizerOptions) {
     this.runs = new RunAccess(opts.resolver, opts.ownership);
@@ -309,9 +325,7 @@ export class Authorizer {
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "operation-not-inventoried");
       throw authForbidden();
     }
-    const missing = [spec.permission, ...(spec.additionalPermissions ?? [])].find(
-      (permission) => permission !== null && !grants(principal, spec, permission),
-    );
+    const missing = missingGrant(principal, spec);
     if (missing) {
       // The hook acts (#1944) with the `hooks` flag off: no daemon answers them and no credential
       // issued then holds their grant, so they answer as any unknown method does
@@ -331,8 +345,7 @@ export class Authorizer {
       return (
         spec !== undefined &&
         mobile === undefined &&
-        (!spec.permission || grants(principal, spec, spec.permission)) &&
-        (spec.additionalPermissions ?? []).every((permission) => grants(principal, spec, permission)) &&
+        missingGrant(principal, spec) === undefined &&
         (name !== "operator.artifact" || holds(principal, "runs.read")) &&
         (!name.startsWith("requests.") || holds(principal, "runs.start")) &&
         (!(name === "inputs.revise" || name === "inputs.replaceRevision") || holds(principal, "runs.control"))
@@ -446,8 +459,9 @@ export class Authorizer {
             this.deny(principal, meta, name, params, "AUTH_FORBIDDEN", "operation-not-inventoried");
             throw authForbidden();
           }
-          if (spec.permission && !grants(principal, spec, spec.permission)) {
-            this.deny(principal, meta, name, params, "AUTH_FORBIDDEN", `missing-permission:${spec.permission}`);
+          const missing = missingGrant(principal, spec);
+          if (missing) {
+            this.deny(principal, meta, name, params, "AUTH_FORBIDDEN", `missing-permission:${missing}`);
             throw authForbidden();
           }
           const listScope = runsUnrestricted(principal.scope) ? undefined : new GuardListScope(this.runs, principal);
@@ -465,6 +479,11 @@ export class Authorizer {
                 ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
                 ...(meta.via ? { via: { ...meta.via } } : {}),
               },
+              ...(spec.resource === "file"
+                ? { recordWorkspaceRead: (read: WorkspaceRead) => this.workspaceRead(principal, meta, name, read) }
+                : {}),
+              // The files of a run's workspace are listed for a caller who may ask for them (#2544).
+              ...(spec.auditListing ? { listsWorkspaceFiles: readsWorkspaces(principal, meta) } : {}),
               // A plan read that would look inside an item's run asks first (#366).
               ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
               // `plans.list` builds views only for plans in scope (#366); the guard filters again.
@@ -560,6 +579,7 @@ export class Authorizer {
           try {
             const result = await this.authorized(name, spec, principal, params, original, table, ctx, listScope, gate);
             if (spec.audit) this.operation(principal, meta, name, params, "succeeded", undefined, result);
+            if (spec.auditListing) this.listed(principal, meta, name, params as { runId: string });
             return result;
           } catch (e) {
             if (e instanceof Denied) {
@@ -743,8 +763,17 @@ export class Authorizer {
       }
 
       case "file": {
+        const ref = params.ref as FileRef;
+        // What this kind needs, before anything is looked up (#2539). An unlisted kind is refused.
+        const needed = spec.refPermissions;
+        if (!needed || !Object.hasOwn(needed, ref.kind)) throw new Denied(authForbidden(), "file-kind-not-inventoried");
+        const lacking = needed[ref.kind].find((permission) => !grants(principal, spec, permission));
+        if (lacking) throw new Denied(authForbidden(), `missing-permission:${lacking}`);
+        const meta = principalOf(ctx)?.meta;
+        if (ref.kind === "workspace" && !(meta && readsWorkspaces(principal, meta)))
+          throw new Denied(authForbidden(), "workspace-file-transport");
         if (!restricted) return original(params);
-        const { runId, missing } = await this.fileOwner(params.ref as FileRef);
+        const { runId, missing } = await this.fileOwner(ref);
         if (!runId || !(await this.runs.allows(principal, runId, "read")))
           throw new Denied(missing(), "file-not-visible");
         return original(params);
@@ -1000,6 +1029,8 @@ export class Authorizer {
       case "media":
         // The caller named the run. Whether that run names the media is the resolver's to check.
         return { runId: ref.runId, missing: () => mediaNotFound(ref) };
+      case "workspace":
+        return { runId: ref.runId, missing: workspaceFileNotFound };
     }
   }
 
@@ -1235,6 +1266,57 @@ export class Authorizer {
     });
   }
 
+  /**
+   * One look at a file of a run's workspace (#2539): the run, the path and the version, never what is
+   * in it. A file read in a thousand pieces is one entry: an entry is written once for a caller, a
+   * file and a version (while this daemon runs and remembers it, `MAX_READS_SEEN`), whichever of the
+   * two methods came first. So is one that failed, for each reason. A refusal is written every time,
+   * with the reason the caller is not told.
+   */
+  private workspaceRead(principal: Principal, meta: RequestMeta, operation: string, read: WorkspaceRead): void {
+    const { outcome, path, runId, stepRunId, contentHash, reason } = read;
+    if (outcome !== "refused") {
+      const file = [runId, stepRunId, path, contentHash];
+      const seen = JSON.stringify([principal.id, principal.credentialId, ...file, outcome, reason]);
+      if (this.readsSeen.has(seen)) return;
+      this.readsSeen.add(seen);
+      for (const oldest of this.readsSeen) {
+        if (this.readsSeen.size <= MAX_READS_SEEN) break;
+        this.readsSeen.delete(oldest);
+      }
+    }
+    this.record({
+      event: outcome === "refused" ? "authz.denied" : "operation",
+      transport: meta.transport,
+      actor: actorOf(principal),
+      operation,
+      target: { ...targetOf(undefined, { runId, stepRunId, contentHash }), path: path.slice(0, 1024) },
+      outcome: outcome === "served" ? "succeeded" : outcome === "refused" ? "denied" : "failed",
+      ...(outcome === "refused" ? { code: "FILE_NOT_FOUND" } : {}),
+      ...(reason === undefined ? {} : { reason: outcome === "omitted" ? `omitted: ${reason}` : reason }),
+      remote: meta.remote,
+    });
+  }
+
+  /**
+   * A listing of a run's files (#2544): the caller and the run, never a name on it. It is asked for a
+   * page at a time and again while a run goes on, so for a caller and a run it is written at most once
+   * in `LISTING_AUDIT_MS`.
+   */
+  private listed(principal: Principal, meta: RequestMeta, operation: string, { runId }: { runId: string }): void {
+    const key = JSON.stringify([principal.id, principal.credentialId, runId]);
+    const now = this.now().getTime();
+    const last = this.listingsSeen.get(key);
+    if (last !== undefined && now - last < LISTING_AUDIT_MS) return;
+    this.listingsSeen.delete(key);
+    this.listingsSeen.set(key, now);
+    for (const oldest of this.listingsSeen.keys()) {
+      if (this.listingsSeen.size <= MAX_READS_SEEN) break;
+      this.listingsSeen.delete(oldest);
+    }
+    this.operation(principal, meta, operation, { runId }, "succeeded");
+  }
+
   /** An authentication refusal at the transport: no principal, and the reason is internal. */
   denyAuthentication(meta: RequestMeta, code: string, reason: string, credentialId?: string): void {
     this.record({
@@ -1458,6 +1540,31 @@ function grants(principal: Principal, spec: OperationSpec, permission: Permissio
   if ((spec.resource === "plan" || spec.resource === "plan-list") && PLAN_PERMISSIONS.includes(permission))
     return holdsPlan(principal, permission);
   return holds(principal, permission);
+}
+
+/**
+ * The first grant the caller lacks for this operation, before its params are read. Where the grant
+ * depends on the file ref (`refPermissions`) the caller passes with those of any one kind, and
+ * `case "file"` then asks for the ones of the kind it named.
+ */
+function missingGrant(principal: Principal, spec: OperationSpec): Permission | undefined {
+  const lacking = (needed: readonly (Permission | null)[]) =>
+    needed.find((permission) => permission !== null && !grants(principal, spec, permission)) ?? undefined;
+  const kinds = Object.values(spec.refPermissions ?? {});
+  if (kinds.some((needed) => lacking(needed) === undefined)) return undefined;
+  return lacking([spec.permission, ...(spec.additionalPermissions ?? [])]);
+}
+
+/**
+ * Whether files of a run's workspace are the caller's to have (#2539), for a run it may see: it holds
+ * what a `workspace` ref needs, and is a client on its own connection. A workspace is never read for a
+ * page, a hook or a coordinator.
+ */
+function readsWorkspaces(principal: Principal, { transport }: RequestMeta): boolean {
+  return (
+    (transport === "http" || transport === "socket") &&
+    FILE_REF_PERMISSIONS.workspace.every((permission) => holds(principal, permission))
+  );
 }
 
 /** Whether every run id is the principal's to see: `runs.read` over an unrestricted run scope. */

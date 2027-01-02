@@ -1,4 +1,4 @@
-//! `read_file_bytes` over a real SSH connection (#2535): a throwaway loopback sshd, the real `ssh`
+//! `read_file_bytes` and `write_file_bytes` (#2543) over a real SSH connection (#2535): a throwaway loopback sshd, the real `ssh`
 //! client and the default `bash -lc` remote shell, once with sshd's SFTP subsystem and once with an
 //! sshd that refuses it, so the host goes the one-command way by itself. Skipped without
 //! `/usr/sbin/sshd`, unless `ORRERY_REQUIRE_SSHD=1`.
@@ -6,11 +6,14 @@
 //! From packages/agents/test/ssh-file-bytes-native-2535.test.ts.
 
 use std::fs;
+use std::path::PathBuf;
 
+use async_trait::async_trait;
 use orrery_base::{ErrorCode, Result};
-use orrery_contracts::agents::{AgentHost as _, HostFileTooLarge, ReadBytesOptions};
+use orrery_contracts::agents::{AgentHost as _, BytePieces, HostFileTooLarge, ReadBytesOptions, WriteBytesSource};
 use orrery_hosts::ssh_host::{SshHost, SshHostOptions};
-use orrery_testkit::{TempWorkspace, repository};
+use orrery_sys::process;
+use orrery_testkit::{TempWorkspace, repository, until};
 use pretty_assertions::assert_eq;
 
 use crate::sshd::LoopbackSshd;
@@ -64,9 +67,83 @@ fn reads_files_as_they_are(sftp: bool) {
     });
 }
 
+/// Ten pieces of a megabyte each. Before the one `cut` names, the connection is gone.
+struct Megabytes {
+    given: usize,
+    cut: Option<(usize, PathBuf)>,
+}
+
+const PIECES: usize = 10;
+
+fn megabyte() -> Vec<u8> {
+    (0..1_048_576).map(|at| (at * 7 % 256) as u8).collect()
+}
+
+#[async_trait(?Send)]
+impl BytePieces for Megabytes {
+    async fn next(&mut self) -> Result<Option<Vec<u8>>> {
+        if let Some((_, ssh)) = self.cut.take_if(|(before, _)| *before == self.given) {
+            let started = fs::read_to_string(ssh).unwrap();
+            let pid = started.lines().last().unwrap().parse().unwrap();
+            process::kill(pid, 9).unwrap();
+        }
+        self.given += 1;
+        Ok((self.given <= PIECES).then(megabyte))
+    }
+}
+
+/// A large file's exact bytes, and nothing of one whose connection is cut.
+fn writes_files_whole_or_not_at_all(sftp: bool) {
+    let Some(sshd) = LoopbackSshd::serving(sftp) else {
+        return;
+    };
+    within_a_minute(async {
+        let dir = TempWorkspace::new();
+        let started = dir.join("started");
+        // Writes down the process each `ssh` is.
+        let ssh = dir.script("ssh", &format!(r#"echo $$ >> '{}'; exec ssh "$@""#, text(&started)));
+        let mut spec = sshd.spec();
+        spec.ssh_binary = text(&ssh);
+        let host = SshHost::new(spec, SshHostOptions::default());
+        let write = async |path: &str, cut: Option<(usize, PathBuf)>| {
+            let source = WriteBytesSource {
+                size: (PIECES * 1_048_576) as u64,
+                pieces: Box::new(Megabytes { given: 0, cut }),
+                signal: None,
+            };
+            host.fs().write_file_bytes(path, source).await
+        };
+        let folder = dir.join("it's written");
+        let names = || {
+            let entries = fs::read_dir(&folder).into_iter().flatten();
+            entries.map(|entry| entry.unwrap().file_name()).collect::<Vec<_>>()
+        };
+        write(&text(&folder.join("big.bin")), None).await.unwrap();
+        assert!(fs::read(folder.join("big.bin")).unwrap() == megabyte().repeat(PIECES));
+
+        let cut = write(&text(&folder.join("cut.bin")), Some((5, started.clone()))).await;
+        assert!(
+            cut.as_ref().is_err_and(|error| error.is(ErrorCode::AgentTransport)),
+            "{cut:?}"
+        );
+        until(|| names() == ["big.bin"]).await;
+        host.close();
+    });
+}
+
 #[test]
 fn over_a_real_sshd_with_its_sftp_subsystem() {
     reads_files_as_they_are(true);
+}
+
+#[test]
+fn a_file_is_written_over_a_real_sshd_with_its_sftp_subsystem() {
+    writes_files_whole_or_not_at_all(true);
+}
+
+#[test]
+fn a_file_is_written_over_a_real_sshd_that_refuses_the_sftp_subsystem() {
+    writes_files_whole_or_not_at_all(false);
 }
 
 #[test]

@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -36,7 +36,11 @@ vi.mock("electron", async () => {
     },
     BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
     ipcMain: Object.assign(shell.events, {
-      handle: (channel: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(channel, handler),
+      // As Electron does: the app does not start with two.
+      handle: (channel: string, handler: (...args: unknown[]) => unknown) => {
+        if (shell.handlers.has(channel)) throw new Error(`Attempted to register a second handler for '${channel}'`);
+        shell.handlers.set(channel, handler);
+      },
     }),
     nativeTheme: { on: vi.fn() },
     protocol: { registerSchemesAsPrivileged: shell.schemes },
@@ -54,6 +58,7 @@ afterEach(async () => {
   vi.resetModules();
   shell.events.removeAllListeners();
   shell.handlers.clear();
+  shell.events.removeAllListeners();
   shell.schemes.mockClear();
   await rm(shell.directory, { recursive: true, force: true });
 });
@@ -71,6 +76,7 @@ async function start(flags: string, prepare?: () => Promise<unknown>) {
       shell.handlers.get(channel)!({ sender: { id: 7, mainFrame }, senderFrame: mainFrame }, ...args),
     );
   });
+  const send = vi.fn();
   let bridge!: OrreryBridge;
   const electron = {
     contextBridge: { exposeInMainWorld: (_name: string, value: OrreryBridge) => (bridge = value) },
@@ -80,7 +86,7 @@ async function start(flags: string, prepare?: () => Promise<unknown>) {
         shell.events.emit(channel, event);
         return event.returnValue;
       },
-      send: vi.fn(),
+      send,
       invoke,
       on: vi.fn(),
       off: vi.fn(),
@@ -95,7 +101,7 @@ async function start(flags: string, prepare?: () => Promise<unknown>) {
     Uint8Array,
     Promise,
   });
-  return { bridge, invoke };
+  return { bridge, invoke, send };
 }
 
 it("offers nothing with the flag off", async () => {
@@ -109,12 +115,66 @@ it("offers nothing with the flag off", async () => {
 it("offers files with the flag on, and ignores an address it does not know", async () => {
   const { bridge, invoke } = await start("remote-files");
   expect(shell.schemes).toHaveBeenCalledTimes(1);
-  expect(Object.keys(bridge.files!).sort()).toEqual(["open", "release"]);
+  expect(Object.keys(bridge.files!).sort()).toEqual([
+    "actions",
+    "list",
+    "newer",
+    "open",
+    "release",
+    "text",
+    "workspaces",
+  ]);
   const release = { url: "orrery-file://file/unknown" };
   await expect(bridge.files!.release(release)).resolves.toEqual({ ok: true, result: null });
   await expect(bridge.files!.release({ url: 5 as unknown as string })).resolves.toEqual({ ok: true, result: null });
   expect(invoke.mock.calls[0]!.slice(0, 2)).toEqual(["orrery:files.release", release]);
   expect(shell.handlers.has("orrery:files.open")).toBe(true);
+  // Keeping a file current (#2545) goes the same way, and an address nobody has is an answer in words.
+  for (const name of ["newer", "text"] as const) {
+    await expect(bridge.files![name]!(release)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TRANSPORT" },
+    });
+    await expect(bridge.files![name]!({ ...release, path: "/etc/passwd" } as never)).resolves.toMatchObject({
+      ok: false,
+      error: { message: "Not a request for a file" },
+    });
+  }
+  // The actions (#2542) reach the main process too, and one without a file is answered in words.
+  const save = { action: "save", file: { path: "/etc/passwd" } } as never;
+  await expect(bridge.files!.actions!.run(save)).resolves.toEqual({
+    ok: false,
+    error: { code: "AGENT_TRANSPORT", message: "Not a request for a file" },
+  });
+  // And so do the list of a run's files and saving them all (#2544).
+  expect(shell.handlers.has("orrery:files.list")).toBe(true);
+  await expect(bridge.files!.actions!.saveAll({ runId: "" })).resolves.toMatchObject({ ok: false });
+});
+
+describe("the files kept on this computer (#2546)", () => {
+  it("are not spoken of with the flag off, and the setting changes nothing", async () => {
+    const { bridge } = await start("");
+    expect(bridge).not.toHaveProperty("keptFiles");
+    expect([...shell.handlers.keys()].filter((channel) => channel.startsWith("orrery:keptFiles."))).toEqual([]);
+    expect(shell.events.listenerCount("orrery:keptFiles.showing")).toBe(0);
+    expect(bridge.preferences.read()).not.toHaveProperty("files");
+    expect(await bridge.preferences.write({ files: { cacheBytes: 0 } })).toMatchObject({ ok: true });
+    expect(await readdir(shell.directory)).not.toContain("remote-files");
+  });
+
+  it("can be counted and cleared with the flag on, and the page says which run it shows", async () => {
+    const { bridge, send } = await start("remote-files");
+    expect(Object.keys(bridge.keptFiles!).sort()).toEqual(["clear", "onChecked", "showing", "used"]);
+    await expect(bridge.keptFiles!.used()).resolves.toEqual({ ok: true, result: 0 });
+    await expect(bridge.keptFiles!.clear()).resolves.toEqual({ ok: true, result: 0 });
+    bridge.keptFiles!.showing("run-1");
+    expect(send.mock.calls.at(-1)).toEqual(["orrery:keptFiles.showing", "run-1"]);
+    // Whatever arrives there, and from a page that is going away: nothing is thrown in main.
+    const mainFrame = {};
+    for (const runId of ["run-1", null, 5, undefined, "x".repeat(1000)])
+      for (const senderFrame of [mainFrame, null])
+        shell.events.emit("orrery:keptFiles.showing", { sender: { id: 7, mainFrame }, senderFrame }, runId);
+  });
 });
 
 describe.each([
@@ -148,7 +208,7 @@ describe.each([
       url: await keep("the URL's", holders.url),
       both: await keep("of both", [...holders.profile, ...holders.url]),
     };
-    await writeIndex(folder(), "0".repeat(32), { clock: 1, runs: [], files });
+    await writeIndex(folder(), "0".repeat(32), { clock: 1, runs: [], files, remembered: new Map() });
     // Electron never becomes ready here, so the app's own files are started by hand.
     const app = changed.mock.contexts[0] as InstanceType<typeof AppFiles>;
     app.start();
@@ -194,7 +254,12 @@ describe("files kept for a saved HTTPS connection", () => {
     const file = join(shell.directory, "remote-files", hash);
     await writeFile(file, "kept");
     const files = new Map([[hash, { size: 4, used: 1, holders: new Set([urlHolder(saved.value.url)]) }]]);
-    await writeIndex(join(shell.directory, "remote-files"), "0".repeat(32), { clock: 1, runs: [], files });
+    await writeIndex(join(shell.directory, "remote-files"), "0".repeat(32), {
+      clock: 1,
+      runs: [],
+      files,
+      remembered: new Map(),
+    });
     const app = changed.mock.contexts[0] as InstanceType<typeof AppFiles>;
     app.start();
     return { invoke, app, view: saved.value, HttpsConnections, there: () => existsSync(file) };

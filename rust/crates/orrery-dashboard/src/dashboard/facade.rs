@@ -1,7 +1,8 @@
 //! The dashboard's read facade (#2004, #2005, docs/adr/0015-daemon-dashboard.md): the handlers
 //! behind `dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
 //! `dashboard.attention` and `dashboard.agents`, which answer one packet of the dashboard contract
-//! (`orrery_protocol::dashboard`) each.
+//! (`orrery_protocol::dashboard`) each. `dashboard.files` (#2547) is a seventh, with `remote-files` on
+//! too; what its rows are made of is in `files.rs`.
 //!
 //! The facade owns no data and makes no authorization decision about a run. Every part of a packet
 //! comes from one of the caller's own guarded reads ([`DASHBOARD_FACADE_READS`]), called again
@@ -18,7 +19,8 @@
 //! - **An allowlist.** From each read it keeps only the fields named here (a total, a count, a
 //!   health state), and the packet is validated with the contract's own schema before it leaves.
 //!   Nothing a run carries (a variable, a prompt, output, an artifact, an error's text) is read
-//!   into a packet, and a failed read becomes a fixed word. Rows are not built here: the facade
+//!   into a packet, and a failed read becomes a fixed word. `dashboard.files` names a run's files,
+//!   for a caller with `artifacts.read`, and holds nothing of what is in them. Rows are not built here: the facade
 //!   makes the reads and `orrery_reads::read_projections` turns what they returned into rows, with
 //!   its own allowlist of what it reads of each.
 //! - **Pages.** A page is the caller's own `runs.list` page, in that read's order and under its
@@ -26,7 +28,7 @@
 //!   the caller's authority and the page's filter, so a cursor from before a restart, from
 //!   another caller or for another filter answers `restartRequired` and no row. A page stops at
 //!   `limit` rows or at the packet's byte limit, whichever comes first, and says `truncated`.
-//! - **One not-found.** `dashboard.run` reads the run through the caller's own `runs.get`. A run
+//! - **One not-found.** `dashboard.run` (and `dashboard.files`) reads the run through the caller's own `runs.get`. A run
 //!   the guard hides, a run that does not exist and a dry run answer the same `RUN_NOT_FOUND`.
 //! - **A read limit.** Each credential (or browser session, once one is bound) may make 120
 //!   reads a minute across these methods; past it the call is the typed, retryable
@@ -59,7 +61,7 @@ use indexmap::IndexMap;
 use orrery_auth::errors::{auth_forbidden, auth_required, code_of, run_not_found};
 use orrery_auth::principal::{Grant, Permission, Principal, PrincipalKind, holds, is_unrestricted};
 use orrery_auth::{Method, MethodContext, MethodTable};
-use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, Subscription, iso_from_ms, json};
+use orrery_base::{ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, Subscription, iso_from_ms, json};
 use orrery_js::json::{self, stringify, to_value};
 use orrery_js::{buffer, date};
 use orrery_protocol::host_resources::{
@@ -71,11 +73,13 @@ use orrery_reads::read_projections::{
     AgentHosts, InputFacts, RowBudget, RunDetailFacts, RunFacts, agent_row, attention_failure, attention_input,
     compare_inputs, live_sessions, run_detail, run_row,
 };
+use orrery_reads::run_media::RunMediaList;
 use orrery_schema::Schema;
 use serde::Serialize;
 use sha2::Sha256;
 use subtle::ConstantTimeEq as _;
 
+use super::files::{RunFileReads, run_files};
 use super::hub::{FleetMember, HubRelayOutcome, HubRelayedKind};
 use super::invalidations::{WatchFleetSource, grants_of};
 use super::rate_limit::ReadLimiter;
@@ -86,14 +90,19 @@ use crate::generated::dashboard_facade::{
 
 /// The reads the facade makes as the caller, and the only ones: the seam refuses any other name,
 /// so a later handler cannot reach a method this list does not carry.
-pub const DASHBOARD_FACADE_READS: [&str; 6] = [
+pub const DASHBOARD_FACADE_READS: [&str; 8] = [
     HELLO_METHOD,
     RUNS_LIST_METHOD,
     RUNS_GET_METHOD,
     INPUTS_LIST_METHOD,
     AGENTS_LIST_METHOD,
     OPERATOR_HOST_RESOURCES_METHOD,
+    ARTIFACTS_LIST_METHOD,
+    FILES_STAT_METHOD,
 ];
+
+/// The newest `limit` pictures and recordings a run's log names.
+pub type ListRunMedia = Rc<dyn Fn(String, usize) -> LocalBoxFuture<'static, Result<RunMediaList>>>;
 
 /// The workspace and this daemon boot, as `hello` reports them.
 #[derive(Clone, Debug, Serialize)]
@@ -113,6 +122,10 @@ pub struct DashboardFacadeSource {
     /// The members this daemon reads, for `dashboard.fleet` (#2012). Present only on a hub: a
     /// standalone daemon has no such method.
     pub fleet: Option<Rc<dyn DashboardFleetSource>>,
+    /// The media of a run, for `dashboard.files` (#2547). Present only with the `remote-files` flag on:
+    /// without it the daemon has no such method. It asks no one's leave, so it is called only for a run
+    /// the caller's own `runs.get` answered.
+    pub run_media: Option<ListRunMedia>,
     /// When this boot began serving, in milliseconds.
     pub started_at: i64,
     /// The daemon drives no run (`--read-only`).
@@ -192,6 +205,7 @@ fn part_grants(kind: HubRelayedKind) -> &'static [(&'static str, Option<Permissi
             ("sessions", None),
             ("liveSessions", Some(Permission::RunsRead)),
         ],
+        HubRelayedKind::Files => &[("files", Some(Permission::ArtifactsRead))],
     }
 }
 
@@ -335,6 +349,21 @@ fn without_hosts(value: &Json) -> Json {
         }
         other => other.clone(),
     }
+}
+
+/// A member's files as its hub lists them: without what goes into an address, which is the member's
+/// own and names nothing here. A relay carries packets, so the hub has no bytes to answer it with.
+fn without_addresses(mut part: Json) -> Json {
+    if is_ok(&part)
+        && let Some(items) = part["value"]["items"].as_array_mut()
+    {
+        for row in items.iter_mut().filter_map(Json::as_object_mut) {
+            for its_own in ["file", "preview", "revision"] {
+                row.remove(its_own);
+            }
+        }
+    }
+    part
 }
 
 /// Running and waiting runs `dashboard.agents` lists to look for steps in progress on an agent.
@@ -593,6 +622,13 @@ pub fn dashboard_methods(source: DashboardFacadeSource) -> MethodTable {
             |facade, _params: Json, call| facade.fleet(&call)
         );
     }
+    if facade.source.run_media.is_some() {
+        method!(
+            DASHBOARD_FILES_METHOD,
+            DASHBOARD_FILES_PARAMS_SCHEMA,
+            |facade, params: DashboardFilesParams, call| facade.files(&params, &call)
+        );
+    }
     method!(
         DASHBOARD_SESSION_METHOD,
         DASHBOARD_SESSION_PARAMS_SCHEMA,
@@ -641,6 +677,8 @@ struct Relayed<'a, V> {
     since: Option<&'a str>,
     sent: JsonObject,
     run_id: Option<&'a str>,
+    /// What a caller must hold here for the member to be asked at all.
+    needs: &'a [Permission],
     /// Makes the member's parts this caller's: the hosts it may be told, the hub's own cursors.
     view: V,
 }
@@ -810,6 +848,9 @@ impl Facade {
             "sections": sections,
             "limits": ProjectionLimits::default(),
         });
+        if self.source.run_media.is_some() {
+            data["files"] = true.into();
+        }
         if let Some(expires_at) = &principal.expires_at {
             let at = date::parse(expires_at).ok_or_else(broken)?;
             data["credentialExpiresAt"] = iso_from_ms(at).into();
@@ -995,6 +1036,7 @@ impl Facade {
             since,
             sent,
             run_id,
+            needs,
             view,
         } = request;
         // A call on no known transport, or a daemon that reads no members, names none: one refusal.
@@ -1006,7 +1048,7 @@ impl Facade {
             parts.collect()
         };
         let mut member = DashboardRelayedMember::new(id.to_owned(), DashboardRelayState::Forbidden);
-        let data = if is_unrestricted(&principal.scope) {
+        let data = if is_unrestricted(&principal.scope) && needs.iter().all(|grant| holds(principal, *grant)) {
             if !reader.has(id) {
                 return Err(not_relayed());
             }
@@ -1016,10 +1058,14 @@ impl Facade {
                     member.state = DashboardRelayState::Unavailable;
                     member.reason = Some(reason);
                     // The member's reason as the state of a part it could not supply.
-                    every(&unavailable(if reason == DashboardMemberReason::Busy {
-                        DashboardUnavailableReason::Busy
-                    } else {
-                        DashboardUnavailableReason::Failed
+                    every(&unavailable(match (kind, reason) {
+                        (_, DashboardMemberReason::Busy) => DashboardUnavailableReason::Busy,
+                        // A member without `dashboard.files` (an older one, or its `remote-files` is off)
+                        // supplies none.
+                        (HubRelayedKind::Files, DashboardMemberReason::NoDashboard) => {
+                            DashboardUnavailableReason::NoSource
+                        }
+                        _ => DashboardUnavailableReason::Failed,
                     }))
                 }
                 HubRelayOutcome::Answered(packet) => {
@@ -1039,7 +1085,8 @@ impl Facade {
                 }
             }
         } else {
-            // Whatever the id: a restricted caller learns nothing of members, not even which exist.
+            // Whatever the id: such a caller learns nothing of members, not even which exist, and nothing
+            // of whether the member has what was asked for.
             member.reason = Some(DashboardMemberReason::ScopeRestricted);
             every(&forbidden())
         };
@@ -1133,6 +1180,7 @@ impl Facade {
                 since,
                 sent,
                 run_id: None,
+                needs: &[],
                 view,
             };
             return self.relayed(&principal, invocation, request).await;
@@ -1197,6 +1245,7 @@ impl Facade {
                 since,
                 sent: JsonObject::from_iter([("runId".to_owned(), run_id.into())]),
                 run_id: Some(run_id),
+                needs: &[],
                 view,
             };
             return self.relayed(&principal, invocation, request).await;
@@ -1291,6 +1340,7 @@ impl Facade {
                 since,
                 sent,
                 run_id: None,
+                needs: &[],
                 view,
             };
             return self.relayed(&principal, invocation, request).await;
@@ -1399,6 +1449,7 @@ impl Facade {
                 since,
                 sent: JsonObject::new(),
                 run_id: None,
+                needs: &[],
                 view,
             };
             return self.relayed(&principal, invocation, request).await;
@@ -1461,6 +1512,60 @@ impl Facade {
         let live = live.await?;
         let data = json!({ "agents": configured, "sessions": slots, "liveSessions": live });
         self.answer(kind, &principal, invocation, &Json::Null, data, since)
+    }
+
+    /// The files of one run (#2547), found as `run` finds it: its grant, then one not-found.
+    async fn files(&self, params: &DashboardFilesParams, invocation: &MethodContext) -> Result<Json> {
+        let principal = self.admitted(invocation)?;
+        let kind = HubRelayedKind::Files;
+        let run_id = params.run_id.as_str();
+        let since = params.since.as_deref();
+        if let Some(daemon) = &params.daemon {
+            let view = |mut data: JsonObject| {
+                let files = without_addresses(take_part(&mut data, "files"));
+                JsonObject::from_iter([("files".to_owned(), files)])
+            };
+            let request = Relayed {
+                kind,
+                id: daemon,
+                asked: run_id.into(),
+                since,
+                sent: JsonObject::from_iter([("runId".to_owned(), run_id.into())]),
+                run_id: Some(run_id),
+                // Both, as for this daemon's own runs: the run is found before its files are.
+                needs: &[Permission::RunsRead, Permission::ArtifactsRead],
+                view,
+            };
+            return self.relayed(&principal, invocation, request).await;
+        }
+        let mut missing = false;
+        let methods = [RUNS_GET_METHOD, ARTIFACTS_LIST_METHOD, FILES_STAT_METHOD];
+        let listed = self.guarded(&principal, Some(Permission::ArtifactsRead), &methods, async {
+            let read = self.read::<RunDetailFacts>(RUNS_GET_METHOD, json!({ "runId": run_id }), invocation);
+            let found = read
+                .await
+                .inspect_err(|error| missing = code_of(error) == "RUN_NOT_FOUND")?;
+            missing = found.run.dry_run.is_some();
+            if missing {
+                return Ok(DashboardFileList {
+                    items: Vec::new(),
+                    completeness: DashboardFileListCompleteness::Complete,
+                });
+            }
+            let steps = found.steps.iter();
+            let nodes = steps.map(|step| (step.id.as_str(), step.node_id.as_str())).collect();
+            let reads = CallersFiles {
+                source: &self.source,
+                invocation,
+            };
+            run_files(&found.run.id, &nodes, &reads, &mut RowBudget::new()).await
+        });
+        let listed = listed.await?;
+        if missing {
+            return Err(run_not_found(run_id));
+        }
+        let data = json!({ "files": listed });
+        self.answer(kind, &principal, invocation, &run_id.into(), data, since)
     }
 
     // ------------------------------------------------------------------------------------------
@@ -1529,6 +1634,24 @@ impl Facade {
     }
 }
 
+/// What a listing of files asks, as the caller of one call.
+struct CallersFiles<'a> {
+    source: &'a DashboardFacadeSource,
+    invocation: &'a MethodContext,
+}
+
+#[async_trait(?Send)]
+impl RunFileReads for CallersFiles<'_> {
+    async fn read(&self, method: &'static str, params: Json) -> Result<Json> {
+        self.source.calls.read(method, params, self.invocation).await
+    }
+
+    async fn media(&self, run_id: &str, limit: usize) -> Result<RunMediaList> {
+        let list = self.source.run_media.as_ref().ok_or_else(broken)?;
+        list(run_id.to_owned(), limit).await
+    }
+}
+
 /// A row packet's schema, and the one of its `unchanged` answer.
 fn packet_schemas(kind: HubRelayedKind) -> (&'static Schema, &'static Schema) {
     match kind {
@@ -1547,6 +1670,10 @@ fn packet_schemas(kind: HubRelayedKind) -> (&'static Schema, &'static Schema) {
         HubRelayedKind::Agents => (
             &DASHBOARD_AGENTS_FULL_PACKET_SCHEMA,
             &DASHBOARD_AGENTS_UNCHANGED_PACKET_SCHEMA,
+        ),
+        HubRelayedKind::Files => (
+            &DASHBOARD_FILES_FULL_PACKET_SCHEMA,
+            &DASHBOARD_FILES_UNCHANGED_PACKET_SCHEMA,
         ),
     }
 }

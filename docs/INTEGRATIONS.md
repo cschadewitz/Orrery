@@ -349,9 +349,11 @@ an expression is for arithmetic over an answer:
 An answer is `{ type: "noul", noul }`, `{ type: "choice", choice, probabilities, confidence }`
 or `{ type: "score", score, probabilities, confidence, levels, normalized, legend? }`.
 `levels` and `normalized` (`score / (levels - 1)`) are Orrery's arithmetic, added so scores on
-different rubrics compare on one scale; every other field is the provider's. The threshold,
-the comparison and the edge are the workflow's, in a decision node, where they are
-deterministic and reviewable. The model never picks an edge.
+different rubrics compare on one scale; every other field is the provider's. `legend` is the
+provider's own text about the levels, for people to read. Nothing in it is checked, and the API key
+is taken out if it is repeated there, so let no expression decide by it. The threshold, the
+comparison and the edge are the workflow's, in a decision node, where they are deterministic and
+reviewable. The model never picks an edge.
 
 ### Shadow mode: `onError: record`
 

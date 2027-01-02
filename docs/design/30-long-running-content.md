@@ -20,7 +20,9 @@ the detail pane and the palette's matching.
 
 The scrollbar carries a **minimap of status**: a 4px gutter with a tick in the status colour
 for every failed, waiting or blocked row in the whole list, not just the rendered window. It
-is the only way to know that something is wrong 4,000 rows below.
+is the only way to know that something is wrong 4,000 rows below. A click on a tick goes to its
+row. Ticks too close together for a target of `hit-min` each share one, which names how many rows
+it is for and opens a menu of them.
 
 ## Sticky context
 
@@ -107,8 +109,109 @@ will not send the file, or that the file could not be reached, with **Try again*
 afresh. A picture that was described and then did not load says both things it could be, because
 the page cannot tell a lost connection from bytes it cannot read.
 
+**What can be done with a file** (#2542) is one row under its name, the same for a preview and for
+an artifact's text: **Open**, **Save** (to Downloads), **Save as…**, **Copy** for a PNG or JPEG, and
+**Drag out**. The page only names the file and the action; the main process does the rest.
+
+- **Open** gives the system's program a read-only copy, and the row says that changes to it do not go
+  back to the run. Only a list of types is opened, by type and by name together
+  (`packages/app/src/file-types.ts`): pictures but not SVG, audio, video, PDF, plain text, Markdown,
+  CSV, JSON, and office files without macros. A CSV with a field a spreadsheet would run as a formula
+  is not opened. For anything else **Open** is off, and one sentence says that the file can be saved.
+- **Save** never replaces a file: a taken name becomes `plot (1).png`, and the row names the result.
+  Only the system's own question in **Save as…** lets a file be replaced.
+- **Drag out** needs the file on this computer first. It is fetched when the pointer comes over the
+  handle or the picture, up to 25 MiB, and otherwise when either is pressed. A person who drags too
+  early is told that the file is coming, and again when it can be dragged.
+- **Nothing is said for the first second.** Then the status bar has the file's name, the bytes that
+  are here out of all of them, and **Cancel**, and no percentage (rule 12). A failure is told in the
+  row, or in the status bar when its file is not on screen any more.
+
+**The files of a run** (#2544) are a section of the run's page, open, and of each step's, closed. It
+lists what the steps delivered, what agents returned, what the run's file tools wrote and what git calls
+new or changed since the run began. It is not a view of the folder.
+
+- **Pictures are tiles of one size** (`--file-tile`), every other file is a row of `--row-h` under them, in
+  one scroller. A tile fetches its picture while it is on screen, whole, because there are no small
+  versions; one over 10 MiB says its size instead, and one that may move says so under reduced motion.
+- **It says what it does not have**: that files in the run's folder are withheld from this app, or the
+  daemon's sentence for why some may be missing. Both stand over the list and in the empty state, whose
+  title is then "No files listed" and not "No files".
+- **The filter**, by name or folder and by kind, is over the files read so far, and the count says so:
+  "3 of the first 200 files". The next page is read as the end of the list comes near.
+- **It follows a live run** with one listing at a time and a pause between two, and not while it is
+  closed, scrolled away or in a window that is not shown.
+- **Save all** takes every file, not only the filtered ones, into a folder chosen in the system's dialog,
+  each in the folder it was in. A taken name becomes `plot (1).png`; nothing is replaced. More than 500
+  files or 1 GiB is asked about first. The status bar counts ("Saving 12 of 340 files") with **Cancel**,
+  and the section then says how many were saved and how many were not, and names up to 100 of those with
+  the reason.
+
+A file that opened from this computer because its daemon could not be asked (#2546) has one line
+under its name: **Kept on this computer · last checked 14:02:31**, an absolute time, because the app
+is not connected. Once the daemon has been asked, the line goes and the picture stays; if it is no
+longer that file, the picture closes and the frame says what the daemon says now. Only a run whose
+record is already in the window can be opened this way: the record itself is not kept.
+
+**A file in a run's workspace is kept current while its run works** (#2545), as long as a person can
+see it: the preview is in view and the window is not hidden. The app asks the daemon soon after a tool
+call that names the file, and otherwise after 2 seconds and then less and less often, up to every 30.
+When the run ends it asks once more. One line under the file says that it updates, and what is shown
+when that is not the newest version.
+
+- **A picture changes in one step.** The new version is fetched whole, checked and decoded before it
+  takes the old one's place, in the same frame and at the same size choice. One that is cut off or
+  cannot be decoded is not shown: the old picture stays, and the line says that the newest version may
+  be half written. A cut-off BMP or ICO is not noticed.
+- **A recording or a video never changes by itself.** The line has **Newer version**, which shows it.
+- **Text is shown as it is stored,** in `mono-body`, at most its last 1 MiB, which the line with the
+  type and size then says. While the run works it follows the end. A person who scrolled up keeps what
+  they read, and the button back to the end says how many lines are new.
+- **A file that is gone** or is not sent any more stays as it was last shown, with one line that says
+  so. One that the daemon now withholds for a protected value is taken off the screen.
+
 A daemon without the `files.*` methods gets the panel as it was: the reason, in words, where the
 body would have been.
+
+## Files opened from where they are named
+
+An agent's output, its tool calls, an approval, a coordinator's answer and a peer message all name
+files. Behind the incubating flag `remote-files`, a file of the run opens from there in the docked
+panel, at its line when one is given (#2541). One function does it, `openFile`
+(`renderer/src/files/open-file.ts`), and the panel is the same `FilePreview`.
+
+**What becomes a link is decided from the text alone** (`renderer/src/files/path-tokens.ts`), and
+only for the rows that are drawn:
+
+- **In free text**, a token in clear path form: absolute and inside the run's workspace, or relative
+  with a slash and a file extension, with `:line` or `:line:column` after it. A bare word, a URL, a
+  path with `..` in it and a path outside the workspace stay text. A line has at most 20 links.
+- **In what a tool reported as a path** (a call's `locations`, a parameter that is a path), also a name
+  alone, such as `README.md`.
+
+It is a rule about text, so a link is no promise that the file exists. Nothing is asked of the daemon
+until a person points at one, or has the focus on it, for 300 ms, or opens it; then the daemon decides,
+and a file it does not have is one sentence in the panel. A credential without `files.read`, or a
+daemon without the `files.*` methods, leaves every path as text.
+
+**The words are the agent's, so they are only words.** A link is a button around a text node, and the
+text is the path that is opened: there is no other target behind it. A token with a control,
+bidirectional or other invisible character in it is not a link.
+
+**An update's pictures are a strip of four rows** in the output, under its lines, whether they have
+loaded or not, so the log keeps its fixed heights and nothing jumps. A strip has at most three
+items and then `2 more`, which is a menu. A picture is fetched once it has been on screen for 150 ms. A
+recording, a picture over 8 MiB, and under reduced motion one that may move, are a card with a name.
+A picture that was not kept is its sentence, as a line of the output.
+
+**The selected row has a menu** (`…`): **Open**, **Copy path** and **Copy link** for each file on it.
+**Copy link** gives an `orrery://file/…` URL
+([deep links](10-information-architecture.md#deep-links)). Closing the file puts focus back where it
+was when the file was opened: on the row, the message or the card.
+
+In a coordinator's answer a relative path is a link only when the tool calls of that turn name exactly
+one run, and the link's title says which run is meant. In a peer message it is one when the sender's
+run and step are known.
 
 Artifact metadata follows `artifact.recorded` through the shared `event.appended` stream:
 the mounted step's Produced chips refresh for its run and producing step, and the panel's

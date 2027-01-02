@@ -11,7 +11,7 @@ use orrery_hooks::plugin_host::{PluginHost, register_lifecycle};
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
-use HookDecisionValue::{Ask, Block, Continue, Deny};
+use HookDecisionValue::{Ask, Block, Continue, Fail};
 
 use crate::support::{caught_up, plugins};
 
@@ -29,14 +29,12 @@ fn step_pre() -> RawLifecycleEvent {
     )
 }
 
-fn tool_pre() -> RawLifecycleEvent {
-    let payload = json!({
-        "tool": "Bash", "kind": "execute", "title": { "text": "psql", "length": 4 }, "paths": [],
-        "decision": "allow", "basis": "rule",
-    });
-    let Json::Object(payload) = payload else { unreachable!() };
+fn completing() -> RawLifecycleEvent {
+    let Json::Object(payload) = json!({ "artifacts": [], "followUpsLeft": 1 }) else {
+        unreachable!()
+    };
     gate_event(
-        HookEventName::ToolPre,
+        HookEventName::StepCompleting,
         AT,
         LifecycleEventIds::step("run_1", "step_1"),
         payload,
@@ -110,18 +108,18 @@ fn gates_are_asked_in_order_with_the_event_and_the_decision_so_far() {
             "{
                 'lifecycle.gate': (params) => {
                     (globalThis.asked ??= []).push([params.registration, params.event.name, params.current]);
-                    return [undefined, { decision: 'ask' }, { decision: 'deny', reason: 'frozen' }][params.registration];
+                    return [undefined, { decision: 'retry', reason: 'again' }, { decision: 'fail', reason: 'frozen' }][params.registration];
                 },
                 asked: () => globalThis.asked,
             }",
         )
         .await;
-        let entries = [gate(0, "tool.pre"), gate(1, "tool.pre"), gate(2, "tool.pre")];
+        let entries = [0, 1, 2].map(|number| gate(number, "step.completing"));
         let Registered {
             registry, gates_failed, ..
         } = register(&host, &entries, 10_000);
-        let verdict = registry.decide(tool_pre(), Continue, None).await.unwrap();
-        assert_eq!(verdict.decision, Deny);
+        let verdict = registry.decide(completing(), Continue, None).await.unwrap();
+        assert_eq!(verdict.decision, Fail);
         let decided_by = verdict.decided_by.unwrap();
         assert_eq!(
             (&*decided_by.gate_id, decided_by.reason.as_deref()),
@@ -131,9 +129,9 @@ fn gates_are_asked_in_order_with_the_event_and_the_decision_so_far() {
         assert_eq!(
             host.call("asked", json!({}), None).await.unwrap(),
             Some(json!([
-                [0, "tool.pre", "continue"],
-                [1, "tool.pre", "continue"],
-                [2, "tool.pre", "ask"]
+                [0, "step.completing", "continue"],
+                [1, "step.completing", "continue"],
+                [2, "step.completing", "retry"]
             ]))
         );
         assert_eq!(

@@ -299,6 +299,7 @@ const READ_METHODS = [
   "dashboard.attention",
   "dashboard.agents",
   "dashboard.fleet",
+  "dashboard.files",
 ];
 const FIELDS = {
   "dashboard.overview": ["since", "protocol"],
@@ -306,6 +307,7 @@ const FIELDS = {
   "dashboard.run": ["runId", "since", "daemon"],
   "dashboard.attention": ["cursor", "limit", "since", "daemon"],
   "dashboard.agents": ["since", "daemon"],
+  "dashboard.files": ["runId", "since", "daemon"],
 };
 /** What no parameter is. */
 const JUNK = [

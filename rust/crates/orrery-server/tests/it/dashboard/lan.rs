@@ -265,6 +265,29 @@ fn binds_the_configured_address_and_reports_its_url_fingerprint_and_peers() {
     });
 }
 
+#[test]
+fn ends_at_once_with_connections_open_that_have_not_finished_or_begun_a_tls_handshake() {
+    run(async {
+        let live = Live::start().await;
+        let mut silent = live.tcp().await;
+        let mut begun = live.tcp().await;
+        begun.write_all(&client_hello([3, 3])[..6]).await.unwrap();
+        // Let the daemon accept them.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let limit = std::time::Duration::from_secs(10);
+        tokio::time::timeout(limit, live.h.close())
+            .await
+            .expect("the daemon is still up");
+        for stream in [&mut silent, &mut begun] {
+            let mut rest = Vec::new();
+            let _ = tokio::time::timeout(limit, stream.read_to_end(&mut rest))
+                .await
+                .expect("still open");
+            assert_eq!(rest, [0u8; 0]);
+        }
+    });
+}
+
 /// A `ClientHello` that offers `version` at most, as a client from before TLS 1.3 writes it.
 fn client_hello(version: [u8; 2]) -> Vec<u8> {
     let mut hello = version.to_vec();

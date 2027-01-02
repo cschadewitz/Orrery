@@ -369,35 +369,48 @@ fn answers_the_second_ask_from_a_rule_written_after_the_first() {
     });
 }
 
+/// Both asks reach a person, and the log names the file once.
+async fn asks_about_everything_with_the_sidecar(contents: &str) {
+    let dir = TempWorkspace::new();
+    let mut prober = asks_twice(&dir);
+    let file = permission_policy_path(&text(dir.path()));
+    std::fs::write(&file, contents).unwrap();
+    let lines = Lines::new();
+    prober.options.logger = Some(lines.clone());
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+    let told = asked.clone();
+    prober.options.ask_permission = Some(Rc::new(move |request, _, _| {
+        told.borrow_mut().push(request.tool_call.tool_call_id().to_owned());
+        Box::pin(async { Ok(Some("allow".to_owned())) })
+    }));
+    let session = prober.open().await;
+    prober.turn(&session).await;
+    session.close().await.unwrap();
+    // An unreadable sidecar must not block the agent: both asks were evaluated, against the configured
+    // `ask` default, and both reached the answerer.
+    assert_eq!(*asked.borrow(), ["t1", "t2"]);
+    assert_eq!(*prober.decisions.borrow(), ["ask:allow_once", "ask:allow_once"]);
+    // Logged at warn, and once: two asks are two reads of the same broken file.
+    let lines = lines.all();
+    let warnings: Vec<_> = lines
+        .iter()
+        .filter(|line| line.level == LogLevel::Warn && line.message.contains("sidecar"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].fields["file"], file);
+}
+
 #[test]
 fn falls_back_to_the_configured_rules_when_the_sidecar_is_corrupt_and_says_so_once() {
-    local(async {
-        let dir = TempWorkspace::new();
-        let mut prober = asks_twice(&dir);
-        let file = permission_policy_path(&text(dir.path()));
-        std::fs::write(&file, "{ this is not json").unwrap();
-        let lines = Lines::new();
-        prober.options.logger = Some(lines.clone());
-        let asked: Rc<RefCell<Vec<String>>> = Rc::default();
-        let told = asked.clone();
-        prober.options.ask_permission = Some(Rc::new(move |request, _, _| {
-            told.borrow_mut().push(request.tool_call.tool_call_id().to_owned());
-            Box::pin(async { Ok(Some("allow".to_owned())) })
-        }));
-        let session = prober.open().await;
-        prober.turn(&session).await;
-        session.close().await.unwrap();
-        // An unreadable sidecar must not block the agent: both asks were evaluated, against the configured
-        // `ask` default, and both reached the answerer.
-        assert_eq!(*asked.borrow(), ["t1", "t2"]);
-        assert_eq!(*prober.decisions.borrow(), ["ask:allow_once", "ask:allow_once"]);
-        // Logged at warn, and once: two asks are two reads of the same broken file.
-        let lines = lines.all();
-        let warnings: Vec<_> = lines
-            .iter()
-            .filter(|line| line.level == LogLevel::Warn && line.message.contains("sidecar"))
-            .collect();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert_eq!(warnings[0].fields["file"], file);
-    });
+    local(asks_about_everything_with_the_sidecar("{ this is not json"));
+}
+
+#[test]
+fn falls_back_to_the_configured_rules_when_the_sidecar_denies_an_agent_called_proto() {
+    // Its deny cannot be kept under that name, so nothing is allowed without a person.
+    let allow = r#"{"match":{"kind":"edit","path":"note.md"},"decision":"allow"}"#;
+    let deny = r#"{"match":{"kind":"edit"},"decision":"deny"}"#;
+    let contents =
+        format!(r#"{{"version":1,"agents":{{"prober":{{"rules":[{allow}]}},"__proto__":{{"rules":[{deny}]}}}}}}"#);
+    local(asks_about_everything_with_the_sidecar(&contents));
 }

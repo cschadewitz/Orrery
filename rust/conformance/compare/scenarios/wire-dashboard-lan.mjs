@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { checkServerIdentity } from "node:tls";
 import { makeLanCertificate } from "../../../../packages/daemon/dist/dashboard/lan-certificate.js";
 import { everyFeature } from "../features.mjs";
+import { oneFile } from "./dashboard-files.mjs";
 import { auditOf, credentialsOf, send } from "./wire-auth.mjs";
 import { pageOf } from "./wire-dashboard-browser.mjs";
 
@@ -32,7 +33,11 @@ export const portFor = (text) =>
 let made;
 const pairs = () => (made ??= [0, 1].map(() => makeLanCertificate({ addresses: [lanAddress()], names: [NAME] })));
 
-export function prepare(workspace) {
+/** The address of the one file there is. */
+let file;
+
+export async function prepare(workspace) {
+  file = await oneFile(workspace);
   const tls = join(workspace, "tls");
   mkdirSync(tls, { recursive: true });
   const [pair, other] = pairs();
@@ -78,6 +83,12 @@ export async function session({ start, attempt, workspace }) {
   await page.rpc("runs.list", {}, { cookie });
   const byName = await named.signIn("the viewer signs in", viewer.token);
   await named.rpc("dashboard.session", {}, { cookie: byName });
+  const picture = { without: ["origin", "x-orrery-dashboard", "content-type"] };
+  await page.ask("a file", "GET", file, { cookie, ...picture });
+  await named.ask("a file", "GET", file, { cookie: byName, ...picture });
+  await page.ask("a file with no cookie", "GET", file, picture);
+  for (const site of ["cross-site", "same-site", "none"])
+    await page.ask(`a file, ${site}`, "GET", file, { cookie, ...picture, headers: { "sec-fetch-site": site } });
   const loopback = await main.signIn("the viewer signs in on loopback", viewer.token);
   const value = (of) => of.split("=")[1];
   for (const [step, of, sent] of [
@@ -86,8 +97,10 @@ export async function session({ start, attempt, workspace }) {
     ["this session by the loopback cookie's name", page, `orrery-dash=${value(cookie)}`],
     ["the cookie of the local network, on loopback", main, cookie],
     ["its session by the loopback name, on loopback", main, `orrery-dash=${value(cookie)}`],
-  ])
+  ]) {
     await of.ask(step, "POST", "/rpc", { cookie: sent, body: read });
+    await of.ask(`a file with ${step}`, "GET", file, { cookie: sent, ...picture });
+  }
   await daemon.call("dashboard.sessions.list", {});
   const asks = await page.ask("a browser asks to sign in", "POST", "/signin", { body: "{}" });
   await page.ask("it waits", "POST", "/signin/wait", { cookie: page.cookiesOf(asks)[0], body: "{}" });

@@ -62,6 +62,8 @@
  * | `host.fs.remoteOwned.resolve` | `{ host, path, roots }`: `RemoteOwnedTarget` or nothing |
  * | `host.fs.remoteOwned.read`, `.write` | `{ host, io }`, and `content` |
  * | `host.fs.remoteOwned.stillBound`, `.readBound`, `.writeBound` | `{ host, binding }`, and `path`, `options?` or `content` |
+ * | `host.fs.workspace.copy` | `{ host, copy, request }`: a `WorkspaceCopy`. Its bytes come before that, in calls of `host.fs.workspace.piece` with the same `copy` |
+ * | `host.fs.workspace.look`, `.changes` | `{ host, request }`: a `WorkspaceLook`, and `{ names, changes }` with a `WorkspaceChanges`, `null` for a name that is not text |
  * | `host.exec`, `host.execStatus` | `{ host, command, options }`, `{ host, command, timeoutMs }` |
  * | `host.joinPath` (now) | `{ host, parts }` |
  * | `host.ssh.baseArgs`, `host.ssh.remoteCommand` (now) | `{ host }`, `{ host, script }`: of an `SshHost` |
@@ -89,6 +91,7 @@
  * | `ctx.builtin` | `{ type, node }`: run the daemon's own executor of `type` for this step |
  * | `ctx.request`, `ctx.workItem`, `ctx.visibleArtifacts` | `{}`; the artifacts as entries |
  * | `ctx.store` | `{ store, method, args }`: a read of the events or artifacts, bytes as base64 |
+ * | `host.fs.workspace.piece` | `{ copy, bytes }`: the next bytes of a file as base64, answered when the daemon has them |
  * | `plan` | `{ method, args }`: a method of `PlanService` (no `ctx`, and the bare value) |
  *
  * and the notifications `log` `{ level, msg, fields?, ctx? }` (with `ctx`, to the step's log, which

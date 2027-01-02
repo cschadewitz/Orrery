@@ -250,21 +250,27 @@ check records that are cut short, invalid, unreadable or cannot be written.
   These deadlines are elapsed time (`/proc/uptime`), not the wall clock. When `claude` exits,
   the remote shell stops what it left. None of this needs a connection back, and only marked
   processes are ever signalled: the relay and the watchdog end by themselves.
+- **A normal close leaves what Claude started (#1952).** As on your own machine, a dev server Claude
+  started in the background goes on there. Just before Orrery ends the input it sends a line that says so,
+  and the host then stops `claude` alone, by its pid and start time (SIGTERM, then SIGKILL 2 seconds
+  later). Without that line everything is stopped: after a lost connection, a session that failed, a turn
+  that would not end, or a `claude` that ended by itself. Nothing watches what is left, so end it yourself.
 - **Orrery confirms it.** Whenever a session ends (closed, cancelled while it opened, or its
   connection lost), Orrery also runs the stop over a new SSH connection and checks that no marked
-  process of the launch runs. A stop that cannot be confirmed (the host unreachable, the lock not
-  free in time, or its state record unreadable) is not
-  reported as closure: `close()` throws and the session's termination is rejected with reason
+  process of the launch runs, or after a normal close that `claude` itself does not. A stop that
+  cannot be confirmed (the host unreachable, the lock not free in time, or its state record
+  unreadable) is not reported as closure: `close()` throws and the session's termination is rejected with reason
   `remote-cleanup-unconfirmed`, so Orrery keeps the agent slot until it knows. The host's own
   stop is what remains.
 
 Not covered: a host that crashes or a process that clears its own environment is not
 followed. A stop that cannot show the launch is gone says so rather than claiming closure.
 
-The real-sshd tests check each of these. After a close, a killed connection, a frozen Orrery
-(its ssh stopped, no stop sent), a cleanup connection that cannot be made, a `claude` that
-stopped reading with no cleanup connection to be had, and a cancelled open, a `claude` that ignores the end of its input, and a process it started, are gone, and
-the unconfirmed case is reported as such.
+The real-sshd tests check each of these. After a close, `claude` is gone, even one that ignores the end
+of its input, and a process it started still runs. Both are gone after a killed connection, a frozen
+Orrery (its ssh stopped, no stop sent), a `claude` that stopped reading with no cleanup connection to be
+had, and a cancelled open. A close whose cleanup connection cannot be made is reported as unconfirmed,
+and the host still ends `claude`.
 
 What does not hold on that machine yet, and so is refused or left out:
 
@@ -363,8 +369,8 @@ command it is running. If Orrery cannot tell whether the Orrery process that sta
 this is still that Claude Code, it signals nothing, logs that, and looks again at the next start. If it was frozen and had to be killed, its commands can keep running. On macOS nothing
 stops it. [What Orrery stops](what-orrery-stops.md) compares the routes.
 
-On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
-and what runs on the remote machine is stopped there as described above.
+On an SSH host (above) the local `ssh` process's group is killed at every close, and the remote machine
+stops `claude`, or everything, as described above.
 
 ### On Windows
 

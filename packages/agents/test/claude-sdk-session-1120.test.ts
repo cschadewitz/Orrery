@@ -498,9 +498,9 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     };
     Object.defineProperty(process, "platform", { value: "win32" });
     try {
-      await expect(open({}, { remote: { hostId: "build-box", spawn: count, stop: count } })).rejects.toThrow(
-        /ssh host build-box, which Orrery does not support yet from a Windows computer/,
-      );
+      await expect(
+        open({}, { remote: { hostId: "build-box", spawn: count, stop: count, leaveOnEnd: count } }),
+      ).rejects.toThrow(/ssh host build-box, which Orrery does not support yet from a Windows computer/);
     } finally {
       Object.defineProperty(process, "platform", platform);
     }

@@ -151,6 +151,8 @@ public struct MobileRun: Sendable, Hashable, Codable {
     public var steps: [MobileStep]
     public var artifacts: [MobileArtifactReference]
     public var detailCompleteness: MobileDetailCompleteness
+    /// What its steps made, in `mobile.run` of a daemon that names files (protocol 2.198).
+    public var files: MobileFiles?
 }
 
 public struct MobileRunsData: Sendable, Hashable, Codable {
@@ -215,6 +217,8 @@ public struct MobileAttentionItem: Sendable, Hashable, Codable {
     public var openedAt: String
     public var owner: MobileAttentionOwner
     public var evidence: MobileEvidence
+    /// A gate's evidence, or what an asking step made so far, as files (protocol 2.198).
+    public var files: MobileFiles?
     /// A gate this phone may answer (protocol 2.172). Absent: it is answered on the desktop.
     public var phoneGate: MobilePhoneGate?
 }

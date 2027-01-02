@@ -306,7 +306,6 @@ impl Across {
             binding: PeerBindingStep::new(root.to_owned(), format!("del-{step}"), node.to_owned()),
             attempt: PeerAttempt::new(format!("step-{step}-1")),
             owner_principal_id: owner.to_owned(),
-            own_copies_only: false,
         }
     }
 }
@@ -329,7 +328,8 @@ impl FiveAgentsTunnel for Across {
         self.down.set(false);
     }
 
-    /// A forwarded copy is admitted under the original's id (`bridged_idempotency_key`): one per crossing.
+    /// A forwarded copy is admitted under the original's id and the recipient's (`bridged_idempotency_key`): one
+    /// per crossing.
     async fn copies(&self, message_id: &str) -> Result<usize> {
         let to_the_delegate = PeerMessageFilter {
             participant_id: Some(self.real.clone()),
@@ -340,7 +340,7 @@ impl FiveAgentsTunnel for Across {
             .remote
             .messages(&peer_run_scope_id(REMOTE_ROOT), to_the_delegate)
             .await?;
-        let key = bridged_idempotency_key(message_id);
+        let key = bridged_idempotency_key(message_id, &self.real);
         let copies = page.items.iter().filter(|m| m.envelope.idempotency_key == key);
         Ok(copies.count())
     }

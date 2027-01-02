@@ -7,15 +7,15 @@ use indexmap::IndexSet;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, json};
 
 use super::{
-    Authorizer, Failure, Gate, GuardListScope, Guarded, Original, SCOPED_ATTEMPTS, denied, run_hidden, sees_every_run,
-    visibility_moved,
+    Authorizer, Failure, Gate, GuardListScope, Guarded, Original, SCOPED_ATTEMPTS, denied, grants, reads_workspaces,
+    run_hidden, sees_every_run, visibility_moved,
 };
 use crate::artifact_projection::{
     artifact_event, event_without_artifacts, journal_without_artifacts, run_without_artifacts,
 };
 use crate::errors::{
     artifact_not_found, auth_forbidden, claim_not_found, input_not_found, media_not_found, plan_not_found,
-    run_not_found, workflow_not_found,
+    run_not_found, workflow_not_found, workspace_file_not_found,
 };
 use crate::method::{MethodContext, MethodTable};
 use crate::operations::{OperationSpec, ResourceKind, capability_permissions, operation};
@@ -25,7 +25,7 @@ use crate::principal::{
 use crate::resources::{RunAccessKind, RunFacts};
 use orrery_js::json::from_value;
 use orrery_protocol::runs::{RunsListPlace, is_after_runs_list_cursor, runs_list_cursor};
-use orrery_protocol::{ArtifactFileRef, FileRef, MediaFileRef};
+use orrery_protocol::{ArtifactFileRef, FileRef, MediaFileRef, WorkspaceFileRef};
 use orrery_schema::fields::is_truthy;
 
 /// Pages are read this long when a restricted list has to see everything to filter it.
@@ -298,6 +298,19 @@ impl Call<'_> {
             }
 
             ResourceKind::File => {
+                // What this kind needs, before anything is looked up (#2539). An unlisted kind is refused.
+                let kind = params.get("ref").and_then(|named| text(named, "kind"));
+                let needed = self.spec.ref_permissions.iter().find(|(of, _)| Some(*of) == kind);
+                let Some((kind, needed)) = needed else {
+                    return denied(auth_forbidden(), "file-kind-not-inventoried");
+                };
+                if let Some(lacking) = needed.iter().find(|p| !grants(self.principal, self.spec, **p)) {
+                    return denied(auth_forbidden(), format!("missing-permission:{lacking}"));
+                }
+                let meta = self.ctx.binding.as_ref().map(|bound| &bound.meta);
+                if *kind == WorkspaceFileRef::KIND && !meta.is_some_and(|meta| reads_workspaces(self.principal, meta)) {
+                    return denied(auth_forbidden(), "workspace-file-transport");
+                }
                 if !restricted {
                     return self.original(params.clone()).await;
                 }
@@ -808,6 +821,10 @@ impl Call<'_> {
             Some(FileRef::Media(MediaFileRef { run_id, media_id })) => Ok(FileOwner {
                 missing: media_not_found(&run_id, &media_id),
                 run_id: Some(run_id),
+            }),
+            Some(FileRef::Workspace(WorkspaceFileRef { run_id, .. })) => Ok(FileOwner {
+                run_id: Some(run_id),
+                missing: workspace_file_not_found(),
             }),
         }
     }

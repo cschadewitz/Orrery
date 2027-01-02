@@ -563,13 +563,271 @@ mod what_a_check_reports {
         );
     }
 
+    mod a_file_the_agent_does_not_get {
+        use pretty_assertions::assert_eq;
+
+        use super::*;
+
+        const HIDDEN: &str = ".orrery/work/verdict.md";
+
+        fn verdict(more: Value) -> Value {
+            let file = json!({ "kind": "decision", "name": "verdict", "path": HIDDEN });
+            with(agent(), json!({ "produces": [with(file, more)] }))
+        }
+
+        fn used(prompt: &str, more: Value) -> Vec<ValidationIssue> {
+            let used = with(with(agent(), json!({ "prompt": prompt })), more);
+            errors(line(json!({ "look": verdict(json!({})), "use": used })))
+        }
+
+        fn listed() -> Value {
+            json!({ "inputs": [{ "name": "verdict" }] })
+        }
+
+        fn unseen() -> ValidationIssue {
+            issue(
+                "graph.nodes.use.inputs[0]",
+                "the agent does not see this file: put {{ inputs['verdict'].content }} in the prompt",
+            )
+        }
+
+        fn by_path(path: &str, more: &str) -> ValidationIssue {
+            let message = format!(
+                "names '{path}', where Orrery does not keep the file 'verdict': {more}list it under 'inputs' and put {{{{ inputs['verdict'].content }}}} in the prompt"
+            );
+            issue("graph.nodes.use.prompt", &message)
+        }
+
+        // Both are what Claude Haiku 5.5 wrote in run 53231885298.
+        #[test]
+        fn is_told_when_it_is_listed_and_not_in_the_prompt_or_only_named_by_its_path() {
+            assert_eq!(used("Fix what the verdict found.", listed()), [unseen()]);
+            assert_eq!(
+                used(
+                    &format!("Read the verdict file at {HIDDEN} for the evidence."),
+                    json!({})
+                ),
+                [by_path(HIDDEN, "")]
+            );
+        }
+
+        /// Every error and warning.
+        fn told(graph: Value) -> (Vec<ValidationIssue>, Vec<ValidationIssue>) {
+            let found = check(graph).validation;
+            (found.errors, found.warnings)
+        }
+
+        fn told_of(prompt: &str, more: Value) -> (Vec<ValidationIssue>, Vec<ValidationIssue>) {
+            let used = with(with(agent(), json!({ "prompt": prompt })), more);
+            told(line(json!({ "look": verdict(json!({})), "use": used })))
+        }
+
+        #[test]
+        fn is_not_told_when_the_prompt_shows_it_however_it_is_written() {
+            for prompt in [
+                "{{ inputs.verdict.content }}\nIt was at .orrery/work/verdict.md.",
+                "{{ inputs['verdict'].content }}",
+                "{{ inputs.verdict }}",
+                "{{ inputs }}",
+                "{{ artifacts.verdict.data.cause }}",
+                "{{ artifactsByKind.decision.content }}",
+                "{{#if inputs.verdict}}Found: {{ inputs.verdict.content }}{{/if}}",
+                "{{#if exists(inputs.verdict.content)}}{{ inputs.verdict.content }}{{else}}Nothing.{{/if}}",
+                "{{#if !empty(inputs.verdict)}}{{ inputs.verdict.content }}{{/if}}",
+                "{{#each inputs as file}}{{ file[1].content }}{{/each}}",
+                "{{#each values(inputs) as file}}{{#if file.content}}{{ file.name }}: {{ file.content }}{{/if}}{{/each}}",
+                "{{#each inputs.verdict.data.causes as cause}}- {{ cause }}{{/each}}",
+                "{{ default(inputs.verdict.content, 'nothing') }}",
+                "{{ inputs.verdict && inputs.verdict.content }}",
+                "{{ inputs.verdict ? 'Found: ' + trim(inputs.verdict.content) : 'Nothing.' }}",
+                "{{ join(pluck(values(inputs), 'content'), '') }}{{ inputs.verdict.content }}",
+            ] {
+                assert_eq!(told_of(prompt, listed()), (vec![], vec![]), "{prompt}");
+            }
+            // Shown without being listed, by a step that is given it all the same.
+            assert_eq!(told_of("{{ artifacts.verdict.content }}", json!({})), (vec![], vec![]));
+            let aliased = json!({ "inputs": [{ "name": "verdict", "as": "why" }] });
+            assert_eq!(told_of("{{ inputs.why.content }}", aliased), (vec![], vec![]));
+            for input in [json!({ "kind": "decision" }), json!({ "fromNode": "look" })] {
+                let inputs = json!({ "inputs": [input] });
+                assert_eq!(told_of("{{ inputs.verdict.content }}", inputs), (vec![], vec![]));
+            }
+        }
+
+        #[test]
+        fn is_told_when_the_prompt_only_says_something_about_it() {
+            for prompt in [
+                "Fix the finding at {{ inputs.verdict.path }}",
+                "{{ inputs.verdict != null }}",
+                "{{ exists(inputs.verdict) }} {{ len(inputs.verdict.content) }} {{ inputs.verdict.content.length }}",
+                "{{ inputs.verdict.content contains 'bug' }} {{ !inputs.verdict.content }}",
+                "{{#if inputs.verdict}}Fix what it found.{{/if}}",
+                "{{#each inputs as file}}ignored{{/each}}",
+                // A loop over `inputs` gives pairs of a name and a file.
+                "{{#each inputs as file}}{{ file.content }}{{/each}}",
+                "{{#each inputs as file}}{{ file[0] }}{{/each}}",
+                "{{#each vars.xs as inputs}}{{ inputs.verdict.content }}{{/each}}",
+                "{{ 'See ' + inputs.verdict }}",
+                "{{ inputs.verdict.body }} {{ inputs.verdict.path || 'x' }} {{ keys(inputs) }}",
+                "{{ pluck(values(inputs), 'path') }}",
+            ] {
+                assert_eq!(told_of(prompt, listed()), (vec![unseen()], vec![]), "{prompt}");
+            }
+        }
+
+        #[test]
+        fn only_warns_when_the_text_cannot_tell() {
+            let warning = issue(
+                "graph.nodes.use.inputs[0]",
+                "this check cannot tell whether the agent sees this file: if it always needs it, put {{ inputs['verdict'].content }} in the prompt, outside any condition",
+            );
+            for prompt in [
+                "{{#if vars.x}}{{ inputs.verdict.content }}{{/if}}",
+                "{{#if inputs.verdict.data.blocked}}{{ inputs.verdict.content }}{{/if}}",
+                "{{#if inputs.verdict}}{{else}}{{ inputs.verdict.content }}{{/if}}",
+                "{{#each vars.xs as x}}{{ inputs.verdict.content }}{{/each}}",
+                "{{#each values(inputs) as file}}{{#if vars.x}}{{ file.content }}{{/if}}{{/each}}",
+                "{{#each [inputs.verdict] as file}}{{ file.content }}{{/each}}",
+                "{{ inputs[vars.which].content }}",
+                "{{ inputs.verdict[vars.which] }}",
+                "{{ vars.x ? inputs.verdict.content : '' }}",
+                "{{ vars.x || inputs.verdict.content }}",
+                "{{ default(vars.x, inputs.verdict.content) }}",
+                "{{ inputs.verdict.data.score * 100 }}",
+                "{{ first(values(inputs)).content }}",
+                "{{> shared/findings }}",
+            ] {
+                assert_eq!(told_of(prompt, listed()), (vec![], vec![warning.clone()]), "{prompt}");
+            }
+        }
+
+        #[test]
+        fn tells_the_latest_of_a_kind_from_the_others_of_that_kind() {
+            let found = |prompt: &str, more: Value| {
+                let second = verdict(json!({ "name": "second", "path": ".orrery/work/second.md" }));
+                let used = with(with(agent(), json!({ "prompt": prompt })), more);
+                let (errors, warnings) = told(line(
+                    json!({ "look": verdict(json!({})), "second": second, "use": used }),
+                ));
+                let paths: Vec<_> = warnings.into_iter().map(|issue| issue.path).collect();
+                (errors, paths)
+            };
+            let both = || json!({ "inputs": [{ "name": "verdict" }, { "name": "second" }] });
+            let latest = "{{ artifactsByKind.decision.content }}";
+            let at = |i: usize| format!("graph.nodes.use.inputs[{i}]");
+            assert_eq!(found(latest, both()), (vec![], vec![at(0), at(1)]));
+            let one = format!("{latest}{{{{ inputs.second.content }}}}");
+            assert_eq!(found(&one, both()), (vec![], vec![at(0)]));
+            // An input by its kind is the latest one too.
+            let by_kind = json!({ "inputs": [{ "kind": "decision" }] });
+            assert_eq!(found(latest, by_kind), (vec![], vec![]));
+        }
+
+        #[test]
+        fn is_read_in_a_bounded_time_however_the_prompt_is_written() {
+            let nest = |open: &str, close: &str| format!("{}{{{{ i }}}}{}", open.repeat(300), close.repeat(300));
+            for prompt in [
+                format!(
+                    "{{{{#each values(inputs) as i}}}}{}{{{{/each}}}}",
+                    nest("{{#each [i, i] as i}}", "{{/each}}")
+                ),
+                nest("{{#if inputs.verdict}}", "{{/if}}"),
+                format!("{{{{ 1{} + inputs.verdict.content }}}}", " + 1".repeat(3_000)),
+            ] {
+                assert_eq!(used(&prompt, listed()), [], "{}", &prompt[..50]);
+            }
+        }
+
+        #[test]
+        fn is_told_when_the_prompt_shows_one_the_step_does_not_list() {
+            let message = "inputs['verdict'] is empty here: list the file under 'inputs' of this step";
+            let empty = issue("graph.nodes.use.prompt", message);
+            let verdict = "{{ inputs.verdict.content }}";
+            assert_eq!(used(verdict, json!({})), std::slice::from_ref(&empty));
+            let aliased = json!({ "inputs": [{ "name": "verdict", "as": "why" }] });
+            let both = format!("{verdict}{{{{ inputs.why.content }}}}");
+            assert_eq!(used(&both, aliased), [empty]);
+        }
+
+        #[test]
+        fn is_told_for_a_decision_an_agent_makes_and_in_a_nested_graph() {
+            let ask = with(
+                json!({ "kind": "agent", "agent": "claude", "prompt": "Which?" }),
+                listed(),
+            );
+            let body = line(json!({ "use": with(agent(), listed()) }));
+            let graph = line(json!({
+                "look": verdict(json!({})),
+                "ask": { "type": "decision", "options": ["a", "b"], "source": ask },
+                "again": until(json!({ "graph": body })),
+            }));
+            assert_eq!(
+                paths(graph),
+                [
+                    "graph.nodes.ask.source.inputs[0]",
+                    "graph.nodes.again.body.graph.nodes.use.inputs[0]",
+                ]
+            );
+        }
+
+        #[test]
+        fn tells_a_path_from_a_longer_one_and_from_a_file_of_the_steps_own() {
+            let at = |path: &str, prompt: &str, more: Value| {
+                let used = with(with(agent(), json!({ "prompt": prompt })), more);
+                errors(line(json!({ "look": verdict(json!({ "path": path })), "use": used })))
+            };
+            // The workspace may have a file of its own there, so this only warns.
+            let warned = |path: &str, prompt: &str| {
+                let used = with(agent(), json!({ "prompt": prompt }));
+                told(line(json!({ "look": verdict(json!({ "path": path })), "use": used })))
+            };
+            let other = |path: &str| (vec![], vec![by_path(path, "if the prompt means that file, ")]);
+            assert_eq!(warned("out/verdict.md", "See out/verdict.md."), other("out/verdict.md"));
+            assert_eq!(warned("./verdict.md", "See `verdict.md`"), other("verdict.md"));
+            for prompt in [
+                format!("See /home/me/app/{HIDDEN}"),
+                format!("({HIDDEN})"),
+                format!("a{HIDDEN} {HIDDEN}, then"),
+            ] {
+                assert_eq!(at(HIDDEN, &prompt, json!({})), [by_path(HIDDEN, "")], "{prompt}");
+            }
+            let longer = format!("See a{HIDDEN}, {HIDDEN}x and {HIDDEN}.bak and {HIDDEN}/x");
+            for (path, prompt) in [
+                (HIDDEN, longer.as_str()),
+                ("verdict.md", "See docs/verdict.md and my-verdict.md"),
+                ("verdict", "Give your verdict"),
+            ] {
+                assert_eq!(warned(path, prompt), (vec![], vec![]), "{prompt}");
+            }
+            // Told where to write its own, as a second round of the same work is.
+            let own = json!({ "produces": [{ "kind": "decision", "name": "second", "path": HIDDEN }] });
+            assert_eq!(at(HIDDEN, &format!("Write {HIDDEN}"), own), []);
+        }
+
+        #[test]
+        fn is_told_in_few_words_and_not_for_a_template_whose_text_is_not_read() {
+            let long = "é😀".repeat(5_000);
+            let made = verdict(json!({ "name": long, "path": format!(".orrery/{long}") }));
+            let used = with(agent(), json!({ "inputs": [{ "name": long }] }));
+            let found = errors(line(json!({ "a": made, "b": used })));
+            assert_eq!(found.len(), 1);
+            assert!(found[0].message.chars().count() < 200);
+            let template = with(
+                json!({ "type": "agent", "agent": "claude", "template": "sdlc/review" }),
+                listed(),
+            );
+            assert_eq!(errors(line(json!({ "look": verdict(json!({})), "use": template }))), []);
+        }
+    }
+
     mod a_file_no_step_makes {
         use pretty_assertions::assert_eq;
 
         use super::*;
 
         fn needs(name: &str) -> Value {
-            with(agent(), json!({ "inputs": [{ "name": name }] }))
+            let prompt = format!("Use this:\n{{{{ inputs['{name}'].content }}}}");
+            with(agent(), json!({ "prompt": prompt, "inputs": [{ "name": name }] }))
         }
 
         fn makes(file: Value) -> Value {
@@ -620,7 +878,10 @@ mod what_a_check_reports {
                 json!({ "type": "decision", "options": ["a", "b"], "source": source })
             };
             let scores = || matrix(json!({ "artifact": "scores" }));
-            let review = || with(agent(), json!({ "inputs": [{ "kind": "review" }] }));
+            let review = || {
+                let prompt = "{{ artifactsByKind.review.content }}";
+                with(agent(), json!({ "prompt": prompt, "inputs": [{ "kind": "review" }] }))
+            };
             let graph = line(json!({
                 "make": makes(json!({ "name": "summary" })),
                 "review": review(),
@@ -688,7 +949,7 @@ mod what_a_check_reports {
                 "source": { "kind": "artifact", "artifact": "generic", "field": "ok" },
             });
             let output = with(agent(), json!({ "output": { "schema": { "type": "object" } } }));
-            let without = with(agent(), json!({ "inputs": [{ "name": "x", "required": false }] }));
+            let without = with(needs("x"), json!({ "inputs": [{ "name": "x", "required": false }] }));
             for steps in [
                 json!({ "a": x(), "b": needs("x") }),
                 // Without a name, a file is named after its kind; an output, after its step.

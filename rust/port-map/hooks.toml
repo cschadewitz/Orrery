@@ -123,7 +123,7 @@ rust = ["rust/crates/orrery-daemon/src/hook_daemon_records.rs"]
 [[source]]
 ts = "packages/cli/src/hook-dispatch-serve.ts"
 state = "ported"
-blob = "041ab311e51239ffcd2b5737a2ebde6b04161fa1"
+blob = "4a70e435cd75ed667c578c9fd82d25524c543348"
 rust = ["rust/crates/orrery-daemon/src/hook_dispatch_serve.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/admitted_generations.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/contexts.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/session_roots.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/test_source.rs"]
 
 [[source]]
@@ -525,7 +525,7 @@ rust = ["rust/crates/orrery-hooks/src/lifecycle/plan_records.rs"]
 [[source]]
 ts = "packages/engine/src/lifecycle/plugin-lifecycle.ts"
 state = "ported"
-blob = "315859847c6f7e03fcee5247a52cc393b16069e0"
+blob = "2cabb0d35719ef3321f966a774b91925a17d97ee"
 rust = ["rust/crates/orrery-hooks/src/lifecycle/plugin_lifecycle.rs"]
 
 [[source]]
@@ -627,7 +627,7 @@ rust = ["rust/crates/orrery-hooks/tests/hook_runner/red_team.rs"]
 [[test]]
 ts = "packages/cli/test/plugin-host.test.ts"
 state = "covered"
-blob = "b695d13014522b29a59b3eff8695ccbb134e8fc6"
+blob = "b12b38575e5e8dc5e57ada33691874798a0af66d"
 note = "tests the Node program itself, which stays TypeScript; the daemon's half is orrery-hooks/tests/plugin_host and orrery-daemon/tests/plugins"
 
 [[test]]
@@ -831,7 +831,7 @@ note = "crates/orrery-hooks/tests/lifecycle/fixtures.rs"
 [[test]]
 ts = "packages/engine/test/lifecycle-gates-1932.test.ts"
 state = "covered"
-blob = "bfe27baa5b6694f61f4268d11ef301ca0f07b292"
+blob = "c014642a58ab9e11b59e60ff15815928269f63c8"
 note = "crates/orrery-hooks/tests/lifecycle/gates.rs"
 
 [[test]]

@@ -302,6 +302,147 @@ const FILES = [
   }),
 ];
 
+/** What counts as showing a file, and what is not known (#2770). */
+const SIGHTS = [
+  ..."inputs.x.content|inputs.x.path|inputs.x != null|!inputs.x|-inputs.x.content|inputs.x.content.length".split("|"),
+  ..."inputs.x.data|inputs.x.data.a|inputs.x.data.a.length|inputs.x.data.a * 2|inputs.x[vars.a]".split("|"),
+  ..."'a' + inputs.x|'a' + inputs.x.content|'a' + inputs.x.data|inputs.x.data.a + 1".split("|"),
+  ..."inputs.x && inputs.x.content|vars.a && inputs.x.content|inputs.x || vars.a|vars.a || inputs.x".split("|"),
+  ..."inputs.x ? inputs.x.content : 1|vars.a ? 1 : inputs.x|(vars.a ? inputs.x : inputs.y).content".split("|"),
+  ..."exists(inputs.x) && inputs.x.content|!empty(inputs.x) ? inputs.x : 0|!empty(inputs.y) ? inputs.x : 0".split("|"),
+  ..."[inputs.x.content]|[inputs.x][0].content|inputs[1]|inputs[1.5]|inputs[null]|inputs.length".split("|"),
+  ..."values(inputs)|values(inputs).length|values(inputs)[0].content|values(inputs)[0].path|keys(inputs)".split("|"),
+  ..."values(inputs.x)|values(inputs.x.content)|values(inputs.x.data)|first(values(inputs)).content|last(inputs.x.data.a)".split(
+    "|",
+  ),
+  ...["content", "path", "data"].map((key) => `pluck(values(inputs), '${key}')`),
+  ..."pluck(values(inputs), vars.a)|pluck(inputs.x.data.a, 'b')|join(inputs.x.data.a)|join([inputs.x.content])|join(inputs)".split(
+    "|",
+  ),
+  ..."default(inputs.x, inputs.y).content|default(vars.a, inputs.x.content)|str(inputs.x)|json(inputs)|str(inputs.x).content".split(
+    "|",
+  ),
+  ..."lower(inputs.x)|upper(inputs.x.content)|trim(inputs.x.data.a)|len(inputs.x.content)|num(inputs.x.data.a)".split(
+    "|",
+  ),
+  ..."max(inputs.x.data.a, 1)|nope(inputs.x)|default()|len()|artifactsByKind|artifactsByKind.generic.content".split(
+    "|",
+  ),
+]
+  .map((e) => `{{ ${e} }}`)
+  .concat(
+    ...[
+      "inputs",
+      "inputs.x",
+      "inputs.x.content",
+      "inputs.x.data.a",
+      "exists(inputs.x)",
+      "vars.a",
+      "inputs.y",
+      "bad(",
+    ].flatMap((e) => [
+      `{{#if ${e}}}{{ inputs.x.content }}{{/if}}`,
+      `{{#if ${e}}}{{else}}{{ inputs.x.content }}{{/if}}`,
+      `{{#if inputs.x}}{{#if ${e}}}{{ inputs.x.data }}{{/if}}{{/if}}`,
+    ]),
+    ...[
+      "inputs",
+      "values(inputs)",
+      "inputs.x",
+      "inputs.x.content",
+      "inputs.x.data",
+      "inputs.x.data.a",
+      "[inputs.x]",
+      "vars.a",
+      "bad(",
+    ].flatMap((e) =>
+      ["i", "i[1].content", "i[0]", "i[vars.a]", "i.content", "i.path", "n", "inputs.x.content"].map(
+        (body) => `{{#each ${e} as i, n}}{{#if i}}{{ ${body} }}{{/if}}{{/each}}`,
+      ),
+    ),
+    "{{#each inputs as i}}{{#each i as j}}{{ j }}{{/each}}{{/each}}{{ i }}",
+    "{{#each vars.a as inputs}}{{ inputs.x.content }}{{/each}}",
+    "{{#each values(inputs) as i}}{{#if vars.a}}{{ i }}{{/if}}{{/each}}",
+    "{{#each values(inputs) as i}}" + "{{#each [i, i] as i}}".repeat(12) + "{{ i }}" + "{{/each}}".repeat(13),
+    `{{#each [${Array.from({ length: 101 }, (_, i) => `inputs.a${i}`)}] as i}}{{ i }}{{/each}}`,
+    "{{#if inputs.x}}".repeat(201) + "{{ inputs.x }}" + "{{/if}}".repeat(201),
+    "{{#if inputs.x}}".repeat(200) + "{{ inputs.x }}" + "{{/if}}".repeat(200),
+  );
+
+const asked = ({ type: _, ...turn }) => ({ kind: "agent", ...turn });
+
+/** What a prompt says of files made by other steps (#2770). Last, as the files above. */
+const SHOWN = [
+  "Read it",
+  ...[
+    "inputs.x",
+    "inputs['x y']",
+    "inputs[vars.x]",
+    "inputs",
+    "artifacts.x",
+    "artifacts['typed']",
+    "artifactsByKind.plan",
+  ],
+  ...[
+    "artifactsByKind.gone",
+    "artifactsByKind['']",
+    "a + b(inputs.x ? [-inputs.y] : !artifacts.z)[inputs.w]",
+    "inputs.a.b",
+  ],
+  ...["x.inputs.y", "inputs[", "'inputs.x'", "1" + " + 1".repeat(3000) + " + inputs.x"],
+]
+  .map((e) => (e === "Read it" ? e : `{{ ${e} }}`))
+  .concat(
+    "{{#if inputs.x}}a{{else}}{{ artifacts.x }}{{/if}}",
+    "{{#each inputs.x as i}}{{ inputs.y }}{{/each}}",
+    "{{#if inputs.x}}",
+    "{{!-- {{ inputs.x }} --}}",
+    "{{> inputs.x }}",
+    ...["a.md", "./a.md", "-a.md", "a.md.", "a.md.b", "a.md-", "a.md/", "éa.mdé", "/a.md", "a.mda.md", "aa.md a.md"],
+    ...[
+      ".orrery/é.md",
+      "/.orrery/é.md",
+      "..orrery/é.md",
+      ".orrery/é.md.é",
+      "\u{1f600}.orrery/é.md\u{1f600}",
+      "word .orrery",
+    ],
+  )
+  .map((prompt) => ({ prompt }))
+  .concat(SIGHTS.map((prompt) => ({ prompt, some: true })))
+  .flatMap(({ prompt, some }) =>
+    [
+      undefined,
+      [{ name: "x" }, { name: "x", as: "y", required: false }],
+      [{ kind: "plan" }, { kind: "gone", required: false }],
+      [
+        { name: "", fromNode: "make" },
+        { name: "x y", as: "", required: false },
+      ],
+    ]
+      .slice(...(some ? [1, 3] : [0]))
+      .map((inputs) => ({ ...agent, prompt, ...(inputs ? { inputs } : {}) })),
+  )
+  .map((use, i) =>
+    line({
+      make: {
+        ...agent,
+        produces: [
+          { kind: "plan", name: "x", path: " ./a.md " },
+          { kind: "generic", name: "x y", path: ".orrery/é.md" },
+          { kind: "plan", path: "word" },
+          { kind: "plan", name: "z", path: "a.md" },
+        ],
+      },
+      typed: { ...agent, output: { schema: { type: "object" } } },
+      use,
+      // Sometimes a file of its own there, a decision instead of a step, or a published workflow beside it.
+      ...(i % 5 === 1 ? { use: { ...use, produces: [{ kind: "x", path: "a.md" }] } } : {}),
+      ...(i % 5 === 2 ? { use: { type: "decision", options: ["a", "b"], source: asked(use) } } : {}),
+      ...(i % 5 === 3 ? { child: { type: "subworkflow", workflow: "twice" } } : {}),
+    }),
+  );
+
 /** What the check is asked about. */
 function* graphs(random) {
   const pick = (list) => list[Math.floor(random() * list.length)];
@@ -376,7 +517,8 @@ function* graphs(random) {
     const change = () => [pick(all), random() < 0.5 ? pick(values) : pick(all).reduce((node, key) => node[key], every)];
     yield { file: EVERY, edits: Array.from({ length: 2 + Math.floor(random() * 4) }, change) };
   }
-  for (const graph of FILES) yield { edits: Object.entries(graph).map(([key, value]) => [[key], value]) };
+  for (const graph of [...FILES, ...SHOWN])
+    yield { edits: Object.entries(graph).map(([key, value]) => [[key], value]) };
 }
 
 const check = (input) => answer(checkOneOffWorkflow(args(input), context));

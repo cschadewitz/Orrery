@@ -172,18 +172,18 @@ orrery_schema::string_enum! {
 }
 
 /// `HookRefSchema`
-pub static HOOK_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 380);
+pub static HOOK_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 383);
 /// `HookRanIdSchema`
-pub static HOOK_RAN_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 381);
+pub static HOOK_RAN_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 384);
 /// `HookRanEventNameSchema`
-pub static HOOK_RAN_EVENT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 382);
+pub static HOOK_RAN_EVENT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 385);
 /// `HookReasonCodeSchema`
-pub static HOOK_REASON_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 383);
+pub static HOOK_REASON_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 386);
 /// `HookAssuranceSchema`
-pub static HOOK_ASSURANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 384);
+pub static HOOK_ASSURANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 387);
 /// `HookRanPayloadSchema`
-pub static HOOK_RAN_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 400);
+pub static HOOK_RAN_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 403);
 /// `HookStricterEntrySchema`
-pub static HOOK_STRICTER_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 402);
+pub static HOOK_STRICTER_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 405);
 orrery_schema::parsed!(HookRanPayload, HOOK_RAN_PAYLOAD_SCHEMA);
 orrery_schema::parsed!(HookStricterEntry, HOOK_STRICTER_ENTRY_SCHEMA);

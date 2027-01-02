@@ -13,6 +13,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSpec, HostSpec, SecretSource } from "@orrery/core";
 import type { OwnedFsTarget } from "./owned-fs-gate.js";
 import type { OwnedFsBinding } from "./owned-fs-io.js";
+import type { WorkspaceReads } from "./workspace-read.js";
 
 /** A child spawned with `stdio: ["pipe", "pipe", "pipe"]`: all three streams present. */
 export type PipedChildProcess = ChildProcessByStdio<Writable, Readable, Readable>;
@@ -94,6 +95,13 @@ export interface ReadBytesOptions {
   signal?: AbortSignal;
 }
 
+/** What `writeFileBytes` writes: `pieces` in order, `size` bytes together. */
+export interface WriteBytesSource {
+  size: number;
+  pieces: AsyncIterable<Uint8Array>;
+  signal?: AbortSignal;
+}
+
 export interface HostFileSystem {
   /**
    * The file's text. A host that can tell the file does not exist marks the error with
@@ -111,6 +119,14 @@ export interface HostFileSystem {
    */
   readFileBytes(path: string, options: ReadBytesOptions): Promise<Uint8Array>;
   writeFile(path: string, content: string): Promise<void>;
+  /**
+   * Writes a file's exact bytes a piece at a time, whole or not at all (#2543): into a staging file
+   * beside `path` that only the host's account can read, which gets the name `path` once all of
+   * `size` came. When the pieces fail, come short or are too many, or `signal` aborts before the
+   * last one, it rejects and what was at `path` stays. The parent folder is made when missing. A
+   * link at `path` is replaced, not followed.
+   */
+  writeFileBytes(path: string, source: WriteBytesSource): Promise<void>;
   exists(path: string): Promise<boolean>;
   /**
    * Existence of several paths at once, index-aligned with `paths`.
@@ -143,6 +159,11 @@ export interface HostFileSystem {
    * Not bound to a file's identity (`ssh-owned-fs.ts` says what is not covered).
    */
   readonly remoteOwned?: RemoteOwnedFs;
+  /**
+   * Reads one file of a run's workspace whole, and shows it to be in that workspace (#2539,
+   * `workspace-read.ts`). A host without it has no contained read, and none is served from it.
+   */
+  readonly workspace?: WorkspaceReads;
 }
 
 /**

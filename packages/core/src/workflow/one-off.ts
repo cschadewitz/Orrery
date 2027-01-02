@@ -24,7 +24,7 @@
  */
 import type { z } from "zod";
 import type { AgentSelector } from "../model/agent.js";
-import type { ArtifactRef } from "../model/artifact.js";
+import type { ArtifactRef, ArtifactSpec } from "../model/artifact.js";
 import { COORDINATOR_ACTION_ARGS_MAX } from "../model/coordinator.js";
 import { ONE_OFF_MAX_ISSUES, type CheckOneOffWorkflowArgs } from "../model/one-off.js";
 import type { WorkflowInputDeclaration } from "../model/workflow-inputs.js";
@@ -50,6 +50,7 @@ import {
 } from "../model/workflow.js";
 import { sha256 } from "../util/hash.js";
 import { validateWorkflowInputs } from "./inputs.js";
+import { shownFiles, type Sight } from "./shown-files.js";
 import { validateWorkflow, type ValidationContext, type ValidationIssue, type ValidationResult } from "./validate.js";
 
 /** A graph as Orrery reads it, defaults filled in. Orrery sets the rest of the definition. */
@@ -282,12 +283,19 @@ export function checkOneOffWorkflow(args: CheckOneOffWorkflowArgs, context: OneO
   const reach = oneOffReach(graph, workflow);
   errors.push(...reach.problems);
   // A published workflow's files can be read too, and are not listed here.
-  if (!reach.reached.length) errors.push(...unmadeFiles(graph));
+  const unmade = reach.reached.length ? [] : unmadeFiles(graph);
+  const unseen = unseenFiles(graph, new Set(unmade.map((issue) => issue.path)), reach.reached.length > 0);
+  errors.push(...unmade, ...unseen.errors);
   const ignored = Object.keys(pick(args.graph, IGNORED_FIELDS)).map((field) => ({
     path: `graph.${field}`,
     message: "is ignored: Orrery sets a one-off workflow's id and version and names it after the task",
   }));
-  const warnings = [...ignored, ...checked.warnings.map(fromGraph), ...inputs.validation.warnings.map(fromInputs)];
+  const warnings = [
+    ...ignored,
+    ...checked.warnings.map(fromGraph),
+    ...inputs.validation.warnings.map(fromInputs),
+    ...unseen.warnings,
+  ];
   if (errors.length) return refused(errors, warnings);
   return {
     ok: true,
@@ -471,6 +479,137 @@ function unmadeFiles(graph: WorkflowGraph): ValidationIssue[] {
       const or = kind !== undefined && kind !== name ? ` or of kind ${shortened(kind)}` : "";
       return { path, message: `needs a file named ${shortened(name)}${or}, but ${named}` };
     });
+}
+
+/** A path as a prompt would write it. */
+const plainPath = (path: string): string => path.trim().replace(/^\.\//, "");
+
+/** Whether `text` names `path`, and not a longer path or word that holds it. */
+function names(text: string, path: string): boolean {
+  // `notes` is a word. A path under `.orrery/` may follow the workspace's own.
+  if (!/[./]/.test(path)) return false;
+  const before = path.startsWith(".orrery/") ? /[\w.-]$/ : /[\w./-]$/;
+  for (let at = text.indexOf(path); at !== -1; at = text.indexOf(path, at + 1)) {
+    const end = at + path.length;
+    if (!before.test(text.slice(Math.max(0, at - 1), at)) && !/^(?:[\w-]|[./]\w)/.test(text.slice(end, end + 2)))
+      return true;
+  }
+  return false;
+}
+
+/**
+ * Files an agent is told of and would not get. Orrery keeps a produced file with the run, not at its
+ * `path`, and an input is only in the prompt where an expression puts it. So each of these runs to
+ * its end, and the agent works without what the step before it found (#2770). What cannot be told from
+ * the text only warns: this reads how the graph is written, and does not promise that an agent gets a
+ * whole file. `unmade` holds the paths of inputs that were answered already, and `more` says that a
+ * published workflow may make files too.
+ */
+function unseenFiles(
+  graph: WorkflowGraph,
+  unmade: ReadonlySet<string>,
+  more: boolean,
+): Record<"errors" | "warnings", ValidationIssue[]> {
+  interface Turn {
+    at: string;
+    prompt?: string | undefined;
+    template?: string | undefined;
+    inputs: readonly ArtifactRef[];
+    paths: string[];
+  }
+  // A typed result and a decision without a file of its own have no path.
+  const made: { name: string; kind: string; path: string; by: string }[] = [];
+  const turns = walk(graph, "graph", (node, by, id): Turn[] => {
+    const turn = (step: Omit<Turn, "at" | "paths">, files: readonly ArtifactSpec[], at: string): Turn[] => {
+      const own = files.map(({ name, kind, path }) => ({ name: name ?? kind, kind, path: plainPath(path), by: id }));
+      made.push(...own);
+      return [{ ...step, at, paths: own.map((file) => file.path) }];
+    };
+    if (node.type === "agent") {
+      if (node.output) made.push({ name: node.output.name ?? id, kind: node.output.kind, path: "", by: id });
+      return turn(node, node.produces, by);
+    }
+    if (node.type !== "decision") return [];
+    const { source } = node as { source: DecisionSource };
+    if (source.kind !== "agent") return [];
+    if (!source.produces) made.push({ name: "decision", kind: "decision", path: "", by: id });
+    return turn(source, source.produces ? [source.produces] : [], `${by}.source`);
+  });
+  const byPath = new Map<string, Set<string>>();
+  const kinds = new Map<string, Set<string>>();
+  const ofKind = new Map<string, Set<string>>();
+  const add = (to: Map<string, Set<string>>, key: string, value: string) =>
+    to.set(key, (to.get(key) ?? new Set()).add(value));
+  for (const { path, name, kind } of made) {
+    add(byPath, path, name);
+    add(kinds, name, kind);
+    add(ofKind, kind, name);
+  }
+  const show = (name: string) => `{{ inputs[${shortened(name)}].content }}`;
+  const errors: ValidationIssue[] = [];
+  const warnings: ValidationIssue[] = [];
+
+  for (const { at, prompt, template, inputs, paths } of turns) {
+    // A template is not read here, so what it shows is not known.
+    if (template || prompt === undefined) continue;
+    const shown = shownFiles(prompt);
+    /** Of a file by its name. `artifactsByKind` has the latest of a kind, which is this one if it is the only one. */
+    const sight = (name: string): Sight => {
+      const latest = [...(kinds.get(name) ?? [])].map((kind) =>
+        Math.min(shown.of("artifactsByKind", kind), !more && ofKind.get(kind)?.size === 1 ? 2 : 1),
+      );
+      return Math.max(shown.of("artifacts", name), ...latest) as Sight;
+    };
+    /** The files `input` may turn out to be. */
+    const files = ({ name, kind, fromNode }: ArtifactRef): string[] =>
+      name
+        ? [name]
+        : made
+            .filter((file) => (!kind || file.kind === kind) && (!fromNode || file.by === fromNode))
+            .map((f) => f.name);
+    inputs.forEach((input, i) => {
+      const path = `${at}.inputs[${i}]`;
+      if (unmade.has(path)) return;
+      const { as, name, kind, fromNode } = input;
+      const alias = as ?? name;
+      const maybe = files(input);
+      const each = maybe.map((file) => Math.max(sight(file), alias ? 0 : shown.of("inputs", file)));
+      const found = Math.max(
+        alias ? shown.of("inputs", alias) : 0,
+        !name && kind && !fromNode ? shown.of("artifactsByKind", kind) : 0,
+        !each.length ? shown.any() : each.every((one) => one === 2) ? 2 : Math.min(Math.max(...each), 1),
+      );
+      const put = show(alias ?? maybe[0] ?? kind ?? "NAME");
+      if (found === 0) errors.push({ path, message: `the agent does not see this file: put ${put} in the prompt` });
+      if (found === 1)
+        warnings.push({
+          path,
+          message: `this check cannot tell whether the agent sees this file: if it always needs it, put ${put} in the prompt, outside any condition`,
+        });
+    });
+    if (inputs.every(({ as, name }) => as ?? name))
+      for (const name of shown.asked)
+        if (!inputs.some((input) => (input.as ?? input.name) === name))
+          errors.push({
+            path: `${at}.prompt`,
+            message: `inputs[${shortened(name)}] is empty here: list the file under 'inputs' of this step`,
+          });
+    const told = new Set([...shown.asked, ...inputs.flatMap(files)]);
+    for (const [path, files] of byPath) {
+      if (paths.includes(path) || !names(prompt, path)) continue;
+      const here = [...files];
+      if (here.some((name) => told.has(name) || sight(name) === 2)) continue;
+      const file = here[0]!;
+      const fix = `list it under 'inputs' and put ${show(file)} in the prompt`;
+      // The workspace may well have a file of its own at any other path.
+      const hidden = path.startsWith(".orrery/");
+      (hidden && here.every((name) => sight(name) === 0) ? errors : warnings).push({
+        path: `${at}.prompt`,
+        message: `names ${shortened(path)}, where Orrery does not keep the file ${shortened(file)}: ${hidden ? "" : "if the prompt means that file, "}${fix}`,
+      });
+    }
+  }
+  return { errors, warnings };
 }
 
 /** Something a published workflow has that a one-off graph may not: `what` is the field, or `plugin`. */

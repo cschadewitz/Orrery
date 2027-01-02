@@ -64,4 +64,30 @@ describe("the lane", () => {
     await end("seeked");
     expect(started).toEqual(["running", "seeked", "ahead"]);
   });
+
+  /** #2546: "fetching ahead never delays ... a file the person opened". */
+  it("runs what nobody asked for one at a time, only while nothing else runs or waits", async () => {
+    const { add, started, end } = jobs(new Lane(3));
+    add("idle 1", "idle");
+    add("idle 2", "idle");
+    expect(started).toEqual(["idle 1"]);
+    // The other places are free for whatever is opened meanwhile, at once.
+    add("opened 1", "interactive");
+    add("opened 2", "background");
+    expect(started).toEqual(["idle 1", "opened 1", "opened 2"]);
+    await end("idle 1");
+    await end("opened 1");
+    expect(started).toHaveLength(3);
+    await end("opened 2");
+    expect(started.at(-1)).toBe("idle 2");
+  });
+
+  it("starts what nobody had asked for as soon as somebody does", () => {
+    const lane = new Lane(3);
+    const { add, started } = jobs(lane);
+    add("idle 1", "idle");
+    const wanted = add("idle 2", "idle");
+    lane.prioritize(wanted, "interactive");
+    expect(started).toEqual(["idle 1", "idle 2"]);
+  });
 });

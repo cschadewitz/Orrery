@@ -189,6 +189,16 @@ pub(super) static FUNCTIONS: &[Function] = &[
         |params| !(is_true(params, "enabled") && is_true(params, "cancel")),
     ),
     Function::is(
+        "protocol/src/usage.ts#UsageSummaryParamsSchema",
+        "af900c1b80a553af",
+        |params| {
+            let at = |bound: &str| field(params, bound).map(|at| at.as_str().and_then(date::parse));
+            at("from")
+                .zip(at("to"))
+                .is_none_or(|(from, to)| from.zip(to).is_some_and(|(from, to)| from < to))
+        },
+    ),
+    Function::is(
         "protocol/src/workflow-drafts.ts#NodeBodySchema",
         "f4413047e37f669c",
         |node| field(node, "type").is_some_and(Value::is_string),

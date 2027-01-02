@@ -1,5 +1,7 @@
 //! The small part of `node:crypto` that nearly every file uses.
 
+use std::mem::MaybeUninit;
+
 use sha2::{Digest, Sha256};
 
 /// `randomBytes(n)`.
@@ -7,16 +9,23 @@ use sha2::{Digest, Sha256};
 /// Node throws when the system cannot give random bytes. Nothing useful can go on without them, so this
 /// stops the process.
 pub fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    fill_random(&mut bytes);
-    bytes
+    // Filled straight from the system, so no placeholder key exists even for a moment.
+    let mut bytes = [MaybeUninit::uninit(); N];
+    match getrandom::fill_uninit(&mut bytes) {
+        Ok(filled) => *filled.first_chunk().expect("as many bytes as were asked for"),
+        Err(error) => no_random_bytes(error),
+    }
 }
 
 /// `randomFillSync(buffer)`.
 pub fn fill_random(buffer: &mut [u8]) {
     if let Err(error) = getrandom::fill(buffer) {
-        panic!("the operating system gave no random bytes: {error}");
+        no_random_bytes(error);
     }
+}
+
+fn no_random_bytes(error: getrandom::Error) -> ! {
+    panic!("the operating system gave no random bytes: {error}")
 }
 
 /// `Math.random()`: a number from 0 up to 1, for spreading out waits and choices.

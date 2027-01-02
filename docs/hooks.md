@@ -75,8 +75,10 @@ and asks plugins' gates at three decision points (#1940): `run.admit` before a l
 anything of its run (a `block` refuses it `HOOK_REFUSED`), `step.pre` before a step starts (a
 `block` fails the step `HOOK_BLOCKED`, not retried, naming the gate) and `prompt.pre` before each
 prompt an agent turn sends (a `block` fails the step `HOOK_BLOCKED`; added context is appended, see
-[The admission gates](#the-admission-gates-1940)). `orrery serve` attaches project memory when that flag is on too. With the
-flag on, `orrery serve` publishes the daemon's own records (#1937,
+[The admission gates](#the-admission-gates-1940)). Plugins' gates at `step.completing` and
+`memory.admitting` are asked at the decision points described below. `tool.pre` and
+`permission.request` ask only hooks, so a plugin's gate there is refused when it is registered.
+`orrery serve` attaches project memory when that flag is on too. With the flag on, `orrery serve` publishes the daemon's own records (#1937,
 `packages/cli/src/hook-daemon-records.ts`): `daemon.started` once it serves, `config.applied` for
 each generation it activates after that (the generation's id and the file's revision), and
 `daemon.stopping` when it is asked to stop. With the flag on, bootstrap also publishes
@@ -298,7 +300,7 @@ takes the event when any collected artifact's kind matches, never when none was 
 refuses to be constructed with the flag off. `orrery serve` constructs it with the flag on (#1950)
 and chains it after plugins' gates. The
 decision points (`packages/engine/src/lifecycle/completion-gates.ts`) ask whatever gate runner they
-are given, so with the flag on they ask plugins' gates (`api.lifecycle.gate`) too:
+are given, so with the flag on they ask plugins' gates (`api.lifecycle.gate`) too, before the hooks:
 
 - **`step.completing`** is asked in `runAgentTurn` once the deliverables are collected and pass
   Orrery's own checks (a typed result is checked and recorded first), before the step completes,
@@ -326,8 +328,8 @@ are given, so with the flag on they ask plugins' gates (`api.lifecycle.gate`) to
   owner's `memory.admission: auto` method has said it may become active, just before its activation:
   under `ask` nothing becomes active, so nothing is asked, and no answer can make a note active. The
   consolidation run passes the gate when its `MemoryConsolidationSource` has `admissionGates` and a
-  gate is registered there. With the flag on, `orrery serve` sets `admissionGates` to its hook gates
-  (#1950). The payload is the
+  gate is registered there. With the flag on, `orrery serve` sets `admissionGates` to plugins' gates
+  and then its hook gates (#1950). The payload is the
   note's id, kind, owner and place kinds and level, and its length and digest (its text only with
   `payload: full`). A `hold` (or a failure that counts as one, or a gate runner that throws) keeps
   the note `proposed`, waiting for a person, and is appended to the memory journal itself as a
@@ -729,8 +731,8 @@ or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the stor
   effect outbox at `<store>/hook-effects/`.
 - **The gates.** `HookGates` (`run.admit`, `step.pre`, `prompt.pre`) and `HookCompletionGates`
   (`step.completing`, `memory.admitting`) are chained after plugins' gates (`chainGateRunners`), and
-  the memory consolidator's `admissionGates` is set to them. `HookToolGate` answers `tool.pre` and
-  `permission.request` for every agent session (`OrchestratorOptions.toolHooks`).
+  the memory consolidator's `admissionGates` is set to the whole chain, plugins' gates included.
+  `HookToolGate` answers `tool.pre` and `permission.request` for every agent session (`OrchestratorOptions.toolHooks`).
 - **Which hooks.** A run's hooks come from the generation it was admitted under and its pinned
   workflow (`HookRunScopes`, `packages/engine/src/hooks/run-scope.ts`), with its envelope context and
   redaction. An event outside a run reaches the daemon's hooks of the active generation. A run whose
@@ -1772,8 +1774,10 @@ tool call -> protected paths -> config rules -> sidecar -> defaults -> judge (if
 Model-judged hooks are not planned. Plugins ([Extensibility](EXTENSIBILITY.md)) get the same
 events in process through `api.lifecycle.on(event, observer)` and `api.lifecycle.gate(event, gate)`
 (#1932, with the flag on), with the same stricter-only rule; a plugin is owner code already, so it
-needs no trust record. A plugin has no matchers: it filters in its own code. A plugin gate ties
-admitted work to the process that loaded it, as any executable plugin callback does.
+needs no trust record. It cannot gate tool calls: `tool.pre` and `permission.request` ask only hooks,
+and `api.lifecycle.gate` throws for them, so that a plugin's guard is never one that nobody asks. A
+plugin has no matchers: it filters in its own code. A plugin gate ties admitted work to the process
+that loaded it, as any executable plugin callback does.
 
 ## Where hooks run
 

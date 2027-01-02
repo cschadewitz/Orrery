@@ -883,7 +883,10 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
             const all = await byLabel();
             if (ended(await runOf(runId))) throw new Error("the run ended before late received the report");
             return ["lead", "near", "scribe"].every((l) => all.get(l)?.closeReason === "step-completed") &&
-              all.get("far")?.state === "closed"
+              all.get("far")?.state === "closed" &&
+              // The mirror closes before the delegating step is recorded as completed. A daemon stopped
+              // in between leaves that step for a person to review too.
+              (await runOf(all.get("far")!.runId)) === "succeeded"
               ? true
               : undefined;
           });

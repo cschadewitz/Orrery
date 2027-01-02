@@ -156,6 +156,7 @@ impl Facade {
                 DashboardRole::Standalone
             },
             fleet: boot.fleet,
+            run_media: None,
             started_at: date::parse("2026-10-04T09:00:00.000Z").unwrap(),
             read_only: false,
             draining: Rc::new(move || Ok(draining.draining.get())),

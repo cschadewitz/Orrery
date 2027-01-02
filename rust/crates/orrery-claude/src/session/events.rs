@@ -47,8 +47,9 @@ impl Live {
         self.fail_turn(&error);
         // A session that failed on its own, or whose stream ended under a running turn, takes the group; one
         // that ended because Orrery closed it, or that Claude Code ended cleanly between turns, stops Claude
-        // Code only (#1951).
-        self.terminate(failed);
+        // Code only (#1951). On another machine the host cannot tell that last one from a crash and has stopped
+        // everything there (#1952).
+        self.terminate(failed || (self.stopping.remote.is_some() && !self.terminating()));
     }
 
     fn handle(self: &Rc<Self>, m: &Value) {

@@ -7,7 +7,7 @@
 //!
 //! Any other type is the producer's claim, passed on. SVG is one of those: it is text.
 
-use orrery_js::string::{is_space, trim};
+use orrery_js::string::trim;
 use orrery_protocol::OPAQUE_MEDIA_TYPE;
 
 /// How many of a file's first bytes the check reads.
@@ -118,12 +118,12 @@ pub fn media_type_essence(media_type: &str) -> String {
     trim(essence).to_lowercase()
 }
 
-/// `/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+\s*(?:;[\x20-\x7e]*)?$/`
+/// `/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+[ \t]*(?:;[\x20-\x7e]*)?$/`
 fn is_media_type(text: &str) -> bool {
     let is_part =
         |part: &str| !part.is_empty() && part.bytes().all(|byte| is_word(byte) || b"!#$&^.+-".contains(&byte));
     let (essence, parameters) = text.split_once(';').unwrap_or((text, ""));
-    let named = essence.trim_end_matches(is_space).split_once('/');
+    let named = essence.trim_end_matches([' ', '\t']).split_once('/');
     named.is_some_and(|(r#type, subtype)| is_part(r#type) && is_part(subtype))
         && parameters.bytes().all(|byte| matches!(byte, b' '..=b'~'))
 }

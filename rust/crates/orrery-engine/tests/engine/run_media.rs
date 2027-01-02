@@ -4,11 +4,12 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::FutureExt as _;
 use orrery_base::{Clock as _, FakeClock, Json, OrreryError, Promise, Resolver, Result, Subscription, json};
-use orrery_contracts::agents::{AgentMediaItem, SessionUpdateEvent};
+use orrery_contracts::agents::{AgentMediaItem, MediaFetch, RemoteMediaItem, SessionUpdateEvent, UpdateMedia};
 use orrery_core::features::only_features;
 use orrery_core::util::hash::sha256_bytes;
 use orrery_engine::orchestrator::OrchestratorOptions;
@@ -16,8 +17,8 @@ use orrery_engine::run_media::{KeptMedia, RunMediaKeeper};
 use orrery_js::buffer::to_base64;
 use orrery_js::json::{from_value, stringify, to_value};
 use orrery_model::{
-    AGENT_MEDIA_ITEM_MAX_BYTES, AGENT_MEDIA_PER_UPDATE, AGENT_MEDIA_RUN_MAX_BYTES, AgentMedia, AgentUpdateSummary,
-    OrreryEvent, OrreryEventInput, OrreryEventPayload, WorkflowDefinition,
+    AGENT_MEDIA_ITEM_MAX_BYTES, AGENT_MEDIA_PER_UPDATE, AGENT_MEDIA_RUN_MAX_BYTES, AgentMedia, AgentMediaOmitted,
+    AgentUpdateSummary, OrreryEvent, OrreryEventInput, OrreryEventPayload, WorkflowDefinition,
 };
 use orrery_run::orchestrator::Orchestrator as _;
 use orrery_run::run_context::{RunContext, RunContextDeps};
@@ -457,7 +458,8 @@ impl Limits {
     }
 
     async fn keep(&self, items: &[AgentMediaItem]) -> KeptMedia {
-        self.keeper.keep(items).await
+        let items: Vec<UpdateMedia> = items.iter().cloned().map(UpdateMedia::from).collect();
+        self.keeper.keep(&items).await
     }
 
     fn total(&self) -> i64 {
@@ -530,6 +532,66 @@ fn stops_at_the_runs_limit_also_for_steps_side_by_side_and_counts_the_same_bytes
         let counted: Vec<_> = limits.run.media.borrow().keys().cloned().collect();
         assert_eq!(counted, ["earlier".to_owned(), sha256_bytes(PNG)]);
         assert!(limits.run.media_writes.borrow().is_empty());
+    });
+}
+
+/// What another daemon has: it answers after a moment, and both are noted.
+struct Elsewhere {
+    name: &'static str,
+    answer: Result<Vec<u8>, AgentMediaOmitted>,
+    order: Rc<RefCell<Vec<String>>>,
+}
+
+#[async_trait(?Send)]
+impl MediaFetch for Elsewhere {
+    async fn fetch(&self) -> Result<Vec<u8>, AgentMediaOmitted> {
+        self.order.borrow_mut().push(format!("{} asked", self.name));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        self.order.borrow_mut().push(format!("{} came", self.name));
+        self.answer.clone()
+    }
+}
+
+#[test]
+fn fetches_items_that_are_on_another_daemon_one_at_a_time_under_the_same_limits_and_says_which_did_not_come() {
+    local(async {
+        let limits = Limits::after(AGENT_MEDIA_RUN_MAX_BYTES - PNG.len() as i64).await;
+        let order: Rc<RefCell<Vec<String>>> = Rc::default();
+        let remote = |name, answer| {
+            UpdateMedia::Remote(RemoteMediaItem {
+                media_type: "image/png".to_owned(),
+                name: Some(String::from(name)),
+                bytes: Rc::new(Elsewhere {
+                    name,
+                    answer,
+                    order: order.clone(),
+                }),
+            })
+        };
+        let not_copied = AgentMediaOmitted {
+            reason: "notCopied".to_owned(),
+            detail: "A picture was left out: it did not come.".to_owned(),
+        };
+        let items = [
+            remote("a", Ok(PNG.to_vec())),
+            remote("b", Err(not_copied.clone())),
+            remote("c", Ok(OTHER.to_vec())),
+        ];
+        let kept = limits.keeper.keep(&items).await;
+        assert_eq!(reasons(&kept), ["notCopied", "runLimit"]);
+        assert_eq!(kept.media_omitted.as_ref().unwrap()[0], not_copied);
+        let [media] = &kept.media.unwrap()[..] else {
+            panic!("one is kept");
+        };
+        assert_eq!(
+            (media.name.as_deref(), &media.content_hash, &*media.media_type),
+            (Some("a"), &sha256_bytes(PNG), "image/png")
+        );
+        let in_turn = ["a asked", "a came", "b asked", "b came", "c asked", "c came"];
+        assert_eq!(*order.borrow(), in_turn);
+        assert_eq!(limits.store.hashes(), [sha256_bytes(PNG)]);
+        let counted: Vec<_> = limits.run.media.borrow().keys().cloned().collect();
+        assert_eq!(counted, ["earlier".to_owned(), sha256_bytes(PNG)]);
     });
 }
 

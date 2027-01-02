@@ -24,11 +24,13 @@ use orrery_guards::permissions::permission_policy_path;
 use orrery_model::{OrreryEvent, RunState};
 use orrery_protocol::handshake::HelloResultIdentity;
 use orrery_reads::agent_model::{AgentModel, AgentModelOptions, LearnedCap};
+use orrery_reads::files::WorkspaceFileOptions;
+use orrery_reads::files::snapshots::{SnapshotOptions, Snapshots, workspace_copies_dir};
 use orrery_reads::{PlanModel, ReadModel};
 use orrery_run::orchestrator::OrchestratorControl;
 
 use crate::bootstrap::App;
-use crate::config_file::LoadedConfig;
+use crate::config_file::{LoadedConfig, orrery_protected_paths};
 
 /// How long another process may still hold an unfinished dry run before its lease has lapsed.
 const DRY_RUN_RETRY: Duration = Duration::from_secs(65);
@@ -54,10 +56,27 @@ pub struct Writes {
     pub plan_control: Rc<PlanControlModel>,
 }
 
+/// What serving a file of a run's workspace needs (#2539).
+fn workspace_files(app: &App, loaded: &LoadedConfig) -> Result<WorkspaceFileOptions> {
+    let store_dir = loaded.store_dir();
+    let own = orrery_protected_paths(&loaded.config_dir, &store_dir, loaded.config_file.as_deref());
+    let cache = std::env::var("XDG_CACHE_HOME").ok();
+    let dir = workspace_copies_dir(&store_dir, cache.as_deref())?;
+    let copies = Rc::new(Snapshots::new(dir, SnapshotOptions::default()));
+    // What an earlier daemon left of the workspace files it sent goes now, whatever the flag is.
+    drop(copies.empty());
+    Ok(WorkspaceFileOptions {
+        refuse: [own.read_only, own.no_access].concat(),
+        copies,
+        delegated: Some(app.remote_sessions.files(app.generations.clone())),
+    })
+}
+
 impl Models {
     pub fn new(app: &App, loaded: &LoadedConfig, read_only: bool) -> Result<Models> {
         let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
-        let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
+        let reads = ReadModel::new(orchestrator.clone(), None).with_workspace_files(workspace_files(app, loaded)?);
+        let reads = Rc::new(reads);
         let plans = Rc::new(PlanModel::new(app.plan.clone(), orchestrator.clone(), None));
         let (pools, capacity) = (app.generations.clone(), app.remote_sessions.capacity.clone());
         let opens = app.orchestrator.clone();

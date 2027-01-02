@@ -342,27 +342,27 @@ impl UiBindingResultUnavailable {
 }
 
 /// `UiCellValueSchema`
-pub static UI_CELL_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1413);
+pub static UI_CELL_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1434);
 /// `UiResultFieldSchema`
-pub static UI_RESULT_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1416);
+pub static UI_RESULT_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1437);
 /// `Fields`
-pub static FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1417);
+pub static FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1438);
 /// `UiRowSchema`
-pub static UI_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1418);
+pub static UI_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1439);
 /// `UiSubjectSchema`
-pub static UI_SUBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1420);
+pub static UI_SUBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1441);
 /// `UiRowsDataSchema`
-pub static UI_ROWS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1423);
+pub static UI_ROWS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1444);
 /// `UiRecordDataSchema`
-pub static UI_RECORD_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1424);
+pub static UI_RECORD_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1445);
 /// `UiGroupsDataSchema`
-pub static UI_GROUPS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1425);
+pub static UI_GROUPS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1446);
 /// `UiBindingResultSchema`
-pub static UI_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1436);
+pub static UI_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1457);
 /// `UiDataQueryParamsSchema`
-pub static UI_DATA_QUERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1439);
+pub static UI_DATA_QUERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1460);
 /// `UiDataQueryResultSchema`
-pub static UI_DATA_QUERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1441);
+pub static UI_DATA_QUERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1462);
 orrery_schema::parsed!(UiResultField, UI_RESULT_FIELD_SCHEMA);
 orrery_schema::parsed!(UiSubject, UI_SUBJECT_SCHEMA);
 orrery_schema::parsed!(UiRowsData, UI_ROWS_DATA_SCHEMA);

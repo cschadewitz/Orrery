@@ -86,7 +86,8 @@ export function RunTree({ tree, selectedRunId, selectedStepRunId, onSelect, onOp
       rows.flatMap((row, index) => {
         const kind = row.status === undefined ? undefined : TICK_KINDS[row.status];
         if (!kind || row.status === undefined) return [];
-        return [{ index, kind, label: `${row.name}, ${STATUS_PRESENTATION[row.status].word}` }];
+        const { word } = STATUS_PRESENTATION[row.status];
+        return [{ index, kind, label: `${row.name}, ${word}`, word }];
       }),
     [rows],
   );

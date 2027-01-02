@@ -174,13 +174,13 @@ impl AddressFile {
 }
 
 /// `ApnsRecordSchema`
-pub static APNS_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+pub static APNS_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
 /// `FcmRecordSchema`
-pub static FCM_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 48);
+pub static FCM_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 52);
 /// `PushAddressRecordSchema`
-pub static PUSH_ADDRESS_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
+pub static PUSH_ADDRESS_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 53);
 /// `FileSchema`
-pub static FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 54);
+pub static FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
 orrery_schema::parsed!(ApnsRecord, APNS_RECORD_SCHEMA);
 orrery_schema::parsed!(FcmRecord, FCM_RECORD_SCHEMA);
 orrery_schema::parsed!(PushAddressRecord, PUSH_ADDRESS_RECORD_SCHEMA);

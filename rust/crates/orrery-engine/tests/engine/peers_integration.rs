@@ -221,6 +221,7 @@ mod the_orchestrator_with_the_default_server_and_steering {
                     ..AgentUpdateSummary::new("agent_message".to_owned())
                 },
                 media: Rc::default(),
+                media_omitted: Rc::default(),
                 at: 0,
             });
             if let Some(server) = server {

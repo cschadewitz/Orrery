@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_contracts::agents::TurnDeliverable;
 use orrery_js::string::locale_compare;
+use orrery_model::features::feature_enabled;
 use orrery_protocol::{ArtifactView, ArtifactsGetResult, ArtifactsListResult, DisplayStatus, RunsGetResult};
 use orrery_sys::crypto::sha256_hex;
 
@@ -94,10 +95,20 @@ impl Session {
                     .omitted
                     .as_ref()
                     .map_or("no text", |omitted| omitted.reason.as_str());
+                let mut why = None;
+                if reason == "binary" && feature_enabled("remote-files") {
+                    why = self.bring(artifact, deliverable, bound).await?;
+                    if why.is_none() {
+                        continue;
+                    }
+                }
                 self.note(format!(
                     "{}: artifact {} was not brought back ({reason}).",
                     remote.name, artifact.name
                 ));
+                if let Some(why) = why {
+                    self.note(why);
+                }
                 continue;
             };
             if let Some(mismatch) = mismatch(artifact, &got, text) {

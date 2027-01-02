@@ -29,7 +29,7 @@ import {
   legacyWindowsFenceBoot,
 } from "@orrery/protocol/first-run-fence";
 import type { HelloResult } from "@orrery/protocol";
-import type { BundledDaemon } from "../daemon-process.js";
+import type { BundledDaemon, EndedDaemon } from "../daemon-process.js";
 import { ConnectionRefusal } from "../connection-target.js";
 
 export const OWNERSHIP_DIRECTORY = ".orrery-first-run-ownership";
@@ -231,7 +231,7 @@ export interface FirstRunOwnership {
   launchToken?(): string;
   /** Only the surviving exact owner can bind an explicitly reviewed saved config revision. */
   rebindConfig?(expectedHash: string, savedHash: string): void;
-  attach(child: BundledDaemon): void;
+  attach(child: BundledDaemon | EndedDaemon): void;
   verify(hello: HelloResult): void;
   /** Returns false for an unobserved exit. This is terminal evidence, never clean updater-stop proof. */
   complete(): boolean;
@@ -721,7 +721,7 @@ export function reserveFirstRunOwnership(path: string): FirstRunOwnership {
     const journal = inspectFirstRunOwnership(path, true);
     if (journal.latest?.reservationId !== reservationId) return refuse();
     const names = journal.names.filter((name) => name !== attemptName);
-    let child: BundledDaemon | undefined;
+    let child: BundledDaemon | EndedDaemon | undefined;
     let completed = false;
     const check = (checkConfig = true) => {
       try {
@@ -847,4 +847,22 @@ export function reserveFirstRunOwnership(path: string): FirstRunOwnership {
   } catch {
     return refuse();
   }
+}
+
+/**
+ * The reservation after one whose daemon entered as its writer and ended before it served (#2760). The direct child's
+ * exit settles the old one, as it settles any launch, so the journal never holds two that are open. Refuses, and
+ * leaves the old one as it is, when that daemon is not the recorded writer.
+ */
+export function renewFirstRunOwnership(
+  path: string,
+  owner: FirstRunOwnership,
+  ended: EndedDaemon,
+  reserve: (path: string) => FirstRunOwnership = reserveFirstRunOwnership,
+): FirstRunOwnership {
+  owner.attach(ended);
+  if (!owner.complete()) return refuse();
+  const next = reserve(path);
+  next.check();
+  return next;
 }

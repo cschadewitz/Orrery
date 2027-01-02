@@ -37,7 +37,7 @@
 //!   transport gate has already refused Funnel requests and anything not forwarded as https.
 
 use super::gate::{listener_host, listener_origin};
-use super::headers::set_dashboard_headers;
+use super::headers::{DASHBOARD_CSP_WITH_FILES, set_dashboard_headers};
 use super::http::{HttpResponse, response, set_header, whole};
 use super::options::{DashboardAsset, DashboardListener, DashboardMount};
 use orrery_auth::transport::IncomingRequest;
@@ -116,6 +116,8 @@ pub struct StaticRequest<'a> {
     pub request: &'a IncomingRequest,
     /// The request path without its query string.
     pub path: &'a str,
+    /// The page can show the files of a run (#2547).
+    pub files: bool,
 }
 
 impl StaticRequest<'_> {
@@ -195,6 +197,7 @@ pub fn serve_static(request: StaticRequest<'_>) -> HttpResponse {
             "The dashboard's web bundle is not part of this build. Build it with `pnpm run build`, which embeds packages/dashboard.",
         );
     };
+    let plays_files = request.files && target == StaticTarget::Shell;
     let (asset, cache, etag) = match target {
         StaticTarget::Redirect | StaticTarget::NotFound => return request.plain(404, "Not found."),
         StaticTarget::Shell => (shell, "no-store", false),
@@ -219,6 +222,9 @@ pub fn serve_static(request: StaticRequest<'_>) -> HttpResponse {
     set_header(headers, "cache-control", cache);
     if etag {
         set_header(headers, "etag", &format!("\"{hash}\""));
+    }
+    if plays_files {
+        set_header(headers, "content-security-policy", &DASHBOARD_CSP_WITH_FILES);
     }
     answer
 }

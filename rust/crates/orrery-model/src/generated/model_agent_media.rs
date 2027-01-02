@@ -22,9 +22,17 @@ pub static AGENT_MEDIA_ID: LazyLock<&RegExp> =
 /// Why an item was left out. `tooLarge`: past `AGENT_MEDIA_ITEM_MAX_BYTES`. `runLimit`: the run
 /// already keeps as much as it may. `tooMany`: past `AGENT_MEDIA_PER_UPDATE`. `malformed`: it was
 /// not base64. `protected`: its bytes hold a value the run protects. `notStored`: the store could
-/// not write it. The log's own schema takes any string, so a log with a later reason still loads.
-pub const AGENT_MEDIA_OMITTED_REASONS: &[&str] =
-    &["tooLarge", "runLimit", "tooMany", "malformed", "protected", "notStored"];
+/// not write it. `notCopied`: it was returned on another daemon, and did not come from there (#2543).
+/// The log's own schema takes any string, so a log with a later reason still loads.
+pub const AGENT_MEDIA_OMITTED_REASONS: &[&str] = &[
+    "tooLarge",
+    "runLimit",
+    "tooMany",
+    "malformed",
+    "protected",
+    "notStored",
+    "notCopied",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,8 +69,8 @@ pub struct AgentMediaOmitted {
 }
 
 /// `AgentMediaSchema`
-pub static AGENT_MEDIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 430);
+pub static AGENT_MEDIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 433);
 /// `AgentMediaOmittedSchema`
-pub static AGENT_MEDIA_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 431);
+pub static AGENT_MEDIA_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 434);
 orrery_schema::parsed!(AgentMedia, AGENT_MEDIA_SCHEMA);
 orrery_schema::parsed!(AgentMediaOmitted, AGENT_MEDIA_OMITTED_SCHEMA);

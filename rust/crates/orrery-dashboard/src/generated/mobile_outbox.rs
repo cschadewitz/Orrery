@@ -141,11 +141,11 @@ orrery_schema::string_enum! {
 }
 
 /// `EntrySchema`
-pub static ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 57);
+pub static ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 61);
 /// `HealthSchema`
-pub static HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 61);
+pub static HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 65);
 /// `JournalSchema`
-pub static JOURNAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 64);
+pub static JOURNAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
 orrery_schema::parsed!(OutboxEntry, ENTRY_SCHEMA);
 orrery_schema::parsed!(OutboxHealth, HEALTH_SCHEMA);
 orrery_schema::parsed!(OutboxJournal, JOURNAL_SCHEMA);

@@ -5,6 +5,7 @@
  * on other machines are simulated by giving each accepted socket a `remoteAddress`, as the
  * workspace proof's tests do. Synthetic addresses, names and credentials only.
  */
+import { once } from "node:events";
 import { X509Certificate, generateKeyPairSync } from "node:crypto";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -20,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
-import { Server, type Socket } from "node:net";
+import { connect as connectPlain, Server, type Socket } from "node:net";
 import type { NetworkInterfaceInfo } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -413,6 +414,33 @@ describe("startDaemon refuses a bad local network listener before any port opens
     } finally {
       await daemon.close();
     }
+  });
+
+  it("ends at once with connections open that have not finished, or begun, a TLS handshake", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
+    const daemon = await startDaemon({
+      ...base,
+      auth,
+      dashboard: { assets, listeners: ["main", "lan"], lan: lanOption({ platform: platformOf(MACHINES.linux, []) }) },
+    });
+    const port = Number(new URL(daemon.dashboardLan!.url).port);
+    // The second sends the start of a handshake record, and never the rest.
+    const clients = await Promise.all(
+      [Buffer.alloc(0), Buffer.from([0x16, 0x03, 0x01, 0x02, 0x00, 0x01])].map(async (sent) => {
+        const socket = connectPlain(port, "127.0.0.1");
+        socket.on("error", () => {});
+        await once(socket, "connect");
+        socket.write(sent);
+        return socket;
+      }),
+    );
+    // Let the daemon accept them. Node alone would wait two minutes for the handshakes.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const ended = clients.map((socket) => once(socket, "close"));
+    const from = Date.now();
+    await daemon.close();
+    expect(Date.now() - from).toBeLessThan(10_000);
+    await Promise.all(ended);
   });
 });
 

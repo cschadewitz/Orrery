@@ -164,3 +164,96 @@ impl Drop for ChannelBody {
         }
     }
 }
+
+/// A body sent in pieces, of which at most one is held: a file's.
+#[derive(Default)]
+struct Pieces {
+    /// Written, and not yet taken by the connection.
+    next: RefCell<Option<Bytes>>,
+    /// The connection wants more than it was given.
+    wanted: Cell<bool>,
+    /// Nothing more is written.
+    ended: Cell<bool>,
+    /// The connection let go of the body.
+    gone: Cell<bool>,
+    reader: Cell<Option<Waker>>,
+    writer: Cell<Option<Waker>>,
+}
+
+fn wake(waiting: &Cell<Option<Waker>>) {
+    if let Some(waker) = waiting.take() {
+        waker.wake();
+    }
+}
+
+/// Writes a [`PiecesBody`]. Once it is dropped nothing follows: a body with less than its
+/// `Content-Length` by then ends its connection, so its reader sees a failure and no short file.
+pub struct PieceSink(Rc<Pieces>);
+
+impl PieceSink {
+    /// `res.write(piece)`
+    pub fn write(&self, piece: impl Into<Bytes>) {
+        self.0.wanted.set(false);
+        self.0.next.replace(Some(piece.into()));
+        wake(&self.0.reader);
+    }
+
+    /// Until the connection has passed on what was written and wants more: `false` when it ended
+    /// instead.
+    pub async fn drained(&self) -> bool {
+        let pieces = &self.0;
+        std::future::poll_fn(|cx| {
+            if pieces.gone.get() {
+                return Poll::Ready(false);
+            }
+            if pieces.wanted.get() {
+                return Poll::Ready(true);
+            }
+            pieces.writer.set(Some(cx.waker().clone()));
+            Poll::Pending
+        })
+        .await
+    }
+}
+
+impl Drop for PieceSink {
+    fn drop(&mut self) {
+        self.0.ended.set(true);
+        wake(&self.0.reader);
+    }
+}
+
+pub struct PiecesBody(Rc<Pieces>);
+
+/// A body in pieces, and the sink that writes it.
+pub fn body_in_pieces() -> (PieceSink, PiecesBody) {
+    let pieces = Rc::<Pieces>::default();
+    (PieceSink(pieces.clone()), PiecesBody(pieces))
+}
+
+impl Body for PiecesBody {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        let pieces = &self.0;
+        let next = pieces.next.take();
+        if let Some(piece) = next {
+            return Poll::Ready(Some(Ok(Frame::data(piece))));
+        }
+        if pieces.ended.get() {
+            return Poll::Ready(None);
+        }
+        pieces.reader.set(Some(cx.waker().clone()));
+        pieces.wanted.set(true);
+        wake(&pieces.writer);
+        Poll::Pending
+    }
+}
+
+impl Drop for PiecesBody {
+    fn drop(&mut self) {
+        self.0.gone.set(true);
+        wake(&self.0.writer);
+    }
+}

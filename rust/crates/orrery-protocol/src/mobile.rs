@@ -281,6 +281,11 @@ fn answers_its_phone_gate(shown: &Value) -> bool {
 }
 
 pub(crate) static FUNCTIONS: &[Function] = &[
+    Function::is(
+        "protocol/src/mobile.ts#MobileFilesSchema",
+        "0c05d1e114819ffb",
+        |files| omitted_is_empty(&files["completeness"], &files["items"]),
+    ),
     Function::is("protocol/src/mobile.ts#MobileRunSchema", "0eb631813e12022c", |run| {
         omitted_is_empty(&run["detailCompleteness"]["artifacts"], &run["artifacts"])
     }),

@@ -9,6 +9,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{AbortSignal, JsonObject, OrreryError, Promise, Result, Subscription};
 use orrery_js::{json, number};
+use orrery_model::AgentMediaOmitted;
 use orrery_schema::Parse as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,7 +22,7 @@ use super::model::{
     AgentOwnMemoryRecord, AgentTokens, AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntries,
     ReportOmission, SessionConfigOption, TOOL_BODY_MAX_CHARS, TelemetryOmitted, ToolCallBody, tool_call_body,
 };
-use super::update_media::{AgentMediaItem, take_update_media};
+use super::update_media::{UpdateMedia, take_update_media};
 use crate::acp::{ContentBlock, SessionUpdate, StopReason, ToolCallUpdate, UsageUpdate};
 
 /// What became of the commands a cancelled turn was running (`TurnResult.cancel`, #1299).
@@ -158,7 +159,9 @@ pub struct SessionUpdateEvent {
     pub summary: AgentUpdateSummary,
     /// The pictures and recordings taken out of the update (#2536), unchecked, for a listener that keeps
     /// them; `summary` does not name them.
-    pub media: Rc<[AgentMediaItem]>,
+    pub media: Rc<[UpdateMedia]>,
+    /// What another daemon had already left out of the update when it came from there (#2543).
+    pub media_omitted: Rc<[AgentMediaOmitted]>,
     pub at: i64,
 }
 
@@ -171,7 +174,8 @@ impl SessionUpdateEvent {
             session_id: session_id.into(),
             raw,
             summary,
-            media: media.into(),
+            media: media.into_iter().map(UpdateMedia::Sent).collect(),
+            media_omitted: Rc::default(),
             at,
         }
     }
@@ -445,6 +449,8 @@ pub struct TurnDeliverable {
     pub name: Option<String>,
     pub path: String,
     pub required: bool,
+    /// The media type a deliverable that is kept as bytes is declared with (#2534). `None` for text.
+    pub media_type: Option<String>,
 }
 
 /// Something the agent itself reported beside its tool calls (#1182), as the session saw it:

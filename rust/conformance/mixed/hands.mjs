@@ -5,6 +5,7 @@
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -141,6 +142,20 @@ export async function soon(what, check, timeoutMs = 20_000) {
 /** Whether an agent has been given its work, and nothing more has been written to the run's log since. */
 export const atWork = ({ events, lastSeq }) =>
   events.at(-1)?.type === "agent.turn.started" && events.at(-1).seq === lastSeq;
+
+/**
+ * Wait until the demo's agent has written down what it was asked for a step of `runId`. The run's log has the turn a
+ * moment before the agent does. What a step is asked names the run's own folder for what it makes.
+ */
+export function prompted(workspace, runId) {
+  const log = join(workspace, ".orrery-demo/prompts.jsonl");
+  const given = () => {
+    // The last line counts once it is whole.
+    const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1) : [];
+    return lines.some((line) => JSON.parse(line).text.includes(runId));
+  };
+  return soon(`a prompt of ${runId} in ${log}`, given);
+}
 
 /** Who holds the lock at `path`, `{ token, holder }`, or undefined when nobody does. */
 export function lockHolder(path) {

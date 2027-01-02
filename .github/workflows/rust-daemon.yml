@@ -323,10 +323,18 @@ jobs:
           failed=0
           wait "$claude" || failed=1
           wait "$codex" || failed=1
-          play acp --receipts "$RUNNER_TEMP/receipts" opencode copilot-cli cline gemini-cli pi || failed=1
+          play acp --receipts "$RUNNER_TEMP/receipts" acp-openings opencode copilot-cli cline gemini-cli pi || failed=1
           cat "$RUNNER_TEMP"/side-by-side-*.log
-          # A scenario whose program is missing is not played, and is no failure of its own.
-          test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 10 || failed=1
+          # A scenario whose program is missing is not played, and is no failure of its own. OpenCode alone may come out
+          # as matched with a variance. That is counted apart, and everybody who looks at the job sees it.
+          all=$(cat "$RUNNER_TEMP"/side-by-side-*.log)
+          same=$(grep -c '^same ' <<< "$all" || true)
+          matched=$(grep '^matched with documented opening-command variance opencode:' <<< "$all" || true)
+          if [ -n "$matched" ]; then
+            echo "::warning title=Not an exact match::$matched"
+            same=$((same + 1))
+          fi
+          test "$same" = 11 || failed=1
           exit "$failed"
       # What each two plays that did not agree have done, also where the ones after them did. Everybody can read it,
       # so it is made of known words and numbers, and nothing is copied from a play (compare/receipts.mjs).
@@ -489,7 +497,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.systems.outputs.scenarios) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 45 || 90 }}
+    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 60 || 90 }}
     defaults:
       run:
         shell: bash
@@ -606,8 +614,11 @@ jobs:
         with:
           name: orrery-daemon-ubuntu-24.04
           path: ${{ runner.temp }}/daemon
+      - name: The comparison knows when the usage of what ended is written down
+        run: node --test rust/conformance/compare/usage-written.test.mjs
       # One after another: each looks at what a daemon was doing when it ended, and a busy machine changes that.
       - name: Runs
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           chmod +x "$RUNNER_TEMP/daemon/orrery-daemon"

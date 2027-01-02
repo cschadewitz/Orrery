@@ -9,7 +9,7 @@ use orrery_core::ids::{IdPrefix, new_id};
 use orrery_core::util::hash::sha256_bytes;
 use orrery_js::json::from_value;
 use orrery_model::AgentMedia;
-use orrery_reads::run_media::read_run_media;
+use orrery_reads::run_media::{RunMediaList, list_run_media, read_run_media};
 use orrery_store::{Stores, file_stores, memory_stores};
 use orrery_store_format::sqlite::stores::{SqliteStoresOptions, sqlite_stores};
 use orrery_testkit::{TempWorkspace, local};
@@ -138,5 +138,59 @@ fn finds_nothing_in_a_log_written_before_media_existed() {
         let reopened = open();
         assert_eq!(reopened.events.read("run_a").await.unwrap().len(), 2);
         assert!(read_run_media(&reopened, "run_a", &media.id).await.unwrap().is_none());
+    });
+}
+
+/// What `dashboard.files` lists of a run (#2547).
+#[test]
+fn lists_the_newest_media_of_a_run_each_once_by_a_name_after_its_type() {
+    on_each(async |kind, stores, _| {
+        let names = |list: &RunMediaList| -> Vec<_> { list.media.iter().map(|one| one.media_id.clone()).collect() };
+        assert_eq!(
+            list_run_media(&stores, "run_a", 5).await.unwrap(),
+            RunMediaList::default()
+        );
+        let first = keep(&stores, "run_a", |media| {
+            media.name = Some("SYNTHETIC-name.png".to_owned())
+        })
+        .await;
+        let second = keep(&stores, "run_a", |media| {
+            media.media_type = "application/octet-stream".to_owned()
+        })
+        .await;
+        keep(&stores, "run_b", |_| {}).await;
+        // Named again, with another that is new: in one update, the last is the newest.
+        let third = AgentMedia {
+            id: new_id(IdPrefix::Media),
+            ..second.clone()
+        };
+        append(&stores, "run_a", json!({ "media": [first, third] })).await;
+        append(&stores, "run_a", json!({ "media": [] })).await;
+        append(&stores, "run_a", json!({ "text": "\"media\":[{" })).await;
+
+        let all = list_run_media(&stores, "run_a", 5).await.unwrap();
+        assert_eq!(names(&all), [&*third.id, &*first.id, &*second.id], "{kind}");
+        assert!(!all.more, "{kind}");
+        // Not what the agent called it.
+        let one = &all.media[1];
+        assert_eq!(
+            (one.name, &*one.media_type, one.size),
+            ("image.png", "image/png", PNG.len() as i64)
+        );
+        assert_eq!(&*one.step_run_id, "s1");
+        assert_eq!(all.media[0].name, "file");
+
+        let some = list_run_media(&stores, "run_a", 2).await.unwrap();
+        assert_eq!(
+            (names(&some), some.more),
+            (vec![third.id.clone(), first.id.clone()], true),
+            "{kind}"
+        );
+        let exact = list_run_media(&stores, "run_a", 3).await.unwrap();
+        assert_eq!((exact.media.len(), exact.more), (3, false), "{kind}");
+        for run_id in ["run_none", "../runs/run_a", ""] {
+            let none = list_run_media(&stores, run_id, 5).await.unwrap();
+            assert_eq!(none, RunMediaList::default(), "{kind}: {run_id}");
+        }
     });
 }

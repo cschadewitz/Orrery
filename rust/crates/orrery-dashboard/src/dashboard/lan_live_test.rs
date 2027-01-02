@@ -119,6 +119,7 @@ impl Lone {
             source: None,
             agents: None,
             live_inputs: None,
+            run_media: None,
             revalidate_ms: 5000,
             clock,
         })
