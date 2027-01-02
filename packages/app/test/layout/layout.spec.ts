@@ -821,47 +821,114 @@ async function expectFittedOrCentred(measured: { view: Box; nodes: (Box & { id: 
   expect(Math.abs((box.top + box.bottom) / 2 - (v.top + v.bottom) / 2), "centred down").toBeLessThan(24);
 }
 
-/*
- * With only the failed and waiting runs listed, every row has a mark in the gutter: the closest they
- * get, whatever the seeded runs have done so far.
- */
-test("#2774 Runs: close marks in the status gutter do not overlap, and each can be clicked", async () => {
-  await frame(560, 380);
-  await surface("Runs");
-  const tree = page.getByRole("tree", { name: "Run tree" });
-  await tree.focus();
-  await page.keyboard.press("f");
-  const gutter = page.getByRole("group", { name: "Run tree, status gutter" });
+/** What can be clicked in the status gutter of the list `name`, measured in the window. */
+const gutterOf = (name: string) => {
+  const gutter = page.getByRole("group", { name: `${name}, status gutter` });
   const measure = () =>
     gutter.evaluate((el) => {
-      const ticks = [...el.querySelectorAll("button")];
-      const boxes = ticks.map((tick) => {
-        const { top, bottom, left, right } = tick.getBoundingClientRect();
-        return { top, bottom, left, right };
-      });
-      const { top, height, left, width } = el.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const targets = [...el.querySelectorAll<HTMLElement>("button.orrery-minimap__tick")];
+      const marks = [...el.querySelectorAll<HTMLElement>(".orrery-minimap__mark")];
+      const boxes = targets.map((target) => target.getBoundingClientRect());
+      const x = box.left + box.width / 2;
       return {
-        rows: ticks.length,
-        // The share of the gutter a mark stands at, in pixels of the window.
-        spacing: height / ticks.length,
-        overlapping: boxes.filter((box, at) => boxes.some((other, next) => next > at && other.top < box.bottom - 0.5)),
-        // What a click on each mark would reach, but for the first, whose middle is on the gutter's edge.
-        missed: ticks.slice(1).filter((tick) => {
-          const at = top + (Number.parseFloat(tick.style.top) / 100) * height;
-          return document.elementFromPoint(left + width / 2, at) !== tick;
+        marks: marks.length,
+        crowds: targets.filter((target) => target.getAttribute("aria-haspopup") === "menu").length,
+        overlapping: boxes.filter((a, at) => boxes.some((b, next) => next > at && b.top < a.bottom - 0.5)).length,
+        small: boxes.filter((target) => target.height < Math.min(24, box.height) - 0.5).length,
+        outside: boxes.filter((target) => target.top < box.top - 0.5 || target.bottom > box.bottom + 0.5).length,
+        // Marks where a click reaches no target. One at an end of the gutter is clicked just inside it.
+        missed: marks.filter((mark) => {
+          const at = mark.getBoundingClientRect();
+          const y = Math.min(Math.max((at.top + at.bottom) / 2, box.top + 1), box.bottom - 1);
+          return !targets.includes(document.elementFromPoint(x, y) as HTMLElement);
         }).length,
       };
     });
-  try {
-    await expect.poll(async () => (await measure()).rows).toBeGreaterThan(8);
-    await shot("2774-status-gutter");
-    const found = await measure();
-    expect(found.spacing, "close enough to have overlapped").toBeLessThan(24);
-    expect(found).toMatchObject({ overlapping: [], missed: 0 });
-  } finally {
+  return { gutter, measure, targets: gutter.locator("button.orrery-minimap__tick") };
+};
+
+/** Every mark can be clicked, and the rows of the first and the last target, and of a crowded one, gone to. */
+async function expectEachMarkReached(list: string, name: string): Promise<{ marks: number; crowds: number }> {
+  const { gutter, measure, targets } = gutterOf(list);
+  await gutter.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+  await settled();
+  // In one go: the seeded runs go on, and a mark may come between two measurements.
+  await expect.poll(measure, { message: name }).toMatchObject({ overlapping: 0, small: 0, outside: 0, missed: 0 });
+  const found = await measure();
+  const crowd = gutter.locator("button.orrery-minimap__tick[aria-haspopup='menu']").first();
+  const visited = found.marks === 0 ? [] : [targets.last(), targets.first(), ...(found.crowds > 0 ? [crowd] : [])];
+  for (const [at, target] of visited.entries()) {
+    await target.focus();
+    await page.keyboard.press("Enter");
+    if ((await target.getAttribute("aria-haspopup")) !== "menu") continue;
+    const menu = gutter.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press(at === 1 ? "Home" : "End");
+    await settled();
+    // The whole menu is in its list, and the chosen item is in sight.
+    const placed = await menu.evaluate((el) => {
+      const box = (of: Element) => {
+        const { left, right, top, bottom } = of.getBoundingClientRect();
+        return { left, right, top, bottom };
+      };
+      const item = document.activeElement!;
+      const middle = item.getBoundingClientRect();
+      return {
+        menu: box(el),
+        list: box(el.closest(".orrery-list")!),
+        reached: item.contains(
+          document.elementFromPoint(middle.left + middle.width / 2, middle.top + middle.height / 2),
+        ),
+      };
+    });
+    await shot(`2774-${name}-${at}`);
+    expect(inside(placed.menu, placed.list), `${name}: ${JSON.stringify(placed)}`).toBe(true);
+    expect(placed.reached, `${name}: the chosen item can be seen`).toBe(true);
+    const label = (await page.locator(":focus").getAttribute("data-orrery-menu-label"))!;
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeHidden();
+    await expect(
+      gutter
+        .locator("..")
+        .locator(".orrery-list__row", { hasText: label.replace(/, [^,]+$/, "") })
+        .first(),
+      `${name}: the row of "${label}"`,
+    ).toBeInViewport();
+  }
+  return found;
+}
+
+test("#2774 each mark in a status gutter can be reached: the run tree, the timeline and the Plan schedule, in small and zoomed windows", async () => {
+  test.setTimeout(120_000);
+  const crowds = { "Run tree": 0, "Event timeline": 0, Schedule: 0 };
+  for (const [width, height, zoom] of [
+    [560, 380, 1],
+    [800, 600, 1],
+    [800, 600, 1.5],
+    [LARGE[0], LARGE[1], 1.25],
+  ] as const) {
+    const size = `${width}x${height}-${zoom * 100}`;
+    await frame(width, height, zoom);
+    await surface("Runs");
+    const tree = page.getByRole("tree", { name: "Run tree" });
+    await tree.focus();
+    // Only the failed and waiting runs: every row has a mark, the closest they get.
+    await page.keyboard.press("f");
+    await expect.poll(async () => (await gutterOf("Run tree").measure()).marks).toBeGreaterThan(8);
+    crowds["Run tree"] += (await expectEachMarkReached("Run tree", `run-tree-${size}`)).crowds;
+    await selectFirstRun();
+    crowds["Event timeline"] += (await expectEachMarkReached("Event timeline", `timeline-${size}`)).crowds;
+    await page.keyboard.press("Escape");
     await tree.focus();
     await page.keyboard.press("f");
+    await surface("Plan");
+    await press("Schedule");
+    crowds.Schedule += (await expectEachMarkReached("Schedule", `schedule-${size}`)).crowds;
   }
+  // The seeded plan has too few marks to crowd; `status-gutter.test.tsx` crowds each of the three.
+  expect(crowds["Run tree"]).toBeGreaterThan(0);
+  await frame(...LARGE);
 });
 
 /*

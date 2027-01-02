@@ -26,7 +26,7 @@ import {
   shiftAnchor,
   shiftScrollTop,
   tickOffset,
-  tickRoom,
+  tickTargets,
   type ListMetrics,
 } from "../src/list/list-window.js";
 import { parseRowHeight } from "../src/list/row-height.js";
@@ -185,21 +185,74 @@ describe("the gutter", () => {
     expect(tickOffset(3, 0)).toBe(0);
   });
 
-  it("gives each tick the space up to half way to the next one, and the ends all of theirs (#2774)", () => {
-    expect(tickRoom([])).toEqual([]);
-    expect(tickRoom([40])).toEqual([{ above: 100, below: 100 }]);
-    // In the order they were given, whatever that is.
-    expect(tickRoom([50, 10, 20])).toEqual([
-      { above: 15, below: 100 },
-      { above: 100, below: 5 },
-      { above: 5, below: 15 },
-    ]);
-    // Two marks for one row have the same place, and so the same space.
-    expect(tickRoom([10, 10, 20])).toEqual([
-      { above: 100, below: 5 },
-      { above: 100, below: 5 },
-      { above: 5, below: 100 },
-    ]);
+  describe("its targets (#2774)", () => {
+    const HIT = 24;
+    /** Every tick has one target, which its mark is in; and no target is small, over another or outside. */
+    const check = (indexes: readonly number[], count: number, height: number) => {
+      const offsets = indexes.map((index) => tickOffset(index, count));
+      const targets = tickTargets(offsets, height, HIT);
+      expect(targets.flatMap((target) => target.ticks).sort((a, b) => a - b)).toEqual(indexes.map((_, at) => at));
+      let end = 0;
+      for (const { top, height: size, ticks } of targets) {
+        expect(top).toBeGreaterThanOrEqual(end - 1e-6);
+        expect(size).toBeGreaterThanOrEqual(Math.min(HIT, height) - 1e-6);
+        end = top + size;
+        expect(end).toBeLessThanOrEqual(height + 1e-6);
+        for (const tick of ticks) {
+          const mark = (offsets[tick]! / 100) * height;
+          expect(mark).toBeGreaterThanOrEqual(top - 1e-6);
+          expect(mark).toBeLessThanOrEqual(end + 1e-6);
+        }
+      }
+      return targets;
+    };
+
+    it("gives a tick with room a full target of its own around its mark", () => {
+      expect(check([10, 50], 100, 300)).toEqual([
+        { top: 18, height: 24, ticks: [0] },
+        { top: 138, height: 24, ticks: [1] },
+      ]);
+    });
+
+    it("keeps the targets of the first and the last row inside the gutter", () => {
+      expect(check([0, 999], 1000, 300)).toEqual([
+        { top: 0, height: 24, ticks: [0] },
+        { top: 276, height: 24, ticks: [1] },
+      ]);
+    });
+
+    it("joins ticks that are too close for a target each, and only those", () => {
+      const targets = check([10, 12, 13, 60], 100, 300);
+      expect(targets.map((target) => target.ticks)).toEqual([[0, 1, 2], [3]]);
+      expect(targets[0]!.top).toBe(18);
+    });
+
+    it("gives two ticks of one row one target", () => {
+      expect(check([40, 40], 100, 300).map((target) => target.ticks)).toEqual([[0, 1]]);
+    });
+
+    it("cuts a long crowd into as many targets as fit, each for the rows beside it", () => {
+      const all = Array.from({ length: 1000 }, (_, index) => index);
+      const targets = check(all, 1000, 300);
+      expect(targets).toHaveLength(12);
+      expect(targets[0]!.ticks[0]).toBe(0);
+      expect(targets.at(-1)!.ticks.at(-1)).toBe(999);
+      // Just over and just under a target apart.
+      check([0, 8, 16, 24, 31, 39, 47], 100, 300);
+      check([0, 7, 14, 21, 28, 35, 99], 100, 300);
+    });
+
+    it("holds for any ticks in a gutter of any height, one lower than a target included", () => {
+      for (const height of [8, 24, 47.5, 102, 300, 1111])
+        for (const step of [1, 2, 3, 5, 7, 11, 29, 83])
+          check(
+            Array.from({ length: 500 }, (_, index) => index).filter((index) => index % step === 0 || index % 97 < 3),
+            500,
+            height,
+          );
+      expect(check([0, 5, 9], 10, 8)).toEqual([{ top: 0, height: 8, ticks: [0, 1, 2] }]);
+      expect(tickTargets([], 300, HIT)).toEqual([]);
+    });
   });
 
   it("reads back the row a fraction of its height names", () => {

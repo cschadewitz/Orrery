@@ -20,7 +20,9 @@ the detail pane and the palette's matching.
 
 The scrollbar carries a **minimap of status**: a 4px gutter with a tick in the status colour
 for every failed, waiting or blocked row in the whole list, not just the rendered window. It
-is the only way to know that something is wrong 4,000 rows below.
+is the only way to know that something is wrong 4,000 rows below. A click on a tick goes to its
+row. Ticks too close together for a target of `hit-min` each share one, which names how many rows
+it is for and opens a menu of them.
 
 ## Sticky context
 

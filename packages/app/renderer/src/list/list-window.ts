@@ -229,22 +229,47 @@ export function moveIndex(move: ListMove, selected: number | undefined, count: n
 export const tickOffset = (index: number, count: number): number =>
   count <= 0 ? 0 : (clampIndex(index, count) / count) * 100;
 
+/** A place to click in the gutter, in pixels from its top, and which ticks it is for. */
+export interface TickTarget {
+  top: number;
+  height: number;
+  /** Positions in the offsets that were given, by offset. Never empty. */
+  ticks: number[];
+}
+
 /**
- * How far each tick's target may reach up and down, as a percentage of the gutter's height: half way
- * to the next tick, so that no target lies over another and each is under its own mark. The ends of
- * the list have no neighbour, which is a full gutter of room. In the order of `offsets`.
+ * The gutter's targets, over all of `offsets` (`tickOffset`), in a gutter `height` pixels high: none
+ * lower than `hit`, none over another and none outside the gutter. A tick with room has one of its
+ * own, `hit` high and around it. Ticks closer than that to the next one form a run, which is cut into
+ * as many equal targets as fit, so a crowded target stays near the rows it is for.
  */
-export function tickRoom(offsets: readonly number[]): { above: number; below: number }[] {
-  const sorted = [...new Set(offsets)].sort((a, b) => a - b);
-  const places = new Map(sorted.map((offset, place) => [offset, place]));
-  return offsets.map((offset) => {
-    const place = places.get(offset)!;
-    const before = sorted[place - 1];
-    const after = sorted[place + 1];
-    return {
-      above: before === undefined ? 100 : (offset - before) / 2,
-      below: after === undefined ? 100 : (after - offset) / 2,
-    };
+export function tickTargets(offsets: readonly number[], height: number, hit: number): TickTarget[] {
+  const size = Math.min(hit, height);
+  const last = height - size / 2;
+  // The middle of a target of its own, moved in where the tick is at an end of the gutter.
+  const middles = offsets
+    .map((offset, tick) => ({ tick, at: clamp((offset / 100) * height, size / 2, last) }))
+    .sort((a, b) => a.at - b.at || a.tick - b.tick);
+
+  const runs: (typeof middles)[] = [];
+  for (const middle of middles) {
+    const run = runs.at(-1);
+    if (run && middle.at - run.at(-1)!.at < size) run.push(middle);
+    else runs.push([middle]);
+  }
+  return runs.flatMap((run) => {
+    const top = run[0]!.at - size / 2;
+    const length = run.at(-1)!.at + size / 2 - top;
+    const count = Math.max(1, Math.floor(length / size));
+    const part = length / count;
+    // No part is empty: it is no smaller than `size`, and the next tick is nearer than that.
+    const targets = Array.from({ length: count }, (_, n): TickTarget => ({
+      top: top + n * part,
+      height: part,
+      ticks: [],
+    }));
+    for (const { tick, at } of run) targets[Math.min(count - 1, Math.floor((at - top) / part))]!.ticks.push(tick);
+    return targets.filter((target) => target.ticks.length > 0);
   });
 }
 

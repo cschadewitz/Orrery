@@ -29,7 +29,8 @@
  *   may not be in the document at all. See `use-list-viewport.ts`.
  * - **the status minimap**, which is over the *whole* list and not the window. That is the
  *   entire point of it: a failed run four thousand rows down is a mark on the right-hand
- *   edge you can click, rather than something you find by scrolling past it.
+ *   edge you can click, rather than something you find by scrolling past it. Where marks are
+ *   too close together to click one, they share a target that lists their rows.
  *
  * What it does not own: what a row looks like. The surface passes the row's class — a
  * system row class such as `.orrery-tree-row`, which is where `--row-h` and the selection
@@ -49,14 +50,15 @@ import {
   type ReactNode,
 } from "react";
 import { scopeProps } from "../keyboard-map.js";
-import { textClass } from "../ui/index.js";
+import { Menu, textClass, type MenuItem } from "../ui/index.js";
 import type { ListScope } from "./list-scope.js";
-import { moveIndex, pageRows, tickOffset, tickRoom, type ListMove } from "./list-window.js";
+import { moveIndex, pageRows, tickOffset, tickTargets, type ListMove } from "./list-window.js";
+import { measureHitMin } from "./row-height.js";
 import { useListKeys } from "./use-list-keys.js";
 import { useListViewport } from "./use-list-viewport.js";
 
 /**
- * What the minimap has a mark for (`.orrery-minimap__tick--*` in components.css): the three
+ * What the minimap has a mark for (`.orrery-minimap__mark--*` in components.css): the three
  * statuses a person scrolls a long list looking for, plus where they currently are.
  *
  * It is deliberately not the eight run statuses — a gutter that marked every row would mark
@@ -71,6 +73,8 @@ export interface VirtualListTick {
   kind: MinimapKind;
   /** The tick's accessible name — it is a control, so it says which row it jumps to. */
   label: string;
+  /** What the row is, in the surface's word: "failed". Names a target that several ticks share. */
+  word: string;
 }
 
 /**
@@ -224,12 +228,14 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
   hold.current = onHold;
   const leaveBottom = useCallback(() => hold.current?.(), []);
 
+  const [headerElement, setHeaderElement] = useState<HTMLDivElement | null>(null);
   const [leadElement, setLeadElement] = useState<HTMLDivElement | null>(null);
   const viewport = useListViewport(
     count,
     variant === "two-line" ? 2 : 1,
     follow ? leaveBottom : undefined,
     leadElement,
+    headerElement,
   );
   const { metricsRef, reveal: revealAutomatically, shiftBy, window: slice } = viewport;
   const following = useRef(follow);
@@ -310,6 +316,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
       <div className="orrery-list__scroller" ref={viewport.scrollerRef} onScroll={viewport.onScroll}>
         {header !== undefined && (
           <div
+            ref={setHeaderElement}
             className={[
               "orrery-pane__head",
               textClass("label-strong"),
@@ -375,53 +382,147 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
           })}
         </div>
       </div>
-      {ticks !== undefined && <Minimap label={label} ticks={ticks} count={count} onGoTo={reveal} />}
+      {ticks !== undefined && (
+        <Minimap
+          label={label}
+          noun={noun}
+          ticks={ticks}
+          count={count}
+          height={viewport.height}
+          idOf={(index) => (index in items ? rowId(items[index]!, index) : undefined)}
+          onGoTo={(id) => {
+            const index = items.findIndex((item, at) => rowId(item, at) === id);
+            if (index !== -1) reveal(index);
+          }}
+        />
+      )}
     </div>
   );
 }
 
+/** One place to click: where it is, and the ticks it is for with the rows they were on. */
+interface GutterTarget {
+  style: CSSProperties;
+  ticks: (VirtualListTick & { id: string })[];
+}
+
 /**
- * The gutter. Each tick is a button, not a mark: the one reason to draw a failure you
+ * The gutter. Each tick is a control, not only a mark: the one reason to draw a failure you
  * cannot see is to be able to go to it, and a mark that is only informative leaves a person
  * scrolling for the row it promised. Position is a percentage of the whole list, so the
- * gutter reads as the list's own length whatever is rendered. Close ticks share the space
- * between them, so each can be clicked on its mark.
+ * gutter reads as the list's own length whatever is rendered.
+ *
+ * The marks are drawn one each, and what is clicked lies under them (#2774): a target per mark
+ * where there is room for one, and where there is not, one for the marks around it with a menu of
+ * their rows. While that menu is open the targets stay as they are, so that no choice moves
+ * from under the pointer as rows arrive; a choice goes by the row's id, to where it is by then.
  */
 function Minimap({
   label,
+  noun,
   ticks,
   count,
+  height,
+  idOf,
   onGoTo,
 }: {
   label: string;
+  noun: string;
   ticks: readonly VirtualListTick[];
   count: number;
-  onGoTo: (index: number) => void;
+  /** Of the gutter, in pixels; 0 while nothing is measured. */
+  height: number;
+  idOf: (index: number) => string | undefined;
+  onGoTo: (id: string) => void;
 }): JSX.Element {
-  const marks = useMemo(() => {
-    const offsets = ticks.map((tick) => tickOffset(tick.index, count));
-    const room = tickRoom(offsets);
-    return ticks.map((tick, at) => ({ ...tick, offset: offsets[at]!, room: room[at]! }));
-  }, [ticks, count]);
+  const [gutter, setGutter] = useState<HTMLDivElement | null>(null);
+  const hit = useMemo(() => (gutter ? measureHitMin(gutter) : 0), [gutter]);
+  const [held, setHeld] = useState<GutterTarget[]>();
+
+  const placed = useMemo(() => ticks.map((tick) => ({ tick, offset: tickOffset(tick.index, count) })), [ticks, count]);
+  const bands = useMemo(
+    () =>
+      height > 0 && hit > 0
+        ? tickTargets(
+            placed.map(({ offset }) => offset),
+            height,
+            hit,
+          )
+        : undefined,
+    [placed, height, hit],
+  );
+  const withId = (at: number): GutterTarget["ticks"] => {
+    const { tick } = placed[at]!;
+    const id = idOf(tick.index);
+    return id === undefined ? [] : [{ ...tick, id }];
+  };
+  const targets =
+    held ??
+    (bands === undefined
+      ? placed.map(({ offset }, at): GutterTarget => ({ style: { top: `${offset}%` }, ticks: withId(at) }))
+      : bands.map((band): GutterTarget => ({
+          style: { "--tick-top": `${band.top}px`, "--tick-height": `${band.height}px` } as CSSProperties,
+          ticks: band.ticks.flatMap(withId),
+        }))
+    ).filter((target) => target.ticks.length > 0);
 
   return (
-    <div className="orrery-minimap" role="group" aria-label={`${label}, status gutter`}>
-      {marks.map((mark) => (
-        <button
-          key={`${mark.kind}-${mark.index}`}
-          type="button"
-          className={`orrery-bare orrery-minimap__tick orrery-minimap__tick--${mark.kind}`}
-          style={
-            {
-              top: `${mark.offset}%`,
-              "--room-above": mark.room.above,
-              "--room-below": mark.room.below,
-            } as CSSProperties
-          }
-          aria-label={mark.label}
-          onClick={() => onGoTo(mark.index)}
+    <div className="orrery-minimap" role="group" aria-label={`${label}, status gutter`} ref={setGutter}>
+      {targets.map((target) => {
+        const [first, ...others] = target.ticks;
+        const key = `${first!.kind}-${first!.id}`;
+        if (others.length === 0)
+          return (
+            <button
+              key={key}
+              type="button"
+              className={`orrery-bare orrery-minimap__tick${bands === undefined ? " orrery-minimap__tick--unmeasured" : ""}`}
+              style={target.style}
+              aria-label={first!.label}
+              onClick={() => onGoTo(first!.id)}
+            />
+          );
+        return (
+          <div
+            key={key}
+            className="orrery-minimap__crowd"
+            style={{ ...target.style, "--tick-rows": target.ticks.length } as CSSProperties}
+          >
+            <Menu
+              label={crowdLabel(target.ticks, noun)}
+              items={target.ticks.map((tick): MenuItem => ({
+                id: `${tick.kind}-${tick.id}`,
+                label: tick.label,
+                hint: `row ${tick.index + 1}`,
+              }))}
+              triggerClassName="orrery-bare orrery-minimap__tick"
+              onOpenChange={(open) => setHeld(open ? targets : undefined)}
+              onChoose={(item) => {
+                const tick = target.ticks.find((one) => `${one.kind}-${one.id}` === item.id);
+                if (tick) onGoTo(tick.id);
+              }}
+            >
+              {null}
+            </Menu>
+          </div>
+        );
+      })}
+      {placed.map(({ tick, offset }) => (
+        <span
+          key={`${tick.kind}-${tick.index}`}
+          className={`orrery-minimap__mark orrery-minimap__mark--${tick.kind}`}
+          style={{ top: `${offset}%` }}
+          aria-hidden="true"
         />
       ))}
     </div>
   );
+}
+
+/** "12 events, failed or waiting, rows 41 to 89". */
+function crowdLabel(ticks: readonly VirtualListTick[], noun: string): string {
+  const rows = ticks.map((tick) => tick.index + 1);
+  // Sorted, so that neighbours with the same statuses are named alike.
+  const words = [...new Set(ticks.map((tick) => tick.word))].sort().join(" or ");
+  return `${ticks.length} ${noun}s, ${words}, rows ${Math.min(...rows)} to ${Math.max(...rows)}`;
 }
