@@ -43,7 +43,23 @@ Node is still needed for two things that exist only in JavaScript: the Claude Ag
 | `node --import tsx rust/tools/vectors.mjs check` | The recorded answers in `vectors/` are still the TypeScript's. |
 | `node rust/schema-export/main.mjs --check` | The generated types are still the schemas'. |
 
-`.github/workflows/rust-daemon.yml` runs all of them.
+`.github/workflows/rust-daemon.yml` runs them. On a pull request it runs all but the comparison, on Linux, and
+the crates' tests on every system. The comparison, and the suites on Windows and macOS, run in a **full round**:
+
+- every Sunday on `main`. If one fails or is not complete, the issue labelled `rust-round` says which jobs did
+  not pass and which pull requests came since the last good round. A complete good round closes it, if it tested
+  the commit that failed or a later one. The nightly run adds to the issue when there was no round for eight days.
+- when you start the workflow by hand, on any branch.
+- on a pull request that changes `rust/` and whose newest commit has the line `Systems: all`.
+
+Ask for one when you change what a daemon answers or writes, in either language: otherwise nobody sees a
+difference before Sunday. `rust-round-reminder.yml` warns when a pull request changes the source of either daemon.
+
+To find the pull request that made a difference, play the one scenario on both sides of it:
+`node rust/conformance/compare.mjs <scenario>`.
+
+This is for as long as `rust-daemon` is incubating and no release carries the program. Before either changes,
+every pull request must have the full round again: `tools/test/rust-round.test.js` fails otherwise.
 
 ## When the TypeScript daemon changes
 
