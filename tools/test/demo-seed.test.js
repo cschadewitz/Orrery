@@ -178,8 +178,12 @@ it("never submits a program into an existing plan, and writes only to plans it m
     daemon.url,
     "--phase",
     "populate",
+    // Long enough for the seed to look at the plans again after it submitted, which is all the
+    // writes below take; the cancel it schedules eight seconds in is not part of this test.
     "--settle",
-    "11",
+    "1",
+    "--poll",
+    "0.1",
   ]);
   expect(code, output).toBe(0);
 
@@ -219,7 +223,8 @@ it("sends a submission the store refused under contention again, with the same k
     "runs.cancel": {},
   };
   const daemon = await fakeDaemon(handlers);
-  const args = ["--workspace", selected, "--url", daemon.url, "--phase", "populate", "--settle", "11"];
+  // Only the submissions are looked at, so nothing waits for the batch to settle.
+  const args = ["--workspace", selected, "--url", daemon.url, "--phase", "populate", "--settle", "0"];
   const { code, output } = await seed(args);
   expect(code, output).toBe(0);
   const keys = daemon.calls.filter((call) => call.method === "requests.submit").map((c) => c.params.idempotencyKey);
@@ -235,7 +240,7 @@ it("sends a submission the store refused under contention again, with the same k
     "config.get": { config: { path: join(other, "orrery.config.yaml") } },
     "requests.submit": () => ({ refuse: { code: "RUN_STATE", message: "no" } }),
   });
-  const failed = await seed(["--workspace", other, "--url", refusing.url, "--phase", "populate", "--settle", "11"]);
+  const failed = await seed(["--workspace", other, "--url", refusing.url, "--phase", "populate", "--settle", "0"]);
   expect(failed.code).not.toBe(0);
   expect(refusing.calls.filter((call) => call.method === "requests.submit")).toHaveLength(1);
 }, 30_000);

@@ -1,4 +1,4 @@
-/** A throwaway Git repository for the CI selector tests, which commit to it dozens of times each. */
+/** A throwaway Git repository for the CI classification tests, which commit to it dozens of times. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -6,7 +6,7 @@ import { git } from "../ci-shadow/git.js";
 
 /**
  * `prefix` names the temporary directory and `message` is the commit message of every
- * `save()`. The helpers go through the selector's own `git`, so a fixture reads Git exactly
+ * `save()`. The helpers go through the classifier's own `git`, so a fixture reads Git exactly
  * as the code under test does.
  */
 export function createGitFixture({ prefix, message }) {

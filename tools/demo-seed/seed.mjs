@@ -63,6 +63,8 @@ const { values: args } = parseArgs({
     "agent-node": { type: "string" },
     phase: { type: "string", default: "all" },
     settle: { type: "string", default: "150" },
+    // Seconds between two looks at the daemon while settling.
+    poll: { type: "string", default: "5" },
     "config-out": { type: "string" },
     force: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
@@ -74,6 +76,9 @@ if (args.help) {
 }
 const scale = Math.max(1, Number.parseInt(args.scale, 10) || 1);
 if (!["prepare", "populate", "all"].includes(args.phase)) throw new Error(`--phase must be prepare, populate or all`);
+const poll = Number(args.poll) * 1000;
+if (!(poll > 0 && Number.isFinite(poll)))
+  throw new Error(`--poll must be a number of seconds above 0, not ${args.poll}`);
 
 // ---------------------------------------------------------------- assets
 
@@ -673,7 +678,7 @@ async function populate(call, workspace) {
     // Plans this batch cannot own never count, so the loop ends on the settle deadline then.
     const plansDone = planned.size === PROGRAMS.length;
     if (!pendingCancels && plansDone && answered.size >= expectedAnswers()) break;
-    await sleep(5000);
+    await sleep(poll);
   }
 
   mkdirSync(dirname(marker), { recursive: true });

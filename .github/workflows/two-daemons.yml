@@ -70,6 +70,7 @@ on:
       - packages/protocol/src/**
       - packages/agents/src/**
       - packages/agents/test/secrets-ssh-native-336.test.ts
+      - packages/agents/test/ssh-file-bytes-native-2535.test.ts
       - packages/agents/test/workspace-read-2539.test.ts
       - packages/daemon/test/files-ssh-native-2544.test.ts
       - packages/agents/src/capability-use.ts

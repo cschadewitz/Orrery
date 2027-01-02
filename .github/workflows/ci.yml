@@ -1,4 +1,4 @@
-# Full main verification and conservative affected-package PR testing on Node 24.
+# Full verification of pull requests and main on Node 24.
 # Audited ordinary prose retains the named verdict with lightweight documentation checks.
 name: CI
 
@@ -56,6 +56,8 @@ jobs:
       labels: ${{ steps.pick.outputs.labels }}
       workers: ${{ steps.pick.outputs.workers }}
       pnpm_cache: ${{ steps.pick.outputs.pnpm_cache }}
+      shard_total: ${{ steps.pick.outputs.shard_total }}
+      shards: ${{ steps.pick.outputs.shards }}
     steps:
       - id: pick
         shell: bash
@@ -120,15 +122,21 @@ jobs:
             # Why 20 workers and no pnpm cache: docs/ci-runners.md
             echo 'workers=20' >> "$GITHUB_OUTPUT"
             echo 'pnpm_cache=' >> "$GITHUB_OUTPUT"
+            # `runtime` runs the whole suite there: a run never asks these runners for a second slot.
+            echo 'shard_total=1' >> "$GITHUB_OUTPUT"
+            echo 'shards=[1]' >> "$GITHUB_OUTPUT"
           else
             echo 'labels=["ubuntu-24.04"]' >> "$GITHUB_OUTPUT"
             echo 'workers=2' >> "$GITHUB_OUTPUT"
             echo 'pnpm_cache=pnpm' >> "$GITHUB_OUTPUT"
+            # The `test` job splits the suite over this many machines. Why four: docs/ci-runners.md
+            echo 'shard_total=4' >> "$GITHUB_OUTPUT"
+            echo 'shards=[1,2,3,4]' >> "$GITHUB_OUTPUT"
           fi
           echo "idle self-hosted runners: ${idle}"
 
   # Typecheck, tokens, format and lint read the sources only, so they run beside the build and tests
-  # instead of in front of them. `check` needs both jobs.
+  # instead of in front of them.
   static:
     name: static checks (node 24)
     runs-on: ubuntu-24.04
@@ -207,7 +215,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Selection recomputes the exact base/head/candidate union from immutable objects.
+          # The classification compares the exact base, head and candidate commits.
           fetch-depth: 0
           persist-credentials: false
 
@@ -243,37 +251,6 @@ jobs:
           SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node tools/ci-shadow/docs.js
 
-      # Capture identities before candidate test code runs. Reports remain untrusted data
-      # for the read-only default-branch workflow_run consumer, never admission outputs.
-      - name: Initialize advisory evidence
-        continue-on-error: true
-        env:
-          SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
-          SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          SHADOW_NODE: ${{ matrix.node }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/ci-shadow-evidence"
-          rm -f "$RUNNER_TEMP/full-suite.json" "$RUNNER_TEMP/retry-acceptance.json" \
-            "$RUNNER_TEMP/ci-shadow-identity.json" "$RUNNER_TEMP/ci-shadow-evidence/evidence.json" \
-            "$RUNNER_TEMP/ci-shadow-evidence/evidence.json.tmp"
-          node --input-type=module <<'NODE'
-          import { execFileSync } from 'node:child_process';
-          import { writeFileSync } from 'node:fs';
-          import { join } from 'node:path';
-          const env = process.env;
-          const candidate = execFileSync('git', ['--no-replace-objects', 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-          // Push comparison uses the immutable first parent, not an unauthenticated
-          // workflow_run "before" field. All existing push checks still run as before.
-          const base = env.GITHUB_EVENT_NAME === 'push'
-            ? execFileSync('git', ['--no-replace-objects', 'rev-parse', 'HEAD^1'], { encoding: 'utf8' }).trim()
-            : env.SHADOW_BASE;
-          writeFileSync(join(env.RUNNER_TEMP, 'ci-shadow-identity.json'), JSON.stringify({
-            repository: env.GITHUB_REPOSITORY, runId: Number(env.GITHUB_RUN_ID),
-            attempt: Number(env.GITHUB_RUN_ATTEMPT), event: env.GITHUB_EVENT_NAME,
-            base, head: env.SHADOW_HEAD, candidate, node: Number(env.SHADOW_NODE),
-          }));
-          NODE
-
       # Bound every Vitest invocation, not just retry acceptance. Preserve the default
       # of one worker on small runners rather than increasing their concurrency to two.
       - name: Bound test workers
@@ -307,19 +284,6 @@ jobs:
             mkdir -p "$dir"
             cp "$src" "$dir/results.json"
           fi
-
-      # Exact-candidate affected-package proposals reduce PR tests. Main and unknowns stay full,
-      # so no other event asks: without a plan the full suite below runs.
-      - name: Plan test execution
-        id: selection
-        if: steps.classify.outputs.code != 'false' && github.event_name == 'pull_request'
-        env:
-          SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
-          SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          SHADOW_NODE: ${{ matrix.node }}
-        run: |
-          rm -f "$RUNNER_TEMP/ci-selection-plan.json" "$RUNNER_TEMP/ci-selection-plan.json.tmp"
-          node tools/ci-shadow/execute.js plan
 
       - name: Check ordinary documentation
         if: steps.classify.outputs.code == 'false'
@@ -372,20 +336,9 @@ jobs:
           console.log(`Retry acceptance: ${report.numPassedTests} tests passed in both named files; none skipped`);
           NODE
 
-      # Full/fallback PRs, merge-queue candidates and every push retain global/app coverage
-      # ratchets. Selected PRs do not produce or claim global coverage; the queue (once
-      # enforced) and main catch regressions.
-      - name: Test selected files
-        if: steps.classify.outputs.code != 'false' && steps.selection.outputs.mode == 'targeted' && env.TESTS_DEFERRED != 'true'
-        run: node tools/ci-shadow/execute.js run
-        env:
-          SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
-          SHADOW_HEAD: ${{ github.event.pull_request.head.sha }}
-          SHADOW_NODE: ${{ matrix.node }}
-          ORRERY_MCP_REQUIRE_PRODUCTION: "1"
-
+      # On GitHub-hosted runners the `test` and `coverage` jobs do this instead, beside this job.
       - name: Test with coverage
-        if: steps.classify.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
+        if: steps.classify.outputs.code != 'false' && needs.runner.outputs.shard_total == '1' && env.TESTS_DEFERRED != 'true'
         id: full-suite
         # A runner opts in to one retry per failing test with VITEST_RETRY=1 in its environment
         # (docs/ci-runners.md, "Retry pilot"). Only this step on a pull request honors it, and only
@@ -409,6 +362,7 @@ jobs:
           echo "bail=$bail" >> "$GITHUB_OUTPUT"
           echo "Vitest stops after this many failed tests (0 is never): $bail"
           pnpm run test:coverage --retry="$retry" --bail="$bail" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
+          node tools/ci-suite.js whole "$RUNNER_TEMP/full-suite.json" "$RUNNER_TEMP/suite-receipt.json"
         shell: bash
         env:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
@@ -427,6 +381,17 @@ jobs:
         if: ${{ failure() && steps.full-suite.outcome == 'failure' && steps.full-suite.outputs.bail > 0 }}
         continue-on-error: true
         run: node tools/partial-suite.js "$RUNNER_TEMP/full-suite.json"
+
+      # Which files ran, their counts and the coverage: no test output (docs/ci-runners.md).
+      - name: Upload the suite's receipt
+        if: steps.full-suite.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-receipt
+          path: ${{ runner.temp }}/suite-receipt.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
       # Both still run when the thresholds fail: a red build is exactly when the numbers
       # are worth reading. `hashFiles` keeps them quiet when coverage never ran at all.
@@ -551,39 +516,234 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # Retain actual full/selected suite evidence; job steps authenticate execution mode.
-      # Always retain sanitized failure/missing-result evidence. Failure here cannot
-      # mask or override any existing step, job, coverage or required-check outcome.
-      - name: Record advisory full-suite evidence
-        if: always()
-        continue-on-error: true
-        run: node tools/ci-shadow/record.js
+  # The suite on GitHub-hosted runners, split by file over four machines (`vitest --shard`). A shard
+  # writes a blob report, its results and raw coverage; `coverage` below merges them. Skipped when
+  # `runtime` runs the suite itself, and on a manual run that did not ask for it.
+  test:
+    name: test (shard ${{ matrix.shard }}/${{ needs.runner.outputs.shard_total }})
+    needs: runner
+    if: >-
+      ${{ !cancelled() && needs.runner.outputs.shard_total != '1' &&
+      !(github.event_name == 'workflow_dispatch' && !inputs.full_tests) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WORKERS_CAP: ${{ needs.runner.outputs.workers }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.runner.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The classification compares the exact base, head and candidate commits.
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Upload advisory full-suite evidence
-        if: always()
+      # As in `runtime`: temporary files go to the job's own directory.
+      - name: Keep temporary files in the job's temp directory
+        run: |
+          df -h /tmp "$RUNNER_TEMP" || true
+          df -i /tmp "$RUNNER_TEMP" || true
+          mkdir -p "$RUNNER_TEMP/tmp"
+          # The canonical path: on some runners the work directory is reached through a
+          # symlink, and tests compare real paths or refuse paths that pass through links.
+          dir="$(realpath "$RUNNER_TEMP/tmp")"
+          echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Classify changes
+        id: classify
+        env:
+          SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
+          SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tools/ci-shadow/docs.js
+
+      - name: Bound test workers
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { availableParallelism } from 'node:os';
+
+          const workers = Math.min(Number(process.env.WORKERS_CAP) || 2, Math.max(1, availableParallelism() - 1));
+          appendFileSync(process.env.GITHUB_ENV, `VITEST_MAX_WORKERS=${workers}\n`);
+          console.log(`Vitest worker limit: ${workers} (available parallelism: ${availableParallelism()})`);
+          NODE
+
+      - if: steps.classify.outputs.code != 'false'
+        run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+      # Production MCP acceptance launches the emitted daemon and MCP entry points.
+      - name: Build
+        if: steps.classify.outputs.code != 'false'
+        run: pnpm run build
+
+      # A shard sees a quarter of the files, so it applies no coverage thresholds; `coverage` does. It stops
+      # early as the whole suite does (`runtime`), and the other shards go on.
+      - name: Test this shard
+        id: shard
+        if: steps.classify.outputs.code != 'false'
+        env:
+          ORRERY_MCP_REQUIRE_PRODUCTION: "1"
+          # Node documents V8 coverage as less precise for functions read from its compile cache.
+          NODE_DISABLE_COMPILE_CACHE: "1"
+          VITEST_SHARD_REPORT: "1"
+          SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ needs.runner.outputs.shard_total }}
+          DISPATCH_BAIL: ${{ inputs.bail }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) bail=1 ;;
+            workflow_dispatch) bail="${DISPATCH_BAIL:-0}" ;;
+            *) bail=0 ;;
+          esac
+          if [[ ! "$bail" =~ ^[0-9]{1,6}$ ]]; then echo "::error::bail must be a whole number, 0 or more"; exit 1; fi
+          echo "bail=$bail" >> "$GITHUB_OUTPUT"
+          echo "Vitest stops this shard after this many failed tests (0 is never): $bail"
+          pnpm exec vitest run --coverage --shard="$SHARD/$SHARD_TOTAL" --bail="$bail" \
+            --reporter=default --reporter=./tools/ci-blob-reporter.js --reporter=json \
+            --outputFile.blob="$RUNNER_TEMP/suite/blobs/blob-$SHARD.json" --outputFile.json="$RUNNER_TEMP/shard.json"
+          node tools/ci-suite.js shard "$RUNNER_TEMP/suite" "$RUNNER_TEMP/shard.json"
+
+      - name: Say when the shard stopped early
+        if: ${{ failure() && steps.shard.outcome == 'failure' && steps.shard.outputs.bail > 0 }}
         continue-on-error: true
+        run: node tools/partial-suite.js "$RUNNER_TEMP/shard.json"
+
+      # Only a shard that passed leaves a report. `overwrite`: a re-run shard replaces its own and nothing else.
+      - name: Upload the shard's report
+        if: steps.classify.outputs.code != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ci-full-evidence-${{ github.run_id }}-${{ github.run_attempt }}-node-${{ matrix.node }}
-          path: ${{ runner.temp }}/ci-shadow-evidence/evidence.json
-          if-no-files-found: warn
+          name: suite-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/suite/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # One result for the whole suite: merges the shards' reports and applies the coverage thresholds.
+  # The reports hold absolute paths, so this job uses the shards' image, where the checkout has the
+  # same path. It is skipped when a shard failed, and `check` then fails.
+  coverage:
+    name: merged coverage (node 24)
+    needs: [runner, test]
+    if: >-
+      ${{ needs.runner.outputs.shard_total != '1' &&
+      !(github.event_name == 'workflow_dispatch' && !inputs.full_tests) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The classification compares the exact base, head and candidate commits.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Classify changes
+        id: classify
+        env:
+          SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
+          SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tools/ci-shadow/docs.js
+
+      - if: steps.classify.outputs.code != 'false'
+        run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+      - name: Download the shards' reports
+        if: steps.classify.outputs.code != 'false'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: suite-shard-*
+          path: ${{ runner.temp }}/suite
+          merge-multiple: true
+
+      - name: Merge the reports and check coverage
+        if: steps.classify.outputs.code != 'false'
+        env:
+          SHARD_TOTAL: ${{ needs.runner.outputs.shard_total }}
+        run: |
+          node tools/ci-suite.js check "$RUNNER_TEMP/suite"
+          pnpm exec vitest run --merge-reports="$RUNNER_TEMP/suite/blobs" --coverage \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
+          node tools/ci-suite.js merged "$RUNNER_TEMP/suite" "$RUNNER_TEMP/full-suite.json" "$RUNNER_TEMP/suite-receipt.json"
+
+      # Which files ran, their counts and the coverage: no test output (docs/ci-runners.md).
+      - name: Upload the suite's receipt
+        if: steps.classify.outputs.code != 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-receipt
+          path: ${{ runner.temp }}/suite-receipt.json
+          if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
+      # Both still run when the thresholds fail (see `runtime`).
+      - name: Report coverage
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
+        run: node tools/coverage-summary.js >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        id: upload-coverage
+        continue-on-error: true
+        if: ${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 7
+
+      - name: Warn if coverage upload failed
+        if: ${{ !cancelled() && steps.upload-coverage.outcome == 'failure' }}
+        run: |
+          echo "::warning title=Coverage upload failed::Could not upload the coverage report. See the job summary for coverage results when available."
+
   # The verdict. The rulesets of release lines and feature branches require this name, so it stands
-  # for both jobs above: anything but success in either one, a skip or a cancellation included, fails
-  # it. It checks nothing out and holds no permissions, so no code under test can reach it.
+  # for every job above: anything but success, a skip or a cancellation included, fails it. Only the
+  # split suite may be skipped, and only when `runner` did not split it or a manual run left it out.
+  # It checks nothing out and holds no permissions, so no code under test can reach it.
   check:
     name: check (node 24)
-    needs: [static, runtime]
+    needs: [runner, static, runtime, test, coverage]
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require both jobs
+      - name: Require every job
         env:
           STATIC: ${{ needs.static.result }}
           RUNTIME: ${{ needs.runtime.result }}
+          SHARDS: ${{ needs.test.result }}
+          COVERAGE: ${{ needs.coverage.result }}
+          PICKED: ${{ needs.runner.result }}
+          SHARD_TOTAL: ${{ needs.runner.outputs.shard_total }}
+          NO_SUITE: ${{ github.event_name == 'workflow_dispatch' && !inputs.full_tests }}
         run: |
-          echo "static checks: $STATIC; runtime tests: $RUNTIME"
-          [ "$STATIC" = success ] && [ "$RUNTIME" = success ]
+          echo "pick runner: $PICKED, $SHARD_TOTAL shard(s); static checks: $STATIC; runtime tests: $RUNTIME"
+          echo "test shards: $SHARDS; merged coverage: $COVERAGE; manual run without the suite: $NO_SUITE"
+          case "$SHARD_TOTAL" in
+            4) suite=success ;;
+            1) suite=skipped ;;
+            *) echo "::error::unknown plan: $SHARD_TOTAL shards"; exit 1 ;;
+          esac
+          if [ "$NO_SUITE" = true ]; then suite=skipped; fi
+          [ "$PICKED" = success ] && [ "$STATIC" = success ] && [ "$RUNTIME" = success ] \
+            && [ "$SHARDS" = "$suite" ] && [ "$COVERAGE" = "$suite" ]

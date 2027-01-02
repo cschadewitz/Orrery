@@ -1612,6 +1612,8 @@ describe("a plugin's agent host", () => {
     daemon.takes = false;
     await spawnAgent(daemon, raw(`${TALKS} setInterval(() => {}, 1000);`));
     await until(() => expect(daemon.streams.get(1)?.text.length).toBe(WINDOW));
+    // Until then it may have said no more than the window holds, and nothing waits.
+    await settled(daemon);
     daemon.notify("process.kill", { process: 1, signal: "SIGKILL" });
     await until(() =>
       expect(daemon.notified("process.exited")).toEqual([{ process: 1, code: null, signal: "SIGKILL" }]),

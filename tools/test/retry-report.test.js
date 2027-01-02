@@ -27,7 +27,7 @@ describe.skipIf(process.platform === "win32")("the full-suite step", () => {
     delete env.VITEST_RETRY;
     if (bail !== undefined) env.DISPATCH_BAIL = bail;
     if (selector !== undefined) env.VITEST_RETRY = selector;
-    const script = `pnpm() { printf '%s\\n' "$@"; }\n${step.run}`;
+    const script = `pnpm() { printf '%s\\n' "$@"; }\nnode() { :; }\n${step.run}`;
     const printed = execFileSync("bash", ["-eo", "pipefail", "-c", script], { encoding: "utf8", env, stdio: "pipe" });
     const argument = (name) => new RegExp(`^--${name}=(.*)$`, "m").exec(printed)?.[1];
     const limits = { retry: argument("retry"), bail: argument("bail") };

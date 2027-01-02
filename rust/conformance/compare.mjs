@@ -9,7 +9,8 @@
  *
  * `--bin <path>` compares another build, `--flags <a,b>` turns incubating and experimental flags on,
  * `--show <n>` prints more differences, `--orders` prints which objects have their keys in another order,
- * and `--share 2/4` plays the second quarter of the scenarios.
+ * and `--share 2/4` plays the second quarter of the scenarios. `--lane 1/2` plays one half of that share, for two
+ * comparisons that run beside each other on one machine, each in a directory of its own.
  * `--sqlite` gives both a store that `orrery store sqlite convert` has made, and compares what its database holds.
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
@@ -21,87 +22,20 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
-import { shareOf } from "./share.mjs";
+import { partOf } from "./compare/parts.mjs";
 import { onlyAsides, onlyOpenings, openingsOf } from "./compare/asides.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { receiptOf } from "./compare/receipts.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
-import { isSame, notedLate } from "./compare/verdict.mjs";
+import { cutShort, isSame, neverCame, notedLate } from "./compare/verdict.mjs";
 import { contents, demoStore, notesLost } from "./compare/workspace.mjs";
 
 const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
 const names = readdirSync(SCENARIOS)
   .filter((name) => name.endsWith(".mjs"))
   .map((name) => name.slice(0, -4));
-
-/** The slow ones, by GitHub's Linux machines: `--share` deals them out evenly. The others take about half a minute. */
-const MINUTES = {
-  "asks-ended": 11.5,
-  "ssh-hosts": 9.5,
-  "judge-agent-claude": 8.5,
-  "delegations-files": 7.5,
-  "phone-alerts": 7,
-  "claude-made-up": 6.5,
-  "workspace-files-random": 6.5,
-  "judge-agent": 6,
-  authority: 5.5,
-  "delegations-taken": 5,
-  "claude-stood-still": 4.5,
-  "judge-claude": 4.5,
-  "judge-setup": 4.5,
-  "runs-cut-off": 4.5,
-  "wire-fleet": 4.5,
-  "phones-handover": 4,
-  claude: 3.5,
-  "damaged-store": 3.5,
-  steps: 3.5,
-  "workspace-files": 3.5,
-  "coordinator-commands": 3,
-  delegations: 3,
-  "hook-commands": 3,
-  "stood-still": 3,
-  "tailnet-ingress": 3,
-  "remote-files": 3,
-  "workspace-files-history": 3,
-  "agent-commands": 2.5,
-  coordinator: 2.5,
-  "delegations-bridged": 2.5,
-  "evals-cuts": 2.5,
-  "hooks-handover": 2.5,
-  "hooks-random": 2.5,
-  judge: 2.5,
-  watchers: 2.5,
-  "wire-coordinator-link-issued": 2.5,
-  "wire-coordinator-link-watch-ends": 2.5,
-  "wire-coordinator-linked-ends": 2.5,
-  "acp-random": 2,
-  "coordinator-crashes": 2,
-  "dashboard-commands": 2,
-  "dashboard-lan": 2,
-  grants: 2,
-  "plugins-handover": 2,
-  program: 2,
-  triggers: 2,
-  "wire-coordinator-link-watches": 2,
-  "wire-remotes": 2,
-  files: 2,
-  "file-list": 2,
-  "claude-left-running": 1.5,
-  "corrections-handback": 1.5,
-  "delegations-pooled": 1.5,
-  "hook-answers": 1.5,
-  "memory-random": 1.5,
-  permissions: 1.5,
-  "plugin-hosts": 1.5,
-  "plugin-parts": 1.5,
-  "proxy-socket": 1.5,
-  "wire-coordinator-link-records": 1.5,
-  "wire-hooks": 1.5,
-  "wire-turn-limit": 1.5,
-  "workflow-steps": 1.5,
-};
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -112,12 +46,13 @@ const { values: flags, positionals } = parseArgs({
     show: { type: "string", default: "20" },
     orders: { type: "boolean", default: false },
     share: { type: "string" },
+    lane: { type: "string" },
     sqlite: { type: "boolean", default: false },
     dir: { type: "string" },
     receipts: { type: "string" },
   },
 });
-const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => MINUTES[name] ?? 0.5);
+const chosen = partOf(positionals.length > 0 ? positionals : names, flags.share, flags.lane);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
@@ -363,10 +298,11 @@ async function compared(name) {
   }
   const late = [left, right].map(notedLate);
   if (late.some((many) => many > 0)) console.log(`  decisions noted too late: ${late.join(" and ")}`);
-  // What neither daemon came to is the same with both, and says little.
-  const ranOut = ({ transcript }) => transcript.filter(({ value }) => value?.timedOut).map(({ step }) => step);
-  const never = new Set(ranOut(right));
-  for (const step of new Set(ranOut(left))) if (never.has(step)) console.log(`  never came with either: ${step}`);
+  const parts = [left, right].map(cutShort);
+  if (parts.some((many) => many > 0)) console.log(`  searches never compared whole: ${parts.join(" and ")}`);
+  // Nothing differs in what neither daemon came to, and yet such a play is not the same: it was not finished.
+  const never = new Set(neverCame(right));
+  for (const step of new Set(neverCame(left))) if (never.has(step)) console.log(`  never came with either: ${step}`);
   for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
   for (const step of unfinished) console.log(`  a killed process was still writing: ${step}`);
   if (reordered.length > 0)

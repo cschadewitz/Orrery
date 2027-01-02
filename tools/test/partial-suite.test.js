@@ -1,5 +1,5 @@
 /** A run that Vitest stopped early: what its report looks like, and that nothing reads it as the whole suite. */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -83,21 +83,6 @@ it("after it", () => {});`,
     expect(text).toContain("partial: of 4 test files, 1 never started and 1 were cut short");
     expect(text).not.toContain("hunter2");
     expect(describeRetries(file, dir).summary).toContain("this count is partial");
-
-    // The advisory evidence must not repeat that the file which never started failed.
-    const temp = join(dir, "temp");
-    rmSync(temp, { recursive: true, force: true });
-    mkdirSync(join(temp, "ci-shadow-evidence"), { recursive: true });
-    writeFileSync(join(temp, "full-suite.json"), JSON.stringify(report));
-    const sha = "a".repeat(40);
-    const run = { repository: "cschadewitz/Orrery", runId: 1, attempt: 1, event: "pull_request", node: 24 };
-    const identity = { ...run, base: sha, head: sha, candidate: sha };
-    writeFileSync(join(temp, "ci-shadow-identity.json"), JSON.stringify(identity));
-    execFileSync(process.execPath, [resolve("tools/ci-shadow/record.js")], {
-      cwd: dir,
-      env: { ...process.env, RUNNER_TEMP: temp },
-    });
-    expect(JSON.parse(readFileSync(join(temp, "ci-shadow-evidence/evidence.json"), "utf8")).suite).toBeNull();
   });
 
   it("does not call a whole failed run partial, or a file that could not load", () => {

@@ -117,21 +117,16 @@ then has to install the new version, which the release note must say.
 ## CI
 
 - **Runners.** `ci.yml` picks Tyler's self-hosted runners (`tyler` label, 20 Vitest workers)
-  when one is idle, and GitHub-hosted `ubuntu-24.04` (2 workers) otherwise. Fork PRs always get
-  hosted runners. Every Vitest step is also capped at one less than the available CPUs. See
+  when one is idle, and GitHub-hosted `ubuntu-24.04` otherwise, where four `test (shard N/4)` jobs
+  (2 workers each) share the suite. Fork PRs always get hosted runners. Every Vitest step is also capped at one less than the available CPUs. See
   [CI runners](ci-runners.md).
 - **The main verdict** is `check (node 24)`, on every PR and main push. The rulesets of release lines
-  and `feature/**` branches require it by name. It passes only when `static checks (node 24)`
-  (typecheck, design tokens, format, lint) and `runtime tests (node 24)`, which run side by side, both do.
-- **Selection.** Audited ordinary prose gets light text and local-link checks. Package source
-  and test changes run the affected package domains and their consumers. Core, store,
-  protocol, testing, security, configuration, non-import dependency triggers, mixed changes and
-  missing graph evidence run everything. Every code lane still builds, runs the no-skip retry
-  cases and compiled smoke, and runs statics on Node 24. See
-  [selection policy](ci-shadow-selection.md#current-pr-execution).
-- **Coverage.** Eligible PRs defer global coverage to main. Every main push and every full or
-  fallback PR keeps the global and app thresholds. A partial selection is not full-suite or
-  coverage proof.
+  and `feature/**` branches require it by name. It passes only when every other job of `ci.yml` does:
+  `static checks (node 24)` (typecheck, design tokens, format, lint), `runtime tests (node 24)` and, on
+  hosted runners, the shards and `merged coverage (node 24)`.
+- **What runs.** A change to audited ordinary prose alone gets light text and local-link checks. Every
+  other change runs everything, with the global and app coverage thresholds. See
+  [every code change runs everything](ci-runners.md#every-code-change-runs-everything).
 - **Merge queue.** A pull request queued for main runs `ci.yml` again on the queued candidate
   (`merge_group`): the full suite with coverage thresholds, always on GitHub-hosted runners.
   Pull requests still run their own tests; nothing is deferred to the queue yet.

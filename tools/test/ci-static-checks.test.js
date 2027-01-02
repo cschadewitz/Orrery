@@ -1,6 +1,7 @@
 /**
  * ci.yml's jobs: the static checks run beside the runtime tests, and `check (node 24)`, the name the
- * rulesets require, is a job of its own that needs both and runs no code from the change.
+ * rulesets require, is a job of its own that needs every other one and runs no code from the change.
+ * The split suite on GitHub-hosted runners is in ci-shards.test.js.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -9,6 +10,8 @@ import { describe, expect, it } from "vitest";
 
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 const { jobs, permissions } = parse(readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8"));
+/** The jobs that check the change out and run it. */
+const WORK = ["static", "runtime", "test", "coverage"];
 const CODE = "steps.classify.outputs.code != 'false'";
 
 describe("the static and runtime jobs", () => {
@@ -24,26 +27,40 @@ describe("the static and runtime jobs", () => {
     expect(jobs.runtime.needs).toBe("runner");
   });
 
-  it("gives neither more than read access to the contents", () => {
+  it("gives no job that runs the change more than read access to the contents", () => {
     expect(permissions).toEqual({ contents: "read" });
-    expect(jobs.static.permissions).toBeUndefined();
-    expect(jobs.runtime.permissions).toBeUndefined();
+    for (const name of WORK) expect(jobs[name].permissions, name).toBeUndefined();
   });
 
-  it("classifies the change the same way in both, before anything depends on it", () => {
-    const [ours, theirs] = [jobs.static, jobs.runtime].map((job) => job.steps.find((step) => step.id === "classify"));
-    expect(ours).toEqual(theirs);
-    expect(ours.run).toBe("node tools/ci-shadow/docs.js");
-    for (const job of [jobs.static, jobs.runtime]) {
-      const at = job.steps.findIndex((step) => step.id === "classify");
-      expect(job.steps.slice(0, at).some((step) => step.if?.includes("steps.classify"))).toBe(false);
-      expect(job.steps[0].with).toEqual({ "fetch-depth": 0, "persist-credentials": false });
+  it("classifies the change the same way in every job, before anything depends on it", () => {
+    const classify = jobs.static.steps.find((step) => step.id === "classify");
+    expect(classify.run).toBe("node tools/ci-shadow/docs.js");
+    for (const name of WORK) {
+      const { steps } = jobs[name];
+      const at = steps.findIndex((step) => step.id === "classify");
+      expect(steps[at], name).toEqual(classify);
+      expect(steps.slice(0, at).some((step) => step.if?.includes("steps.classify"))).toBe(false);
+      expect(steps[0].with).toEqual({ "fetch-depth": 0, "persist-credentials": false });
     }
   });
 
-  it("plans a selection only where one can be used", () => {
-    const plan = jobs.runtime.steps.find((step) => step.id === "selection");
-    expect(plan.if).toBe(`${CODE} && github.event_name == 'pull_request'`);
+  it("lets no test, build or check fail quietly", () => {
+    for (const step of WORK.flatMap((name) => jobs[name].steps).filter(({ run }) =>
+      /pnpm (run|exec|install)/.test(run),
+    ))
+      expect(step["continue-on-error"], step.run).toBeUndefined();
+  });
+
+  it("requires the production MCP wherever the suite runs, and refuses skips in the retry acceptance", () => {
+    const { steps } = jobs.runtime;
+    const suite = steps.find(({ name }) => name === "Test with coverage");
+    expect(suite.env.ORRERY_MCP_REQUIRE_PRODUCTION).toBe("1");
+    expect(suite.run).toContain(
+      'pnpm run test:coverage --retry="$retry" --bail="$bail" --reporter=default --reporter=json',
+    );
+    const retry = steps.find(({ name }) => name === "Retry admission acceptance (CLI and ACP)");
+    expect(retry).toMatchObject({ if: CODE, "timeout-minutes": 3, env: { ORRERY_RETRY_INTEGRATION: "1" } });
+    expect(steps.find(({ run }) => run === "node packages/cli/dist/main.js demo").if).toBe(CODE);
   });
 
   it("measures coverage without Node's compile cache", () => {
@@ -53,36 +70,59 @@ describe("the static and runtime jobs", () => {
 });
 
 describe("check (node 24)", () => {
-  it("needs both jobs, always runs, and holds nothing", () => {
+  it("needs every other job, always runs, and holds nothing", () => {
     const { check } = jobs;
     expect(check.name).toBe("check (node 24)");
-    expect(check.needs).toEqual(["static", "runtime"]);
+    expect(check.needs.toSorted()).toEqual(
+      Object.keys(jobs)
+        .filter((name) => name !== "check")
+        .toSorted(),
+    );
     expect(check.if).toBe("always()");
     expect(check.permissions).toEqual({});
     expect(check["runs-on"]).toBe("ubuntu-slim");
     expect(check["continue-on-error"]).toBeUndefined();
     // One step, a script: no checkout and no action.
-    expect(check.steps).toHaveLength(1);
-    expect(check.steps[0]).toEqual({
-      name: "Require both jobs",
-      env: { STATIC: "${{ needs.static.result }}", RUNTIME: "${{ needs.runtime.result }}" },
-      run: expect.any(String),
-    });
+    expect(check.steps).toEqual([
+      {
+        name: "Require every job",
+        env: {
+          STATIC: "${{ needs.static.result }}",
+          RUNTIME: "${{ needs.runtime.result }}",
+          SHARDS: "${{ needs.test.result }}",
+          COVERAGE: "${{ needs.coverage.result }}",
+          PICKED: "${{ needs.runner.result }}",
+          SHARD_TOTAL: "${{ needs.runner.outputs.shard_total }}",
+          NO_SUITE: "${{ github.event_name == 'workflow_dispatch' && !inputs.full_tests }}",
+        },
+        run: expect.any(String),
+      },
+    ]);
     // No other job may carry the required name.
     expect(Object.values(jobs).filter((job) => job.name?.startsWith("check (node"))).toHaveLength(1);
   });
 
-  it.skipIf(process.platform === "win32")("passes only when both succeeded", () => {
-    // Every result GitHub gives a needed job, and an empty one.
-    const results = ["success", "failure", "cancelled", "skipped", ""];
-    for (const STATIC of results)
-      for (const RUNTIME of results) {
-        const { status } = spawnSync("bash", ["-e", "-c", jobs.check.steps[0].run], {
-          env: { PATH: process.env.PATH, STATIC, RUNTIME },
-        });
-        expect(status === 0, `static ${STATIC}, runtime ${RUNTIME}`).toBe(
-          STATIC === "success" && RUNTIME === "success",
-        );
+  it.skipIf(process.platform === "win32")(
+    "passes only when every job succeeded, and lets the split suite be skipped only where it was not split",
+    () => {
+      const passes = (env) =>
+        spawnSync("bash", ["-e", "-c", jobs.check.steps[0].run], { env: { PATH: process.env.PATH, ...env } }).status ===
+        0;
+      const done = { PICKED: "success", STATIC: "success", RUNTIME: "success", NO_SUITE: "false" };
+      const split = { ...done, SHARDS: "success", COVERAGE: "success", SHARD_TOTAL: "4" };
+      const whole = { ...done, SHARDS: "skipped", COVERAGE: "skipped", SHARD_TOTAL: "1" };
+      const manual = { ...split, SHARDS: "skipped", COVERAGE: "skipped", NO_SUITE: "true" };
+      for (const good of [split, whole, manual, { ...whole, NO_SUITE: "true" }]) {
+        expect(passes(good)).toBe(true);
+        // Every other result GitHub gives a needed job, an empty one included, in each place.
+        for (const job of ["PICKED", "STATIC", "RUNTIME", "SHARDS", "COVERAGE"])
+          for (const result of ["success", "failure", "cancelled", "skipped", ""])
+            expect(passes({ ...good, [job]: result }), `${job} ${result} in ${JSON.stringify(good)}`).toBe(
+              result === good[job],
+            );
+        // No plan, or one this workflow does not know, is no reason to skip anything.
+        for (const SHARD_TOTAL of ["", "0", "2", "14"]) expect(passes({ ...good, SHARD_TOTAL })).toBe(false);
       }
-  });
+    },
+  );
 });
