@@ -34,6 +34,7 @@ import {
   type MobileArtifactPacket,
   type MobileAttentionPacket,
   type MobileCapability,
+  type MobileFiles,
   type MobilePacketKind,
   type MobileRunsPacket,
   type MobileSessionPacket,
@@ -82,9 +83,10 @@ let registry: DeviceRegistry;
 let enrolled = 0;
 const sockets: WebSocket[] = [];
 
-beforeEach(async () => {
-  // What the phone gets with `remote-files` on is mobile-files.test.ts's to test.
-  vi.stubEnv("ORRERY_INCUBATING", incubatingWithout("remote-files"));
+/** A daemon without `remote-files`, or with it. Every other incubating flag is as this run has it. */
+async function start(remoteFiles = false): Promise<void> {
+  const others = incubatingWithout("remote-files");
+  vi.stubEnv("ORRERY_INCUBATING", remoteFiles ? `${others},remote-files` : others);
   dir = await mkdtemp(join(tmpdir(), "orrery-mobile-facade-"));
   registry = new DeviceRegistry({ file: join(dir, "devices.json") });
   h = await harness({ revalidateMs: 25 }, undefined, ({ stores, reads }) => ({
@@ -98,13 +100,16 @@ beforeEach(async () => {
     },
     ...(linux ? { tailnetIngress: { socketPath: join(dir, "ingress.sock") } } : {}),
   }));
-});
-afterEach(async () => {
+}
+async function stop(): Promise<void> {
   for (const ws of sockets.splice(0)) ws.close();
   await h.close();
   await rm(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
-});
+}
+// What `remote-files` adds is mobile-files.test.ts's to test; only "what never leaves" turns it on here.
+beforeEach(() => start());
+afterEach(stop);
 
 /** A device as pairing leaves it: a `mobile.read` credential and the enrollment that names it. */
 async function enroll(
@@ -621,10 +626,29 @@ describe("what never leaves", () => {
     error: "CANARY-ERROR-6b7c",
     option: "CANARY-OPTION-d9e0",
     answer: "CANARY-ANSWER-4c11",
+    /** A name the run protects: no reply holds it, whatever it may say of a file. */
+    protectedName: "CANARY-PROTECTED-2e6f",
     name: "CANARY-NAME-a7b3",
   };
 
-  it("sends none of the secrets planted in a run, its steps, its asks, its artifacts or its errors", async () => {
+  /** `replies` without the names of files, which `remote-files` tells a phone in these two places. */
+  const withoutFileNames = (replies: unknown[]): string =>
+    JSON.stringify(replies, (key, value: unknown) => {
+      if (key === "files") {
+        const files = value as MobileFiles;
+        return { ...files, items: files.items.map((item) => ({ ...item, name: undefined })) };
+      }
+      return key === "file" ? { ...(value as object), name: undefined } : value;
+    });
+
+  it.each([
+    ["with remote-files off", false],
+    ["with remote-files on, but for the names of files", true],
+  ])("sends none of the secrets planted in a run, its steps, asks, artifacts or errors, %s", async (_, remoteFiles) => {
+    if (remoteFiles) {
+      await stop();
+      await start(true);
+    }
     // Granted artifact bodies, so the allowlisted text path is exercised too.
     const device = await granted();
     const started = await h.orchestrator.startAndRun({
@@ -719,6 +743,16 @@ describe("what never leaves", () => {
         context: { tool: CANARY.toolArgs, path: CANARY.path, host: CANARY.host },
       },
     });
+    // And a file there whose name that run protects.
+    await recordArtifact(
+      "art-canary-protected",
+      h.runs.alice,
+      aliceGate.stepRunId,
+      CANARY.body,
+      "application/octet-stream",
+      { name: `${CANARY.protectedName} plan` },
+    );
+    await h.stores.execution.addSensitivity(h.runs.alice, { sensitiveNames: [], secrets: [CANARY.protectedName] });
     // An answered gate elsewhere: the answer is not a phone's to read either.
     const bobGate = (await h.orchestrator.pendingInputs(h.runs.bob))[0]!;
     await h.append({
@@ -729,7 +763,9 @@ describe("what never leaves", () => {
 
     // Planted for real: the logs hold every one of them, and the desktop's attention list shows
     // the question and its option.
-    const logs = JSON.stringify([await h.stores.events.read(runId), await h.stores.events.read(h.runs.bob)]);
+    const logs = JSON.stringify(
+      await Promise.all([runId, h.runs.alice, h.runs.bob].map((id) => h.stores.events.read(id))),
+    );
     for (const [what, secret] of Object.entries(CANARY)) if (what !== "body") expect(logs, what).toContain(secret);
     const desktop = JSON.stringify((await h.rpc(h.tokens.owner, "inputs.list", {})).body.result);
     expect(desktop).toContain(CANARY.prompt);
@@ -746,6 +782,17 @@ describe("what never leaves", () => {
       for (const reference of one.data.items[0]!.artifacts)
         replies.push(await call(device, "mobile.artifact", { runId: item.runId, artifactId: reference.artifactId }));
     }
+    // Each file's description, and its bytes asked for by the hash the desktop knows.
+    const canaries = ["art-canary-json", "art-canary-bin", "art-canary-code", "art-canary-protected"];
+    for (const artifactId of canaries) {
+      const ref = { kind: "artifact", artifactId };
+      const { contentHash } = (await h.stores.artifacts.get(artifactId))!;
+      const described = await call(device, "mobile.fileStat", { ref });
+      expect(described.ok, artifactId).toBe(remoteFiles);
+      const piece = await call(device, "mobile.filePiece", { ref, contentHash, offset: 0, length: 1024 });
+      expect(piece.ok, artifactId).toBe(false);
+      replies.push(described, piece);
+    }
     // Failures too: wrong ids, wrong shapes, and parameters that carry the secrets back in.
     replies.push(
       await call(device, "mobile.run", { runId: CANARY.path }),
@@ -754,13 +801,29 @@ describe("what never leaves", () => {
       await call(device, "mobile.artifact", { runId: h.runs.alice, artifactId: "art-canary-json" }),
       await call(device, "mobile.attention", { cursor: CANARY.body }),
       await call(device, "mobile.runs", { cursor: CANARY.body, status: CANARY.prompt }),
+      await call(device, "mobile.fileStat", { ref: { kind: "artifact", artifactId: CANARY.name } }),
+      await call(device, "mobile.fileStat", { ref: { kind: "workspace", runId, path: CANARY.path } }),
+      await call(device, "mobile.filePiece", {
+        ref: { kind: "media", runId, mediaId: CANARY.body },
+        note: CANARY.prompt,
+      }),
     );
     expect(JSON.stringify(replies[1])).toContain("ask-canary-open");
     const detail = await run(device, runId);
     expect(detail.data.items[0]).toMatchObject({ status: "failed" });
     expect(detail.data.items[0]!.steps.map((s) => s.status)).toEqual(expect.arrayContaining(["failed", "cancelled"]));
     expect(detail.data.items[0]!.artifacts).toHaveLength(3);
-    const wire = JSON.stringify(replies);
+    // An ordinary name is told with the flag on, in a file's own description and nowhere else.
+    const namesIn = async (id: string) => (await run(device, id)).data.items[0]!.files?.items.map((file) => file.name);
+    expect([await namesIn(runId), await namesIn(h.runs.alice)]).toEqual(
+      remoteFiles
+        ? [[`${CANARY.name}.json`, `${CANARY.name}.bin`, "spec.md"], ["[REDACTED] plan.md"]]
+        : [undefined, undefined],
+    );
+    const whole = JSON.stringify(replies);
+    expect(whole.includes(CANARY.name)).toBe(remoteFiles);
+    expect(whole.includes(CANARY.protectedName)).toBe(false);
+    const wire = remoteFiles ? withoutFileNames(replies) : whole;
     for (const [what, secret] of Object.entries(CANARY)) expect(wire.includes(secret), what).toBe(false);
     // Nor anything else of the host: the store directory and the deployment the harness names.
     for (const other of ["/srv/store", "/opt/orrery", "/etc/orrery", "Ship it?", "ship", "hold"])

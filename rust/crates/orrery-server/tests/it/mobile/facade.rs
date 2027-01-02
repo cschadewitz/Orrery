@@ -17,6 +17,7 @@ use async_trait::async_trait;
 use orrery_auth::devices::{ArtifactBodies, DeviceFile, DevicePolicyRecord, DeviceRecord};
 use orrery_auth::principal::{MobilePermission, RunScope};
 use orrery_base::{Clock, Json, LocalBoxFuture, Result, SystemClock, Work, iso_from_ms, json};
+use orrery_core::features::only_features;
 use orrery_core::util::hash::sha256;
 use orrery_js::date;
 use orrery_js::json::{from_value, parse, stringify, to_value};
@@ -27,7 +28,7 @@ use orrery_protocol::mobile::*;
 use orrery_protocol::mobile_files::MOBILE_FILE_METHODS;
 use orrery_reads::operator_read_model::ArtifactReads;
 use orrery_run::orchestrator::StartRunOptions;
-use orrery_store::{Lease, LeaseRequest, LeaseStore};
+use orrery_store::{ExecutionSensitivity, Lease, LeaseRequest, LeaseStore};
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 
@@ -84,9 +85,22 @@ async fn runs(world: &World, device: &Device, params: Json) -> Json {
 
 /// The one item of `mobile.run`.
 async fn one_run(world: &World, device: &Device, run_id: &str) -> Json {
+    let item = one_run_with_files(world, device, run_id).await;
+    assert!(item.get("files").is_none(), "{item}");
+    item
+}
+
+/// The same, on a daemon that may name the run's files in it.
+async fn one_run_with_files(world: &World, device: &Device, run_id: &str) -> Json {
     let params = json!({ "runId": run_id });
     let packet = read(world, device, "mobile.run", params, MobilePacketKind::Runs).await;
-    assert_fixture_shape(&packet);
+    // The shared fixture of this packet has no files: theirs is files.json.
+    let mut without_files = packet.clone();
+    without_files["data"]["items"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("files");
+    assert_fixture_shape(&without_files);
     let [item] = &items(&packet)[..] else {
         panic!("one run: {packet}");
     };
@@ -810,10 +824,42 @@ const BODY: &str = "CANARY-BODY-03fa";
 const ERROR: &str = "CANARY-ERROR-6b7c";
 const OPTION: &str = "CANARY-OPTION-d9e0";
 const ANSWER: &str = "CANARY-ANSWER-4c11";
+/// A name its run protects: no reply holds it, whatever it may say of a file.
+const PROTECTED_NAME: &str = "CANARY-PROTECTED-2e6f";
 const NAME: &str = "CANARY-NAME-a7b3";
-const CANARIES: [&str; 11] = [
-    PROMPT, VARIABLE, OUTPUT, TOOL_ARGS, PATH, HOST, BODY, ERROR, OPTION, ANSWER, NAME,
+const CANARIES: [&str; 12] = [
+    PROMPT,
+    VARIABLE,
+    OUTPUT,
+    TOOL_ARGS,
+    PATH,
+    HOST,
+    BODY,
+    ERROR,
+    OPTION,
+    ANSWER,
+    PROTECTED_NAME,
+    NAME,
 ];
+
+/// Takes the names of files out of a reply: `remote-files` tells a phone them in these two places.
+fn without_file_names(value: &mut Json) {
+    match value {
+        Json::Array(list) => list.iter_mut().for_each(without_file_names),
+        Json::Object(members) => {
+            if let Some(files) = members.get_mut("files") {
+                for file in files["items"].as_array_mut().unwrap() {
+                    file.as_object_mut().unwrap().remove("name");
+                }
+            }
+            if let Some(Json::Object(file)) = members.get_mut("file") {
+                file.remove("name");
+            }
+            members.values_mut().for_each(without_file_names);
+        }
+        _ => {}
+    }
+}
 
 /// A decision that holds a secret in every part of it.
 fn hostile_ask(step_run_id: &str, request_id: &str) -> Json {
@@ -921,7 +967,17 @@ async fn plant(world: &World) -> String {
 
 #[test]
 fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_or_its_errors() {
-    run(async {
+    sends_none_of_the_secrets(false);
+}
+
+#[test]
+fn sends_none_of_the_planted_secrets_with_remote_files_on_but_for_the_names_of_files() {
+    let _flags = only_features(&["mobile-companion", "remote-files"]);
+    sends_none_of_the_secrets(true);
+}
+
+fn sends_none_of_the_secrets(remote_files: bool) {
+    run(async move {
         let world = World::start().await;
         let h = &world.h;
         let (alice, bob) = (&*h.runs.alice, &*h.runs.bob);
@@ -929,8 +985,21 @@ fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_o
         let device = world.enroll(granted(Enrolling::default())).await;
         let run_id = &*plant(&world).await;
         // The same ask in a run that stays open, so it is in what waits when the phone reads.
-        let open = hostile_ask(&gate_step(&world, alice).await, "ask-canary-open");
+        let alice_step = gate_step(&world, alice).await;
+        let open = hostile_ask(&alice_step, "ask-canary-open");
         h.append("human.requested", alice, open).await;
+        // And a file there whose name that run protects.
+        Recorded {
+            extra: json!({ "name": format!("{PROTECTED_NAME} plan") }),
+            ..Recorded::markdown(alice, &alice_step).of_type("application/octet-stream")
+        }
+        .put(&world, "art-canary-protected", BODY)
+        .await;
+        let protected = ExecutionSensitivity {
+            sensitive_names: Vec::new(),
+            secrets: vec![json!(PROTECTED_NAME)],
+        };
+        h.stores.execution.add_sensitivity(alice, protected).await.unwrap();
         // An answered gate elsewhere: the answer is not a phone's to read either.
         let answered = json!({
             "stepRunId": gate_step(&world, bob).await,
@@ -943,7 +1012,7 @@ fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_o
         // Planted for real: the logs hold every one of them, and the desktop's attention list shows the
         // question and its option.
         let mut logs = String::new();
-        for id in [run_id, bob] {
+        for id in [run_id, alice, bob] {
             logs.push_str(&stringify(&to_value(&h.stores.events.read(id).await.unwrap())));
         }
         for (at, canary) in CANARIES.into_iter().enumerate().filter(|(_, canary)| *canary != BODY) {
@@ -971,7 +1040,8 @@ fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_o
         let shown = each(&runs(&world, &device, json!({})).await, "runId");
         assert!(shown.iter().any(|id| id == run_id));
         for id in &shown {
-            let one = one_run(&world, &device, id).await;
+            let one = one_run_with_files(&world, &device, id).await;
+            assert_eq!(one.get("files").is_some(), remote_files, "{one}");
             for reference in one["artifacts"].as_array().unwrap() {
                 let params = json!({ "runId": id, "artifactId": reference["artifactId"] });
                 let reply = world.call(&device, "mobile.artifact", params).await;
@@ -979,6 +1049,23 @@ fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_o
                 replies.push(reply);
             }
             replies.push(one);
+        }
+        // Each file's description, and its bytes asked for by the hash the desktop knows.
+        for id in [
+            "art-canary-json",
+            "art-canary-bin",
+            "art-canary-code",
+            "art-canary-protected",
+        ] {
+            let reference = json!({ "kind": "artifact", "artifactId": id });
+            let hash = h.stores.artifacts.get(id).await.unwrap().unwrap().content_hash;
+            let params = json!({ "ref": reference });
+            let described = world.call(&device, "mobile.fileStat", params).await;
+            assert_eq!(described["ok"], json!(remote_files), "{described}");
+            let params = json!({ "ref": reference, "contentHash": hash, "offset": 0, "length": 1024 });
+            let piece = world.call(&device, "mobile.filePiece", params).await;
+            assert_eq!(piece["ok"], json!(false), "{piece}");
+            replies.extend([described, piece]);
         }
         // Failures too: wrong ids, wrong shapes, and parameters that carry the secrets back in.
         for (method, params) in [
@@ -991,19 +1078,54 @@ fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_o
             ),
             ("mobile.attention", json!({ "cursor": BODY })),
             ("mobile.runs", json!({ "cursor": BODY, "status": PROMPT })),
+            (
+                "mobile.fileStat",
+                json!({ "ref": { "kind": "artifact", "artifactId": NAME } }),
+            ),
+            (
+                "mobile.fileStat",
+                json!({ "ref": { "kind": "workspace", "runId": run_id, "path": PATH } }),
+            ),
+            (
+                "mobile.filePiece",
+                json!({ "ref": { "kind": "media", "runId": run_id, "mediaId": BODY }, "note": PROMPT }),
+            ),
         ] {
             let reply = world.call(&device, method, params).await;
             assert_eq!(reply["ok"], json!(false), "{reply}");
             replies.push(reply);
         }
-        let detail = one_run(&world, &device, run_id).await;
+        let detail = one_run_with_files(&world, &device, run_id).await;
         assert_eq!(detail["status"], json!("failed"));
         let steps = detail["steps"].as_array().unwrap();
         for status in ["failed", "cancelled"] {
             assert!(steps.iter().any(|step| step["status"] == status), "{detail}");
         }
         assert_eq!(detail["artifacts"].as_array().unwrap().len(), 3);
-        let wire = stringify(&to_value(&replies));
+        // An ordinary name is told with the flag on, in a file's own description and nowhere else.
+        if remote_files {
+            let alices = one_run_with_files(&world, &device, alice).await;
+            let names = |run: &Json| {
+                let files = run["files"]["items"].as_array().unwrap();
+                files
+                    .iter()
+                    .map(|file| text(&file["name"]).to_owned())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                names(&detail),
+                [format!("{NAME}.json"), format!("{NAME}.bin"), "spec.md".to_owned()]
+            );
+            assert_eq!(names(&alices), ["[REDACTED] plan.md"]);
+        }
+        let mut replies = to_value(&replies);
+        let whole = stringify(&replies);
+        assert_eq!(whole.contains(NAME), remote_files);
+        assert!(!whole.contains(PROTECTED_NAME));
+        if remote_files {
+            without_file_names(&mut replies);
+        }
+        let wire = stringify(&replies);
         for (at, canary) in CANARIES.into_iter().enumerate() {
             assert!(!wire.contains(canary), "a reply holds canary {at}");
         }
