@@ -345,17 +345,17 @@ describe("memory benchmark: the plan's program", () => {
     expect(asked(["--every-provider"], checkoutWith("codex")).out).toBe("openai\n");
     expect(asked(["--every-provider"], checkoutWith())).toEqual({ status: 0, out: "\n", err: "" });
 
-    // Of this checkout, from the command line. Today the price file has one Anthropic model
-    // and no OpenAI model. A key in the environment changes nothing: it is not read.
+    // Of this checkout, from the command line. The price file has the model each of
+    // the gate's agents asks for. A key in the environment changes nothing: it is not read.
     const run = (args, env = {}) =>
       spawnSync(process.execPath, [program, ...args], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
     const every = run(["--every-provider"]);
-    expect([every.status, every.stdout, every.stderr]).toEqual([0, "anthropic\n", ""]);
+    expect([every.status, every.stdout, every.stderr]).toEqual([0, "anthropic,openai\n", ""]);
     const keyed = run(["--every-provider"], {
       ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test",
       ORRERY_MEMORY_BENCH_OPENAI_API_KEY: "another",
     });
-    expect([keyed.status, keyed.stdout, keyed.stderr]).toEqual([0, "anthropic\n", ""]);
+    expect([keyed.status, keyed.stdout, keyed.stderr]).toEqual([0, "anthropic,openai\n", ""]);
     const out = fresh();
     const written = run(["--providers", "", "--out", out], {
       ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test",

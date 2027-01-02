@@ -5,7 +5,11 @@
  *
  * Codex asks for a stream and writes files by running a command (`exec_command`), so a step's
  * files are written by one shell command. Each file's content travels base64-encoded, which
- * leaves nothing in it for the shell to read as its own.
+ * leaves nothing in it for the shell to read as its own. Codex offers that tool in one of two
+ * ways, by the model it asks for. An older model is offered `exec_command` itself, in `tools`. A
+ * newer one is offered a tool `exec` that runs a script, in an `additional_tools` item of the
+ * input, and the script calls `exec_command`. Each is answered in its own way, with the same
+ * command.
  *
  * Codex also makes calls that are not a step's work: it asks for a session title, for one. Such
  * a call offers no command tool, or carries no step of the benchmark's workflows, and is
@@ -14,6 +18,13 @@
 import { STAND_IN_MODEL, scriptOf } from "./script.js";
 
 const COMMAND_TOOL = "exec_command";
+const SCRIPT_TOOL = "exec";
+
+/** Every tool a call offers: in `tools`, in an item of its input, and inside a named group of either. */
+function toolsOf(body, input) {
+  const flat = (tools) => (Array.isArray(tools) ? tools.flatMap((tool) => [tool, ...flat(tool?.tools)]) : []);
+  return [...flat(body?.tools), ...input.flatMap((item) => flat(item?.tools))];
+}
 
 /** `text` as one word of a POSIX shell command. */
 const quoted = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -106,8 +117,10 @@ export function standInResponsesModel({ task, seed, root }) {
       const messages = input.filter((item) => item?.type === "message");
       const users = messages.filter((item) => item.role === "user").map(textOf);
       const prompt = users.find((text) => script.isStep(text));
-      const canWrite = (body?.tools ?? []).some((tool) => tool?.name === COMMAND_TOOL);
-      if (prompt === undefined || !canWrite) return say("Stand-in model.");
+      const offered = toolsOf(body, input);
+      const command = offered.some((tool) => tool?.name === COMMAND_TOOL);
+      const runsScript = offered.some((tool) => tool?.type === "custom" && tool.name === SCRIPT_TOOL);
+      if (prompt === undefined || !(command || runsScript)) return say("Stand-in model.");
 
       const { said, writes, repository } = script.decide({
         requestIndex,
@@ -119,6 +132,19 @@ export function standInResponsesModel({ task, seed, root }) {
       if (writes.length === 0) return say(said);
       // Workspace paths are relative to the repository, so that is where the command runs.
       const args = JSON.stringify({ cmd: writeCommand(writes), ...(repository ? { workdir: repository } : {}) });
+      if (!command) {
+        const source = `text(JSON.stringify(await tools.${COMMAND_TOOL}(${args})));`;
+        return answer(
+          {
+            type: "custom_tool_call",
+            id: `ctc_stand_in_${id}`,
+            call_id: `call_stand_in_${id}`,
+            name: SCRIPT_TOOL,
+            input: source,
+          },
+          `${said}\n${source}`,
+        );
+      }
       return answer(
         {
           type: "function_call",

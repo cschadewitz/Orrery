@@ -1569,6 +1569,17 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
       input_tokens: answer.usage.input,
       output_tokens: answer.usage.output,
     });
+    // A newer model is offered its tools in an item of the input, and the command inside a script.
+    const offered = {
+      type: "additional_tools",
+      role: "developer",
+      tools: [{ type: "namespace", name: "functions", tools: [{ type: "custom", name: "exec" }] }],
+    };
+    const inScript = call([offered, ...input], { tools: undefined }).events[1].data.item;
+    expect(inScript).toMatchObject({ type: "custom_tool_call", name: "exec" });
+    expect(inScript.input).toBe(`text(JSON.stringify(await tools.exec_command(${item.arguments})));`);
+    const ran = { type: "custom_tool_call_output", call_id: inScript.call_id, output: "ok" };
+    expect(call([offered, ...input, inScript, ran], { tools: undefined }).events[1].data.item.type).toBe("message");
     // After its command ran, it ends the turn.
     const after = call([...input, item, { type: "function_call_output", call_id: item.call_id, output: "ok" }]);
     expect(after.events[1].data.item).toMatchObject({

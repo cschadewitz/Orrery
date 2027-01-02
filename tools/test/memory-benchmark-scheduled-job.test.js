@@ -330,8 +330,8 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
   it("asks which providers a proxy could be started for before any key is there", () => {
     const { temp, bash } = place();
     const asked = bash(job.script(COULD));
-    expect([asked.status, asked.stdout]).toEqual([0, "a proxy could be started for: anthropic\n"]);
-    expect(readFileSync(join(temp, "could.txt"), "utf8")).toBe("anthropic\n");
+    expect([asked.status, asked.stdout]).toEqual([0, "a proxy could be started for: anthropic,openai\n"]);
+    expect(readFileSync(join(temp, "could.txt"), "utf8")).toBe("anthropic,openai\n");
     expect(commands(job.script(COULD))).toContain(
       'node tools/benchmarks/memory/plan.js --every-provider > "$RUNNER_TEMP/could.txt"\n',
     );
