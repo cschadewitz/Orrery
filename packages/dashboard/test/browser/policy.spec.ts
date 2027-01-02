@@ -37,13 +37,14 @@ const osSandboxArgs = process.env.ORRERY_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [
 const MAIN = `
 const { app, BrowserWindow } = require("electron");
 const { join } = require("node:path");
-app.whenReady().then(() => {
+globalThis.openWindow = async () => {
+  await app.whenReady();
   const window = new BrowserWindow({
     show: false,
     webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true },
   });
-  window.loadURL(process.argv[process.argv.length - 1]);
-});
+  void window.loadURL(process.argv[process.argv.length - 1]);
+};
 `;
 /** Runs before the page's own script; the DOM is shared, so it hears the page's violations. */
 const PRELOAD = `
@@ -51,6 +52,17 @@ window.addEventListener("securitypolicyviolation", (event) => {
   console.error("csp-violation " + event.effectiveDirective + " " + event.blockedURI);
 }, true);
 `;
+
+/**
+ * The window of `MAIN`'s program, opened once Playwright is connected. With `executablePath`, Playwright does not
+ * hold the program back while it connects, and a window that it meets on its empty first document can leave
+ * `electron.launch` waiting for good.
+ */
+async function openWindow(app: ElectronApplication): Promise<Page> {
+  const opened = app.firstWindow();
+  await app.evaluate(() => (globalThis as unknown as { openWindow: () => Promise<void> }).openWindow());
+  return opened;
+}
 
 let dir: string;
 let hubDir: string;
@@ -167,7 +179,7 @@ test.beforeAll(async () => {
     executablePath: electronPath,
     args: [...osSandboxArgs, `--user-data-dir=${join(dir, "profile")}`, join(dir, "main.cjs"), `${url}/dashboard/`],
   });
-  page = await app.firstWindow();
+  page = await openWindow(app);
   page.on("console", (message) => console_.push(`${message.type()} ${message.text()}`));
   await page.waitForLoadState("load");
 });
