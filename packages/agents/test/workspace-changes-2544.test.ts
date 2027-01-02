@@ -3,14 +3,21 @@
  * edited, renamed, deleted, ignored and untracked files, names that are not text, submodules, and a
  * repository whose own configuration names programs. Each such program only makes a marker file.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, mkdtemp, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostSpecSchema } from "@orrery/core";
-import { localFileSystem, SshHost, workspaceChanges, type StartScript, type WorkspaceChanges } from "@orrery/agents";
+import {
+  localFileSystem,
+  SshHost,
+  startHere,
+  workspaceChanges,
+  type StartScript,
+  type WorkspaceChanges,
+} from "@orrery/agents";
 
 let dir: string;
 let ws: string;
@@ -324,7 +331,7 @@ describe("the limits of the listing", () => {
     // As sshd does it: what is left of a lost connection is that the script's input ends.
     const child = { current: undefined as ReturnType<StartScript> | undefined };
     const listing = changes({}, (script, args) => {
-      child.current = spawn("sh", ["-c", script, "orrery", ...args], { stdio: ["pipe", "pipe", "pipe"] });
+      child.current = startHere(script, args);
       return child.current;
     });
     await vi.waitFor(() => expect(existsSync(p("pid"))).toBe(true), { timeout: 5000 });

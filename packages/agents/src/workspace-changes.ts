@@ -140,15 +140,24 @@ run git ls-files --others -z "$@"
 end end
 `;
 
-/** On this machine. */
-const here: StartScript = (script, args) =>
-  spawn("sh", ["-c", script, "orrery", ...args], { stdio: ["pipe", "pipe", "pipe"] });
+/** Makes the script's arguments of what `startHere` put in the environment, and takes it out again. */
+const ARGUMENTS = `
+set -- "$ORRERY_CHANGES_1" "$ORRERY_CHANGES_2" "$ORRERY_CHANGES_3"
+unset ORRERY_CHANGES_1 ORRERY_CHANGES_2 ORRERY_CHANGES_3
+`;
+
+/** On this machine. What `sh` is given to run is fixed text: the folder and the commit are only ever values. */
+export const startHere: StartScript = (script, [root = "", base = "", link = ""]) =>
+  spawn("sh", ["-c", ARGUMENTS + script, "orrery"], {
+    stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, ORRERY_CHANGES_1: root, ORRERY_CHANGES_2: base, ORRERY_CHANGES_3: link },
+  });
 
 /** Gives each file's name to `name`, in no order and possibly twice; undefined for one that is not text. */
 export async function workspaceChanges(
   request: WorkspaceChangesRequest,
   name: (path: string | undefined) => void,
-  start: StartScript = here,
+  start: StartScript = startHere,
 ): Promise<WorkspaceChanges> {
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(request.base)) return { outcome: "failed", detail: "not a commit id" };
   const child = start(SCRIPT, [request.root, request.base, request.rootMayBeLink ? "link" : ""]);

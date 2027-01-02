@@ -188,16 +188,18 @@ async function impostor(
   answers: Record<string, unknown>,
 ): Promise<{ calls: { method: string; params: Record<string, unknown> }[] }> {
   const calls: { method: string; params: Record<string, unknown> }[] = [];
-  const known: Record<string, unknown> = {
-    hello: {
-      protocol: PROTOCOL_VERSION,
-      orreryVersion: "0.0.0",
-      capabilities: [],
-      methods: ["hello", "operator.discover", "files.stat", "files.read"],
-    },
-    "operator.discover": async () => (await worker.rpc(token, "operator.discover")).body.result,
-    ...answers,
-  };
+  const known = new Map<string, unknown>(
+    Object.entries({
+      hello: {
+        protocol: PROTOCOL_VERSION,
+        orreryVersion: "0.0.0",
+        capabilities: [],
+        methods: ["hello", "operator.discover", "files.stat", "files.read"],
+      },
+      "operator.discover": async () => (await worker.rpc(token, "operator.discover")).body.result,
+      ...answers,
+    }),
+  );
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -205,7 +207,7 @@ async function impostor(
       const { id, method, params } = JSON.parse(body) as { id: unknown; method: string; params: never };
       calls.push({ method, params });
       onCall(method, params);
-      const answer = known[method];
+      const answer = known.get(method);
       if (answer === "never") return;
       void (async () => {
         const result: unknown = typeof answer === "function" ? await (answer as (p: never) => unknown)(params) : answer;

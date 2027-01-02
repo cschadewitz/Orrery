@@ -195,7 +195,7 @@ rust = ["rust/crates/orrery-guards/src/verified_targets.rs"]
 [[source]]
 ts = "packages/agents/src/workspace-changes.ts"
 state = "ported"
-blob = "cdff6e2840967d9e6335eae023841579c28a62b6"
+blob = "9483f3c39f2dcff65785e8dbf6f6486c5f607de9"
 rust = ["rust/crates/orrery-hosts/src/workspace_changes.rs"]
 note = "the script is in workspace_changes.sh, and the types are in orrery-contracts, agents/host.rs"
 
@@ -581,7 +581,7 @@ rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crate
 [[test]]
 ts = "packages/agents/test/workspace-changes-2544.test.ts"
 state = "ported"
-blob = "38bdf66c14586713f0e3d9379061824a384ac5d3"
+blob = "b5b48306f48bd17ae77a08a221d5f95c2001c682"
 rust = ["rust/crates/orrery-hosts/tests/it/workspace_changes.rs"]
 
 [[test]]
