@@ -446,6 +446,25 @@ function byRun(lines, logOf) {
   return lines.toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
 }
 
+/**
+ * Until the usage of every run that ended is written down. That comes after the end of the run, and a daemon that is
+ * killed in between leaves the run to the next `usage.summary`: on which side of it the kill falls is a matter of speed.
+ */
+export async function usageWritten(workspace) {
+  const [ledger, runs] = ["usage", "runs"].map((name) => join(workspace, ".orrery", name));
+  const receipts = join(ledger, "runs.jsonl");
+  const ended = (log) => /"type":"run\.(?:completed|failed|cancelled)"/.test(readFileSync(join(runs, log), "utf8"));
+  const written = () => {
+    if (!existsSync(receipts) || readdirSync(ledger).some((name) => name.endsWith(".lock"))) return false;
+    const text = readFileSync(receipts, "utf8");
+    return readdirSync(runs).every(
+      (log) => !log.endsWith(".jsonl") || text.includes(`"${basename(log, ".jsonl")}"`) || !ended(log),
+    );
+  };
+  for (const end = Date.now() + 30_000; existsSync(ledger) && !written() && Date.now() < end;)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
 /** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
 export function replaced(file, text) {
   writeFileSync(`${file}.new`, text, existsSync(file) ? { mode: statSync(file).mode & 0o777 } : {});
