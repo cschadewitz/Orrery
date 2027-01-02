@@ -35,6 +35,10 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
   stops goes on from its last save. A rate limit is waited for up to a minute, three tries in all.
   After that the import stops and says so.
 - **A sync makes its own full scan** when the adapter is `best-effort` and the last one is a week old.
+- **A schedule is a command left running.** `orrery trackers watch` syncs every source that is on, each
+  15 minutes. It runs in the owner's own process, so the daemon is given no token and does not read
+  GitHub. One that fails is reported and tried again at the next turn. After a rate limit, no source
+  with the same token is read before the time GitHub names. It can move into the daemon later.
 - **A person turns a source on, after a preview.** `orrery trackers preview` does a full read and
   shows every addition and change, and keeps none of it. Only a source that was previewed can be
   turned on, and only one that is on can be synced. The preview is there to decide on the source. It
@@ -103,8 +107,9 @@ item Orrery creates starts with Orrery's values and is then under the same matri
   plan can be handed to an agent, which costs money.
 - What happens to a picked issue on GitHub later, a close included, does not reach the plan. A person
   who wants that changes the plan. Taking in every issue, on hold, could be added beside picking.
-- Not decided here: the schedule syncs run on (the rest of #349), and which fields Orrery may write
-  (#350).
+- Syncs stop when `orrery trackers watch` does. Nothing is lost: the next one goes on from the saved
+  position.
+- Not decided here: which fields Orrery may write (#350).
 
 ## Alternatives considered
 - **Two-way sync of every field.** It needs a rule for every conflict and makes a mistake visible to

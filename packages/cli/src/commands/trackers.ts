@@ -7,6 +7,7 @@
  *   trackers preview <id> [--all]                      read everything and show what an import would do
  *   trackers on <id> | off <id>                        turn it on, after a preview, or off
  *   trackers sync <id> [--full] [--all]                read what changed and keep it
+ *   trackers watch                                     sync all that are on every 15 minutes, until stopped
  *   trackers pick <id> <issue>... [--plan <key>]       put the issues you name in a plan
  *   trackers remove <id>                               forget a repository that is off
  *
@@ -18,6 +19,7 @@
  * puts one in a plan, where the next dispatch can hand it to an agent.
  */
 import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   featureEnabled,
   OrreryError,
@@ -31,6 +33,7 @@ import {
   type TrackerAdapter,
   type TrackerImportChange,
   type TrackerSourceRecord,
+  type TrackerSyncOptions,
   type TrackerSyncResult,
 } from "@orrery/core";
 import { FeedbackSecretRefused, trackerSourceToken } from "@orrery/daemon";
@@ -43,7 +46,7 @@ import type { CommandContext } from "./index.js";
 import { inertJson, inertLine } from "./ui.js";
 
 export const TRACKERS_HELP =
-  "trackers <add|list|preview|on|off|sync|pick|remove> ...  Issue trackers (incubating, flag planning-trackers): read a GitHub repository's issues as plan items. Writes nothing to GitHub.";
+  "trackers <add|list|preview|on|off|sync|watch|pick|remove> ...  Issue trackers (incubating, flag planning-trackers): read a GitHub repository's issues as plan items. Writes nothing to GitHub.";
 
 export const TRACKERS_USAGE = `Incubating: needs ORRERY_INCUBATING=planning-trackers.
 
@@ -53,6 +56,7 @@ export const TRACKERS_USAGE = `Incubating: needs ORRERY_INCUBATING=planning-trac
   trackers on <id>
   trackers off <id>
   trackers sync <id> [--full] [--all] [--json]
+  trackers watch [--all] [--json]
   trackers pick <id> <issue>... [--plan <key>] [--json]
   trackers remove <id>
 
@@ -67,6 +71,11 @@ it showed: a sync reads GitHub again, later edits included.
 sync reads what changed since the last one. Interrupted, it goes on from where it was. --full reads
 everything again and looks up issues that are no longer listed, because GitHub does not announce a
 deleted or transferred issue. A sync does this by itself when the last full read is a week old.
+watch syncs every tracker that is on, now and every 15 minutes, until you stop it with Ctrl-C. Leave it
+running, or have your system's service manager run it. One that fails is reported and tried again at the
+next turn, and none that uses its token is read before the time GitHub names after a rate limit. A
+tracker you turn on or off meanwhile is followed; start it again after changing a secret. With --json
+it prints one line for each sync, and failures as text on standard error.
 What is read is kept in the workspace's store. It is not put in a plan, and starts no agent.
 pick puts the issues you name, by number, in a plan (the default one without --plan). It starts no
 agent, but the plan's next dispatch hands them to one, and a dispatch already running may too. So
@@ -81,7 +90,14 @@ export interface TrackersCommandDeps {
   /** Issues in one request. */
   perPage?: number;
   now?: () => number;
+  /** What stops `watch`, in place of Ctrl-C and SIGTERM. */
+  signal?: AbortSignal;
+  /** The wait between two turns of `watch`. Returns early when the signal is aborted. */
+  pause?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
+
+/** How often `watch` syncs. A sync with nothing new is one or two requests. */
+const WATCH_EVERY_MS = 15 * 60_000;
 
 /** How many changes are listed without `--all`. */
 const SHOWN = 20;
@@ -113,6 +129,34 @@ function adapterFor(config: OrreryConfig, record: TrackerSourceRecord, deps: Tra
   if (record.source.provider !== "github" || !repositoryId)
     throw new OrreryError("NOT_SUPPORTED", `this version cannot read ${record.name}`);
   return new GitHubIssueTracker({ client: github(config, record.secret, deps, repositoryId), repositoryId });
+}
+
+/** When GitHub said to ask again, if that is why `error` was thrown. */
+function retryTime(error: unknown): number | undefined {
+  for (let cause = error; cause instanceof Error; cause = cause.cause)
+    if (cause instanceof GitHubRequestError) return cause.retryAt;
+  return undefined;
+}
+
+/**
+ * Call `turn` now and every `WATCH_EVERY_MS` until stopped. A stop during a turn aborts its signal,
+ * and a second Ctrl-C ends the process at once.
+ */
+async function untilStopped(deps: TrackersCommandDeps, turn: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  const signal = deps.signal ?? controller.signal;
+  const pause =
+    deps.pause ?? ((ms: number, aborted: AbortSignal) => sleep(ms, undefined, { signal: aborted }).catch(() => {}));
+  if (!deps.signal) for (const name of ["SIGINT", "SIGTERM"] as const) process.once(name, stop);
+  try {
+    while (!signal.aborted) {
+      await turn(signal);
+      if (!signal.aborted) await pause(WATCH_EVERY_MS, signal);
+    }
+  } finally {
+    if (!deps.signal) for (const name of ["SIGINT", "SIGTERM"] as const) process.off(name, stop);
+  }
 }
 
 /** `call`, with a failure to reach the tracker in words a person can act on. */
@@ -274,7 +318,7 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
       `trackers are off: they are incubating; set ORRERY_INCUBATING=${TRACKERS_FLAG} to try them`,
     );
   const [sub = "list", ...args] = ctx.positionals;
-  if (!["add", "list", "preview", "on", "off", "sync", "pick", "remove"].includes(sub))
+  if (!["add", "list", "preview", "on", "off", "sync", "watch", "pick", "remove"].includes(sub))
     throw usage(`unknown trackers command '${inertLine(sub, 40)}'`);
 
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
@@ -334,6 +378,72 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
     return 0;
   }
 
+  const read = async (
+    record: TrackerSourceRecord,
+    options: Pick<TrackerSyncOptions, "full" | "save" | "signal">,
+  ): Promise<TrackerSyncResult> => {
+    const others = (await store.list()).filter((other) => other.id !== record.id);
+    return asking(record.name, record.secret, () =>
+      syncTracker(adapterFor(config, record, deps), record, {
+        ...options,
+        now,
+        takenSlugs: others.flatMap((other) => other.mappings.map((mapping) => mapping.slug)),
+      }),
+    );
+  };
+  const save = (next: TrackerSourceRecord) => store.save(next);
+  const asJson = ({ id, name, state }: TrackerSourceRecord, { full, changes }: TrackerSyncResult) => ({
+    id,
+    name,
+    state,
+    full,
+    changes,
+  });
+
+  if (sub === "watch") {
+    if (args.length) throw usage("trackers watch takes no arguments");
+    /** When each token may be used again. A rate limit is the token's, not the repository's. */
+    const resting = new Map<string, number>();
+    const syncOne = async (id: string, signal: AbortSignal) => {
+      const record = await store.get(id);
+      if (record?.state !== "on" || now() < (resting.get(record.secret) ?? 0)) return;
+      try {
+        const result = await read(record, { save, signal });
+        if (json) ctx.out(inertJson({ at: isoNow(), ...asJson(record, result) }, 0));
+        else if (result.changes.length) {
+          ctx.out(`${isoNow()}  ${inertLine(record.name, 200)}`);
+          printChanges(ctx, result.changes);
+        }
+      } catch (error) {
+        const retryAt = retryTime(error);
+        if (retryAt !== undefined) resting.set(record.secret, retryAt);
+        throw error;
+      }
+    };
+    /** Only what Orrery itself reports is waited out. Anything else is a fault and ends the watch. */
+    const reported = async (call: () => Promise<void>, signal: AbortSignal) => {
+      try {
+        await call();
+      } catch (error) {
+        if (signal.aborted) return;
+        if (!(error instanceof OrreryError)) throw error;
+        ctx.err(`${isoNow()}  ${inertLine(error.message, 500)}`);
+      }
+    };
+    if (!json) {
+      const on = (await store.list()).filter((record) => record.state === "on").length;
+      ctx.out(`Syncing every 15 minutes what is on (${counted(on, "tracker")} now). Ctrl-C stops it.`);
+    }
+    await untilStopped(deps, async (signal) => {
+      // Each turn, so a store that a newer Orrery took over meanwhile is left alone.
+      await enterStore();
+      await reported(async () => {
+        for (const { id } of await store.list()) if (!signal.aborted) await reported(() => syncOne(id, signal), signal);
+      }, signal);
+    });
+    return 0;
+  }
+
   const [id, ...extra] = args;
   if (id && sub === "pick") return pick(ctx, store, id, extra);
   if (!id || extra.length) throw usage(`trackers ${sub} takes one tracker id`);
@@ -341,25 +451,15 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
   if (!record) throw noTracker(id);
   await enterStore();
 
-  const read = async (full: boolean, save: (next: TrackerSourceRecord) => Promise<TrackerSourceRecord>) => {
-    const others = (await store.list()).filter((other) => other.id !== id);
-    return syncTracker(adapterFor(config, record, deps), record, {
-      full,
-      save,
-      now,
-      takenSlugs: others.flatMap((other) => other.mappings.map((mapping) => mapping.slug)),
-    });
-  };
   const print = (result: TrackerSyncResult) => {
-    if (json)
-      ctx.out(inertJson({ id, name: record.name, state: record.state, full: result.full, changes: result.changes }));
+    if (json) ctx.out(inertJson(asJson(record, result)));
     else printChanges(ctx, result.changes);
   };
 
   switch (sub) {
     case "preview": {
       // The same read as a full sync, kept nowhere.
-      const result = await asking(record.name, record.secret, () => read(true, async (next) => next));
+      const result = await read(record, { full: true, save: async (next) => next });
       await store.save({ ...record, previewedAt: isoNow() });
       print(result);
       if (!json)
@@ -372,7 +472,7 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
     }
     case "sync": {
       if (record.state !== "on") throw isOff(record);
-      print(await asking(record.name, record.secret, () => read(ctx.flags.full === true, (next) => store.save(next))));
+      print(await read(record, { full: ctx.flags.full === true, save }));
       return 0;
     }
     case "on":

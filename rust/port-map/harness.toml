@@ -1643,7 +1643,7 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs", "rust/crates/
 [[test]]
 ts = "packages/cli/test/trackers-command-349.test.ts"
 state = "not-needed"
-blob = "8dd3c6f6e855056bd1e7097a38f090785167a75c"
+blob = "a494d322dc76fbf9f226b7d98936c3f5eaf21ec9"
 note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]
