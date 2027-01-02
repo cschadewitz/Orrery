@@ -28,7 +28,7 @@ use orrery_sys::process;
 use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, sleep_until};
 
 const GUARD: &str = ".orca-update-window.json"; // rename-keep: written by the release being updated from
 const SLOTS: u16 = 8;
@@ -277,7 +277,9 @@ async fn listen(port: u16) -> Result<Slot> {
 async fn listen_until(port: u16, until: Instant) -> Result<Slot> {
     loop {
         match listen(port).await {
-            Err(error) if error.is_errno("EADDRINUSE") && Instant::now() < until => sleep(BUSY_PORT_RETRY).await,
+            Err(error) if error.is_errno("EADDRINUSE") && Instant::now() < until => {
+                sleep_until(until.min(Instant::now() + BUSY_PORT_RETRY)).await;
+            }
             settled => return settled,
         }
     }

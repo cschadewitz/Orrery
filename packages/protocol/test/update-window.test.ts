@@ -591,3 +591,40 @@ it("leaves a root to the namespace that enrolled it during the wait for its port
   expect(await readFile(join(next, GUARD), "utf8")).toBe(guard);
   expect(enrolledPaths(f.control)).toEqual(f.data);
 });
+it.each(["missing", "torn", "replaced by another namespace"])(
+  "re-anchors nothing when a root that is not required has its guard %s after the wait for a port (#2782)",
+  async (found) => {
+    const f = await fixture(2),
+      [app, kept] = [f.data[0]!, f.data[1]!];
+    // Work for the re-anchoring: the app's own guard is lost, which alone it repairs.
+    await rm(join(app, GUARD));
+    const records = () =>
+      Promise.all(["window.json", "enrolled.json"].map((name) => readFile(join(f.control, name), "utf8")));
+    const original = await records();
+    const free = await busy(kept, 7);
+    const late = reanchorUpdateWindow(f.control, [app]);
+    late.catch(() => {});
+    await sleep(200);
+    const guard = JSON.parse(await readFile(join(kept, GUARD), "utf8")) as object;
+    const changed = found === "torn" ? "{" : JSON.stringify({ ...guard, id: randomUUID() });
+    if (found === "missing") await rm(join(kept, GUARD));
+    else await writeFile(join(kept, GUARD), changed, { mode: 0o600 });
+    await free();
+    await expect(late).rejects.toThrow("Protected update window unavailable");
+    expect(await records()).toEqual(original);
+    await expect(readFile(join(app, GUARD))).rejects.toMatchObject({ code: "ENOENT" });
+    if (found === "missing") {
+      await expect(readFile(join(kept, GUARD))).rejects.toMatchObject({ code: "ENOENT" });
+      // Asked again, it decides on what is there now: the app's root is repaired, the other one de-enrolled.
+      await reanchorUpdateWindow(f.control, [app]);
+      expect(enrolledPaths(f.control)).toEqual([app]);
+    } else expect(await readFile(join(kept, GUARD), "utf8")).toBe(changed);
+  },
+);
+it("repairs a required root's missing guard after the wait for a port (#2782)", async () => {
+  const f = await fixture(2);
+  await rm(join(f.data[0]!, GUARD));
+  await whileBusy(await busy(f.data[1]!, 7), reanchorUpdateWindow(f.control, [f.data[0]!]));
+  expect(enrolledPaths(f.control)).toEqual(f.data);
+  for (const root of f.data) expect((await writer(root)).check()).toBe(true);
+});
