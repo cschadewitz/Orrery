@@ -7,7 +7,7 @@ import { besideInOrder } from "./beside.mjs";
 import { half } from "./cuts.mjs";
 import { receiptOf } from "./receipts.mjs";
 import { compareRuns } from "./transcript.mjs";
-import { isSame, notedLate } from "./verdict.mjs";
+import { cutShort, isSame, notedLate } from "./verdict.mjs";
 
 /** A play whose daemon could not note `lost` decisions any more, as its own log says. */
 const play = (lost, code = "RUN_STATE") => {
@@ -41,6 +41,31 @@ test("without a lost decision, only a difference or a trouble tells them apart",
   assert.equal(isSame(left, right, differences(left, right)), true);
   assert.equal(isSame(left, right, [{ path: "x" }]), false);
   assert.equal(isSame(left, { ...right, troubles: ["it panicked"] }, []), false);
+});
+
+test("two searches that both ran out of time are not the same, even with the same part", () => {
+  const searched = (truncated) => {
+    const result = { hits: [{ kind: "artifact", name: "one" }], ...(truncated && { truncated }), scannedRuns: 8 };
+    const { transcript, ...rest } = play(0);
+    return {
+      ...rest,
+      transcript: [{ step: "search {}", value: { status: 200, body: { ok: true, result } } }, ...transcript],
+    };
+  };
+  const [part, whole, full] = [searched("deadline"), searched(), searched("limit")];
+  assert.deepEqual(differences(part, part), [], "nothing differs");
+  assert.equal(cutShort(part), 1);
+  assert.equal(isSame(part, part, []), false, "and yet the whole was never compared");
+  for (const [left, right] of [
+    [part, whole],
+    [whole, part],
+  ]) {
+    assert.notDeepEqual(differences(left, right), []);
+    assert.equal(isSame(left, right, []), false);
+  }
+  // Both stop at the same number of hits, whatever the time.
+  for (const both of [whole, full]) assert.equal(isSame(both, both, differences(both, both)), true);
+  assert.notDeepEqual(differences(full, whole), []);
 });
 
 test("lines beside the rest that say the same go by the names of their fields, and a missing name is a difference", () => {

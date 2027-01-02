@@ -29,7 +29,7 @@ import { closeStores } from "./compare/stores.mjs";
 import { receiptOf } from "./compare/receipts.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
-import { isSame, notedLate } from "./compare/verdict.mjs";
+import { cutShort, isSame, notedLate } from "./compare/verdict.mjs";
 import { contents, demoStore, notesLost } from "./compare/workspace.mjs";
 
 const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
@@ -298,6 +298,8 @@ async function compared(name) {
   }
   const late = [left, right].map(notedLate);
   if (late.some((many) => many > 0)) console.log(`  decisions noted too late: ${late.join(" and ")}`);
+  const parts = [left, right].map(cutShort);
+  if (parts.some((many) => many > 0)) console.log(`  searches never compared whole: ${parts.join(" and ")}`);
   // What neither daemon came to is the same with both, and says little.
   const ranOut = ({ transcript }) => transcript.filter(({ value }) => value?.timedOut).map(({ step }) => step);
   const never = new Set(ranOut(right));

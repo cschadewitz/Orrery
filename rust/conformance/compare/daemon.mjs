@@ -10,6 +10,7 @@ import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
 import { besideInOrder } from "./beside.mjs";
 import { letGo } from "./stores.mjs";
+import { ranOutOfTime } from "./verdict.mjs";
 import { homeEnv, inOrder, usageWritten } from "./workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -101,13 +102,6 @@ const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
 const heldByItsOwnSweep = ({ body }) =>
   body?.error?.code === "STORE_LOCK_TIMEOUT" &&
   /[\\/]admission-retries[\\/]catalog\.lock$/.test(body.error.details?.path ?? "");
-
-/**
- * Whether a search stopped at its own time limit and so answered with what it had by then, and said so. How far
- * it came is a matter of speed, so it is asked again, which the log of the comparison tells. A daemon that is too
- * slow each time still answers otherwise than the other, and so does one that stops for its limit of hits.
- */
-const ranOutOfTime = (method, { body }) => method === "search" && body?.result?.truncated === "deadline";
 
 /**
  * What makes a note, a view or a coordinator's thread. Each is made in a millisecond of its own: they are listed by
@@ -517,13 +511,16 @@ function connect(options) {
         await new Promise((resolve) => setTimeout(resolve, 200));
         answer = await ask();
       }
-      for (let again = 0; again < 3 && ranOutOfTime(method, answer); again++) {
-        const { hits, scannedRuns } = answer.body.result;
-        const had = `${hits.length} hits from ${scannedRuns} runs`;
-        console.log(
-          `  asked ${typescript ? "TypeScript" : "Rust"} again: ${method} ${shown(params)} ran out of time at ${had}`,
-        );
+      // How far a search comes in its time is a matter of speed. One that is a part still in the end is never the same.
+      const had = () =>
+        `${answer.body.result.hits?.length} of its hits, ${answer.body.result.scannedRuns} runs scanned`;
+      for (let again = 1; again <= 3 && method === "search" && ranOutOfTime(answer); again++) {
+        const before = had();
         answer = await ask();
+        const then = ranOutOfTime(answer) ? "out of time again" : "whole";
+        console.log(
+          `  asked ${typescript ? "TypeScript" : "Rust"} again (${again} of 3): ${method} ${shown(params)} ran out of time with ${before}; then ${then}, with ${answer.body?.result ? had() : "no result"}`,
+        );
       }
       // An event stands in the log, and is told, a moment before the daemon counts it.
       const last = () => answer.body?.result?.lastSeq;
