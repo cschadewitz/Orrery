@@ -355,6 +355,58 @@ describe("JEV restoration adapter", () => {
     },
   );
 
+  // A header drops the white space at the end of a key, a line break from a file among it.
+  it.each(
+    Object.entries({
+      "a line break after it": `${KEY}\n`,
+      "a space and a line break after it": `${KEY} \r\n`,
+      "white space around it": ` ${KEY}\t`,
+    }).flatMap(([space, apiKey]) =>
+      (["legend", "model"] as const).flatMap((echo) =>
+        (["fail", "record"] as const).map((onError) => ({ space, apiKey, echo, onError })),
+      ),
+    ),
+  )("rejects a key with $space as it was sent, echoed in the $echo (onError: $onError)", async (given) => {
+    const authority = context();
+    authority.resolveCredential = async () => ({ binding: { ...binding }, apiKey: given.apiKey });
+    const http = vi.fn<typeof fetch>(async (_url, init) => {
+      const sent = new Headers(init?.headers).get("authorization")!.slice("Bearer ".length).trimStart();
+      expect(sent).toBe(KEY);
+      const grade = { type: "score", score: 1, probabilities: { "0": 0, "1": 1 }, confidence: 1 };
+      const answer = given.echo === "legend" ? { ...grade, legend: { "1": `high, says ${sent}` } } : grade;
+      return Response.json({ model: given.echo === "model" ? sent : "jev-1.13.0", answers: { accepted: answer } });
+    });
+    vi.stubGlobal("fetch", http);
+    const stores = memoryStores();
+    const yaml = WORKFLOW.replace(
+      "questions: {accepted: {type: noul, instructions: Is it accepted?}}",
+      "questions: {accepted: {type: score, instructions: Grade?, criteria: [low, high]}}",
+    ).replace("    rubric:", `    onError: ${given.onError}\n    rubric:`);
+    const state = await runtime(
+      unwrap(createJevEvalRestorationAdapter({ env: {} }, authority).restore(descriptor())),
+      yaml,
+      stores,
+    ).startAndRun({ workflowId: "restore" });
+    expect(http).toHaveBeenCalledTimes(1);
+    const bodies = await Promise.all(Object.keys(state.artifacts).map((id) => stores.artifacts.content(id)));
+    const kept = JSON.stringify(state) + JSON.stringify(await stores.events.read(state.run.id)) + bodies.join("");
+    expect(kept).not.toContain(KEY);
+    expect(kept).toContain("JEV bound HTTP evaluation failed");
+    expect(state.run.status).toBe(given.onError === "fail" ? "failed" : "paused");
+    expect(bodies).toHaveLength(given.onError === "fail" ? 0 : 1);
+  });
+
+  it("takes a key of nothing but white space for none, and sends nothing", async () => {
+    const authority = context();
+    authority.resolveCredential = async () => ({ binding: { ...binding }, apiKey: " \n" });
+    const http = fakeHttp();
+    const state = await runtime(
+      unwrap(createJevEvalRestorationAdapter({ env: {} }, authority).restore(descriptor())),
+    ).startAndRun({ workflowId: "restore" });
+    expect(state.run.error?.message).toBe("JEV credential unavailable or revoked; resolve the recorded binding");
+    expect(http).not.toHaveBeenCalled();
+  });
+
   it.each(["apiKey", "binding", "provider", "account", "reference"] as const)(
     "sanitizes throwing credential-result %s getters before error or artifact publication",
     async (field) => {

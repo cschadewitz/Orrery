@@ -6,8 +6,9 @@
 //! and nothing is inferred to fill a gap.
 //!
 //! What is checked is the response as it came. Only then is a text of the provider's own put through
-//! `quoted`, which takes the provider's key out of it: in a problem, and in a legend, which nothing is
-//! decided by. Everything else in a response that passes is a number or one of the question's own words.
+//! `quoted`, which takes the provider's key out of it: in a problem, and in a legend, which is text for
+//! people and not for a decision. Everything else in a response that passes is a number or one of the
+//! question's own words.
 
 use indexmap::IndexMap;
 use orrery_base::Json;

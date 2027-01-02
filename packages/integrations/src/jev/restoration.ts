@@ -215,7 +215,7 @@ export function createJevEvalRestorationAdapter(
           const parsedBinding = bindingSchema.safeParse(credential.binding);
           bindingMatches = parsedBinding.success && sameBinding(parsedBinding.data, descriptor.credentialBinding);
           const resolvedKey: unknown = credential.apiKey;
-          resolvedApiKey = typeof resolvedKey === "string" && resolvedKey ? resolvedKey : undefined;
+          resolvedApiKey = typeof resolvedKey === "string" && resolvedKey.trim() ? resolvedKey : undefined;
         } catch {
           throw new JevProviderError("JEV credential unavailable or revoked; resolve the recorded binding", false);
         }
@@ -230,8 +230,9 @@ export function createJevEvalRestorationAdapter(
             apiKey,
             baseUrl: descriptor.defaults.baseUrl,
           }).evaluate(request, execution);
-          // Refuse an echoed key even in a nominally successful response (e.g. a score legend).
-          if (JSON.stringify(response)?.includes(JSON.stringify(apiKey).slice(1, -1)))
+          // Refuse an echoed key even in a nominally successful response (e.g. a score legend). Without the
+          // white space around it: a header drops what is at its end, so the provider never saw that.
+          if (JSON.stringify(response)?.includes(JSON.stringify(apiKey.trim()).slice(1, -1)))
             throw new JevProviderError("JEV response contains credential material", false);
           return response;
         } catch (error) {

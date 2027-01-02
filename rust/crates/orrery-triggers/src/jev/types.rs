@@ -39,6 +39,7 @@ pub enum JevAnswer {
         levels: usize,
         /// `score / (levels - 1)`, so scores on different rubrics compare on one 0..1 scale.
         normalized: f64,
+        /// The provider's own text about the levels, for people. Nothing in it is checked: decide nothing by it.
         #[serde(skip_serializing_if = "Option::is_none")]
         legend: Option<IndexMap<String, String>>,
     },

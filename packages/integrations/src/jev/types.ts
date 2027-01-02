@@ -47,6 +47,7 @@ export type JevAnswer =
       levels: number;
       /** `score / (levels - 1)`, so scores on different rubrics compare on one 0..1 scale. */
       normalized: number;
+      /** The provider's own text about the levels, for people. Nothing in it is checked: decide nothing by it. */
       legend?: Record<string, string> | undefined;
     };
 
