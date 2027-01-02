@@ -236,7 +236,7 @@ rust = ["rust/crates/orrery-hosts/src/file_bytes_tests.rs"]
 [[test]]
 ts = "packages/agents/test/host-write-bytes-2543.test.ts"
 state = "ported"
-blob = "68326dfe3ccd5ebaf00ebccde0c8381a6408ceb0"
+blob = "7835388e3b0b461ee86c3b3c1a5c7d10ffac959d"
 rust = ["rust/crates/orrery-hosts/src/write_bytes_tests.rs"]
 
 [[test]]

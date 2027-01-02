@@ -29,6 +29,7 @@ import { DASHBOARD_CSP } from "../src/dashboard/headers.js";
 import { dashboardMount } from "../src/dashboard/options.js";
 import { createDaemonIdentity } from "../src/daemon-identity.js";
 import { harness, type Harness } from "./security-harness.js";
+import { incubatingWithout } from "./incubating-flags.js";
 
 const linux = process.platform === "linux";
 const INGRESS_ORIGIN = "https://daemon.example.ts.net";
@@ -323,6 +324,7 @@ describe("a daemon carrying the dashboard", () => {
 
   beforeAll(async () => {
     vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
+    vi.stubEnv("ORRERY_INCUBATING", incubatingWithout("remote-files"));
     storeDir = await mkdtemp(join(tmpdir(), "orrery-dash-2006-store-"));
     await chmod(storeDir, 0o700);
     // No idle checkpoint: a second after the last write it copies the log into the database file,
