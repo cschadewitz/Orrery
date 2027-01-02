@@ -223,7 +223,7 @@ rust = ["rust/crates/orrery-model/src/media_types.rs"]
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
 state = "ported"
-blob = "85465182b8b390e4e29748b97d439e790ebcdb3f"
+blob = "b2bd0a686b448cbe4cb261f3e39cbf6be350f019"
 rust = ["rust/crates/orrery-model/src/one_off.rs", "rust/crates/orrery-model/src/generated/model_one_off.rs"]
 
 [[source]]
@@ -337,7 +337,7 @@ rust = ["rust/crates/orrery-core/src/template/deliverables.rs"]
 [[source]]
 ts = "packages/core/src/template/index.ts"
 state = "ported"
-blob = "eea2bb4eb44caace4e4176d1c6f7e19b1a3f36ca"
+blob = "9e973975c09c0400c9026d8660dac004cd76b7ac"
 rust = ["rust/crates/orrery-core/src/template/mod.rs"]
 
 [[source]]
@@ -355,7 +355,7 @@ rust = ["rust/crates/orrery-core/src/template/registry.rs"]
 [[source]]
 ts = "packages/core/src/template/render.ts"
 state = "ported"
-blob = "d57d93bca518f896d46b34b784bf282df2738bd2"
+blob = "13b54c4e198bc122a7ece89076284383e508b1b3"
 rust = ["rust/crates/orrery-core/src/template/render.rs"]
 
 [[source]]
@@ -469,7 +469,7 @@ rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 [[source]]
 ts = "packages/core/src/workflow/one-off.ts"
 state = "ported"
-blob = "1b4961ef6915eabf5c69addc7ed6715575bba8da"
+blob = "bf186d1537ac1342a62f2d402016d1cf31defd52"
 rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
 
 [[source]]
@@ -704,7 +704,7 @@ rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 [[test]]
 ts = "packages/core/test/one-off-2442.test.ts"
 state = "ported"
-blob = "73602b508273d65721243ba6e2508ee5f915c6f8"
+blob = "af2ae85d3bef3837e45bcb8e5332b9ddb1723552"
 rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
 
 [[test]]

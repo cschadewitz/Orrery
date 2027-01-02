@@ -302,6 +302,76 @@ const FILES = [
   }),
 ];
 
+const asked = ({ type: _, ...turn }) => ({ kind: "agent", ...turn });
+
+/** What a prompt says of files made by other steps (#2770). Last, as the files above. */
+const SHOWN = [
+  "Read it",
+  ...[
+    "inputs.x",
+    "inputs['x y']",
+    "inputs[vars.x]",
+    "inputs",
+    "artifacts.x",
+    "artifacts['typed']",
+    "artifactsByKind.plan",
+  ],
+  ...[
+    "artifactsByKind.gone",
+    "artifactsByKind['']",
+    "a + b(inputs.x ? [-inputs.y] : !artifacts.z)[inputs.w]",
+    "inputs.a.b",
+  ],
+  ...["x.inputs.y", "inputs[", "'inputs.x'", "1" + " + 1".repeat(3000) + " + inputs.x"],
+]
+  .map((e) => (e === "Read it" ? e : `{{ ${e} }}`))
+  .concat(
+    "{{#if inputs.x}}a{{else}}{{ artifacts.x }}{{/if}}",
+    "{{#each inputs.x as i}}{{ inputs.y }}{{/each}}",
+    "{{#if inputs.x}}",
+    "{{!-- {{ inputs.x }} --}}",
+    "{{> inputs.x }}",
+    ...["a.md", "./a.md", "-a.md", "a.md.", "a.md.b", "a.md-", "a.md/", "éa.mdé", "/a.md", "a.mda.md", "aa.md a.md"],
+    ...[
+      ".orrery/é.md",
+      "/.orrery/é.md",
+      "..orrery/é.md",
+      ".orrery/é.md.é",
+      "\u{1f600}.orrery/é.md\u{1f600}",
+      "word .orrery",
+    ],
+  )
+  .flatMap((prompt) =>
+    [
+      undefined,
+      [{ name: "x" }, { name: "x", as: "y", required: false }],
+      [{ kind: "plan" }, { kind: "gone", required: false }],
+      [
+        { name: "", fromNode: "make" },
+        { name: "x y", as: "", required: false },
+      ],
+    ].map((inputs) => ({ ...agent, prompt, ...(inputs ? { inputs } : {}) })),
+  )
+  .map((use, i) =>
+    line({
+      make: {
+        ...agent,
+        produces: [
+          { kind: "plan", name: "x", path: " ./a.md " },
+          { kind: "generic", name: "x y", path: ".orrery/é.md" },
+          { kind: "plan", path: "word" },
+          { kind: "plan", name: "z", path: "a.md" },
+        ],
+      },
+      typed: { ...agent, output: { schema: { type: "object" } } },
+      use,
+      // Sometimes a file of its own there, a decision instead of a step, or a published workflow beside it.
+      ...(i % 5 === 1 ? { use: { ...use, produces: [{ kind: "x", path: "a.md" }] } } : {}),
+      ...(i % 5 === 2 ? { use: { type: "decision", options: ["a", "b"], source: asked(use) } } : {}),
+      ...(i % 5 === 3 ? { child: { type: "subworkflow", workflow: "twice" } } : {}),
+    }),
+  );
+
 /** What the check is asked about. */
 function* graphs(random) {
   const pick = (list) => list[Math.floor(random() * list.length)];
@@ -376,7 +446,8 @@ function* graphs(random) {
     const change = () => [pick(all), random() < 0.5 ? pick(values) : pick(all).reduce((node, key) => node[key], every)];
     yield { file: EVERY, edits: Array.from({ length: 2 + Math.floor(random() * 4) }, change) };
   }
-  for (const graph of FILES) yield { edits: Object.entries(graph).map(([key, value]) => [[key], value]) };
+  for (const graph of [...FILES, ...SHOWN])
+    yield { edits: Object.entries(graph).map(([key, value]) => [[key], value]) };
 }
 
 const check = (input) => answer(checkOneOffWorkflow(args(input), context));

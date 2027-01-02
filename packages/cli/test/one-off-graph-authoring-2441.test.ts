@@ -25,9 +25,11 @@ import { homedir, hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalHost } from "@orrery/agents";
-import { AgentSpecSchema, consoleLogger, ONE_OFF_GRAPH_FORMAT } from "@orrery/core";
+import { AgentSpecSchema, consoleLogger, ONE_OFF_GRAPH_FORMAT, oneOffDefinition } from "@orrery/core";
+import { startDryRun } from "@orrery/engine";
 import { scriptedCoordinatorFactory } from "@orrery/testing";
 import { makeSessionFactory } from "../src/bootstrap.js";
+import { harness } from "../../engine/test/helpers.js";
 import { redactionProblems } from "../../daemon/test/coordinator-views-recording.js";
 import { listen, liveProxy, liveUsageLine, readBody, readLiveKeyFile, spentUsd } from "./live-model-proxy.js";
 import { authorGraphs, CHECK_SERVER, CHECK_TOOL, summaryTable, tally } from "./one-off-graph-authoring.js";
@@ -70,6 +72,18 @@ describe("the one-off graph check (#2441)", () => {
   it("takes the example the format shows", () => {
     const shown = ONE_OFF_GRAPH_FORMAT.slice(ONE_OFF_GRAPH_FORMAT.lastIndexOf("\n") + 1);
     expect(problems(JSON.parse(shown))).toEqual([]);
+  });
+
+  // Listing a file is not enough for the agent to get it (#2770), so this reads what would be sent.
+  it("shows a later step the file an earlier one made, in the example the format shows", async () => {
+    const shown = ONE_OFF_GRAPH_FORMAT.slice(ONE_OFF_GRAPH_FORMAT.lastIndexOf("\n") + 1);
+    const { graph } = checkOneOffGraph(JSON.parse(shown), TASK_CONTEXT);
+    const { dir, orchestrator } = await harness({ turns: [] } as never);
+    closers.push(() => rm(dir, { recursive: true, force: true }));
+    const run = await startDryRun(orchestrator, { definition: oneOffDefinition(graph!, { id: "example", task: "x" }) });
+    await run.done;
+    const check = run.simulatedPrompts().prompts.find((prompt) => prompt.nodeId === "check")!;
+    expect(check.text).toContain("Dry-run placeholder for the generic of step 'tidy'");
   });
 
   it("names the field a step got wrong, inside a loop's body too", () => {

@@ -342,3 +342,18 @@ export function templateReferences(body: string): string[] {
   walk(parseTemplate(body));
   return [...partials];
 }
+
+/** The expressions `body` puts into its text, or repeats over, in every branch. None when it does not parse. */
+export function templateValues(body: string): string[] {
+  const walk = (nodes: Node[]): string[] =>
+    nodes.flatMap((node) => {
+      if (node.t === "if") return [...walk(node.then), ...walk(node.else)];
+      if (node.t === "each") return [node.src, ...walk(node.body)];
+      return node.t === "expr" ? [node.src] : [];
+    });
+  try {
+    return walk(parseTemplate(body));
+  } catch {
+    return [];
+  }
+}

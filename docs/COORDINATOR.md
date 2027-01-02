@@ -332,7 +332,8 @@ hold `config.read`, `config.write` and `runs.start`, as publishing and starting 
 work on this daemon only and are never offered to an outside MCP client.
 
 - `check_one_off_workflow` lists every problem in a graph and its inputs, and where it is. It stores
-  nothing and asks nobody.
+  nothing and asks nobody. It also refuses a graph in which an agent would be told of an earlier step's file
+  and never get it: the prompt has to show the file, as in `{{ inputs.plan.content }}`.
 - `run_one_off_workflow` is always a card, and one approval covers the graph and its start. A graph that
   fails the check goes back to the agent and never reaches you. No mandate covers it, and a turn a watch
   started cannot propose one.

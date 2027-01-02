@@ -304,9 +304,115 @@ describe("what a check reports", () => {
     expect(errors(graph)).toContainEqual({ path: "graph.edges[0]", message: "edge target 'nowhere' does not exist" });
   });
 
+  describe("a file the agent does not get (#2770)", () => {
+    const verdict = { kind: "decision", name: "verdict", path: ".orrery/work/verdict.md" };
+    const look = { ...agent, produces: [verdict] };
+    const inputs = [{ name: "verdict" }];
+    const use = (prompt: string, more: Steps = {}) => line({ look, use: { ...agent, prompt, ...more } });
+    const unseen = [
+      {
+        path: "graph.nodes.use.inputs[0]",
+        message: "the agent does not see this file: put {{ inputs['verdict'].content }} in the prompt",
+      },
+    ];
+    const byPath = (path: string, more = "") => [
+      {
+        path: "graph.nodes.use.prompt",
+        message: `names '${path}', where Orrery does not keep the file 'verdict': list it under 'inputs' and put {{ inputs['verdict'].content }} in the prompt${more}`,
+      },
+    ];
+
+    // Both are what Claude Haiku 5.5 wrote in run 53231885298.
+    it("is told when it is listed and not in the prompt, or only named by its path", () => {
+      expect(errors(use("Fix what the verdict found.", { inputs }))).toEqual(unseen);
+      expect(errors(use("Read the verdict file at .orrery/work/verdict.md for the evidence."))).toEqual(
+        byPath(".orrery/work/verdict.md"),
+      );
+    });
+
+    it("is not told when the prompt shows it, however it is written", () => {
+      for (const shown of [
+        "{{ inputs.verdict.content }}",
+        "{{ inputs['verdict'].content }}",
+        "{{ artifacts.verdict.data.cause }}",
+        "{{ artifactsByKind.decision.content }}",
+        "{{#if inputs.verdict}}Found: {{ inputs.verdict.content }}{{/if}}",
+        "{{#each inputs as file}}{{ file.content }}{{/each}}",
+        "{{ inputs[vars.which].content }}",
+        "{{ default(inputs.verdict.content, 'nothing') }}",
+      ])
+        expect(errors(use(`${shown}\nIt was at .orrery/work/verdict.md.`, { inputs })), shown).toEqual([]);
+      // Shown without being listed, by a step that is given it all the same.
+      expect(errors(use("{{ artifacts.verdict.content }}"))).toEqual([]);
+      expect(errors(use("{{ inputs.why.content }}", { inputs: [{ name: "verdict", as: "why" }] }))).toEqual([]);
+      expect(errors(use("{{ inputs.verdict.content }}", { inputs: [{ kind: "decision" }] }))).toEqual([]);
+      expect(errors(use("{{ inputs.verdict.content }}", { inputs: [{ fromNode: "look" }] }))).toEqual([]);
+    });
+
+    it("is told when the prompt only asks whether there is one", () => {
+      expect(errors(use("{{#if inputs.verdict}}Fix what it found.{{/if}}", { inputs }))).toEqual(unseen);
+    });
+
+    it("is told when the prompt shows one the step does not list", () => {
+      const empty = (name: string) => [
+        {
+          path: "graph.nodes.use.prompt",
+          message: `inputs['${name}'] is empty here: list the file under 'inputs' of this step`,
+        },
+      ];
+      expect(errors(use("{{ inputs.verdict.content }}"))).toEqual(empty("verdict"));
+      const as = { inputs: [{ name: "verdict", as: "why" }] };
+      expect(errors(use("{{ inputs.verdict.content }}{{ inputs.why.content }}", as))).toEqual(empty("verdict"));
+    });
+
+    it("is told for a decision an agent makes, and in a nested graph", () => {
+      const ask = { kind: "agent", agent: "claude", prompt: "Which?", inputs };
+      const body = { graph: line({ use: { ...agent, inputs } }) };
+      const graph = line({
+        look,
+        ask: { type: "decision", options: ["a", "b"], source: ask },
+        again: { type: "loop", mode: "until", condition: "true", body },
+      });
+      expect(paths(graph)).toEqual([
+        "graph.nodes.ask.source.inputs[0]",
+        "graph.nodes.again.body.graph.nodes.use.inputs[0]",
+      ]);
+    });
+
+    it("tells a path from a longer one, and from a file of the step's own", () => {
+      const at = (path: string, prompt: string, more: Steps = {}) =>
+        errors(line({ look: { ...agent, produces: [{ ...verdict, path }] }, use: { ...agent, prompt, ...more } }));
+      const other = "; if the workspace has a file of its own there, change that 'path'";
+      expect(at("out/verdict.md", "See out/verdict.md.")).toEqual(byPath("out/verdict.md", other));
+      expect(at("./verdict.md", "See `verdict.md`")).toEqual(byPath("verdict.md", other));
+      const shown = ".orrery/work/verdict.md";
+      for (const prompt of [`See /home/me/app/${shown}`, `(${shown})`, `a${shown} ${shown}, then`])
+        expect(at(shown, prompt), prompt).toEqual(byPath(shown));
+      for (const [path, prompt] of [
+        [shown, `See a${shown}, ${shown}x and ${shown}.bak and ${shown}/x`],
+        ["verdict.md", "See docs/verdict.md and my-verdict.md"],
+        ["verdict", "Give your verdict"],
+      ] as const)
+        expect(at(path, prompt), prompt).toEqual([]);
+      // Told where to write its own, as a second round of the same work is.
+      const own = { produces: [{ ...verdict, name: "second" }] };
+      expect(at(shown, `Write ${shown}`, own)).toEqual([]);
+    });
+
+    it("is told in few words, and not for a template, whose text is not read", () => {
+      const long = "é😀".repeat(5_000);
+      const name = { produces: [{ ...verdict, name: long, path: `.orrery/${long}` }] };
+      const found = errors(line({ a: { ...agent, ...name }, b: { ...agent, inputs: [{ name: long }] } }));
+      expect(found.map((issue) => issue.message.length < 200)).toEqual([true]);
+      const { prompt: _, ...rest } = agent;
+      expect(errors(line({ look, use: { ...rest, template: "sdlc/review", inputs } }))).toEqual([]);
+    });
+  });
+
   describe("a file no step makes", () => {
     const file = (name?: string) => ({ kind: "generic", ...(name ? { name } : {}), path: "out/x.md" });
-    const needs = (name: string, more: Steps = {}) => ({ ...agent, inputs: [{ name, ...more }] });
+    const show = (name: string) => `Use this:\n{{ inputs['${name}'].content }}`;
+    const needs = (name: string, more: Steps = {}) => ({ ...agent, prompt: show(name), inputs: [{ name, ...more }] });
 
     // What Claude Haiku 5.5 wrote for the #2447 request: the run stopped at `check`.
     it("is told with the names there are", () => {
@@ -343,7 +449,7 @@ describe("what a check reports", () => {
         options: ["a", "b"],
         source: { kind: "matrix", ...(artifact ? { artifact } : {}) },
       });
-      const review = { ...agent, inputs: [{ kind: "review" }] };
+      const review = { ...agent, prompt: "{{ artifactsByKind.review.content }}", inputs: [{ kind: "review" }] };
       const make = { ...agent, produces: [file("summary")] };
       expect(errors(line({ make, review, scores: matrix("scores"), pick: matrix() }))).toEqual([
         {
