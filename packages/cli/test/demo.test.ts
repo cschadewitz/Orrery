@@ -1,11 +1,11 @@
 /** The demo workspace doubles as a working setup: the README quick start runs `run ai-sdlc` against the config it leaves behind. */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { parseOrreryConfig } from "@orrery/core";
-import { commands } from "../src/commands/index.js";
+import { commands, demoAssets } from "../src/commands/index.js";
 import { ctx, successfulDemo } from "./demo-fixture.js";
 
 const dirs: string[] = [];
@@ -15,6 +15,31 @@ afterAll(async () => {
 
 // The program spawns many real scripted ACP processes. Keep the existing local
 // integration bound; performance fixes must create margin rather than raise it.
+describe("where the demo's workflows are", () => {
+  /** An install with the workflows at `at`. */
+  async function install(at: string): Promise<string> {
+    const top = await mkdtemp(join(tmpdir(), "orrery-demo-assets-"));
+    dirs.push(top);
+    await mkdir(join(top, at, "workflows"), { recursive: true });
+    await writeFile(join(top, at, "workflows", "program.yaml"), "");
+    return top;
+  }
+
+  it("finds them beside the desktop app's daemon, in a server's release and in a checkout (#2687)", async () => {
+    const app = await install("starters");
+    expect(await demoAssets(join(app, "daemon"), undefined)).toBe(join(app, "starters"));
+    const release = await install(".");
+    expect(await demoAssets(release, undefined)).toBe(release);
+    expect(await demoAssets(join(app, "daemon"), release)).toBe(release);
+    expect(await demoAssets(join(release, "packages/cli/dist/commands"), undefined)).toBe(release);
+  });
+
+  it("says that an install does not have them", async () => {
+    const bare = await install("elsewhere");
+    await expect(demoAssets(join(bare, "daemon"), undefined)).rejects.toThrow(/this install does not have them/);
+  });
+});
+
 describe("orrery demo", { timeout: 60_000 }, () => {
   describe("the reusable demo workspace", () => {
     let dir: string;

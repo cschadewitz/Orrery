@@ -14,7 +14,7 @@ import {
   reopenRefusal,
   setReopenRefusal,
 } from "../src/first-run/reopen-binding.js";
-import { NoDaemonView, noDaemonReason } from "../src/first-run/no-daemon-view.js";
+import { NoDaemonView, noDaemonReason, unreachedRemote } from "../src/first-run/no-daemon-view.js";
 import { fakeBridge } from "./fake-bridge.js";
 
 const UNBOUND = "The workspace's configuration was saved without being bound for reopening.";
@@ -188,6 +188,43 @@ describe("the first screen without a daemon", () => {
     } finally {
       restore();
     }
+  });
+
+  describe("set to a saved remote daemon (#2679)", () => {
+    const at = { epoch: 1, url: "", source: "saved" as const, environmentOverride: false };
+    const lab = { id: "lab", name: "Lab", destination: "casey@lab" };
+
+    it("says which machine it cannot reach and why, and that it keeps trying", () => {
+      const unreached = { ...lab, reason: "The SSH server could not be reached.", retrying: true as const };
+      const fake = fakeBridge();
+      const show = vi.fn();
+      Object.assign(fake.bridge, {
+        firstRun: bridge(changed),
+        daemonConnection: { read: () => ({ ...at, unreached }), subscribe: () => () => undefined, show },
+      });
+      const restore = fake.install();
+      try {
+        render(<NoDaemonView title="No daemon to ask" onRetry={() => undefined} onOpenConfig={vi.fn()} />);
+        expect(screen.getByText("Not connected to Lab")).toBeTruthy();
+        expect(screen.getByText(/^casey@lab: The SSH server could not be reached\. Orrery keeps trying/)).toBeTruthy();
+        expect(screen.queryByText(/Set up a project/)).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Connect to a daemon…" }));
+        expect(show).toHaveBeenCalledOnce();
+      } finally {
+        restore();
+      }
+    });
+
+    it("says so for a saved URL and for a refused sign-in, and nothing for the app's own daemon", () => {
+      expect(unreachedRemote({ ...at, unreached: { ...lab, reason: "Denied." } }, true)?.body).toBe(
+        "casey@lab: Denied.",
+      );
+      expect(unreachedRemote({ ...at, url: "https://lab.example" }, true)?.body).toMatch(/lab\.example, which is not/);
+      expect(unreachedRemote({ ...at, url: "x", profile: lab }, false)?.title).toBe("Not signed in to Lab");
+      expect(unreachedRemote({ ...at, url: "http://127.0.0.1:1", source: "bundled" }, true)).toBeUndefined();
+      expect(unreachedRemote(at, true)).toBeUndefined();
+      expect(unreachedRemote(undefined, true)).toBeUndefined();
+    });
   });
 
   it("names a next step in Settings for every setup state", () => {

@@ -18,6 +18,7 @@ param(
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
 . (Join-Path $PSScriptRoot "left-behind.ps1")
+. (Join-Path $PSScriptRoot "crash.ps1")
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-update-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
 # Not the default: an update keeps the port the server was set up with.
@@ -299,6 +300,11 @@ agents:
   Assert-Step $run "start" "changed" "healthy"
   Assert-Step $run "open" "changed"
   Assert ($run.done.version -eq $Version -and $run.done.start -eq "boot") "done $(ConvertTo-Json -Compress $run.done)"
+  $null = Assert-Serving $Version
+
+  Case "a server set up by the older release has the new launcher once updated: a killed daemon comes back"
+  Assert ((Get-Launchers) -ne $launchers) "the update left the older release's launchers"
+  Assert-CrashRecovers $root $port
   $null = Assert-Serving $Version
 
   Case "the updated server verifies as a server set up at $Version, and an update to it, or back, is refused"

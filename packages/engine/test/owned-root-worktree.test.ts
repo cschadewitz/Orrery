@@ -220,6 +220,17 @@ it.each(["branch", "base", "registration", "repository", "symlink", "receipt"])(
   },
 );
 
+it("says when the base branch is not in the repository, and not when there is no repository (#2673)", async () => {
+  const f = await rootFixture();
+  const provider = new GitWorktreeProvider({ ...f.options, baseBranch: "mian" });
+  const missing = { code: "CONFIG_INVALID", details: { baseBranch: "mian" } };
+  await expect(provider.baseCommit()).rejects.toMatchObject(missing);
+  await expect(provider.provision(f.input)).rejects.toMatchObject(missing);
+  expect(git(f.repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+  await fs.rm(join(f.repo, ".git"), { recursive: true });
+  await expect(provider.baseCommit()).rejects.not.toMatchObject(missing);
+});
+
 it("refuses traversal identities and symlinked configured parents before effects", async () => {
   const f = await rootFixture();
   await expect(f.provider.provision({ ...f.input, runId: "../../outside" })).rejects.toThrow();

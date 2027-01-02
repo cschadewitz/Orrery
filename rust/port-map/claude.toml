@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-claude/src/launch.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/launches.ts"
 state = "ported"
-blob = "0176c24495ed577c4ebe637a080bb1784e03b4ed"
+blob = "2beb4dbf7ec7e6632bea6f26e422f8de122c5d37"
 rust = ["rust/crates/orrery-claude/src/launches.rs"]
 
 [[source]]
@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-claude/src/secrets.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/session.ts"
 state = "ported"
-blob = "5b752c113c5f116959c9075bf521e84cf24a0ce4"
+blob = "d7e034029a569c579f7253c1775b90888085e40a"
 rust = ["rust/crates/orrery-claude/src/session/checks.rs", "rust/crates/orrery-claude/src/session/controls.rs", "rust/crates/orrery-claude/src/session/events.rs", "rust/crates/orrery-claude/src/session/file_rewinds.rs", "rust/crates/orrery-claude/src/session/handle.rs", "rust/crates/orrery-claude/src/session/live.rs", "rust/crates/orrery-claude/src/session/messages.rs", "rust/crates/orrery-claude/src/session/mod.rs", "rust/crates/orrery-claude/src/session/open.rs", "rust/crates/orrery-claude/src/session/redacted.rs", "rust/crates/orrery-claude/src/session/settings.rs", "rust/crates/orrery-claude/src/session/stopping.rs", "rust/crates/orrery-claude/src/session/turns.rs", "rust/crates/orrery-claude/src/session/wiring.rs"]
 
 [[source]]
@@ -133,7 +133,7 @@ rust = ["rust/crates/orrery-claude/src/tool_telemetry.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/usage.ts"
 state = "ported"
-blob = "e031c0fa633652bfe0489b11d41660e493364fd1"
+blob = "e808eb0021a629551ca212296a2ac924945720e1"
 rust = ["rust/crates/orrery-claude/src/usage.rs"]
 
 [[source]]
@@ -339,13 +339,13 @@ rust = ["rust/crates/orrery-claude/tests/it/launch.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-launches-1954.test.ts"
 state = "ported"
-blob = "af6f3408d078a73daf298135d3ab10292532aa65"
+blob = "eba489bf8197c881bf8afe8ef964daf300633811"
 rust = ["rust/crates/orrery-claude/tests/it/launches/mod.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-launches-unreadable-1954.test.ts"
 state = "ported"
-blob = "e92f18870089444fd3e58c1763e8ab852549f3a6"
+blob = "e0831cc28b574f3dc636a22ea0c1670a3eed91cf"
 rust = ["rust/crates/orrery-claude/tests/it/launches/unreadable.rs"]
 
 [[test]]
@@ -477,7 +477,7 @@ rust = ["rust/crates/orrery-claude/tests/it/typed_result.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-usage-1127.test.ts"
 state = "ported"
-blob = "fbd5e1da3f40ebc6defbaefdee954309988e2bbc"
+blob = "cad6127e2bf34ab5860a5158d46b2cec4eae08e9"
 rust = ["rust/crates/orrery-claude/tests/it/usage.rs"]
 
 [[test]]

@@ -7,6 +7,7 @@ import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import {
   expandPatterns,
   OrreryError,
+  parseFrontMatter,
   parseOrreryConfig,
   parsePromptTemplate,
   parseWorkflow,
@@ -49,7 +50,15 @@ import {
 import { coveredBy, nextWorkflowVersion, templateCreateTarget } from "./workflow-drafts.js";
 
 type Diagnostic = TemplateSourceReview["errors"][number];
-type Source = { key: string; path: string; text: string; revision: string; template?: PromptTemplate };
+type Source = {
+  key: string;
+  path: string;
+  text: string;
+  revision: string;
+  template?: PromptTemplate;
+  /** It declares nothing in front matter, as a README does not: it is no template, and nothing is wrong with it. */
+  plain?: true;
+};
 type WorkflowSource = { key: string; path: string; text: string; revision: string; workflow: WorkflowDefinition };
 type Loaded = {
   view: ConfigGetResult;
@@ -106,39 +115,50 @@ function selections(
   });
 }
 
-/** Diagnostics are fixed prose. Parser exceptions may contain arbitrary rejected source. */
-function parseSource(source: Source): Diagnostic[] {
+/** Reads the source's template. Diagnostics are fixed prose: parser exceptions may contain arbitrary rejected source. */
+function parseSource(source: Source, edited: boolean): Omit<Diagnostic, "key"> | undefined {
+  delete source.template;
+  delete source.plain;
   try {
-    source.template = parsePromptTemplate(source.text);
-    if (!source.template.id.trim()) {
-      delete source.template;
-      return [{ key: source.key, code: "missing-id", message: "Declare a non-empty template ID in front matter." }];
+    if (!edited && !Object.keys(parseFrontMatter(source.text).data).length) {
+      source.plain = true;
+      return undefined;
     }
-    templateReferences(source.template.body);
-    return [];
+    const template = parsePromptTemplate(source.text);
+    if (!template.id.trim()) return { code: "missing-id", message: "Declare a non-empty template ID in front matter." };
+    templateReferences(template.body);
+    source.template = template;
+    return undefined;
   } catch {
-    delete source.template;
-    return [
-      {
-        key: source.key,
-        code: "front-matter",
-        message: "Declare a valid ID and front matter; check template directives and expressions.",
-      },
-    ];
+    return {
+      code: "front-matter",
+      message: "Declare a valid ID and front matter; check template directives and expressions.",
+    };
   }
 }
-function catalogDiagnostics(sources: Source[], workflows: WorkflowSource[]): Diagnostic[] {
-  const errors = sources.flatMap(parseSource);
+/**
+ * What is wrong with the templates and the workflows' use of them. Each message names its file. The
+ * source at `edited` must be a template; any other without front matter is left alone (#2685).
+ */
+function catalogDiagnostics(
+  sources: Source[],
+  workflows: WorkflowSource[],
+  display: (path: string) => string,
+  edited?: string,
+): Diagnostic[] {
+  const errors: Diagnostic[] = [];
+  const report = (source: Source, code: Diagnostic["code"], message: string) =>
+    errors.push({ key: source.key, code, message: `${display(source.path)}: ${message}` });
+  for (const source of sources) {
+    const wrong = parseSource(source, source.key === edited);
+    if (wrong) report(source, wrong.code, wrong.message);
+  }
   const byId = new Map<string, Source>();
   for (const source of sources) {
     const template = source.template;
     if (!template) continue;
     if (byId.has(template.id))
-      errors.push({
-        key: source.key,
-        code: "duplicate-id",
-        message: "Template ID is already declared. Change one ID and its consumers.",
-      });
+      report(source, "duplicate-id", "Template ID is already declared. Change one ID and its consumers.");
     byId.set(template.id, source);
   }
   const visiting = new Set<string>(),
@@ -147,22 +167,18 @@ function catalogDiagnostics(sources: Source[], workflows: WorkflowSource[]): Dia
     const template = source.template;
     if (!template || visited.has(template.id)) return;
     if (visiting.has(template.id)) {
-      errors.push({
-        key: source.key,
-        code: "reference",
-        message: "Partial references form a cycle. Remove the recursive exact-ID reference.",
-      });
+      report(source, "reference", "Partial references form a cycle. Remove the recursive exact-ID reference.");
       return;
     }
     visiting.add(template.id);
     for (const id of templateReferences(template.body)) {
       const partial = byId.get(id);
       if (!partial)
-        errors.push({
-          key: source.key,
-          code: "reference",
-          message: "An exact-ID partial is missing. Register that ID; partials do not use pack fallback.",
-        });
+        report(
+          source,
+          "reference",
+          "An exact-ID partial is missing. Register that ID; partials do not use pack fallback.",
+        );
       else visit(partial);
     }
     visiting.delete(template.id);
@@ -177,22 +193,52 @@ function catalogDiagnostics(sources: Source[], workflows: WorkflowSource[]): Dia
       base &&
       (template.requires.some((kind) => !base.requires.includes(kind)) || template.produces !== base.produces)
     )
-      errors.push({
-        key: source.key,
-        code: "compatibility",
-        message:
-          "Pack override requires additional context or changes the produced artifact kind. Keep the base instruction contract.",
-      });
+      report(
+        source,
+        "compatibility",
+        "Pack override requires additional context or changes the produced artifact kind. Keep the base instruction contract.",
+      );
   }
-  for (const { workflow } of workflows) {
+  for (const { path, workflow } of workflows) {
     const check = validateWorkflow(workflow, { hasTemplate: (id) => byId.has(id) });
     if (!check.ok)
       errors.push({
         code: "reference",
-        message: "A configured workflow is invalid or references a missing template. Repair its instruction selection.",
+        message: `${display(path)}: A configured workflow is invalid or references a missing template. Repair its instruction selection.`,
       });
   }
   return errors;
+}
+
+/**
+ * The keys of every source that `source` depends on: itself, the templates it includes, theirs in
+ * turn, and any that declares the same ID as one of them.
+ */
+function dependencies(source: Source, sources: Source[]): Set<string> {
+  const found = new Set<Source>([source]);
+  // A set is walked with what is added to it on the way.
+  for (const { template } of found) {
+    if (!template) continue;
+    const ids = [template.id, ...templateReferences(template.body)];
+    for (const other of sources) if (other.template && ids.includes(other.template.id)) found.add(other);
+  }
+  return new Set([...found].map(({ key }) => key));
+}
+
+/**
+ * `errors` without those that were there `before` (#2685): another file that was already broken
+ * does not stop an edit. Those of `own`, which the edited template depends on, always stay.
+ */
+function withoutStanding(errors: Diagnostic[], before: Diagnostic[], own: Set<string>): Diagnostic[] {
+  const name = ({ key, code, message }: Diagnostic) => JSON.stringify([key, code, message]);
+  const standing = new Map<string, number>();
+  for (const error of before) standing.set(name(error), (standing.get(name(error)) ?? 0) + 1);
+  return errors.filter((error) => {
+    const left = standing.get(name(error)) ?? 0;
+    if (!left || (error.key !== undefined && own.has(error.key))) return true;
+    standing.set(name(error), left - 1);
+    return false;
+  });
 }
 
 export class TemplateAuthoringService {
@@ -272,11 +318,11 @@ export class TemplateAuthoringService {
         unparsedWorkflows.push(path);
         errors.push({
           code: "invalid",
-          message: "A configured workflow cannot be parsed. Repair its source before template publication.",
+          message: `${this.display(path)}: A configured workflow cannot be parsed. Repair its source before template publication.`,
         });
       }
     }
-    errors.push(...catalogDiagnostics(sources, workflows));
+    errors.push(...catalogDiagnostics(sources, workflows, (path) => this.display(path)));
     const assignments = workflows.flatMap((source) =>
       selections(source.workflow).map((selection) => ({
         key: `${source.key}:${JSON.stringify(selection.path)}`,
@@ -312,19 +358,24 @@ export class TemplateAuthoringService {
           workflowPaths.map((path) => [assetKey(path), workflowDigests.get(path)]),
         ]),
       ),
-      assets: sources.map((source) => ({
-        key: source.key,
-        revision: source.revision,
-        id: source.template?.id ?? "",
-        version: source.template?.version ?? "",
-        requires: source.template?.requires ?? [],
-        partials: source.template ? templateReferences(source.template.body) : [],
-        usedBy: assignments
-          .filter((assignment) => assignment.templateId !== undefined && assignment.templateId === source.template?.id)
-          .map((assignment) => `${assignment.workflowId}:${assignment.nodeId}`)
-          .concat(partialUses.get(source.template?.id ?? "") ?? []),
-        source: { state: "available", text: source.text },
-      })),
+      // A file that is no template is not offered as one.
+      assets: sources
+        .filter((source) => !source.plain)
+        .map((source) => ({
+          key: source.key,
+          revision: source.revision,
+          id: source.template?.id ?? "",
+          version: source.template?.version ?? "",
+          requires: source.template?.requires ?? [],
+          partials: source.template ? templateReferences(source.template.body) : [],
+          usedBy: assignments
+            .filter(
+              (assignment) => assignment.templateId !== undefined && assignment.templateId === source.template?.id,
+            )
+            .map((assignment) => `${assignment.workflowId}:${assignment.nodeId}`)
+            .concat(partialUses.get(source.template?.id ?? "") ?? []),
+          source: { state: "available", text: source.text },
+        })),
       assignments,
       workflows: workflows.map(({ workflow }) => ({ id: workflow.id, version: workflow.version })),
       errors,
@@ -353,7 +404,7 @@ export class TemplateAuthoringService {
       usedBy: loaded.snapshot.assets.find((asset) => asset.key === key)?.usedBy ?? [],
       unchecked: [
         ...loaded.unparsedWorkflows,
-        ...loaded.sources.filter((item) => item.key !== key && !item.template).map((item) => item.path),
+        ...loaded.sources.filter((item) => item.key !== key && !item.template && !item.plain).map((item) => item.path),
       ].map((path) => this.display(path)),
     };
   }
@@ -366,7 +417,7 @@ export class TemplateAuthoringService {
   private candidate(
     loaded: Loaded,
     candidate: TemplateSourceCandidate,
-  ): { sources: Source[]; source: Source; review: TemplateSourceReview } {
+  ): { sources: Source[]; source: Source; errors: Diagnostic[]; review: TemplateSourceReview } {
     this.fence(loaded, candidate);
     const existing = loaded.sources.find((source) => source.key === candidate.key);
     const variant = this.variants.get(candidate.key);
@@ -393,12 +444,19 @@ export class TemplateAuthoringService {
       text: candidate.text,
       revision: sha256(candidate.text),
     };
-    const sources = [...loaded.sources.filter((entry) => entry.key !== candidate.key), source].sort((a, b) =>
-      a.path.localeCompare(b.path),
-    );
+    const byPath = (a: Source, b: Source) => a.path.localeCompare(b.path);
+    const display = (path: string) => this.display(path);
+    const sources = [...loaded.sources.filter((entry) => entry.key !== candidate.key), source].sort(byPath);
+    const all = catalogDiagnostics(sources, loaded.workflows, display, candidate.key);
+    const saved = loaded.sources.map((entry) => ({ ...entry })).sort(byPath);
+    const before = catalogDiagnostics(saved, loaded.workflows, display);
+    // A workflow that is broken already may also use the ID that this edit takes away.
+    const renamed = existing?.template !== undefined && existing.template.id !== source.template?.id;
+    const standing = renamed ? before.filter((error) => error.key !== undefined) : before;
     const errors = [
+      // What a workflow that does not parse uses is unknown, so it stops every edit.
       ...loaded.snapshot.errors.filter((error) => !error.key && error.code !== "reference"),
-      ...catalogDiagnostics(sources, loaded.workflows),
+      ...withoutStanding(all, standing, dependencies(source, sources)),
     ];
     if (!existing && source.template?.id !== variant!.id)
       errors.push({
@@ -409,8 +467,8 @@ export class TemplateAuthoringService {
             ? `Keep the template ID ${variant!.id} this template was created with, or create it again under another ID.`
             : "Keep the service-derived variant ID or recreate this variant.",
       });
-    const before = existing?.template,
-      after = source.template;
+    const from = existing?.template,
+      to = source.template;
     const changes = [
       existing
         ? "One existing source will be saved."
@@ -418,13 +476,12 @@ export class TemplateAuthoringService {
           ? `One new prompt template will be created at ${this.display(source.path)}.`
           : "One pack variant source will be created.",
     ];
-    if (before?.body !== after?.body)
-      changes.push("Prompt template body changed; values are withheld from this review.");
-    if (before?.version !== after?.version)
+    if (from?.body !== to?.body) changes.push("Prompt template body changed; values are withheld from this review.");
+    if (from?.version !== to?.version)
       changes.push("Version metadata changed; the label is not immutable lookup identity.");
-    if (JSON.stringify(before?.requires) !== JSON.stringify(after?.requires))
+    if (JSON.stringify(from?.requires) !== JSON.stringify(to?.requires))
       changes.push("Declared context requirements changed.");
-    if (JSON.stringify(before?.meta) !== JSON.stringify(after?.meta) || before?.produces !== after?.produces)
+    if (JSON.stringify(from?.meta) !== JSON.stringify(to?.meta) || from?.produces !== to?.produces)
       changes.push("Metadata or produced-artifact declaration changed; values are withheld.");
     const review: TemplateSourceReview = {
       candidateRevision: sha256(JSON.stringify([loaded.snapshot.catalogRevision, candidate.key, source.revision])),
@@ -432,7 +489,7 @@ export class TemplateAuthoringService {
       compatibility: errors.length ? "incompatible" : "compatible",
       changes,
     };
-    return { sources, source, review };
+    return { sources, source, errors: all, review };
   }
   async validate(candidate: TemplateSourceCandidate, authorize: () => Promise<void>): Promise<TemplateSourceReview> {
     await authorize();
@@ -447,16 +504,28 @@ export class TemplateAuthoringService {
     const loaded = await this.loaded(params.target);
     this.fence(loaded, params);
     const candidate = params.candidate ? this.candidate(loaded, params.candidate) : undefined;
-    if (candidate?.review.errors.length || (!candidate && loaded.snapshot.errors.length))
-      invalid("Resolve template validation errors before preview.");
+    const sources = candidate?.sources ?? loaded.sources;
+    const catalogErrors = candidate?.errors ?? loaded.snapshot.errors;
+    const unresolved = (error: Diagnostic): never =>
+      invalid(`Resolve template validation errors before preview: ${error.message}`);
+    if (candidate?.review.errors[0]) unresolved(candidate.review.errors[0]);
     const registry = new TemplateRegistry();
-    for (const source of candidate?.sources ?? loaded.sources) if (source.template) registry.register(source.template);
+    for (const source of sources) if (source.template) registry.register(source.template);
     let template: PromptTemplate;
     try {
       template = registry.get(params.id, params.pack ? { pack: params.pack } : {});
     } catch {
+      // It may be in a source that could not be read.
+      if (catalogErrors[0]) unresolved(catalogErrors[0]);
       invalid("Choose a registered template ID before preview.");
     }
+    // Only what the previewed template depends on has to be right (#2685).
+    const own = dependencies(
+      sources.find((source) => source.template === template)!,
+      sources,
+    );
+    const wrong = catalogErrors.find((error) => error.key !== undefined && own.has(error.key));
+    if (wrong) unresolved(wrong);
     const partialIds: string[] = [];
     const fixtures = params.fixtures;
     if (JSON.stringify(fixtures).length > 262_144) invalid("Preview fixtures exceed the authoring bound.");
@@ -638,7 +707,8 @@ export class TemplateAuthoringService {
       const loaded = await this.loaded(candidate.target);
       const result = this.candidate(loaded, candidate);
       if (result.review.candidateRevision !== candidateRevision) refuse("Reviewed template content changed.");
-      if (result.review.errors.length) invalid("Template validation refused this source. Retain and repair the draft.");
+      const wrong = result.review.errors[0];
+      if (wrong) invalid(`Template validation refused this source. ${wrong.message} The draft is kept.`);
       const exists = loaded.sources.some((source) => source.key === candidate.key);
       // A new template (#1379) saves into a folder that already exists; none is made.
       await this.writable(result.source.path);
@@ -944,7 +1014,7 @@ export class TemplateAuthoringService {
     sources[own] = { key: assetKey(newPath), path: newPath, text: next, revision: sha256(next) };
     // The catalog as it will be: still exactly valid, every use of the old id gone.
     if (!unchecked.length) {
-      const errors = catalogDiagnostics(sources, workflows);
+      const errors = catalogDiagnostics(sources, workflows, (path) => this.display(path));
       if (errors.length)
         invalid(`The renamed catalog would not be valid: ${errors[0]!.message} Repair it before renaming.`);
       if (
@@ -1072,7 +1142,8 @@ export class TemplateAuthoringService {
         const current = await this.loaded(params.target);
         this.fence(current, params);
         if (current.snapshot.configRevision !== params.expectedConfigRevision) refuse("Saved configuration changed.");
-        if (current.snapshot.errors.length) invalid("Saved catalog is invalid. Repair references before Apply.");
+        const wrong = current.snapshot.errors[0];
+        if (wrong) invalid(`Saved catalog is invalid. ${wrong.message} Then apply again.`);
         reviewed = current.sources;
       };
       await recheck();

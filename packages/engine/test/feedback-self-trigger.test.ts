@@ -172,6 +172,21 @@ describe("self-trigger suppression under a shared account", () => {
     expect(await route("issue_comment", own.id)).toMatchObject({ reason: "own-effect" });
   });
 
+  it("still suppresses a lost comment once a person stopped waiting for it (#454)", async () => {
+    const { gh, outbox, post, route } = await setUp();
+    gh.loseNext();
+    const own = await post("comment-1");
+    await outbox.recordOutcome("github-7001", {
+      v: 1,
+      kind: "comment",
+      effectId: "comment-1",
+      outcome: "failed",
+      reason: "settled-by-person",
+      at: "2026-12-10T00:00:02Z",
+    });
+    expect(await route("issue_comment", own.id)).toMatchObject({ reason: "own-effect" });
+  });
+
   it("keeps a person's comment that quotes Orrery's tagged comment as feedback", async () => {
     const { gh, post, route } = await setUp();
     const own = await post("comment-1");

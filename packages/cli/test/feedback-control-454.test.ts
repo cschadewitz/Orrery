@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { intakeModel, triggersControl, type MethodContext } from "@orrery/daemon";
 import type { FeedbackBinding } from "@orrery/core";
 import { Orchestrator } from "@orrery/engine";
+import type { TriggersSettleEffectParams } from "@orrery/protocol";
 import { InMemoryFeedbackBindingStore } from "@orrery/store";
 import { feedbackControl } from "../src/feedback-control.js";
 import { feedbackReads } from "../src/feedback-reads.js";
@@ -60,6 +61,98 @@ async function openRunning() {
   cleanup.push(() => daemon.app.orchestrator.cancel(run!.id));
   return { world, daemon, runId: run!.id };
 }
+
+describe("settling an open effect", () => {
+  it(
+    "stops a comment nobody can confirm, for the reason shown, and the pull request takes feedback again",
+    async () => {
+      let lost = 0;
+      const { world, daemon } = await open({ loseComment: () => ++lost === 1 });
+      const review = (body: string) =>
+        world.github.submitReview(world.repositoryId, world.prNumber, {
+          userId: world.reviewerId,
+          state: "CHANGES_REQUESTED",
+          body,
+        });
+      review("Handle the empty list.");
+      await daemon.cycle();
+      const lane = await daemon.lanes.get(daemon.key());
+      expect(lane).toMatchObject({ state: "publishing", reason: "effect-uncertain" });
+      const unsettled = (await daemon.outbox.list(daemon.outboxId, { open: true })).map((view) => view.intent);
+      expect(unsettled.map((intent) => intent.kind)).toEqual(["comment"]);
+      const { effectId } = unsettled[0]!;
+      const control = triggersControl(daemon.control);
+      const settle = (request: TriggersSettleEffectParams) => control.settleEffect!(request, () => undefined);
+
+      // Another reason, or another effect, is not what the person was shown: nothing is written.
+      for (const request of [
+        { effectId, reason: "verify-provisional" },
+        { effectId: "comment-unknown", reason: "effect-uncertain" },
+      ])
+        await expect(settle({ bindingId: BINDING_ID, ...request })).rejects.toMatchObject({ code: "REVISION_STALE" });
+      expect((await daemon.outbox.get(daemon.outboxId, effectId))?.state).toBe("uncertain");
+
+      // Behind a cycle in progress, a caller who lost the right to it by then stops nothing.
+      let cycled = false;
+      const cycle = daemon.pipeline.cycle().then(() => (cycled = true));
+      const shown = { bindingId: BINDING_ID, effectId, reason: "effect-uncertain" };
+      const revoked = () => {
+        throw new Error(cycled ? "revoked while it waited" : "asked too early");
+      };
+      await expect(control.settleEffect!(shown, revoked)).rejects.toThrow("revoked while it waited");
+      await cycle;
+      expect((await daemon.outbox.get(daemon.outboxId, effectId))?.state).toBe("uncertain");
+
+      daemon.changes.length = 0;
+      expect(await settle({ bindingId: BINDING_ID, effectId, reason: "effect-uncertain" })).toEqual({
+        bindingId: BINDING_ID,
+        effectId,
+        settledBy: "person",
+        kind: "comment",
+        outcome: "failed",
+        reason: "settled-by-person",
+      });
+      expect(daemon.changes).toEqual([
+        expect.objectContaining({ bindingId: BINDING_ID, kind: "lane", prNumber: world.prNumber }),
+      ]);
+      const after = await daemon.lanes.get(daemon.key());
+      expect(after?.activeBatchId).toBeUndefined();
+      // The comment was never sent again.
+      expect(lost).toBe(1);
+      await expect(settle({ bindingId: BINDING_ID, effectId, reason: "effect-uncertain" })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    "is refused while another process runs the triggers, or none does here",
+    async () => {
+      const { daemon, world } = await open();
+      const control = triggersControl(daemon.control);
+      const settle = (request: TriggersSettleEffectParams) => control.settleEffect!(request, () => undefined);
+      const request = { bindingId: BINDING_ID, effectId: "push-1", reason: "effect-uncertain" };
+      const second = await openFeedbackDaemon(world, { fence: 2, holder: "other" });
+      cleanup.push(() => second.close());
+      await expect(triggersControl(second.control).settleEffect!(request, () => undefined)).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+      });
+      await expect(settle(request)).rejects.toMatchObject({ code: "REVISION_STALE" });
+      const { attachSettle: _never, ...unattached } = feedbackControl({
+        workspaceId: WORKSPACE_ID,
+        bindings: daemon.bindings,
+        credentials: daemon.auth.credentials,
+        orchestrator: daemon.app.orchestrator,
+        reads: daemon.reads,
+      });
+      await expect(triggersControl(unattached).settleEffect!(request, () => undefined)).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+      });
+    },
+    SLOW,
+  );
+});
 
 describe("pause, resume and cancel", () => {
   it(

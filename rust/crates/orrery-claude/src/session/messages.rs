@@ -241,7 +241,14 @@ pub(super) fn turn_outcome(
         .with_details(json!({ "agentId": agent_id, "subtype": subtype }))),
         _ => Err(OrreryError::new(
             ErrorCode::AgentProtocol,
-            format!("agent {agent_id}: Claude ended the turn with an error ({subtype})"),
+            format!(
+                "agent {agent_id}: Claude ended the turn with an error ({})",
+                if subtype == "success" {
+                    "Claude Code did not say which"
+                } else {
+                    subtype
+                }
+            ),
         )
         .with_details(json!({ "agentId": agent_id, "subtype": subtype }))),
     }

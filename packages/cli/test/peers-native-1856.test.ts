@@ -920,12 +920,16 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
 
       // ---- the conversation ends: ask, answer, scribe, send, heir and the delegated step complete.
       await until(
-        "ask, answer, scribe, send and heir to complete, and far's mirror to close",
+        "ask, answer, scribe, send and heir to complete, and far's mirror and step to end",
         async () => {
           const all = await byLabel();
           return ["ask", "answer", "scribe", "send", "heir"].every(
             (label) => all.get(label)?.closeReason === "step-completed",
-          ) && all.get("far")?.state === "closed"
+          ) &&
+            all.get("far")?.state === "closed" &&
+            // The mirror closes before the delegating step is recorded as completed. A daemon stopped
+            // in between leaves that step for a person to review too.
+            (await runOf(team.get("far")!.runId)).status === "succeeded"
             ? true
             : undefined;
         },

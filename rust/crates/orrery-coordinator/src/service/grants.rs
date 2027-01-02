@@ -172,13 +172,6 @@ pub(super) fn held_target(action: &CoordinatorAction) -> Option<HeldTarget<'_>> 
     })
 }
 
-/// The actor a mandate's calls are made as: its approver, with the credential they granted it with.
-pub(super) fn mandate_approver(mandate: &CoordinatorMandate) -> MutationActor {
-    let mut approver = MutationActor::new(mandate.approver.clone());
-    approver.credential_id = Some(mandate.credential_id.clone());
-    approver
-}
-
 /// A mandate request narrowed by the person's approval (#1894): the same series with at most the count
 /// and time asked; `None` when `narrow` asks for more, or the request cannot be read.
 pub(super) fn narrow_request(

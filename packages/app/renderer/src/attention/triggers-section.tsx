@@ -15,6 +15,7 @@ import {
   attentionLanes,
   bindingStateText,
   laneText,
+  OPEN_EFFECT_HINT,
   suspendedHint,
 } from "../runs/triggers/trigger-model.js";
 import type { TriggerAttentionItem, TriggerAttentionState } from "./use-trigger-attention.js";
@@ -102,6 +103,7 @@ function LaneRow({
       <Text style="body">
         Pull request #{lane.prNumber}: {laneText(lane)}
       </Text>
+      {lane.state === "publishing" && <Text style="caption">{OPEN_EFFECT_HINT}</Text>}
       {runId && onOpenRun && (
         <Button size="sm" tone="ghost" onClick={() => onOpenRun(runId)}>
           Open run <ObjectId id={runId} kind="run" />

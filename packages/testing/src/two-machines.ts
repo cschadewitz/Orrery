@@ -356,6 +356,9 @@ async function buildBundle(dir: string): Promise<string> {
     [
       join(repoRoot, "tools", "deploy", "server-bundle.py"),
       "assemble",
+      // Unpacked once by the test that asked for it: compress fast rather than small.
+      "--xz-preset",
+      "1",
       "--version",
       version,
       "--sha",

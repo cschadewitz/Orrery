@@ -150,6 +150,9 @@ impl CoordinatorTools for Gate {
     fn may_use_mandate(&self, _: &MutationActor, _: &str) -> bool {
         unreachable!()
     }
+    fn carried_on(&self, credential_id: &str) -> String {
+        credential_id.to_owned()
+    }
     fn owner_in_force(&self, _: &MutationActor) -> bool {
         unreachable!()
     }

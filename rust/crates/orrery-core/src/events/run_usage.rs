@@ -53,6 +53,23 @@ pub struct RunSpend {
     pub tokens: Option<RunTokens>,
 }
 
+/// What one session has spent itself so far. A figure that is not known is `None`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SessionSpend {
+    /// By currency.
+    pub cost: Option<IndexMap<String, f64>>,
+    pub tokens: Option<SessionTokens>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionTokens {
+    /// Cached input included.
+    pub input: i64,
+    pub cached_input: i64,
+    pub cache_write: Option<i64>,
+    pub output: i64,
+}
+
 /// Running totals by unit: a currency, or a kind of token.
 type Totals = IndexMap<String, f64>;
 
@@ -270,6 +287,16 @@ fn inherited_together(fork: &Fork, start: ForkStart, unit: &str, amount: f64) ->
     }
 }
 
+fn token_kinds(totals: &Totals) -> SessionTokens {
+    let kind = |name: &str| totals.get(name).map(|count| *count as i64);
+    SessionTokens {
+        input: kind("input").unwrap_or(0),
+        cached_input: kind("cachedInput").unwrap_or(0),
+        cache_write: kind("cacheWrite"),
+        output: kind("output").unwrap_or(0),
+    }
+}
+
 pub struct RunUsageFold {
     /// Every session that took a turn or reported something, in the log's order.
     sessions: IndexSet<String>,
@@ -335,19 +362,28 @@ impl RunUsageFold {
     pub fn spend(&self) -> RunSpend {
         let (costs, spent) = self.sum(&self.cost);
         let (tokens, used) = self.sum(&self.tokens);
-        let kind = |name: &str| tokens.get(name).map(|count| *count as i64);
         RunSpend {
             costs,
             sessions: self.sessions.len() as i64,
             counted: spent.len() as i64,
-            tokens: (!used.is_empty()).then(|| RunTokens {
-                input: kind("input").unwrap_or(0),
-                cached_input: kind("cachedInput").unwrap_or(0),
-                cache_write: kind("cacheWrite"),
-                output: kind("output").unwrap_or(0),
-                counted: used.len() as i64,
-                partial: used.iter().filter(|id| self.partial.contains(**id)).count() as i64,
+            tokens: (!used.is_empty()).then(|| {
+                let kinds = token_kinds(&tokens);
+                RunTokens {
+                    input: kinds.input,
+                    cached_input: kinds.cached_input,
+                    cache_write: kinds.cache_write,
+                    output: kinds.output,
+                    counted: used.len() as i64,
+                    partial: used.iter().filter(|id| self.partial.contains(**id)).count() as i64,
+                }
             }),
+        }
+    }
+
+    pub fn session(&self, session_id: &str) -> SessionSpend {
+        SessionSpend {
+            cost: self.cost.own(session_id),
+            tokens: self.tokens.own(session_id).map(|own| token_kinds(&own)),
         }
     }
 

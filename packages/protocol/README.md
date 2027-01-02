@@ -35,7 +35,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.9, 2.10 | dry runs: `workflowDrafts.dryRun`, `runs.dryRunReport`, `RunSummaryView.dryRun` and the `runs.list` `dryRuns` filter (2.9, #183); `capabilities` on the `setWorkflow` draft operation (2.10, #335) |
 | 2.13, 2.18, 2.19, 2.21 | delegation remotes: `remotes.list`, `remotes.enroll` (2.13, #1206), `remotes.binding` (2.18, #1229); behind the `tailnet-hosts` flag, remote pools on `agents.list` (2.19, #1237) and `remotes.tailnetBinding` (2.21, #1229) |
 | 2.14 | `startedBy` and `cancelledBy` on `RunSummaryView` (#365) |
-| 2.15, 2.16, 2.17, 2.20 | project memory, behind the `project-memory` flag: the `memory.*` methods and the `memory.changed` notification (2.15, #1397), the `agent.memory.marked` event (2.16), the digest and proposal answers (2.17), pin suggestions and `memory.declinePin` (2.20) |
+| 2.15, 2.16, 2.17, 2.20, 2.190 | project memory, behind the `project-memory` flag: the `memory.*` methods and the `memory.changed` notification (2.15, #1397), the `agent.memory.marked` event (2.16), the digest and proposal answers (2.17), pin suggestions and `memory.declinePin` (2.20), `memory.history` (2.190, #1407) |
 | 2.30–2.41 | authoring, numbered on the held configuration branch: `workflowDrafts.create` and `listNew` (2.30), starters (2.31), dry-run prompts (2.32), `templates.create` (2.33), agent card fields (2.34), settings presentation (2.35), `agents.detect` (2.36), `templates.delete` (2.37), launch inputs on `setWorkflow` (2.38), `workflowDrafts.deleteWorkflow` (2.39) and `renameWorkflow` (2.40), `templates.rename` (2.41) |
 | 2.61–2.74 | agent sessions, numbered on the held Claude Agent SDK (2.60 up) and Codex app-server (2.70 up) branches: judge `networkHosts` and advice kinds (2.61, 2.64, 2.72, 2.74), `runs.restoreFiles` and its events (2.63), step `forkedFrom` (2.66), live sessions `runs.liveSession` and `runs.controlSession` with the `agent.session.controlled` event (2.70 on main; 2.67 on the Claude branch), `AgentView.usageLimits` (2.73) |
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
@@ -89,10 +89,12 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.176 | evals, behind the `evals` flag: the `evals.changed` notification (#2474). Landed after 2.200 |
 | 2.177 | evals, behind the `evals` flag: `evals.suites.get`, `evals.suites.choices`, `evals.suites.check` and `evals.suites.save` under `config.write`, and `evals.cases.fromRun` under `runs.read` and `artifacts.read`; absent on `--read-only`, and a person's alone (#2476). Landed after 2.200 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.180 | feedback triggers, behind the `feedback-triggers` flag: `triggers.settleEffect` (`triggers.manage`), which stops a push or comment whose outcome Orrery cannot decide, so its pull request can take new feedback, and the effect reason `settled-by-person` (#454). Landed after 2.201, so ask `hello.methods` for it. |
 | 2.181 | live sessions: optional `tasksUnavailable: true` in the diagnostics of `runs.liveSession`, when the agent did not list its background tasks. A Codex app-server session reports its background terminals as `tasks` and takes the `stop-task` control (#1652). Landed after 2.200, so ask for the field, never the minor |
 | 2.182 | a new source for `workflowDrafts.create`: `from: { kind: "run", runId }` makes a draft of the graph a one-off run recorded, and `workflowDrafts.listNew` answers the optional `sources`, the kinds of `from` the daemon takes (#2446). A client offers a run only where `sources` has it: 2.183, 2.193 and 2.200 landed first, so the version does not say |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.185 | an optional `tokens` on the `usage` of a `runs.get`'s `operations` (`RunTokensViewSchema`): the input, cached input and output tokens the run's own agent sessions reported, how many sessions that counts and how many of those leave work out; and `tokens` beside `cost` on an `agent.update` (#345). 2.172-2.178, 2.180-2.182 and 2.184 are assigned to other changes |
+| 2.187 | the daemon dashboard, behind the `daemon-dashboard` flag: optional `configuredMembers` in a hub's `dashboard.fleet` packet (dashboard schema minor 4), the member ids its saved configuration lists while they are not the ones the running daemon reads, so a restart is pending (#2331). 2.184-2.186 are assigned to other changes. It landed after 2.200, so ask for the field, never the minor |
 | 2.188 | agent-designed UI, behind the `agent-ui` flag: an optional `subject` (`{ idKind, id, workflowId? }`) on the `rows` of a `ui.data.query` answer, the one object every row belongs to. Sent for `run.steps` (the run, with the workflow it ran) and `workflow.nodes` (the workflow), so a client can open the step or the node a row names (#2253). The view spec stays 1.1. 2.180-2.182 and 2.184-2.187 are assigned to other changes. Landed after 2.200 |
 | 2.189 | what answers in a coordinator thread, behind the `coordinator` flag: the optional `host` (`agentId`, `model`) on an open thread's view, and on `coordinator.threads.list` with the agent alone. The agent is the one configured now and the model the one the thread's session last reported; a `host` without `agentId` means no coordinator agent is configured, and no `host` an older daemon (#2255). 2.172–2.178, 2.180–2.182 and 2.184–2.188 are assigned to other changes |
 | 2.192 | removes `templates.assign`, which rewrote a workflow file outside its draft (#1810); a client reads `hello.methods`, where it was already absent on a read-only daemon. `inputs.answer`'s recorded-but-not-continued refusal gains `details.executionDenied: "AUTH_FORBIDDEN"`, for the run's own principal, when the credential running the run was narrowed rather than revoked (#409). 2.180-2.191 are assigned to other changes |
@@ -421,7 +423,7 @@ The conditions use these words:
 | `remotes.list`, `remotes.binding` | `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `remotes.tailnetBinding` | `config.read` | a remotes source, flag `tailnet-hosts` |
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
-| `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
+| `memory.list`, `memory.get`, `memory.digest`, `memory.history` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` | `devices.manage` | a devices source, which `orrery serve` builds only with flag `mobile-companion` on a token daemon |
 | `devices.pairClaim`, `devices.pairStatus` | the mobile grant `mobile.pair`, which only a device's pairing credential holds | a devices source (flag `mobile-companion`) |
 | `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention`, `mobile.artifact` | the mobile grant `mobile.read`, which only an enrolled device's credential holds | a devices source (flag `mobile-companion`) and the operator read sources with a lease store |
@@ -437,6 +439,7 @@ The conditions use these words:
 | `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
 | `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
 | `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
+| `triggers.settleEffect` | `triggers.manage` | as `triggers.setEnabled`, on a daemon that runs the triggers (2.180) |
 | `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get`, `evals.trials.list` | `runs.read` | an evals source, flag `evals` |
 | `evals.plan`, `evals.start`, `evals.regrade` | `runs.start`, and a person | writable, an evals source, flag `evals` |
 | `evals.cancel` | `runs.control`, and a person | writable, an evals source, flag `evals` |
@@ -1790,7 +1793,8 @@ Workflow launch authority alone does not make those workspace documents accessib
 `workflows.validateInputs` returned; a stale revision is `WORKFLOW_INVALID`.
 `expectedConfigGeneration` names the active configuration generation the caller reviewed.
 If another one is active the launch is refused with `CONFIG_STALE` ("active configuration
-changed; refresh before launching"), and a daemon without configuration generations
+changed; refresh before launching"), unless the two record the same configuration, as they do on
+either side of a restart that changed nothing (#2677); and a daemon without configuration generations
 refuses the guard with `NOT_SUPPORTED`.
 
 **Under default `orrery serve`, `runs.start` is a durable admission.** Where retry admission

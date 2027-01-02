@@ -124,6 +124,12 @@ export interface EventStore {
    * and because a store can know it without materialising the log.
    */
   lastSeq(runId: string): Promise<number | undefined>;
+  /**
+   * A stamp that changes whenever the run's log does, whoever wrote to it, found without reading
+   * the log: what `RunMemo` keeps its answers by. `undefined` when the store has no such run or
+   * cannot tell.
+   */
+  revision?(runId: string): Promise<string | undefined>;
   /** All run ids known to the store, oldest first. */
   listRuns(): Promise<string[]>;
   subscribe(listener: EventListener, filter?: EventFilter): () => void;
@@ -291,6 +297,10 @@ export class InMemoryEventStore extends BaseEventStore {
   }
   async read(runId: string): Promise<OrreryEvent[]> {
     return [...(this.runs.get(runId) ?? [])];
+  }
+  async revision(runId: string): Promise<string | undefined> {
+    const last = this.runs.get(runId)?.at(-1);
+    return last && `${last.seq}:${last.id}`;
   }
   async listRuns(): Promise<string[]> {
     return [...this.runs.keys()];

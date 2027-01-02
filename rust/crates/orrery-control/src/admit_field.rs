@@ -3,7 +3,9 @@
 //! The public operator admission and Request commands take no such field: for them the daemon passes
 //! none here, so only a call made under `via` records one.
 //!
-//! It is a record, never authority. Nothing reads it to decide anything: admission runs under the
+//! It is a record, never authority: it grants no permission. One thing reads `verified`, which only the
+//! daemon records: such a start may name the configuration from before a restart when nothing recorded
+//! changed (`across_restart`, #2677). Beyond that nothing reads it to decide anything: admission runs under the
 //! caller's (for an action, the approver's) own credential, scope and preflight guards exactly as it
 //! would without it, so naming a coordinator can never widen what the caller could admit. What this
 //! module decides is only whether the statement is honest enough to record:

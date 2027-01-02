@@ -7,7 +7,7 @@ import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
 import { ConnectionDialog } from "../src/daemon-connection/dialog.js";
 import { ConnectionSource } from "../src/daemon-connection/source.js";
 import { useUpdateDraft } from "../src/update-drafts.js";
-import { harness, stubMatchMedia } from "./harness.js";
+import { harness, installBridge, stubMatchMedia } from "./harness.js";
 afterEach(cleanup);
 function rig() {
   let target: DaemonTargetSnapshot = {
@@ -211,6 +211,54 @@ it("keeps the connected profile's credential from being replaced underneath, lik
     expect(screen.getByText(label).closest("button")?.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(screen.getByText("Import credential…"));
   expect(profiles.importCredential).not.toHaveBeenCalled();
+  h.dispose();
+});
+
+it("offers Forget host key for the profile the app is set to once that connection is lost (#2680)", async () => {
+  stubMatchMedia(1200);
+  const h = harness();
+  const fake = installBridge();
+  const restore = fake.install();
+  const r = rig();
+  const view = {
+    id: "lab",
+    name: "Lab",
+    destination: "casey@lab",
+    remotePort: 6722,
+    hasCredential: true,
+    hostKeyPinned: true,
+  };
+  const profiles = {
+    list: vi.fn(async () => [view]),
+    save: vi.fn(),
+    remove: vi.fn(),
+    importCredential: vi.fn(),
+    forgetHostKey: vi.fn(async () => ({ ok: true as const, value: { ...view, hostKeyPinned: false } })),
+    useAutomaticSignIn: vi.fn(),
+  };
+  const target = {
+    ...r.target,
+    source: "saved" as const,
+    profile: { id: "lab", name: "Lab", destination: "casey@lab" },
+  };
+  render(
+    <h.Providers>
+      <ConnectionDialog bridge={{ ...r.bridge, profiles }} target={target} close={() => {}} />
+    </h.Providers>,
+  );
+  await screen.findByText(/· connected/);
+  const forget = () => screen.getByText("Forget host key").closest("button")!;
+  expect(forget().getAttribute("aria-disabled")).toBe("true");
+  act(() => fake.connect({ ...fake.connection, state: "reconnecting" }));
+  expect(forget().getAttribute("aria-disabled")).toBe("true");
+  act(() => fake.connect({ ...fake.connection, state: "disconnected" }));
+  expect(screen.getByText(/· disconnected/)).toBeTruthy();
+  expect(forget().getAttribute("aria-disabled")).toBeNull();
+  // Only what the way on needs: the rest still waits for another daemon.
+  expect(screen.getByText("Remove").closest("button")?.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(forget());
+  await waitFor(() => expect(profiles.forgetHostKey).toHaveBeenCalledWith("lab"));
+  restore();
   h.dispose();
 });
 

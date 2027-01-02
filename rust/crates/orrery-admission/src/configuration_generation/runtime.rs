@@ -103,6 +103,11 @@ fn legacy() -> OrreryError {
     plugin_restoration_refusal("legacy_generation")
 }
 
+/// A generation as the store keeps it; `None` for anything else.
+pub fn read_snapshot(raw: &Json) -> Option<GenerationSnapshot> {
+    GENERATION_SNAPSHOT_SCHEMA.read(raw).ok()
+}
+
 impl Runtime {
     pub fn new(options: GenerationOptions) -> Self {
         Runtime {
@@ -127,7 +132,7 @@ impl Runtime {
 
     pub async fn restore(&self, id: &str) -> Result<Rc<GenerationMaterial>> {
         let raw = self.options.store.get_generation(id).await?;
-        let snapshot = raw.and_then(|raw| GENERATION_SNAPSHOT_SCHEMA.read::<GenerationSnapshot>(&raw).ok());
+        let snapshot = raw.as_ref().and_then(read_snapshot);
         let snapshot = snapshot.filter(|snapshot| snapshot.id == id).ok_or_else(unavailable)?;
         let definitions = self.definitions(&snapshot).await?;
         let bound = |binding: &String| self.bindings.borrow().contains_key(binding);

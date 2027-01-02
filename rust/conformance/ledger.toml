@@ -30,9 +30,9 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 [[suite]]
 file = "packages/app/test/daemon-owner-lost.test.ts"
 how = "process"
-node = 3
+node = 5
 rust = "passing"
-rust_passed = 3
+rust_passed = 5
 
 [[suite]]
 file = "packages/app/test/first-run-recovery.test.ts"
@@ -426,6 +426,21 @@ project = "dashboard-live"
 node = 2
 rust = "passing"
 rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/dashboard-member-kinds-2014.test.ts"
+how = "process"
+needs = "ORRERY_OLDER_SERVER_BUNDLE, and the stand-in at /usr/bin/tailscale"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/dashboard-restart-pending-2331.test.ts"
+how = "process"
+node = 3
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
@@ -854,7 +869,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/dashboard-fleet-2012.test.ts"
 how = "inside"
-node = 53
+node = 55
 
 [[suite]]
 file = "packages/daemon/test/dashboard-lan-2015.test.ts"

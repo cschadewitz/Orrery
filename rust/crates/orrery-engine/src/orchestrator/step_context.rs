@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_admission::capabilities::agent_instructions;
-use orrery_base::{AbortReason, AbortSignal, Clock, ErrorCode, Json, JsonObject, Logger, Result, json};
+use orrery_base::{
+    AbortListener, AbortReason, AbortSignal, Clock, ErrorCode, Json, JsonObject, Logger, Promise, Result, json,
+};
 use orrery_core::events::is_terminal;
 use orrery_core::expr::{EvalOptions, JsObject, JsValue, evaluate_expression};
 use orrery_core::template::{RenderOptions, TemplateRegistry, render_template};
@@ -14,8 +16,8 @@ use orrery_js::json::to_value;
 use orrery_memory::AdmittedMemoryReader;
 use orrery_model::features::feature_enabled;
 use orrery_model::{
-    AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, ChildFinished, ChildSpawned, NodeDef,
-    OrreryEvent, RISK_MATRIX_CONFIG_SCHEMA, RunState, StepInputs, StepRun, WorkflowDefinition, WorkflowGraph,
+    AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, ChildFinished, ChildSpawned, MutationActor,
+    NodeDef, OrreryEvent, RISK_MATRIX_CONFIG_SCHEMA, RunState, StepInputs, StepRun, WorkflowDefinition, WorkflowGraph,
     Workspace,
 };
 use orrery_peers::lifecycle::PeerStepParticipant;
@@ -33,7 +35,6 @@ use orrery_run::step::{
 use orrery_store::Stores;
 
 use super::Orchestrator;
-use super::interpret::assert_running;
 use super::memory::admitted_memory;
 use crate::executors::seams::StepSeams;
 use crate::run_media::RunMediaKeeper;
@@ -44,6 +45,28 @@ use crate::turn_limit::{StepTurns, counted_session};
 /// kill.
 fn stops_as_a_whole(parent: &RunContext) -> bool {
     parent.halted.get() || parent.interrupted().is_some()
+}
+
+/// The cancels of a child run that its step has asked for.
+type Closing = Rc<RefCell<Vec<Promise<()>>>>;
+
+/// Wait until each of them is over, whichever way.
+async fn closed(closing: &Closing) {
+    let asked = closing.borrow().clone();
+    for cancel in asked {
+        cancel.await;
+    }
+}
+
+/// Have `listener` hear of an abort that came before it, too.
+fn heard(signal: &AbortSignal, listener: impl FnOnce(&AbortReason) + 'static) -> Option<AbortListener> {
+    match signal.reason() {
+        Some(reason) => {
+            listener(&reason);
+            None
+        }
+        None => Some(signal.on_abort(listener)),
+    }
 }
 
 /// One attempt of a step, as its executor sees it.
@@ -441,58 +464,49 @@ impl StepContext for Step {
         spawned.work_item_id = options.work_item_id.clone().filter(|id| !id.is_empty());
         spawned.resumed = resumed.then_some(true);
         rc.emit(spawned).await?;
-        let with_parent = {
-            let (engine, parent, child) = (engine.clone(), rc.clone(), child_id.clone());
-            self.signal.on_abort(move |_| {
+        let closing: Closing = Rc::default();
+        let end = {
+            let (engine, parent) = (engine.clone(), rc.clone());
+            let (child, closing) = (child_id.clone(), closing.clone());
+            move |reason: String, actor: Option<MutationActor>| {
                 if stops_as_a_whole(&parent) {
                     return;
                 }
+                let closed = engine.cancelling_child(&parent, &child, reason, actor);
+                closing.borrow_mut().push(closed);
+            }
+        };
+        let with_parent = {
+            let (end, parent) = (end.clone(), rc.clone());
+            move |_: &AbortReason| {
                 let actor = parent.cancel_actor.borrow().clone();
-                drop(engine.cancelling(&child, Some("parent cancelled".to_owned()), actor, None));
-            })
+                end("parent cancelled".to_owned(), actor);
+            }
         };
         // The caller may also cancel this one child on its own (e.g. a fail-fast parallel abandoning
         // the siblings of a branch that already decided the join).
-        let abandoned = Rc::new(RefCell::new(None));
-        let abandon = {
-            let (engine, child, abandoned) = (engine.clone(), child_id.clone(), abandoned.clone());
-            let parent = rc.clone();
-            move |reason: &AbortReason| {
-                if stops_as_a_whole(&parent) {
-                    return;
-                }
-                let reason = match reason {
-                    AbortReason::Text(text) => text.to_string(),
-                    _ => "cancelled by parent step".to_owned(),
-                };
-                abandoned.replace(Some(engine.cancelling(&child, Some(reason), None, None)));
-            }
+        let alone = move |reason: &AbortReason| {
+            let reason = match reason {
+                AbortReason::Text(text) => text.to_string(),
+                _ => "cancelled by parent step".to_owned(),
+            };
+            end(reason, None);
         };
-        let own = options.signal.as_ref();
-        let alone = match own.map(|own| (own, own.reason())) {
-            Some((_, Some(reason))) => {
-                abandon(&reason);
-                None
-            }
-            Some((own, None)) => Some(own.on_abort(abandon)),
-            None => None,
-        };
+        // Either may have been aborted while the child was being created (#2665).
+        let with_parent = heard(&self.signal, with_parent);
+        let alone = options.signal.as_ref().and_then(|own| heard(own, alone));
         let finished = async {
+            closed(&closing).await;
             if let Err(error) = engine.run(&child_id).await {
-                // A cancel from here may have taken the lease of a child that had not attached yet, to
-                // close it. That is this step's own doing, not another interpreter.
-                if !error.is(ErrorCode::RunLeased) {
+                // A cancel from here may hold the lease of a child that had not attached yet, to close it.
+                // That is this step's own doing, not another interpreter.
+                if closing.borrow().is_empty() || !error.is(ErrorCode::RunLeased) {
                     return Err(error);
                 }
-                assert_running(rc)?;
-                let closing = abandoned.take().ok_or_else(|| error.clone())?;
-                closing.await.map_err(|_| error.clone())?;
-                // A child that was live only heard of its cancel. When its lease went to somebody else
-                // before it ended, it is theirs.
-                if !is_terminal(&engine.state_of(&child_id).await?) {
+                closed(&closing).await;
+                if !is_terminal(&engine.execution_state(&child_id).await?) {
                     return Err(error);
                 }
-                engine.run(&child_id).await?;
             }
             if let Some(inputs) = engine.stores.execution.get_inputs(&child_id).await? {
                 rc.inherit_sensitivity(&inputs).await?;

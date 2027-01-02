@@ -155,6 +155,10 @@ pub trait DashboardCalls {
 #[async_trait(?Send)]
 pub trait DashboardFleetSource {
     fn fleet(&self) -> Vec<FleetMember>;
+    /// The saved configuration's member ids, only while they are not the ones read (#2331).
+    async fn configured(&self) -> Option<Vec<String>> {
+        None
+    }
     /// Whether `id` is a member this hub reads.
     fn has(&self, id: &str) -> bool;
     /// One read of member `id` now, by the fixed method `kind` names (`DashboardHub::relay`).
@@ -1478,6 +1482,12 @@ impl Facade {
     async fn fleet(&self, invocation: &MethodContext) -> Result<Json> {
         let principal = self.admitted(invocation)?;
         let reader = self.source.fleet.as_ref().ok_or_else(broken)?;
+        // Before the members are taken, so nothing is awaited between them and the reply. A caller that
+        // may see no member is not told which ones a restart would add.
+        let configured = match is_unrestricted(&principal.scope) {
+            true => reader.configured().await,
+            false => None,
+        };
         let context = self.context_of(&principal);
         // A member's host part is held as this build reads it. The dashboard's own page is sent that; any
         // other caller has no way to say it reads the later sources, so it is sent the earlier shape (#1819).
@@ -1506,9 +1516,15 @@ impl Facade {
                 states,
             ])
         });
-        let revision = self.revision_of("fleet", &context, &counted.collect());
+        let mut counted: Json = counted.collect();
+        let mut data = json!({ "members": members });
+        if let Some(configured) = configured {
+            counted = json!([counted, configured]);
+            data["configuredMembers"] = json!(configured);
+        }
+        let revision = self.revision_of("fleet", &context, &counted);
         self.unchanged(invocation, &principal)?;
-        let packet = self.envelope("fleet", &context, &revision, json!({ "members": members }));
+        let packet = self.envelope("fleet", &context, &revision, data);
         Self::sealed(&packet, &DASHBOARD_FLEET_PACKET_SCHEMA)
     }
 }

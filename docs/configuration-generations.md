@@ -78,7 +78,12 @@ Request ID. It binds that Request ID and validates the protected material and
 workflow digest; it never falls back to the current generation. The #329 caller
 must authorize recovery and read this binding from the durable admission rather than
 accept historical choices from the RPC caller. Ordinary `captureLaunch` continues
-to reject a noncurrent `expectedConfigGeneration`, including after restart.
+to reject a noncurrent `expectedConfigGeneration`, including after restart, with one exception (#2677):
+a recorded generation whose protected material equals the active one in everything but its id. A restart
+with an unchanged configuration makes such a generation. The launch is then captured from the active
+generation and recorded under its id; the older one is compared and never run. A changed configuration
+file, workflow, template, plugin record or agent is `CONFIG_STALE`, and so is a recorded runtime whose
+loader reported no fingerprint, or another one.
 
 ## Reloadability
 

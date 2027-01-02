@@ -52,6 +52,7 @@ fn as_served(world: &FeedbackWorld, wiring: &FeedbackPipelineWiring) -> Feedback
         admissions: Some(wiring.admissions),
         authorizer: wiring.authorizer,
         profile_digest: wiring.profile_digest,
+        control: None,
         reads: None,
         sealed_verify_host: None,
     }

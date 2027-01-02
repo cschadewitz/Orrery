@@ -14,7 +14,8 @@
 //!
 //! Every method builds a `Pass`: a per-call cache of run summaries, work items, requests and
 //! leases. One `runs.list` over a hundred runs sharing one work item reads that work item
-//! once, and no cache outlives the call, so nothing here serves a name it cached earlier.
+//! once, and the cache ends with the call, so nothing here serves a name it cached earlier. What a
+//! run's log says is kept between calls, for as long as that log is unchanged (`RunMemo`, #2683).
 //!
 //! The store underneath re-reads too, as of #196: `JsonFileDocumentStore` trusts its cached
 //! collection only while the file's `{ino, size, mtimeMs}` is unchanged, so a long-lived
@@ -35,6 +36,7 @@ use std::rc::Rc;
 use orrery_auth::method::RunListScope;
 use orrery_base::{Clock, Result};
 use orrery_run::orchestrator::OrchestratorControl;
+use orrery_store::RunMemo;
 
 pub use inputs::{ListedDecision, presentation_revision};
 pub use pass::{AgentSessionRef, agent_sessions_by_step};
@@ -47,6 +49,7 @@ pub(crate) use views::step_run_id_of;
 use crate::eval_trials::EvalTrials;
 use crate::files::FilesModel;
 use crate::run_usage::RunUsageReader;
+use facts::RunFacts;
 use pass::Pass;
 
 /// `INLINE_WORKFLOW_SEPARATOR`: between a workflow's id and the nodes that lead to an inline graph.
@@ -62,6 +65,8 @@ pub struct ReadModel {
     usage: RunUsageReader,
     /// Which runs belong to an eval trial (#2465): fixed at creation, so it outlives a call too.
     trials: Rc<EvalTrials>,
+    /// What a list row needs of each run's log, while that log is unchanged.
+    listed: RunMemo<Option<Rc<RunFacts>>>,
     /// The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on.
     pub files: Rc<FilesModel>,
 }
@@ -83,11 +88,12 @@ impl ReadModel {
             clock,
             usage,
             trials: Rc::default(),
+            listed: RunMemo::default(),
         }
     }
 
     fn pass(&self) -> Pass<'_> {
-        Pass::new(&*self.orc, self.clock.iso_now(), &self.usage)
+        Pass::new(&*self.orc, self.clock.iso_now(), &self.usage, &self.listed)
     }
 }
 

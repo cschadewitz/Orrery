@@ -202,6 +202,27 @@ describe("six tasks with a scripted session (#2441)", () => {
   });
 });
 
+/**
+ * What a live run keeps, as text. Claude Code tells the model its working directory and a graph may repeat
+ * it: that is a temporary directory of this test, so it is written as `<temp>` and not taken for a leak.
+ */
+const keptText = (kept: string, root: string) => kept.replaceAll(root, "<temp>");
+
+describe("what a live run keeps (#2441)", () => {
+  const secrets = { key: "sk-orrery-2441-key", root: "/tmp/orrery-2441-x", home: "/home/someone" };
+  const kept = (prompt: string) => keptText(JSON.stringify({ prompt }), secrets.root);
+
+  it("writes the test's own directory as <temp>", () => {
+    const text = kept(`Write ${secrets.root}/straight/summary.md.`);
+    expect(text).toBe('{"prompt":"Write <temp>/straight/summary.md."}');
+    expect(redactionProblems(text, secrets)).toEqual([]);
+  });
+
+  it("still finds the key and the home directory", () => {
+    expect(redactionProblems(kept(`${secrets.key} ${secrets.home}`), secrets)).toEqual(["key", "home"]);
+  });
+});
+
 /** A local model that answers each task with its hand-written graph, the gate's only after a broken one. */
 async function graphModel(): Promise<{ server: Server; url: string; formats: string[] }> {
   const formats: string[] = [];
@@ -360,7 +381,9 @@ describe.runIf(LIVE)("six tasks with a real Claude (#2441, opt-in)", () => {
       if (out) await writeFile(out, text);
     };
     await write("USAGE_FILE", liveUsageLine(LIVE_MODEL, usage));
-    const table = summaryTable(results);
+    // Numbers only, and said first: a record that may not be kept must not take the result with it.
+    console.warn(liveUsageLine(LIVE_MODEL, usage), JSON.stringify(counts));
+    const table = keptText(summaryTable(results), secrets.root);
     const record = {
       issue: 2441,
       recordedAt: new Date().toISOString(),
@@ -371,7 +394,7 @@ describe.runIf(LIVE)("six tasks with a real Claude (#2441, opt-in)", () => {
       results,
       usage: { calls: usage.calls, refused: usage.refused, usd: spentUsd(usage) },
     };
-    const text = `${JSON.stringify(record, null, 2)}\n`;
+    const text = keptText(`${JSON.stringify(record, null, 2)}\n`, secrets.root);
     expect(redactionProblems(text + table, secrets), "what the record would give away").toEqual([]);
     await write("RECORD_FILE", text);
     await write("SUMMARY_FILE", table);

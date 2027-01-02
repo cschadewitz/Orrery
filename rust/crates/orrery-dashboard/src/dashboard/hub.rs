@@ -53,12 +53,12 @@ use std::rc::{Rc, Weak};
 use std::task::{Context, Poll, Waker};
 
 use async_trait::async_trait;
-use futures_util::future::{Either, join_all, select};
+use futures_util::future::{Either, FutureExt as _, Shared, join_all, select};
 use indexmap::{IndexMap, IndexSet};
 use orrery_auth::MethodContext;
 use orrery_base::{
-    ErrorCode, Json, JsonObject, Listeners, OrreryError, Promise, Resolver, Result, Subscription, caught, iso_from_ms,
-    json,
+    ErrorCode, Json, JsonObject, Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Result, Subscription,
+    caught, iso_from_ms, json,
 };
 use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 use orrery_js::json::{stringify, to_value};
@@ -95,6 +95,8 @@ pub const HUB_MEMBER_OVERVIEW_BYTES: i64 = PROJECTION_PACKET_BYTES / DASHBOARD_F
 /// A `current` member whose last answer is older than this is shown `stale` (`late`): the slowest
 /// poll and one whole read, so it never happens while reads are on time.
 pub const HUB_LATE_AFTER_MS: i64 = HUB_IDLE_POLL_MS + HUB_READ_DEADLINE_MS;
+/// How long one read of the saved member list answers for, so an open page costs one read at most.
+pub const HUB_CONFIGURED_FOR_MS: i64 = 5_000;
 
 /// The only reads a hub relays to a member, each by the fixed name of its method, and the packet kind
 /// each answers. A relay names one of these; it never carries a method name a caller sent.
@@ -304,11 +306,17 @@ pub enum MemberReadOutcome {
     },
 }
 
+/// Reads the member ids that the saved configuration lists now.
+pub type ConfiguredMembers = Rc<dyn Fn() -> LocalBoxFuture<'static, Result<Vec<String>>>>;
+
 pub struct DashboardHubOptions {
     /// The configured remotes, read at each read so a route changed since enrollment is refused.
     pub remotes: Rc<dyn Fn() -> Vec<RemoteDaemonSpec>>,
     /// The ids of the members, in the configuration's order. At most [`DASHBOARD_FLEET_MAX_MEMBERS`].
     pub members: Vec<String>,
+    /// The member ids the saved configuration lists now, so the fleet can say a restart is pending
+    /// (#2331). Never what is read: that is `members`. Left out, or failing, nothing is said.
+    pub configured: Option<ConfiguredMembers>,
     /// How a member's link is found, opened and used.
     pub links: Rc<dyn MemberLinks>,
     pub clock: Rc<dyn HubClock>,
@@ -328,6 +336,7 @@ impl DashboardHubOptions {
         DashboardHubOptions {
             remotes,
             members,
+            configured: None,
             links,
             clock: Rc::new(SystemClock(Monotonic::start())),
             concurrency: HUB_CONCURRENCY,
@@ -612,8 +621,18 @@ impl AsyncWrite for CancelStream {
 #[derive(Clone)]
 pub struct DashboardHub(Rc<Hub>);
 
+/// One read of the saved member list. `None`: the configuration could not be read.
+struct Saved {
+    /// When it began.
+    at: f64,
+    ids: Shared<LocalBoxFuture<'static, Option<Rc<IndexSet<String>>>>>,
+}
+
 struct Hub {
     members: Vec<Rc<Member>>,
+    configured: Option<ConfiguredMembers>,
+    /// The last read of the saved member list.
+    saved: RefCell<Option<Saved>>,
     remotes: Rc<dyn Fn() -> Vec<RemoteDaemonSpec>>,
     links: Rc<dyn MemberLinks>,
     clock: Rc<dyn HubClock>,
@@ -648,6 +667,8 @@ impl DashboardHub {
         }
         Ok(DashboardHub(Rc::new(Hub {
             members: ids.into_iter().map(Member::new).collect(),
+            configured: options.configured,
+            saved: RefCell::default(),
             remotes: options.remotes,
             links: options.links,
             clock: options.clock,
@@ -693,6 +714,32 @@ impl DashboardHub {
     /// The member ids, in order.
     pub fn ids(&self) -> Vec<String> {
         self.0.members.iter().map(|member| member.id.clone()).collect()
+    }
+
+    /// The saved configuration's member ids, each once, when they are not the ones this hub reads (the
+    /// same ids in the same order), else `None`. Read at most once every [`HUB_CONFIGURED_FOR_MS`]; a
+    /// configuration that cannot be read now says nothing.
+    pub async fn configured(&self) -> Option<Vec<String>> {
+        let read = self.0.configured.as_ref()?;
+        let now = self.0.clock.monotonic();
+        let ids = {
+            let mut saved = self.0.saved.borrow_mut();
+            let held = saved
+                .take()
+                .filter(|saved| now - saved.at < HUB_CONFIGURED_FOR_MS as f64);
+            let saved = saved.insert(held.unwrap_or_else(|| {
+                let read = read.clone();
+                let ids = async move { Some(Rc::new(read().await.ok()?.into_iter().collect())) };
+                Saved {
+                    at: now,
+                    ids: ids.boxed_local().shared(),
+                }
+            }));
+            saved.ids.clone()
+        };
+        let listed = ids.await?;
+        let same = listed.iter().eq(self.0.members.iter().map(|member| &member.id));
+        (!same).then(|| listed.iter().cloned().collect())
     }
 
     /// Begin reading every member, the first read of each at once (within the concurrency bound).
@@ -1315,6 +1362,9 @@ pub struct HubFleet {
 impl DashboardFleetSource for HubFleet {
     fn fleet(&self) -> Vec<FleetMember> {
         self.hub.fleet()
+    }
+    async fn configured(&self) -> Option<Vec<String>> {
+        self.hub.configured().await
     }
     fn has(&self, id: &str) -> bool {
         self.hub.has(id)

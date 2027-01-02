@@ -148,7 +148,10 @@ impl CoordinatorService {
         }
         live.turn.take();
         live.last_used.set(self.now());
+        self.release_reserved(live);
         self.schedule_idle(live, config);
+        // This thread's session is idle or gone: one whose fires wait for a slot may have it (#2676).
+        self.slot_freed();
         // Fires that arrived while this turn ran wake the thread now (#1895).
         self.wake_soon(&live.thread_id);
     }

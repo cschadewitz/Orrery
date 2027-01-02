@@ -1,5 +1,5 @@
 //! Feedback triggers under `orrery serve` as a program (#1852, #2152; experimental flag
-//! `feedback-triggers`): the five methods answer from the workspace's own stores (#454), the
+//! `feedback-triggers`): the six methods answer from the workspace's own stores (#454), the
 //! poller looks at what is enrolled, and the program gives its leases back when it is told to stop. The
 //! TypeScript has no test of `serve` with the flag on; what each part does alone is tested in
 //! orrery-triggers and orrery-server.
@@ -26,10 +26,11 @@ const CONFIG: &str = "storeDir: .orrery\nworkflows: ['workflows/*.yaml']\n";
 const PROGRAM: &str = "id: program\nname: Program\nversion: '1'\nstart: s\n\
                        nodes: {s: {type: start}, e: {type: end}}\nedges: [{from: s, to: e}]\n";
 const BINDING_ID: &str = "fb-serve-0001";
-const METHODS: [&str; 5] = [
+const METHODS: [&str; 6] = [
     "triggers.list",
     "triggers.get",
     "triggers.setEnabled",
+    "triggers.settleEffect",
     "intake.list",
     "intake.get",
 ];
@@ -280,6 +281,9 @@ fn offers_pause_and_inspect_and_pauses_and_resumes_a_binding_of_its_workspace() 
         "bindingId": BINDING_ID, "revision": 1, "state": "disabled", "cancelled": [], "notCancelled": [],
     });
     assert_eq!(paused, nothing);
+    // The running pipeline answers it: there is no such effect, rather than nobody to ask.
+    let settle = json!({ "bindingId": BINDING_ID, "effectId": "push-none", "reason": "effect-uncertain" });
+    assert_eq!(daemon.refusal("triggers.settleEffect", settle), "REVISION_STALE");
     let listed = daemon.call("intake.list", json!({ "bindingId": BINDING_ID }));
     assert_eq!(listed["result"]["events"], json!([]));
     let missing = json!({ "bindingId": BINDING_ID, "eventId": "iev_none" });
@@ -314,6 +318,10 @@ fn knows_no_triggers_without_the_flag_or_where_it_may_not_run_them() {
             (
                 "triggers.setEnabled",
                 json!({ "bindingId": BINDING_ID, "revision": 1, "enabled": false }),
+            ),
+            (
+                "triggers.settleEffect",
+                json!({ "bindingId": BINDING_ID, "effectId": "push-none", "reason": "effect-uncertain" }),
             ),
             ("intake.list", json!({ "bindingId": BINDING_ID })),
             ("intake.get", json!({ "bindingId": BINDING_ID, "eventId": "iev_none" })),

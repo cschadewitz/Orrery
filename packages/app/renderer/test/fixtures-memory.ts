@@ -100,6 +100,15 @@ export function installMemory(
   };
   fake.script({
     "memory.list": () => ({ ok: true, result: { entries: [...entries], asOf: MEMORY_AS_OF } }),
+    "memory.history": ({ id }) => {
+      const entry = entries.find((found) => found.id === id);
+      if (entry === undefined) return missing(id);
+      const { createdAt: at, origin, status, level } = entry;
+      return {
+        ok: true,
+        result: { id, moves: [{ at, origin, kind: "written", status, level }], earlier: 0, asOf: MEMORY_AS_OF },
+      };
+    },
     "memory.digest": ({ since }) => ({
       ok: true,
       result: {

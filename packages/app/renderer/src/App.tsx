@@ -526,6 +526,7 @@ export function App(): JSX.Element {
               onOpenThread={(threadId) => navigate(coordinatorUrl(threadId))}
               onOpenRun={(runId) => navigate(runUrl(runId))}
               onOpenConfig={() => selectSurface("config")}
+              onOpen={navigate}
             />
           ) : activeSurface.id === "runs" ? (
             /* A `run` route selects the row; an `artifact` route names the run that

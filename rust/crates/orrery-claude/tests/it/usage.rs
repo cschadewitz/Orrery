@@ -26,6 +26,7 @@ mod session {
     use crate::stand::{Heard, Stand, answer, fails_as, shown, stand, turn};
 
     const CLI_TEXT: &str = "SENTINEL-1127-cli-text";
+    const CALL_TEXT: &str = "SENTINEL-2672-cli-text";
     const RESETS_MS: i64 = 1_795_000_000_000;
 
     struct SetClock(Cell<i64>);
@@ -221,6 +222,30 @@ mod session {
             let throttled = failed(&api, "throttle", ErrorCode::AgentTransport).await;
             assert_eq!(throttled.detail("reason"), Some(&json!("rate-limit")));
             assert!(throttled.message().contains("API rate limit was hit (HTTP 429)"));
+        });
+    }
+
+    #[test]
+    fn says_what_failed_when_a_model_call_failed_in_orrerys_own_words() {
+        stand(async |s| {
+            let session = s.open(&[]).await;
+            // Kind and status as Claude Code 2.1.357 pairs them; with no kind, the status says it.
+            for (prompt, reason, words) in [
+                ("authentication_failed 401", "sign-in", "sign-in or API key (HTTP 401)"),
+                ("authentication_failed 403", "account", "organization in (HTTP 403)"),
+                ("billing_error 400", "billing", "no credit left"),
+                ("server_error 500", "server", "had a server error (HTTP 500)"),
+                ("account_on_hold", "account", "is on hold, so the step ended"),
+                ("none 529", "server", "overloaded (HTTP 529)"),
+            ] {
+                let error = failed(&session, &format!("apierror {prompt}"), ErrorCode::AgentTransport).await;
+                assert_eq!(error.detail("reason"), Some(&json!(reason)), "{prompt}");
+                assert!(error.message().contains(words), "{}", error.message());
+                assert!(!shown(&error).contains(CALL_TEXT), "{error:?}");
+            }
+            // Neither says: no kind is made up, and the last turn's is not this one's.
+            let silent = failed(&session, "apierror none", ErrorCode::AgentProtocol).await;
+            assert!(silent.message().contains("did not say which"));
         });
     }
 

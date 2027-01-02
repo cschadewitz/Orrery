@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use futures_util::future::join_all;
 use orrery_base::{FakeClock, Json, json};
-use orrery_core::events::{RunSpend, RunTokens, RunUsageFold};
+use orrery_core::events::{RunSpend, RunTokens, RunUsageFold, SessionSpend, SessionTokens};
 use orrery_model::{OrreryEvent, OrreryEventInput};
 use orrery_protocol::{RunsGetParams, RunsListParams};
 use orrery_reads::ReadModel;
@@ -76,7 +76,7 @@ fn text(session: &str, text: &str) -> OrreryEventInput {
     )
 }
 
-fn spend(events: impl IntoIterator<Item = OrreryEventInput>) -> RunSpend {
+fn folded(events: impl IntoIterator<Item = OrreryEventInput>) -> RunUsageFold {
     let mut all = RunUsageFold::default();
     for (seq, input) in events.into_iter().enumerate() {
         all.add(&OrreryEvent {
@@ -89,7 +89,11 @@ fn spend(events: impl IntoIterator<Item = OrreryEventInput>) -> RunSpend {
             journal: None,
         });
     }
-    all.spend()
+    all
+}
+
+fn spend(events: impl IntoIterator<Item = OrreryEventInput>) -> RunSpend {
+    folded(events).spend()
 }
 
 /// `[costs, sessions, counted]`
@@ -142,6 +146,37 @@ fn never_adds_two_currencies_together() {
         cost_in("b", 2.0, "s", "EUR"),
     ]);
     assert_eq!(usage, json!([[["USD", 1.0], ["EUR", 2.0]], 2, 2]));
+}
+
+/// What the usage ledger reads of one session (`packages/store/test/usage-ledger-345.test.ts`).
+#[test]
+fn gives_one_sessions_own_spend_and_leaves_out_what_is_not_known() {
+    let forked_from_a = from("s", Some("end"));
+    let fold = folded([
+        opened("a"),
+        turn("a", "s"),
+        cost("a", 0.5),
+        tokens_in("a", 100, 10, "s", json!({ "cachedInput": 40, "cacheWrite": 5 })),
+        fork_opened("f", Some(forked_from_a)),
+        turn("f", "t"),
+        tokens_in("f", 130, 12, "t", json!({ "cachedInput": 60, "cacheWrite": 5 })),
+        turn("b", "s"),
+    ]);
+    let tokens = |input, cached_input, cache_write, output| {
+        Some(SessionTokens {
+            input,
+            cached_input,
+            cache_write,
+            output,
+        })
+    };
+    let source = fold.session("a");
+    assert_eq!(source.cost, Some([("USD".to_owned(), 0.5)].into_iter().collect()));
+    assert_eq!(source.tokens, tokens(100, 40, Some(5), 10));
+    let fork = fold.session("f");
+    assert_eq!((fork.cost, fork.tokens), (None, tokens(30, 20, Some(0), 2)));
+    assert_eq!(fold.session("b"), SessionSpend::default());
+    assert_eq!(fold.session("never opened"), SessionSpend::default());
 }
 
 /// A fork of the session `a`.

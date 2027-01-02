@@ -605,10 +605,44 @@ impl Enrolling<'_> {
     /// Prove a credential against the daemon: its identity, and why the authority it was granted does not
     /// fit the purpose, if it does not.
     async fn prove(&self, token: &str, issued_to: Option<&str>) -> Result<(OperatorDiscovery, Option<String>)> {
-        let id = self.id();
         let client = self.client(token);
+        let call = async |method, params| client.call(method, params, CallOptions::default()).await;
+        self.prove_with(call, issued_to).await
+    }
+
+    /// [`prove`](Self::prove) for the credential on file, sent only on a connection on which the daemon first
+    /// proved, without it, that it is `workspace_id` and holds that credential's record (#2011,
+    /// `link_proof`): another program that answers the next connection never gets it. `None` when the daemon
+    /// did not prove that; then nothing was sent.
+    async fn prove_enrolled(
+        &self,
+        token: &str,
+        workspace_id: &str,
+        issued_to: &str,
+    ) -> Result<Option<(OperatorDiscovery, Option<String>)>> {
+        let mut proven = false;
+        let client = self.client(token);
+        let connection = client
+            .confirmed_connection(async |ask| {
+                proven = ask.link_proof(token, workspace_id).await? == LinkProofOutcome::Proven;
+                Ok(())
+            })
+            .await?;
+        if !proven {
+            return Ok(None);
+        }
+        let call = async |method, params| connection.call(method, params).await;
+        self.prove_with(call, Some(issued_to)).await.map(Some)
+    }
+
+    async fn prove_with(
+        &self,
+        send: impl AsyncFn(&'static str, Json) -> Result<Json>,
+        issued_to: Option<&str>,
+    ) -> Result<(OperatorDiscovery, Option<String>)> {
+        let id = self.id();
         let call = async |method, params| {
-            let answer = client.call(method, params, CallOptions::default()).await;
+            let answer = send(method, params).await;
             answer.map_err(|error| {
                 // The remote refusing the bearer is an answer about the credential, not a fault here.
                 match RemoteFault::of(&error).filter(|fault| fault.code.starts_with("AUTH_")) {
@@ -642,20 +676,6 @@ impl Enrolling<'_> {
             issued_to,
         });
         Ok((discovery, problem))
-    }
-
-    /// Whether the daemon proves, without being sent `token`, that it is `workspace_id` and holds that
-    /// credential's record (#2011, `link_proof`). Asked before a credential on file is sent again for a
-    /// purpose other than delegation, whose members all answer it.
-    async fn still_enrolled_workspace(&self, token: &str, workspace_id: &str) -> Result<bool> {
-        let mut proven = false;
-        self.client(token)
-            .confirmed_connection(async |ask| {
-                proven = ask.link_proof(token, workspace_id).await? == LinkProofOutcome::Proven;
-                Ok(())
-            })
-            .await?;
-        Ok(proven)
     }
 
     /// The credential an earlier enrollment issued, reused, provenance and all, while it is still bound to
@@ -700,13 +720,18 @@ impl Enrolling<'_> {
         let Some(token) = self.previous_token.as_ref().filter(|_| fits) else {
             return Ok(None);
         };
-        // The credential on file is sent again only to the workspace it was enrolled with. For a purpose
-        // other than delegation the daemon proves that first, without the credential; a daemon that does not
-        // is not sent it, and a new one is issued for what answers now.
-        let same_workspace =
-            !self.spec.proves_workspace || self.still_enrolled_workspace(token, &previous.workspace_id).await?;
-        let why = if same_workspace {
-            let (discovery, problem) = self.prove(token, Some(&issue.principal)).await?;
+        // For a purpose with `proves_workspace` (the dashboard's) the daemon first proves, without the
+        // credential, that it is the workspace enrolled; one that does not is not sent it, and a new one is
+        // issued for what answers now. Delegation and the coordinator ask for no proof: their remotes need not
+        // answer one (it is served with the `daemon-dashboard` flag only), so the pinned host key says where
+        // the credential goes, and the workspace is checked by its answer.
+        let proven = if self.spec.proves_workspace {
+            self.prove_enrolled(token, &previous.workspace_id, &issue.principal)
+                .await?
+        } else {
+            Some(self.prove(token, Some(&issue.principal)).await?)
+        };
+        let why = if let Some((discovery, problem)) = proven {
             match problem {
                 None if discovery.target.workspace_id == previous.workspace_id => {
                     return Ok(Some(Proven {

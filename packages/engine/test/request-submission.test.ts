@@ -547,6 +547,28 @@ it.each(["before-root", "after-root"])(
   },
 );
 
+it("takes a generation from before a restart only from the coordinator's approved action (#2677)", async () => {
+  const f = submissionFixture();
+  const asked: unknown[] = [];
+  const service = new RequestSubmissionService({
+    orchestrator: f.orc,
+    admissions: f.admissions,
+    captureLaunch: (selection) => {
+      asked.push(selection.acrossRestart);
+      return f.capture(selection);
+    },
+  });
+  await service.submit(command, f.authority);
+  const from = {
+    workspaceId: "11111111-1111-4111-8111-111111111111",
+    threadId: "thr_01JZZZZZZZZZZZZZZZZZZZZZZZ",
+    actionId: "act_1",
+  };
+  for (const attribution of ["caller-reported", "verified"] as const)
+    await service.submit({ ...command, coordinator: { ...from, attribution } }, f.authority);
+  expect(asked).toEqual([false, false, true]);
+});
+
 it("refuses providers without the protected correlation contract before admission side effects", async () => {
   const f = submissionFixture();
   const capture = f.capture;

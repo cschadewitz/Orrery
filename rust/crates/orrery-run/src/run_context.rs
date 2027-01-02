@@ -106,6 +106,9 @@ pub struct RunContext {
     /// stops without appending anything to it, no `step.cancelled`, no `run.cancelled`. Only the
     /// orchestrator's lease heartbeat sets this.
     pub lease_lost: Cell<bool>,
+    /// Whether its interpreter has begun to drive it. Until then the run is only being prepared, which
+    /// may still be refused with nothing written, so an abort alone would not end it (#2665).
+    pub driven: Cell<bool>,
     /// Why this process stopped driving a run it still held (#2597): the authority that started it
     /// ended while an agent's question was open. Set together with `lease_lost`, so the interpreter
     /// unwinds without a further write and the run stays recoverable, as after a lost lease.
@@ -183,6 +186,7 @@ impl RunContext {
             state: RefCell::new(state),
             abort: AbortController::new(),
             lease_lost: Cell::new(false),
+            driven: Cell::new(false),
             interrupted: RefCell::default(),
             halted: Cell::new(false),
             cancel_actor: RefCell::default(),

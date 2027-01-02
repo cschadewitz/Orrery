@@ -3,7 +3,7 @@
  * Prove that an unpacked Windows server bundle's daemon uses the native files it ships (#2413),
  * not only that they are there:
  *
- *   node tools/deploy/server-bundle-native-check.mjs DIR
+ *   node tools/deploy/server-bundle-native-check.mjs DIR [--no-hooks]
  *
  * - `first_run_windows.node`: a store lock left by an earlier start of this machine, whose pid
  *   names a process that is running now, is cleared by the daemon. Only the boot identity the
@@ -15,6 +15,7 @@
  * - `hook_job.node` (#2073): with hooks opted into by the configuration, the daemon runs trusted
  *   command hooks in a Job Object: one through `shell: cmd` gets its event on stdin and its end is
  *   recorded as the job's (`observed`, `assurance: job`); one that leaves a process running is a failure and that process is ended.
+ *   `--no-hooks` is for a bundle of a release line from before #2073, which must not have the file.
  * - `owned_fs.node`: the CLI starts without its "did not load" line, and prints it when the
  *   file is taken away, so the quiet start means the addon loaded.
  *
@@ -250,11 +251,14 @@ child.unref();
   }
 }
 
-export async function checkNative(dir, say = (line) => process.stdout.write(`${line}\n`)) {
+export async function checkNative(dir, { hooks = true } = {}, say = (line) => process.stdout.write(`${line}\n`)) {
   const inside = JSON.parse(readFileSync(join(dir, "orrery-server.json"), "utf8"));
   const node = join(dir, inside.node);
   const entry = join(dir, inside.entry);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORRERY_")));
+  // The caller reads `hooks` from the release's source; a bundle that disagrees is refused.
+  if (existsSync(join(dir, NATIVE, "hook_job.node")) !== hooks)
+    throw new Error(hooks ? "the bundle has no hook_job.node" : "the bundle has hook_job.node: check its hooks too");
   const run = (args) => {
     const result = spawnSync(node, args, { encoding: "utf8", env, timeout: 60_000 });
     if (result.status !== 0) throw new Error(`exited ${result.status ?? result.signal}: ${result.stderr}`);
@@ -282,8 +286,10 @@ export async function checkNative(dir, say = (line) => process.stdout.write(`${l
     say("a lock from an earlier start is cleared; one from this start is not");
     carriesStore({ node, entry, env, workspace: join(scratch, "old"), bootCount: now.bootCount });
     say("an old store is carried forward with its private copy");
-    await runsHooks({ node, entry, env, scratch });
-    say("command hooks run in a Job Object, and what one leaves running is ended");
+    if (hooks) {
+      await runsHooks({ node, entry, env, scratch });
+      say("command hooks run in a Job Object, and what one leaves running is ended");
+    } else say("command hooks not checked: this release does not run them on Windows");
   } finally {
     rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
@@ -303,8 +309,10 @@ export async function checkNative(dir, say = (line) => process.stdout.write(`${l
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (!process.argv[2]) throw new Error("usage: server-bundle-native-check.mjs DIR");
-    await checkNative(resolve(process.argv[2]));
+    const [dir, flag, ...rest] = process.argv.slice(2);
+    if (!dir || (flag !== undefined && flag !== "--no-hooks") || rest.length > 0)
+      throw new Error("usage: server-bundle-native-check.mjs DIR [--no-hooks]");
+    await checkNative(resolve(dir), { hooks: flag === undefined });
   } catch (error) {
     console.error(`server-bundle-native-check: ${error instanceof Error ? error.message : error}`);
     process.exitCode = 1;

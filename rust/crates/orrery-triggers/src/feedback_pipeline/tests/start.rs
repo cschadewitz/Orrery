@@ -104,6 +104,7 @@ async fn wiring(
         admissions: Some(Rc::new(FakeAdmissions::default())),
         authorizer: world::authorizer().await,
         profile_digest: Rc::new(|_| Box::pin(async { Ok(None) })),
+        control: None,
         reads: None,
         sealed_verify_host: host.map(|host| -> Rc<dyn FeedbackSealedVerifyHost> { host }),
     }

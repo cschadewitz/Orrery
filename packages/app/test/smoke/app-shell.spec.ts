@@ -356,8 +356,13 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "storeSwitch",
     "templates",
     // `triggers` is the feedback-trigger view (#1852, experimental `feedback-triggers`): the
-    // trigger reads and pause/resume only.
+    // trigger reads, pause/resume, and a person's stop of one push or comment whose outcome nobody
+    // can decide (#2752), which the daemon allows only with `triggers.manage`.
     "triggers",
+    // #2684's text that is still in a field when the window closes: the renderer tells main whether
+    // there is some, main asks for it to be handed over, and the renderer says when that is done.
+    // The text itself never crosses it. Added in #2726.
+    "typedText",
     // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the
     // person's own views and the choices that are theirs (which revision, pin, rename, delete).
     // Typed calls to the focused daemon; no spec is written from here and nothing in one is run.

@@ -96,7 +96,7 @@ rust = ["rust/crates/orrery-run/src/human_input.rs"]
 [[source]]
 ts = "packages/engine/src/index.ts"
 state = "ported"
-blob = "f6e20e04889966a36453a30f43d352bb7e1c6be1"
+blob = "25632f1ef94c4f045ac2f6bd2d93c56249809dfc"
 rust = ["rust/crates/orrery-engine/src/lib.rs"]
 
 [[source]]
@@ -114,7 +114,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "507340f00c2d0d8dec909c43bf6baa443efbc1ce"
+blob = "58a366e9ccce68483d5c2efcbd4606896e76981a"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/halt.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-engine/src/orchestrator/turn_limits.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 note = "assertMayContinue is not ported: only the command line asks it."
 
@@ -170,14 +170,14 @@ note = "baseCommit serves only the runner of eval experiments, which the daemon 
 [[source]]
 ts = "packages/engine/src/workspace/owned-root-worktree.ts"
 state = "ported"
-blob = "012ac7877a34c016858f82d1be7a139c26152ed7"
+blob = "1de352f2867e683dfed0dadb2c6974863a61cf32"
 rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree.rs"]
 note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
 
 [[source]]
 ts = "packages/engine/src/workspace/provider.ts"
 state = "ported"
-blob = "d306dd19cc1bca161987a78d03223cf09651f2c4"
+blob = "4774bcf3339faa8050a57d45157b36e0c446cbce"
 rust = ["rust/crates/orrery-run/src/workspace.rs"]
 note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
 
@@ -276,6 +276,12 @@ ts = "packages/engine/test/builtin-node-validation.test.ts"
 state = "ported"
 blob = "987b83c1f48014c10df23d979b6f76dd80c41a53"
 rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation.rs"]
+
+[[test]]
+ts = "packages/engine/test/cancel-child-2665.test.ts"
+state = "ported"
+blob = "5950b6f5c676f31d548b589f5101cfe579024262"
+rust = ["rust/crates/orrery-engine/tests/engine/cancel_child_2665.rs"]
 
 [[test]]
 ts = "packages/engine/test/cancel-guard-474.test.ts"
@@ -620,7 +626,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/owned_root_host.rs"]
 [[test]]
 ts = "packages/engine/test/owned-root-worktree.test.ts"
 state = "ported"
-blob = "b72921ae5e2bb6c2c63b219a4b875bd65e541ba6"
+blob = "4796a9fbe9becbe4bd8918e2217fa2a906fbddab"
 rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree/tests.rs"]
 
 [[test]]
@@ -693,7 +699,7 @@ rust = ["rust/crates/orrery-admission/tests/submission/fixture.rs", "rust/crates
 [[test]]
 ts = "packages/engine/test/request-submission.test.ts"
 state = "ported"
-blob = "7655aa87b6a3e0296ce95478f60a99e53cc617d0"
+blob = "338fe8094efc6cadd58e3b0c5abf46a22c339fbc"
 rust = ["rust/crates/orrery-admission/tests/submission/requests.rs", "rust/crates/orrery-admission/tests/submission/recovery.rs", "rust/crates/orrery-admission/tests/submission/program.rs"]
 
 [[test]]
@@ -726,7 +732,7 @@ rust = ["rust/crates/orrery-daemon/tests/plugins/installation.rs", "rust/crates/
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/harness.ts"
 state = "not-needed"
-blob = "f677fb4c7d78cb53d7e1fa713c51cc3f4022534d"
+blob = "0227791c37f44ac32bbaabdb88cfac716a53949d"
 note = "forks one process for each step; the Rust tests start an App for each, with a plugin host of its own"
 
 [[test]]

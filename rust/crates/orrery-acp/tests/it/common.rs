@@ -7,8 +7,8 @@ use orrery_acp::open_acp_session;
 use orrery_base::{Promise, Resolver, Result};
 use orrery_contracts::agents::model::{AgentSpec, LocalHost as LocalSpec};
 use orrery_contracts::agents::{
-    AgentHost, AgentProcessHandle, AgentSession, HostLayer, OpenSessionOptions, PermissionInvocation, PromptOptions,
-    SpawnAgentOptions, TurnResult,
+    AgentHost, AgentProcessHandle, AgentSession, ExecOptions, ExecResult, HostLayer, OpenSessionOptions,
+    PermissionInvocation, PromptOptions, SpawnAgentOptions, TurnResult,
 };
 use orrery_hosts::LocalHost;
 use orrery_testkit::ScriptedAgents;
@@ -21,6 +21,8 @@ use serde_json::Value;
 pub struct Here {
     host: Rc<dyn AgentHost>,
     pub processes: RefCell<Vec<Rc<dyn AgentProcessHandle>>>,
+    /// Each look for what a stopped Codex command's sandbox left (#1068), and whether the agents had exited.
+    pub cleared: RefCell<Vec<(String, bool)>>,
 }
 
 impl Here {
@@ -28,6 +30,7 @@ impl Here {
         Rc::new(Here {
             host: ScriptedAgents::on(LocalHost::new(LocalSpec::new("local".to_owned()))),
             processes: RefCell::default(),
+            cleared: RefCell::default(),
         })
     }
 
@@ -47,6 +50,23 @@ impl HostLayer for Here {
         let process = self.host.spawn_agent(agent, options).await?;
         self.processes.borrow_mut().push(process.clone());
         Ok(process)
+    }
+
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
+        // It is not run here: it would read the registry of a real Codex on this machine.
+        if !command.starts_with("bash -s -- ") {
+            return self.host.exec(command, options).await;
+        }
+        let gone = self
+            .processes
+            .borrow()
+            .iter()
+            .all(|process| process.exited().is_settled());
+        self.cleared.borrow_mut().push((command.to_owned(), gone));
+        Ok(ExecResult {
+            code: Some(0),
+            ..ExecResult::default()
+        })
     }
 }
 

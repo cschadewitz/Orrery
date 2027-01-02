@@ -220,12 +220,33 @@ async function inspectPrivateNames(directory: string, prefix: string, maxNames: 
   return { dir, prefix, directory: directoryStamp, names: names.sort() };
 }
 
+/** The directories being listed now, and the listing that comes after for who asked meanwhile. */
+const listings = new Map<string, { running: Promise<string[]>; next?: Promise<string[]> }>();
+function list(dir: string): Promise<string[]> {
+  const running = readdir(dir);
+  const listing = { running };
+  listings.set(dir, listing);
+  const done = () => void (listings.get(dir) === listing && listings.delete(dir));
+  running.then(done, done);
+  return running;
+}
+/**
+ * The names in `dir`, by a listing that began after this call: a list over every run asks once a run,
+ * and the directory holds several files of each. Calls that wait for the running listing share the next.
+ */
+function namesIn(dir: string): Promise<string[]> {
+  const listing = listings.get(dir);
+  if (!listing) return list(dir);
+  const again = () => list(dir);
+  return (listing.next ??= listing.running.then(again, again));
+}
+
 /** Filter membership, including an empty/missing directory, belongs to the observation. */
 export async function privateJsonNames(dir: string, prefix: string): Promise<string[]> {
   const scope = privateObservation.getStore();
   if (!scope) {
     try {
-      return (await readdir(dir)).filter((name) => name.startsWith(prefix) && name.endsWith(".json"));
+      return (await namesIn(dir)).filter((name) => name.startsWith(prefix) && name.endsWith(".json"));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw unreadable();

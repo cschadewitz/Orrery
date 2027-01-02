@@ -1,57 +1,67 @@
 [["nulltrue"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
-[["[{\"Z'\":\"\",\"﻿\":null},205469.78\"551578]"],{"error":"Expected ',' or ']' after array element in JSON at position 29 (line 1 column 30)"}]
-[["[false,true,-93.25,tr\\]"],{"error":"Unexpected token '\\', ...\",-93.25,tr\\]\" is not valid JSON"}]
-[["-5.355533107987672e-e1"],{"error":"Exponent part is missing a number in JSON at position 20 (line 1 column 21)"}]
-[["{\"01\":null,\"a\":\"X字-0.\",\"-Zß,\":null}"],{"ok":"{\"01\":null,\"a\":\"X字-0.\",\"-Zß,\":null}","pretty":"{\n  \"01\": null,\n  \"a\": \"X字-0.\",\n  \"-Zß,\": null\n}"}]
-[[",\"Y]:9 _𝒳\\udc00\"1"],{"error":"Unexpected token ',', \",\"Y]:9 _𝒳\\udc00\"1\" is not valid JSON"}]
+[["[{\"Z'\":\"\",\"﻿\":null},74.75]"],{"ok":"[{\"Z'\":\"\",\"﻿\":null},74.75]","pretty":"[\n  {\n    \"Z'\": \"\",\n    \"﻿\": null\n  },\n  74.75\n]"}]
+[["\"﻿1 }﻿𝒳 \""],{"ok":"\"﻿1 }﻿𝒳 \"","pretty":"\"﻿1 }﻿𝒳 \""}]
+[["15u2088271.91963792"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
+[["{\"01\"-:\"￿\\ud83dYb.🎉]\\ud83dﬁ0\":"],{"error":"Expected ':' after property name in JSON at position 5 (line 1 column 6)"}]
+[["🎉25"],{"error":"Unexpected token '\ud83c', \"🎉25\" is not valid JSON"}]
+[["true"],{"ok":"true","pretty":"true"}]
+[["\"/YZc\"ß\""],{"error":"Unexpected non-whitespace character after JSON at position 6 (line 1 column 7)"}]
+[["{\n  \"a\": 1.0242583095966321e+77,\n  \"01\": true,\n  \"éİ \\\"\": false\n}"],{"ok":"{\"a\":1.0242583095966321e+77,\"01\":true,\"éİ \\\"\":false}","pretty":"{\n  \"a\": 1.0242583095966321e+77,\n  \"01\": true,\n  \"éİ \\\"\": false\n}"}]
 [["null"],{"ok":"null","pretty":"null"}]
-[["[true,truee,\"🎉\t.x�‍x�\"]"],{"error":"Expected ',' or ']' after array element in JSON at position 10 (line 1 column 11)"}]
-[["{\"t6\":{\"a\":-3.039958011836918e-259},\"\":null,\"a\":fualse,\",\":null}"],{"error":"Unexpected token 'u', ...\"null,\"a\":fualse,\",\":\"... is not valid JSON"}]
-[["--"],{"error":"No number after minus sign in JSON at position 1 (line 1 column 2)"}]
-[[",alse"],{"error":"Unexpected token ',', \",alse\" is not valid JSON"}]
-[["false"],{"ok":"false","pretty":"false"}]
-[["nul�true�"],{"error":"Unexpected token '�', \"nul�true�\" is not valid JSON"}]
-[["["],{"error":"Unexpected end of JSON input"}]
-[["nu\t"],{"error":"Unexpected token '\t', \"nu\t\" is not valid JSON"}]
-[["[]\""],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
-[["null"],{"ok":"null","pretty":"null"}]
+[["148415282834.32126"],{"ok":"148415282834.32126","pretty":"148415282834.32126"}]
+[["\"ﬁ\\\\_{:﻿\""],{"ok":"\"ﬁ\\\\_{:﻿\"","pretty":"\"ﬁ\\\\_{:﻿\""}]
+[["{\"\\\\\":{\"01\":null},\"a\":null,\"\\\"﻿\":{\"2\":{\"b0\":false,\"a\":12},\"\":6,\"01\":[]}}"],{"ok":"{\"\\\\\":{\"01\":null},\"a\":null,\"\\\"﻿\":{\"2\":{\"b0\":false,\"a\":12},\"\":6,\"01\":[]}}","pretty":"{\n  \"\\\\\": {\n    \"01\": null\n  },\n  \"a\": null,\n  \"\\\"﻿\": {\n    \"2\": {\n      \"b0\": false,\n      \"a\": 12\n    },\n    \"\": 6,\n    \"01\": []\n  }\n}"}]
 [["null1\r"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
 [["\nZ\\ud83d\""],{"error":"Unexpected token 'Z', \"\nZ\\ud83d\"\" is not valid JSON"}]
 [["false"],{"ok":"false","pretty":"false"}]
-[["266"],{"ok":"266","pretty":"266"}]
-[["{}n"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
+[["-8.262245324445379e-148"],{"ok":"-8.262245324445379e-148","pretty":"-8.262245324445379e-148"}]
+[["null,n"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
 [["\" true﻿+  0\""],{"ok":"\" true﻿+  0\"","pretty":"\" true﻿+  0\""}]
 [["\"Za ﻿ /b c\""],{"ok":"\"Za ﻿ /b c\"","pretty":"\"Za ﻿ /b c\""}]
-[["73.]25"],{"error":"Unterminated fractional number in JSON at position 3 (line 1 column 4)"}]
-[["\"𝒳\\t9ßé\\tx�‍x�\\\"x�‍x�b}\""],{"ok":"\"𝒳\\t9ßé\\tx�‍x�\\\"x�‍x�b}\"","pretty":"\"𝒳\\t9ßé\\tx�‍x�\\\"x�‍x�b}\""}]
-[["\" .字x�.�{\""],{"ok":"\" .字x�.�{\"","pretty":"\" .字x�.�{\""}]
-[["\"b'1,\\b,\""],{"ok":"\"b'1,\\b,\"","pretty":"\"b'1,\\b,\""}]
-[[":2\"1"],{"error":"Unexpected token ':', \":2\"1\" is not valid JSON"}]
-[["{\"a\":\"b.Xé𝒳x�‍ x�\"}"],{"ok":"{\"a\":\"b.Xé𝒳x�‍ x�\"}","pretty":"{\n  \"a\": \"b.Xé𝒳x�‍ x�\"\n}"}]
-[["{}-\n"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
-[["fa1se"],{"error":"Unexpected number in JSON at position 2 (line 1 column 3)"}]
-[["[."],{"error":"Unexpected token '.', \"[.\" is not valid JSON"}]
+[["342\t"],{"ok":"342","pretty":"342"}]
+[["1.41\r9593891029005e+264"],{"error":"Unexpected non-whitespace character after JSON at position 5 (line 2 column 1)"}]
+[["{\"10\":[[5.542724614497274f,-3.35438156130864e-122,\"\",5.5093670100905e-20]]}"],{"error":"Expected ',' or ']' after array element in JSON at position 25 (line 1 column 26)"}]
+[["tr[e"],{"error":"Unexpected token '[', \"tr[e\" is not valid JSON"}]
+[["[true,nll]"],{"error":"Unexpected token 'l', \"[true,nll]\" is not valid JSON"}]
+[["\"'c\\tß]\""],{"ok":"\"'c\\tß]\"","pretty":"\"'c\\tß]\""}]
+[["null1e5"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
+[["\"\""],{"ok":"\"\"","pretty":"\"\""}]
+[["null\\ud83d\\ude00"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
+[["[true,fals.,./é﻿字X\"]"],{"error":"Unexpected token '.', \"[true,fals.,./é﻿字X\"]\" is not valid JSON"}]
 [["\" 🎉{Z./ﬁ\\\u0001[\""],{"error":"Bad escaped character in JSON at position 11 (line 1 column 12)"}]
-[["{\n  \"a\": 9007199254740992\n}"],{"ok":"{\"a\":9007199254740992}","pretty":"{\n  \"a\": 9007199254740992\n}"}]
-[["-\t342"],{"error":"No number after minus sign in JSON at position 1 (line 1 column 2)"}]
+[["{\n  \",\": -33.8]75\n}"],{"error":"Expected ',' or '}' after property value in JSON at position 14 (line 2 column 13)"}]
+[["n\tull"],{"error":"Unexpected token '\t', \"n\tull\" is not valid JSON"}]
 [["\"𝒳é\"[\\nßc\""],{"error":"Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"}]
 [["[{\"}{9🎉\":false,\"﻿aß\":true,\"X🎉9\":\"x�‍x�cx�‍x�ßé.c\",\"01\":{}},[],\"0X1'\",\"\\ud83d\"]"],{"ok":"[{\"}{9🎉\":false,\"﻿aß\":true,\"X🎉9\":\"x�‍x�cx�‍x�ßé.c\",\"01\":{}},[],\"0X1'\",\"\\ud83d\"]","pretty":"[\n  {\n    \"}{9🎉\": false,\n    \"﻿aß\": true,\n    \"X🎉9\": \"x�‍x�cx�‍x�ßé.c\",\n    \"01\": {}\n  },\n  [],\n  \"0X1'\",\n  \"\\ud83d\"\n]"}]
 [["\"\\\\\\\\"],{"error":"Unterminated string in JSON at position 5 (line 1 column 6)"}]
 [["null\t"],{"ok":"null","pretty":"null"}]
 [["0\\t\\ud83d\\ude00ﬁ\""],{"error":"Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)"}]
 [["{\n \"8\": \"Z\",\n \"16\": \"﻿c\\udc00Y9,\\n\\tY\\\\İtrue\",\n \"a\": null\n}"],{"ok":"{\"8\":\"Z\",\"16\":\"﻿c\\udc00Y9,\\n\\tY\\\\İtrue\",\"a\":null}","pretty":"{\n  \"8\": \"Z\",\n  \"16\": \"﻿c\\udc00Y9,\\n\\tY\\\\İtrue\",\n  \"a\": null\n}"}]
-[["[0.06084,{},[-5true493,\"a\":null}]]"],{"error":"Expected ',' or ']' after array element in JSON at position 15 (line 1 column 16)"}]
+[["[-4.9434860185561610e+5-6,-9007199254740994,{}]"],{"error":"Expected ',' or ']' after array element in JSON at position 23 (line 1 column 24)"}]
+[["{\"a\":tru,ll}"],{"error":"Unexpected token ',', \"{\"a\":tru,ll}\" is not valid JSON"}]
 [["\r\"9\\\"Y\""],{"ok":"\"9\\\"Y\"","pretty":"\"9\\\"Y\""}]
 [[":\",\\udc00\\\"\\\"].\\\"\\n}]Y\""],{"error":"Unexpected token ':', \":\",\\udc00\\\"... is not valid JSON"}]
-[[":2'6"],{"error":"Unexpected token ':', \":2'6\" is not valid JSON"}]
-[["u325594358611852e-11"],{"error":"Unexpected token 'u', \"u325594358611852e-11\" is not valid JSON"}]
-[["7\t0206123-839276000"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
-[["-9007199254740994"],{"ok":"-9007199254740994","pretty":"-9007199254740994"}]
-[["false"],{"ok":"false","pretty":"false"}]
+[["869"],{"ok":"869","pretty":"869"}]
+[["['."],{"error":"Unexpected token ''', \"['.\" is not valid JSON"}]
+[["true"],{"ok":"true","pretty":"true"}]
+[["\"ee"],{"error":"Unterminated string in JSON at position 3 (line 1 column 4)"}]
 [["\"İ\""],{"ok":"\"İ\"","pretty":"\"İ\""}]
-[["5true.e5"],{"error":"Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)"}]
-[["[\"_/.ß\\\" ﬁaİ\",{\"15\":[[]],\"a\":null,\"[9\":{}},{\"01\":{\"01\":\"x�‍x�1İ\"},\"au\":false}]"],{"ok":"[\"_/.ß\\\" ﬁaİ\",{\"15\":[[]],\"a\":null,\"[9\":{}},{\"01\":{\"01\":\"x�‍x�1İ\"},\"au\":false}]","pretty":"[\n  \"_/.ß\\\" ﬁaİ\",\n  {\n    \"15\": [\n      []\n    ],\n    \"a\": null,\n    \"[9\": {}\n  },\n  {\n    \"01\": {\n      \"01\": \"x�‍x�1İ\"\n    },\n    \"au\": false\n  }\n]"}]
-[["[\"\",{\"16\":{},\"17\":{\"a\":-3.736,\"\\udc00.a\":false},\"\\t\"\t-59.25,\" İ𝒳a\":false},null]"],{"error":"Expected ':' after property name in JSON at position 53 (line 1 column 54)"}]
+[["--0990728153580076e-30["],{"error":"No number after minus sign in JSON at position 1 (line 1 column 2)"}]
+[["\t{}"],{"ok":"{}","pretty":"{}"}]
+[["0.4\r986u"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 2 column 1)"}]
+[["\"\\tİ _/.{\"\"\u0001"],{"error":"Unexpected non-whitespace character after JSON at position 11 (line 1 column 12)"}]
+[["[\n  [\n    []\n  ]\n]"],{"ok":"[[[]]]","pretty":"[\n  [\n    []\n  ]\n]"}]
+[["40\""],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
+[["{}1"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
+[["-7.30662855563474e-122"],{"ok":"-7.30662855563474e-122","pretty":"-7.30662855563474e-122"}]
+[["{\"01\":\"x�‍x�1İ\"}"],{"ok":"{\"01\":\"x�‍x�1İ\"}","pretty":"{\n  \"01\": \"x�‍x�1İ\"\n}"}]
+[["\"ﬁ,🎉\""],{"ok":"\"ﬁ,🎉\"","pretty":"\"ﬁ,🎉\""}]
+[["1e-7"],{"ok":"1e-7","pretty":"1e-7"}]
+[["[\"0/\"]"],{"ok":"[\"0/\"]","pretty":"[\n  \"0/\"\n]"}]
+[["\"'1e5 \""],{"ok":"\"'1e5 \"","pretty":"\"'1e5 \""}]
+[["nu1l"],{"error":"Unexpected number in JSON at position 2 (line 1 column 3)"}]
+[["'{\"\":fals\t"],{"error":"Unexpected token ''', \"'{\"\":fals\t\" is not valid JSON"}]
+[["{\\n\t\""],{"error":"Expected property name or '}' in JSON at position 1 (line 1 column 2)"}]
 [["\"￿[Yt1e5:Z,: \""],{"ok":"\"￿[Yt1e5:Z,: \"","pretty":"\"￿[Yt1e5:Z,: \""}]
 [["\"字字.字éYa'\""],{"ok":"\"字字.字éYa'\"","pretty":"\"字字.字éYa'\""}]
 [["{\"a\":true}1"],{"error":"Unexpected non-whitespace character after JSON at position 10 (line 1 column 11)"}]
@@ -62,31 +72,35 @@
 [["[\"/,:}Z\"]"],{"ok":"[\"/,:}Z\"]","pretty":"[\n  \"/,:}Z\"\n]"}]
 [["\"字\\\\İZ🎉bYb '𝒳é\""],{"ok":"\"字\\\\İZ🎉bYb '𝒳é\"","pretty":"\"字\\\\İZ🎉bYb '𝒳é\""}]
 [["\"字🎉字 ￿\""],{"ok":"\"字🎉字 ￿\"","pretty":"\"字🎉字 ￿\""}]
-[["{\"a\":\"字{.￿𝒳_9\",\"01\":656}"],{"ok":"{\"a\":\"字{.￿𝒳_9\",\"01\":656}","pretty":"{\n  \"a\": \"字{.￿𝒳_9\",\n  \"01\": 656\n}"}]
-[["\"18\":\"🎉\"}"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
+[["{\"a\":\"字{.￿𝒳_9\",\"01\":2.1824203128926456e-9}"],{"ok":"{\"a\":\"字{.￿𝒳_9\",\"01\":2.1824203128926456e-9}","pretty":"{\n  \"a\": \"字{.￿𝒳_9\",\n  \"01\": 2.1824203128926456e-9\n}"}]
+[["faéne"],{"error":"Unexpected token 'é', \"faéne\" is not valid JSON"}]
+[["🎉\""],{"error":"Unexpected token '\ud83c', \"🎉\"\" is not valid JSON"}]
 [["\"éé\\ud83dx�‍x�_nZ𝒳字\""],{"ok":"\"éé\\ud83dx�‍x�_nZ𝒳字\"","pretty":"\"éé\\ud83dx�‍x�_nZ𝒳字\""}]
 [["[\".\\né\\udc00\rß\"."],{"error":"Bad control character in string literal in JSON at position 12 (line 1 column 13)"}]
 [["[e"],{"error":"Unexpected token 'e', \"[e\" is not valid JSON"}]
-[["5.3822257206775246e-20"],{"ok":"5.3822257206775246e-20","pretty":"5.3822257206775246e-20"}]
+[["0.0004954138277098537"],{"ok":"0.0004954138277098537","pretty":"0.0004954138277098537"}]
+[["null"],{"ok":"null","pretty":"null"}]
 [["\"_\""],{"ok":"\"_\"","pretty":"\"_\""}]
-[["[false,-411]"],{"ok":"[false,-411]","pretty":"[\n  false,\n  -411\n]"}]
-[["-50 1"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
-[["[\"\\t\\ud83dY\",\"Z }\"]"],{"ok":"[\"\\t\\ud83dY\",\"Z }\"]","pretty":"[\n  \"\\t\\ud83dY\",\n  \"Z }\"\n]"}]
-[["\n 4"],{"ok":"4","pretty":"4"}]
-[["-10].+75"],{"error":"Unexpected non-whitespace character after JSON at position 3 (line 1 column 4)"}]
-[["[]"],{"ok":"[]","pretty":"[]"}]
-[["\"\\'n\""],{"error":"Bad escaped character in JSON at position 2 (line 1 column 3)"}]
-[["{\"2\":null,\"14\":null,\"ß \":-{\"17\":8{9.2,\"01\":-511,\"a\":true},\"a\":\"],:]\"}"],{"error":"No number after minus sign in JSON at position 26 (line 1 column 27)"}]
+[["[false,61.625]"],{"ok":"[false,61.625]","pretty":"[\n  false,\n  61.625\n]"}]
+[[" ull"],{"error":"Unexpected token 'u', \" ull\" is not valid JSON"}]
+[["n1e1e5ll"],{"error":"Unexpected number in JSON at position 1 (line 1 column 2)"}]
+[["\"'\\t\\ud83dY\\t Z \""],{"ok":"\"'\\t\\ud83dY\\t Z \"","pretty":"\"'\\t\\ud83dY\\t Z \""}]
+[["\"Y﻿-]{n1\\t]\\udc00\r\""],{"error":"Bad control character in string literal in JSON at position 18 (line 1 column 19)"}]
+[["\"é\""],{"ok":"\"é\"","pretty":"\"é\""}]
+[["null"],{"ok":"null","pretty":"null"}]
+[["null"],{"ok":"null","pretty":"null"}]
+[["[0,-1.058742428144349e++307]"],{"error":"Exponent part is missing a number in JSON at position 23 (line 1 column 24)"}]
+[["[62.56,{\"\":true},{\"01\":1.5,\"[-İ:\":{\"19\":null,\"01\":\"\\ud83d\",\"a\":\"ßY\\ud83d \\\"\"}}]"],{"ok":"[62.56,{\"\":true},{\"01\":1.5,\"[-İ:\":{\"19\":null,\"01\":\"\\ud83d\",\"a\":\"ßY\\ud83d \\\"\"}}]","pretty":"[\n  62.56,\n  {\n    \"\": true\n  },\n  {\n    \"01\": 1.5,\n    \"[-İ:\": {\n      \"19\": null,\n      \"01\": \"\\ud83d\",\n      \"a\": \"ßY\\ud83d \\\"\"\n    }\n  }\n]"}]
 [["false"],{"ok":"false","pretty":"false"}]
 [["\"İ[﻿\\\\\\udc00e u}{ ß/\""],{"ok":"\"İ[﻿\\\\\\udc00e u}{ ß/\"","pretty":"\"İ[﻿\\\\\\udc00e u}{ ß/\""}]
 [["{\r"],{"error":"Expected property name or '}' in JSON at position 2 (line 2 column 1)"}]
 [["t🎉"],{"error":"Unexpected token '\ud83c', \"t🎉\" is not valid JSON"}]
-[["{\"\\\\.\\udc00\":-8.116}"],{"ok":"{\"\\\\.\\udc00\":-8.116}","pretty":"{\n  \"\\\\.\\udc00\": -8.116\n}"}]
-[["fal\u0001e\""],{"error":"Unexpected token '\u0001', \"fal\u0001e\"\" is not valid JSON"}]
-[["-2165"],{"ok":"-2165","pretty":"-2165"}]
-[["false"],{"ok":"false","pretty":"false"}]
+[["{\n \"\\\\.\\udc00\": -45.125\n}"],{"ok":"{\"\\\\.\\udc00\":-45.125}","pretty":"{\n  \"\\\\.\\udc00\": -45.125\n}"}]
 [["null"],{"ok":"null","pretty":"null"}]
-[["356393316294'9795"],{"error":"Unexpected non-whitespace character after JSON at position 12 (line 1 column 13)"}]
+[["fal\u0001e\""],{"error":"Unexpected token '\u0001', \"fal\u0001e\"\" is not valid JSON"}]
+[["1.157069612593\r793e-307"],{"error":"Unexpected non-whitespace character after JSON at position 15 (line 2 column 1)"}]
+[["null"],{"ok":"null","pretty":"null"}]
+[["\"c𝒳Y9'\\\"\\n'\\\\\""],{"ok":"\"c𝒳Y9'\\\"\\n'\\\\\"","pretty":"\"c𝒳Y9'\\\"\\n'\\\\\""}]
 [["\" x�‍x�﻿İé﻿b\""],{"ok":"\" x�‍x�﻿İé﻿b\"","pretty":"\" x�‍x�﻿İé﻿b\""}]
 [["\"bn𝒳\\udc00🎉\\udc00 \\té\\\\\""],{"ok":"\"bn𝒳\\udc00🎉\\udc00 \\té\\\\\"","pretty":"\"bn𝒳\\udc00🎉\\udc00 \\té\\\\\""}]
 [["'ll"],{"error":"Unexpected token ''', \"'ll\" is not valid JSON"}]
@@ -95,104 +109,116 @@
 [["\"0-{\""],{"ok":"\"0-{\"","pretty":"\"0-{\""}]
 [["[{\"1\":\"/X,a[/11﻿{\"\t,\"01\":true,\"a\":\"_]\\tx�‍x�cb\\\\字\"},true]"],{"ok":"[{\"1\":\"/X,a[/11﻿{\",\"01\":true,\"a\":\"_]\\tx�‍x�cb\\\\字\"},true]","pretty":"[\n  {\n    \"1\": \"/X,a[/11﻿{\",\n    \"01\": true,\n    \"a\": \"_]\\tx�‍x�cb\\\\字\"\n  },\n  true\n]"}]
 [["fals]1e5"],{"error":"Unexpected token ']', \"fals]1e5\" is not valid JSON"}]
-[["-114.875"],{"ok":"-114.875","pretty":"-114.875"}]
-[["\"﻿Y0\t"],{"error":"Bad control character in string literal in JSON at position 5 (line 1 column 6)"}]
-[["\"\\t._{.}￿￿X,\""],{"ok":"\"\\t._{.}￿￿X,\"","pretty":"\"\\t._{.}￿￿X,\""}]
-[["1e5t\\ud83d\\ude00ue"],{"error":"Unexpected non-whitespace character after JSON at position 3 (line 1 column 4)"}]
-[["[\u0001{},\n \"X\\\"   \",\n true,\n {\n  \"11\": \"b/ -\",\n  \"01\": false\n f\n]"],{"error":"Unexpected token '\u0001', \"[\u0001{},\n \"X\\\"\"... is not valid JSON"}]
-[["{\"2\":\",\\ta\",\"6\":null,\"\":\"]ßé\\ud83dc/X/9\",\"0b\":\"a𝒳/b.Zaﬁ:\"}"],{"ok":"{\"2\":\",\\ta\",\"6\":null,\"\":\"]ßé\\ud83dc/X/9\",\"0b\":\"a𝒳/b.Zaﬁ:\"}","pretty":"{\n  \"2\": \",\\ta\",\n  \"6\": null,\n  \"\": \"]ßé\\ud83dc/X/9\",\n  \"0b\": \"a𝒳/b.Zaﬁ:\"\n}"}]
-[["'1.42657165-32517035e+229"],{"error":"Unexpected token ''', \"'1.4265716\"... is not valid JSON"}]
-[["[135.2840519924409,\\null,{\"6\":\".  \",\"01\":null \"İx�‍x�\":1.6277426620945334e-18}]"],{"error":"Unexpected token '\\', ...\"519924409,\\null,{\"6\"\"... is not valid JSON"}]
-[["\" \""],{"ok":"\" \"","pretty":"\" \""}]
-[["[null,]}￿\",-5674]"],{"error":"Unexpected token ']', \"[null,]}￿\",-5674]\" is not valid JSON"}]
-[["{\"0\":[,false,nu\t,\".\",\":字\\ud83d/﻿b{\"]}"],{"error":"Unexpected token ',', \"{\"0\":[,false,nu\t\"... is not valid JSON"}]
-[["é2.30{526196098483e-100"],{"error":"Unexpected token 'é', \"é2.30{5261\"... is not valid JSON"}]
-[["\",\\n\""],{"ok":"\",\\n\"","pretty":"\",\\n\""}]
-[["\"Z.'c/}\"0\""],{"error":"Unexpected non-whitespace character after JSON at position 8 (line 1 column 9)"}]
-[["[\"a-\",\"\\\\\\\u0001ud\t3d🎉]\",6134242983534932]"],{"error":"Bad escaped character in JSON at position 13 (line 1 column 14)"}]
-[["{\n  \"8\": tr0ue,\n  \"9\": null,\n  \"01\": null,\n  \"a\": false\n}"],{"error":"Unexpected number in JSON at position 11 (line 2 column 10)"}]
+[["[20.5"],{"error":"Expected ',' or ']' after array element in JSON at position 5 (line 1 column 6)"}]
+[["false"],{"ok":"false","pretty":"false"}]
+[["{\"5\":[null,\"0a_]/\\ud83dax�‍x�1\\t\",{\"01\":4.75},\".\\t/b/ -\"],\"a\":true,\"01\":ftruelse}"],{"error":"Unexpected token 't', ...\"rue,\"01\":ftruelse}\" is not valid JSON"}]
+[["null\t]"],{"error":"Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"}]
+[["]]ßé\\ud83dc/X/9\""],{"error":"Unexpected token ']', \"]]ßé\\ud83dc/X/9\"\" is not valid JSON"}]
+[["\r24.87"],{"ok":"24.87","pretty":"24.87"}]
+[["{ll"],{"error":"Expected property name or '}' in JSON at position 1 (line 1 column 2)"}]
+[["\"a𝒳/{.Zaﬁ+\""],{"ok":"\"a𝒳/{.Zaﬁ+\"","pretty":"\"a𝒳/{.Zaﬁ+\""}]
+[[".ll"],{"error":"Unexpected token '.', \".ll\" is not valid JSON"}]
+[["-true65.3\r9"],{"error":"No number after minus sign in JSON at position 1 (line 1 column 2)"}]
+[["11e5"],{"ok":"1100000","pretty":"1100000"}]
+[["true"],{"ok":"true","pretty":"true"}]
+[["-21.41"],{"ok":"-21.41","pretty":"-21.41"}]
+[["[\"]  /Z\\t\",null,[null,\"écß.9}￿/ﬁ'\",0.004581600264646113],198]"],{"ok":"[\"]  /Z\\t\",null,[null,\"écß.9}￿/ﬁ'\",0.004581600264646113],198]","pretty":"[\n  \"]  /Z\\t\",\n  null,\n  [\n    null,\n    \"écß.9}￿/ﬁ'\",\n    0.004581600264646113\n  ],\n  198\n]"}]
+[["\"\"\\ud83d\\ude00"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
+[["eut"],{"error":"Unexpected token 'e', \"eut\" is not valid JSON"}]
+[["0,"],{"error":"Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)"}]
+[["1.7976931348623157e+308"],{"ok":"1.7976931348623157e+308","pretty":"1.7976931348623157e+308"}]
+[["{\"01\":\"b🎉\",\"a\":\"Z.'\"c/}0\"}"],{"error":"Expected ',' or '}' after property value in JSON at position 21 (line 1 column 22)"}]
+[["[\"a-\",\"\\\\\\ud83d🎉]\",-1.8806726956794016e+25]"],{"ok":"[\"a-\",\"\\\\\\ud83d🎉]\",-1.8806726956794016e+25]","pretty":"[\n  \"a-\",\n  \"\\\\\\ud83d🎉]\",\n  -1.8806726956794016e+25\n]"}]
+[["{\n  \"8\": true0,\n  \"10\": \"_\",\n  \"11\": \"/Xbİ 0\",\n  \"\\udc00 b\": false\n}"],{"error":"Expected ',' or '}' after property value in JSON at position 13 (line 2 column 12)"}]
 [["[\n  {\n    \"\\t\": \" -\\t0[b￿﻿/\",\n    \"01\": null\n  }\n]"],{"ok":"[{\"\\t\":\" -\\t0[b￿﻿/\",\"01\":null}]","pretty":"[\n  {\n    \"\\t\": \" -\\t0[b￿﻿/\",\n    \"01\": null\n  }\n]"}]
 [["\"\\udc00][\""],{"ok":"\"\\udc00][\"","pretty":"\"\\udc00][\""}]
 [["false"],{"ok":"false","pretty":"false"}]
 [["f\"lnulle"],{"error":"Unexpected string in JSON at position 1 (line 1 column 2)"}]
 [["\"\""],{"ok":"\"\"","pretty":"\"\""}]
 [["\"\\\\\\té\""],{"ok":"\"\\\\\\té\"","pretty":"\"\\\\\\té\""}]
-[["[\n true,\n {\n  \"01\": [\\u12   \"1\",\n   [\n    -2.5,\n    \"Y'aX/1é𝒳_\"\n   ]\n  ]\n },\n 5.9981803712435066e-15\n]"],{"error":"Unexpected token '\\', ...\"\n  \"01\": [\\u12   \"1\"\"... is not valid JSON"}]
-[["\"}b\\\"Z🎉[\""],{"ok":"\"}b\\\"Z🎉[\"","pretty":"\"}b\\\"Z🎉[\""}]
-[["\" .İ\\ud83dZ\\ud83d﻿\\\\,\""],{"ok":"\" .İ\\ud83dZ\\ud83d﻿\\\\,\"","pretty":"\" .İ\\ud83dZ\\ud83d﻿\\\\,\""}]
-[["\"\\t}./İX\""],{"ok":"\"\\t}./İX\"","pretty":"\"\\t}./İX\""}]
-[["\\u'3d\\ude00null"],{"error":"Unexpected token '\\', \"\\u'3d\\ude00null\" is not valid JSON"}]
-[["{\"\":{\":/￿\\\\\":[\"X/\\ud83d￿a_X-{_\"],\"01\":0\"4\":\"_{1\",\"6\":null,\"01\":\"9\\nİx�‍x�\\udc0\r0  {:]}\"},\"9ax�‍x�\\n\":\"ﬁ\\\"c￿,X\\\\\"},\"01\":97.60746753308922,\"a\":\"0,\\t\"}"],{"error":"Expected ',' or '}' after property value in JSON at position 39 (line 1 column 40)"}]
-[["null"],{"ok":"null","pretty":"null"}]
-[["[\n \"b:\\ud83d\\ud83d\\\\ Z[İ0\",\n true\n]}"],{"error":"Unexpected non-whitespace character after JSON at position 37 (line 4 column 2)"}]
-[["[true,6.06751e514689,39211e-20,null]"],{"ok":"[true,null,3.9211e-16,null]","pretty":"[\n  true,\n  null,\n  3.9211e-16,\n  null\n]"}]
-[["\"] [\""],{"ok":"\"] [\"","pretty":"\"] [\""}]
-[["\"{\\\\:\\t￿ﬁ'\\\"] x�‍x�\""],{"ok":"\"{\\\\:\\t￿ﬁ'\\\"] x�‍x�\"","pretty":"\"{\\\\:\\t￿ﬁ'\\\"] x�‍x�\""}]
-[["[[{\"6\":\"\\udc]]Z𝒳éZ:İéß \",\"14\":false,\"a\":\"'\\ud83d\\t['𝒳Z\"}]]"],{"error":"Bad Unicode escape in JSON at position 12 (line 1 column 13)"}]
-[["2.226121614957605e-21:"],{"error":"Unexpected non-whitespace character after JSON at position 21 (line 1 column 22)"}]
-[["true0"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
-[["null"],{"ok":"null","pretty":"null"}]
-[["4920632834546.2681\""],{"error":"Unexpected non-whitespace character after JSON at position 18 (line 1 column 19)"}]
+[["[true,{\"01\":[\"1\",[0,\"  Y'a\"]]},null]"],{"ok":"[true,{\"01\":[\"1\",[0,\"  Y'a\"]]},null]","pretty":"[\n  true,\n  {\n    \"01\": [\n      \"1\",\n      [\n        0,\n        \"  Y'a\"\n      ]\n    ]\n  },\n  null\n]"}]
+[["{\"9\":null,\"18\":false,\"'\":false,\\\"a\":false}"],{"error":"Expected double-quoted property name in JSON at position 31 (line 1 column 32)"}]
+[["é}."],{"error":"Unexpected token 'é', \"é}.\" is not valid JSON"}]
+[["'\"./İXc\""],{"error":"Unexpected token ''', \"'\"./İXc\"\" is not valid JSON"}]
+[["tr{u"],{"error":"Unexpected token '{', \"tr{u\" is not valid JSON"}]
+[["{\n \":/￿\\\\\": [\n  \"X/\\ud83d￿a_X-{_\"\n ],\n \"01\": 0.0463,\n \"a\": {\n  \"17\": {\n   \"a\": [\n    -12.25,\n    null\n   ]\n  },\n  \"a\": null\n },\n \"[\": true\n}"],{"ok":"{\":/￿\\\\\":[\"X/\\ud83d￿a_X-{_\"],\"01\":0.0463,\"a\":{\"17\":{\"a\":[-12.25,null]},\"a\":null},\"[\":true}","pretty":"{\n  \":/￿\\\\\": [\n    \"X/\\ud83d￿a_X-{_\"\n  ],\n  \"01\": 0.0463,\n  \"a\": {\n    \"17\": {\n      \"a\": [\n        -12.25,\n        null\n      ]\n    },\n    \"a\": null\n  },\n  \"[\": true\n}"}]
+[["8.4637771383'5922e-13"],{"error":"Unexpected non-whitespace character after JSON at position 12 (line 1 column 13)"}]
+[["nuélf"],{"error":"Unexpected token 'é', \"nuélf\" is not valid JSON"}]
+[["false"],{"ok":"false","pretty":"false"}]
+[["1.7734499857760965e-12"],{"ok":"1.7734499857760965e-12","pretty":"1.7734499857760965e-12"}]
+[["\"}u\""],{"ok":"\"}u\"","pretty":"\"}u\""}]
+[["tß1_}}\nXc0\""],{"error":"Unexpected token 'ß', \"tß1_}}\nXc0\"\" is not valid JSON"}]
+[["{\"2\":\" \\\\\",\"7\":[false,null,null],\"a\":1\\ud83d\\ude007,\":1[\\\"\":\"-] [Z'İ字\\\\\"}"],{"error":"Expected ',' or '}' after property value in JSON at position 38 (line 1 column 39)"}]
+[["1e59.[375"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
+[["[{\"14\n\":false,\"a\":\"0\\\"ß\\t\\t'\\ud83d\\t['\"}]"],{"error":"Bad control character in string literal in JSON at position 5 (line 1 column 6)"}]
+[["[\"X\\\"𝒳u]\\ud83dZﬁx�‍x� {'x�‍x�\"]"],{"ok":"[\"X\\\"𝒳u]\\ud83dZﬁx�‍x� {'x�‍x�\"]","pretty":"[\n  \"X\\\"𝒳u]\\ud83dZﬁx�‍x� {'x�‍x�\"\n]"}]
+[["-166"],{"ok":"-166","pretty":"-166"}]
+[["67.261\""],{"error":"Unexpected non-whitespace character after JSON at position 6 (line 1 column 7)"}]
 [["nul\\u11e52"],{"error":"Unexpected token '\\', \"nul\\u11e52\" is not valid JSON"}]
 [["fa\\se"],{"error":"Unexpected token '\\', \"fa\\se\" is not valid JSON"}]
 [["null"],{"ok":"null","pretty":"null"}]
-[["0"],{"ok":"0","pretty":"0"}]
-[["nulu"],{"error":"Unexpected token 'u', \"nulu\" is not valid JSON"}]
-[["[\"a1\",false]"],{"ok":"[\"a1\",false]","pretty":"[\n  \"a1\",\n  false\n]"}]
-[["\"￿\\ud83d￿\\n\\\u0001﻿'\""],{"error":"Bad escaped character in JSON at position 12 (line 1 column 13)"}]
-[["\"bb\""],{"ok":"\"bb\"","pretty":"\"bb\""}]
-[["91e5.125"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
-[["-45.62🎉5"],{"error":"Unexpected non-whitespace character after JSON at position 6 (line 1 column 7)"}]
-[["null"],{"ok":"null","pretty":"null"}]
-[["\" c\\\"'YX\\\"\""],{"ok":"\" c\\\"'YX\\\"\"","pretty":"\" c\\\"'YX\\\"\""}]
-[["null"],{"ok":"null","pretty":"null"}]
-[["[{\"İß\\ud83d\":[],\"a\":\",}]\\\"_{ ﻿0,ß\",\"\":null},}36179253738317.35,false]"],{"error":"Unexpected token '}', ...\",\"\":null},}361792537\"... is not valid JSON"}]
+[["-e199254740994"],{"error":"No number after minus sign in JSON at position 1 (line 1 column 2)"}]
+[["{\"01\":\"0a\\n9_\",\"a\":true}"],{"ok":"{\"01\":\"0a\\n9_\",\"a\":true}","pretty":"{\n  \"01\": \"0a\\n9_\",\n  \"a\": true\n}"}]
+[["-846.7n"],{"error":"Unexpected non-whitespace character after JSON at position 6 (line 1 column 7)"}]
+[["-26.65"],{"ok":"-26.65","pretty":"-26.65"}]
+[["\"\\\"  c\""],{"ok":"\"\\\"  c\"","pretty":"\"\\\"  c\""}]
+[["\"\\ud]c00[, \""],{"error":"Bad Unicode escape in JSON at position 4 (line 1 column 5)"}]
+[["\"ll\t"],{"error":"Bad control character in string literal in JSON at position 3 (line 1 column 4)"}]
+[["\"ß\\ud83dé_￿c🎉\""],{"ok":"\"ß\\ud83dé_￿c🎉\"","pretty":"\"ß\\ud83dé_￿c🎉\""}]
+[["2.469"],{"ok":"2.469","pretty":"2.469"}]
+[["\"İ+�,}\""],{"ok":"\"İ+�,}\"","pretty":"\"İ+�,}\""}]
+[["nfalse"],{"error":"Unexpected token 'f', \"nfalse\" is not valid JSON"}]
+[["588993.53630840u8"],{"error":"Unexpected non-whitespace character after JSON at position 15 (line 1 column 16)"}]
+[["\"\"1"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
 [["\"字\tf"],{"error":"Bad control character in string literal in JSON at position 2 (line 1 column 3)"}]
 [["false"],{"ok":"false","pretty":"false"}]
-[["101.3-"],{"error":"Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"}]
-[["fane\\"],{"error":"Unexpected token 'n', \"fane\\\" is not valid JSON"}]
+[["fé6"],{"error":"Unexpected token 'é', \"fé6\" is not valid JSON"}]
+[["\"🎉�\u0001 \""],{"error":"Bad control character in string literal in JSON at position 4 (line 1 column 5)"}]
+[["[\n  \"c￿}ß}x�‍x�\"\n]"],{"ok":"[\"c￿}ß}x�‍x�\"]","pretty":"[\n  \"c￿}ß}x�‍x�\"\n]"}]
+[["[\"﻿İ\",755,{\"01\":null,\"\":[[tru\\ud83d\\ude00],false,[],\"﻿İ\\n}\\udc00:-b'\\n\"],\"a\":[nul{true]}]"],{"error":"Unexpected token '\\', ...\"l,\"\":[[tru\\ud83d\\ude\"... is not valid JSON"}]
+[["\"\\\"\\t\""],{"ok":"\"\\\"\\t\"","pretty":"\"\\\"\\t\""}]
+[["é752]27724807337e-16"],{"error":"Unexpected token 'é', \"é752]27724807337e-16\" is not valid JSON"}]
+[["[\n  \"ca\"\n]"],{"ok":"[\"ca\"]","pretty":"[\n  \"ca\"\n]"}]
+[["1\r005"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 2 column 1)"}]
+[["\":字 \\"],{"error":"Unexpected end of JSON input"}]
+[["\"\\t\\ud83d[/\""],{"ok":"\"\\t\\ud83d[/\"","pretty":"\"\\t\\ud83d[/\""}]
+[["\"_\""],{"ok":"\"_\"","pretty":"\"_\""}]
+[["-6f5"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
 [["false"],{"ok":"false","pretty":"false"}]
-[["\"\r\t"],{"error":"Bad control character in string literal in JSON at position 1 (line 1 column 2)"}]
-[["[\"﻿İ\",-6.269077510,6832e+119,\"\\n\\n:字']/u[ZéY￿\"]"],{"ok":"[\"﻿İ\",-6.26907751,6.832e+122,\"\\n\\n:字']/u[ZéY￿\"]","pretty":"[\n  \"﻿İ\",\n  -6.26907751,\n  6.832e+122,\n  \"\\n\\n:字']/u[ZéY￿\"\n]"}]
-[["nullé"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
-[["\":-b'\\nZ ￿]Z \""],{"ok":"\":-b'\\nZ ￿]Z \"","pretty":"\":-b'\\nZ ￿]Z \""}]
-[["1.260-73887\\ud83d\\ude00797854e-299"],{"error":"Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"}]
+[["{\".-] ue\":null}"],{"ok":"{\".-] ue\":null}","pretty":"{\n  \".-] ue\": null\n}"}]
+[["\"\r�字.true\""],{"error":"Bad control character in string literal in JSON at position 1 (line 1 column 2)"}]
+[["-7.001306574233465{149"],{"error":"Unexpected non-whitespace character after JSON at position 18 (line 1 column 19)"}]
+[["7953720800578.594"],{"ok":"7953720800578.594","pretty":"7953720800578.594"}]
+[["\"][\\ud83fd}\\ud83dﬁ\n9-a\""],{"error":"Bad control character in string literal in JSON at position 19 (line 1 column 20)"}]
+[["[\n  false,\n  {\n    \"]\\\\\": \"a/\\\"﻿\"\n  },\n  1e-7,\n  null\n]"],{"ok":"[false,{\"]\\\\\":\"a/\\\"﻿\"},1e-7,null]","pretty":"[\n  false,\n  {\n    \"]\\\\\": \"a/\\\"﻿\"\n  },\n  1e-7,\n  null\n]"}]
+[["[false,\"c﻿__﻿\\udc00 }_\",[{\"01\":-1.2488756192395355e+271,\"a\":1e+21}],null]"],{"ok":"[false,\"c﻿__﻿\\udc00 }_\",[{\"01\":-1.2488756192395355e+271,\"a\":1e+21}],null]","pretty":"[\n  false,\n  \"c﻿__﻿\\udc00 }_\",\n  [\n    {\n      \"01\": -1.2488756192395355e+271,\n      \"a\": 1e+21\n    }\n  ],\n  null\n]"}]
+[["[\n  {\n    \"2\": nul'\n    \"01\": 4.0199792445495385e\"+120\n  },\n  false\n]"],{"error":"Unexpected token ''', ...\"  \"2\": nul'\n    \"01\"\"... is not valid JSON"}]
+[["{\n  \"0\": 77.625,\n  \"15\": \"true,\",\n  t18\": [\n    null,\n    -8.75,\n    false,\n    null\n  ],\n  \"a{\": []\n}"],{"error":"Expected double-quoted property name in JSON at position 38 (line 4 column 3)"}]
+[["\"'.e字c\\83d\\\"\""],{"error":"Bad escaped character in JSON at position 8 (line 1 column 9)"}]
+[["nul\n"],{"error":"Unexpected token '\n', \"nul\n\" is not valid JSON"}]
+[["\"'�\t"],{"error":"Bad control character in string literal in JSON at position 3 (line 1 column 4)"}]
+[["[\n \" \\\\c{[\",\n {\n  \"01\": 7.154862403403968e-14,\n  \"a\": nu'\n },\n \"𝒳:Xnullﬁ_:\\\\[\",\n \"\\n\"\n]"],{"error":"Unexpected token ''', ...\"\n  \"a\": nu'\n },\n \"𝒳\"... is not valid JSON"}]
+[["\"1\\udc00\\udc00￿Zx�‍x�c_' 0\""],{"ok":"\"1\\udc00\\udc00￿Zx�‍x�c_' 0\"","pretty":"\"1\\udc00\\udc00￿Zx�‍x�c_' 0\""}]
 [["null"],{"ok":"null","pretty":"null"}]
+[["\"aßx�‍x�﻿}\\ud83d\\+ude00X0-\\t\\\\.Z\""],{"error":"Bad escaped character in JSON at position 17 (line 1 column 18)"}]
+[["true"],{"ok":"true","pretty":"true"}]
+[["éull"],{"error":"Unexpected token 'é', \"éull\" is not valid JSON"}]
+[["\r\\n-"],{"error":"Unexpected token '\\', \"\r\\n-\" is not valid JSON"}]
+[["\"ﬁX]{ﬁe\\n\\n{1İ\""],{"ok":"\"ﬁX]{ﬁe\\n\\n{1İ\"","pretty":"\"ﬁX]{ﬁe\\n\\n{1İ\""}]
+[["83.625"],{"ok":"83.625","pretty":"83.625"}]
+[["[\n false\n]"],{"ok":"[false]","pretty":"[\n  false\n]"}]
+[["nul-"],{"error":"Unexpected number in JSON at position 3 (line 1 column 4)"}]
+[["{\n  \"01\":n 0.5,\n  \",,ß￿\": \"\"\n}"],{"error":"Unexpected token ' ', ...\"{\n  \"01\":n 0.5,\n  \",\"... is not valid JSON"}]
+[["\" \""],{"ok":"\" \"","pretty":"\" \""}]
 [["null"],{"ok":"null","pretty":"null"}]
-[["true"],{"ok":"true","pretty":"true"}]
-[["[\n  false,\n  false,\n  true,\n  null\n]"],{"ok":"[false,false,true,null]","pretty":"[\n  false,\n  false,\n  true,\n  null\n]"}]
-[["3.133477118299051e+103"],{"ok":"3.133477118299051e+103","pretty":"3.133477118299051e+103"}]
-[["\".é/:字 {  trued83d-\""],{"ok":"\".é/:字 {  trued83d-\"","pretty":"\".é/:字 {  trued83d-\""}]
-[["1.005"],{"ok":"1.005","pretty":"1.005"}]
-[["true"],{"ok":"true","pretty":"true"}]
-[["\",9￿ Y/e🎉\""],{"ok":"\",9￿ Y/e🎉\"","pretty":"\",9￿ Y/e🎉\""}]
-[["true"],{"ok":"true","pretty":"true"}]
-[["\"//]\\ud83d\\nß.,𝒳字.￿\""],{"ok":"\"//]\\ud83d\\nß.,𝒳字.￿\"","pretty":"\"//]\\ud83d\\nß.,𝒳字.￿\""}]
-[["{\"17\":\"a﻿[.9 字Y_\",\"01\":\"ﬁ\\n9-ab\\udc00\\\\é,c﻿\",\" Y﻿\":[-839,\"a/\\\"﻿\",37:,true]}"],{"error":"Expected ',' or ']' after array element in JSON at position 68 (line 1 column 69)"}]
-[["t\\u12rue\\"],{"error":"Unexpected token '\\', \"t\\u12rue\\\" is not valid JSON"}]
-[["\\ud83d\\ude00 Z{🎉\\\"x�\""],{"error":"Unexpected token '\\', \"\\ud83d\\ude\"... is not valid JSON"}]
-[["[nulnull,true]e"],{"error":"Unexpected token 'n', \"[nulnull,true]e\" is not valid JSON"}]
-[["e\"﻿é\\\"\""],{"error":"Unexpected token 'e', \"e\"﻿é\\\"\"\" is not valid JSON"}]
-[["{\n \"18\": [\n  null,\n  9.865990204270928e-18,\n  null,\n  null\n ],\n \"01\": {\n  \"01\": [\n   \"c/,\"\n  ]\n }\n}"],{"ok":"{\"18\":[null,9.865990204270928e-18,null,null],\"01\":{\"01\":[\"c/,\"]}}","pretty":"{\n  \"18\": [\n    null,\n    9.865990204270928e-18,\n    null,\n    null\n  ],\n  \"01\": {\n    \"01\": [\n      \"c/,\"\n    ]\n  }\n}"}]
-[["\" \""],{"ok":"\" \"","pretty":"\" \""}]
-[["{\"a\":\\u\r83d\\ude00\".é字c\"}"],{"error":"Unexpected token '\\', \"{\"a\":\\u\r83d\\ude\"... is not valid JSON"}]
-[["\t01\":\"\\n]1'𝒳  ,\",\"]İ\":[\" \\\\c{[\",{\"01\":884.5,\"a\":null},\"_:\\\\[\\tZ\\nß\",[[\"🎉\\\"İx�‍x�1\\udc00\\udc00￿Zx�‍x0�c\",true,\"a0\",null],\"\",true]]}"],{"error":"Unexpected number in JSON at position 2 (line 1 column 3)"}]
-[["false"],{"ok":"false","pretty":"false"}]
-[["\"]c,'1ﬁ0b.\""],{"ok":"\"]c,'1ﬁ0b.\"","pretty":"\"]c,'1ﬁ0b.\""}]
-[["n75"],{"error":"Unexpected number in JSON at position 1 (line 1 column 2)"}]
-[["-4"],{"ok":"-4","pretty":"-4"}]
-[["{\"13\":\"..Z.\\n\",\"a\":-16.75,\"a_1\":[false]}"],{"ok":"{\"13\":\"..Z.\\n\",\"a\":-16.75,\"a_1\":[false]}","pretty":"{\n  \"13\": \"..Z.\\n\",\n  \"a\": -16.75,\n  \"a_1\": [\n    false\n  ]\n}"}]
-[["\"İX🎉]é1"],{"error":"Unterminated string in JSON at position 8 (line 1 column 9)"}]
-[["[\"{￿ﬁ}Xﬁcİ,.\",\"ß\"]"],{"ok":"[\"{￿ﬁ}Xﬁcİ,.\",\"ß\"]","pretty":"[\n  \"{￿ﬁ}Xﬁcİ,.\",\n  \"ß\"\n]"}]
-[["{\"a\":null,\"01\":0.5}"],{"ok":"{\"a\":null,\"01\":0.5}","pretty":"{\n  \"a\": null,\n  \"01\": 0.5\n}"}]
-[["nell"],{"error":"Unexpected token 'e', \"nell\" is not valid JSON"}]
-[["utr "],{"error":"Unexpected token 'u', \"utr \" is not valid JSON"}]
-[["{\"17\":\"c\\udc00🎉x�‍x�b}İ,🎉 ￿\",\"/ ]0\":null,\"﻿\":false}"],{"ok":"{\"17\":\"c\\udc00🎉x�‍x�b}İ,🎉 ￿\",\"/ ]0\":null,\"﻿\":false}","pretty":"{\n  \"17\": \"c\\udc00🎉x�‍x�b}İ,🎉 ￿\",\n  \"/ ]0\": null,\n  \"﻿\": false\n}"}]
-[["{\"3\":false,\"6\":null,,\":[[true,false]],\"a\":{\"a\":\"\\\"\\n\",\"01\":{}}}"],{"error":"Expected double-quoted property name in JSON at position 20 (line 1 column 21)"}]
-[["true"],{"ok":"true","pretty":"true"}]
-[["tr\\u12null"],{"error":"Unexpected token '\\', \"tr\\u12null\" is not valid JSON"}]
-[["1.1325502907857297e-18"],{"ok":"1.1325502907857297e-18","pretty":"1.1325502907857297e-18"}]
-[["{\"7\":nunll,\"\":-64.72}"],{"error":"Unexpected token 'n', \"{\"7\":nunll,\"\":-64\"... is not valid JSON"}]
+[["[\n \"ßc\",\n \"\\\"udc00\",\n [\n  \"x�‍x�\\\\字Yﬁ9,\",\n  []\n ],\n 4.60039116175966e-232\n]"],{"ok":"[\"ßc\",\"\\\"udc00\",[\"x�‍x�\\\\字Yﬁ9,\",[]],4.60039116175966e-232]","pretty":"[\n  \"ßc\",\n  \"\\\"udc00\",\n  [\n    \"x�‍x�\\\\字Yﬁ9,\",\n    []\n  ],\n  4.60039116175966e-232\n]"}]
+[["\"-\\udc00\""],{"ok":"\"-\\udc00\"","pretty":"\"-\\udc00\""}]
+[["null\t"],{"ok":"null","pretty":"null"}]
+[["{\"]:[null,false]}"],{"error":"Unterminated string in JSON at position 17 (line 1 column 18)"}]
+[["\"c\\udc🎉00}�‍x�b0İ,🎉 ￿\""],{"error":"Bad Unicode escape in JSON at position 6 (line 1 column 7)"}]
+[["{\"a\":0.0000021347969444468618,\"\":null}"],{"ok":"{\"a\":0.0000021347969444468618,\"\":null}","pretty":"{\n  \"a\": 0.0000021347969444468618,\n  \"\": null\n}"}]
+[["{\n \"7\": null,\n \"\": 7368520391173661\n}"],{"ok":"{\"7\":null,\"\":7368520391173661}","pretty":"{\n  \"7\": null,\n  \"\": 7368520391173661\n}"}]
+[["nnull"],{"error":"Unexpected token 'n', \"nnull\" is not valid JSON"}]
 [["\":Yß\""],{"ok":"\":Yß\"","pretty":"\":Yß\""}]
 [["\"x�‍x�.0  x�‍x�﻿:én\""],{"ok":"\"x�‍x�.0  x�‍x�﻿:én\"","pretty":"\"x�‍x�.0  x�‍x�﻿:én\""}]
 [["\"a_X\\\"é.\\ud83d\\n \\ud83d \\ud83d\""],{"ok":"\"a_X\\\"é.\\ud83d\\n \\ud83d \\ud83d\"","pretty":"\"a_X\\\"é.\\ud83d\\n \\ud83d \\ud83d\""}]
@@ -207,44 +233,68 @@
 [["\" :Z﻿'\""],{"ok":"\" :Z﻿'\"","pretty":"\" :Z﻿'\""}]
 [["[\nf\"c].\",\n \\u12 null\n]"],{"error":"Unexpected string in JSON at position 3 (line 2 column 2)"}]
 [["\"Y\\\"XYba/_字-}🎉"],{"error":"Unterminated string in JSON at position 16 (line 1 column 17)"}]
-[["[[\"{/\",true,{},3.305400\\ud83d\\ude00419048965e-20],\"\"]"],{"error":"Expected ',' or ']' after array element in JSON at position 23 (line 1 column 24)"}]
-[["{\"4\":9.308792599476874e-17,\"10\":\"\\udc00x�‍x�\",\"a\":[-29.5,false]}"],{"ok":"{\"4\":9.308792599476874e-17,\"10\":\"\\udc00x�‍x�\",\"a\":[-29.5,false]}","pretty":"{\n  \"4\": 9.308792599476874e-17,\n  \"10\": \"\\udc00x�‍x�\",\n  \"a\": [\n    -29.5,\n    false\n  ]\n}"}]
-[["null\""],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
-[["\" \\\"1e5c\\u+00.￿Zßc{\""],{"error":"Bad Unicode escape in JSON at position 10 (line 1 column 11)"}]
-[["{\"6\":\"--\",\"11\":null,\"12\":false,\"18\":\"{ 9 ￿-aYİ \"}"],{"ok":"{\"6\":\"--\",\"11\":null,\"12\":false,\"18\":\"{ 9 ￿-aYİ \"}","pretty":"{\n  \"6\": \"--\",\n  \"11\": null,\n  \"12\": false,\n  \"18\": \"{ 9 ￿-aYİ \"\n}"}]
+[["[{\"{/\",true,{},745],true]"],{"error":"Expected ':' after property name in JSON at position 6 (line 1 column 7)"}]
+[["}[]é"],{"error":"Unexpected token '}', \"}[]é\" is not valid JSON"}]
+[["\":/'0}\\ud83t:\\\"_ \""],{"error":"Bad Unicode escape in JSON at position 11 (line 1 column 12)"}]
+[["\\[se"],{"error":"Unexpected token '\\', \"\\[se\" is not valid JSON"}]
 [["{}"],{"ok":"{}","pretty":"{}"}]
-[["}l\\e"],{"error":"Unexpected token '}', \"}l\\e\" is not valid JSON"}]
+[["[\n  {\n    \"16\": null\n  }\n]"],{"ok":"[{\"16\":null}]","pretty":"[\n  {\n    \"16\": null\n  }\n]"}]
+[["+ll"],{"error":"Unexpected token '+', \"+ll\" is not valid JSON"}]
+[["\"_\\ud83d \\ud83d🎉字\\\"🎉Z\\ud83d\""],{"ok":"\"_\\ud83d \\ud83d🎉字\\\"🎉Z\\ud83d\"","pretty":"\"_\\ud83d \\ud83d🎉字\\\"🎉Z\\ud83d\""}]
+[["\"\\ud83d[İ￿{ \""],{"ok":"\"\\ud83d[İ￿{ \"","pretty":"\"\\ud83d[İ￿{ \""}]
+[["[null]"],{"ok":"[null]","pretty":"[\n  null\n]"}]
+[["false"],{"ok":"false","pretty":"false"}]
+[["🎉-"],{"error":"Unexpected token '\ud83c', \"🎉-\" is not valid JSON"}]
+[["null"],{"ok":"null","pretty":"null"}]
+[["nul\u0001"],{"error":"Unexpected token '\u0001', \"nul\u0001\" is not valid JSON"}]
+[["-0..05243"],{"error":"Unterminated fractional number in JSON at position 3 (line 1 column 4)"}]
 [["[]"],{"ok":"[]","pretty":"[]"}]
-[["2\r"],{"ok":"2","pretty":"2"}]
-[["ntruel"],{"error":"Unexpected token 't', \"ntruel\" is not valid JSON"}]
-[["\"./{\""],{"ok":"\"./{\"","pretty":"\"./{\""}]
-[["\"ﬁc,}1Z字\""],{"ok":"\"ﬁc,}1Z字\"","pretty":"\"ﬁc,}1Z字\""}]
-[["\",\\\"\"X-￿\""],{"error":"Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"}]
-[["0true0"],{"error":"Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)"}]
-[["\"}_.191\\X1,\""],{"error":"Bad escaped character in JSON at position 8 (line 1 column 9)"}]
-[["\"Y,\t]c.]𝒳\""],{"error":"Bad control character in string literal in JSON at position 3 (line 1 column 4)"}]
-[["\"Xb,İ字字a\""],{"ok":"\"Xb,İ字字a\"","pretty":"\"Xb,İ字字a\""}]
-[["-2.5"],{"ok":"-2.5","pretty":"-2.5"}]
+[["null\u0001"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
+[["\"\\\\ß\\udc00éc\""],{"ok":"\"\\\\ß\\udc00éc\"","pretty":"\"\\\\ß\\udc00éc\""}]
+[["[e+"],{"error":"Unexpected token 'e', \"[e+\" is not valid JSON"}]
+[["f:se"],{"error":"Unexpected token ':', \"f:se\" is not valid JSON"}]
+[["tr-ue"],{"error":"Unexpected number in JSON at position 2 (line 1 column 3)"}]
+[["[\n \"10\\,9_x�‍x�\",u\n [\n  \"\",\n  \"}\"\n ]\n]"],{"error":"Bad escaped character in JSON at position 7 (line 2 column 6)"}]
 [["null"],{"ok":"null","pretty":"null"}]
-[["[\n  \"\\tİ, \\\\ax�‍x� \\t\\ud83dİ\",\n  -102.5\n]"],{"ok":"[\"\\tİ, \\\\ax�‍x� \\t\\ud83dİ\",-102.5]","pretty":"[\n  \"\\tİ, \\\\ax�‍x� \\t\\ud83dİ\",\n  -102.5\n]"}]
-[["\"\rXİ:é_t1ﬁ\""],{"error":"Bad control character in string literal in JSON at position 1 (line 1 column 2)"}]
-[["0}n4"],{"error":"Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)"}]
-[["{\"01\":7566.164246574,\"a\":[\"ﬁ字字0.é\\ud83d￿:\",{\"01\"frue},null]}"],{"error":"Expected ':' after property name in JSON at position 49 (line 1 column 50)"}]
-[["1ue"],{"error":"Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)"}]
-[["{\n \"3\": 0,\n \"18\": null,\n \"01\": \"\\udc00,:]\\ud83déX, \"1 \"Z\": 111.125\n}"],{"error":"Expected ',' or '}' after property value in JSON at position 52 (line 4 column 29)"}]
-[["[]1e15"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
-[["[327,\"\\nb/-'字\\udc00𝒳\",[\"a 9  b\\ud83d\",[\"true-字ß\",[null,1e+21],null],\"\\\\éİﬁ0\",-4.010261341841188e-252]]"],{"ok":"[327,\"\\nb/-'字\\udc00𝒳\",[\"a 9  b\\ud83d\",[\"true-字ß\",[null,1e+21],null],\"\\\\éİﬁ0\",-4.010261341841188e-252]]","pretty":"[\n  327,\n  \"\\nb/-'字\\udc00𝒳\",\n  [\n    \"a 9  b\\ud83d\",\n    [\n      \"true-字ß\",\n      [\n        null,\n        1e+21\n      ],\n      null\n    ],\n    \"\\\\éİﬁ0\",\n    -4.010261341841188e-252\n  ]\n]"}]
-[["{\"\"a\":nu,}"],{"error":"Expected ':' after property name in JSON at position 3 (line 1 column 4)"}]
-[["\"\\\"én[ﬁßZ\""],{"ok":"\"\\\"én[ﬁßZ\"","pretty":"\"\\\"én[ﬁßZ\""}]
-[["\"\\u12"],{"error":"Bad Unicode escape in JSON at position 5 (line 1 column 6)"}]
-[["\"[]\\n{{]]\u0001c\""],{"error":"Bad control character in string literal in JSON at position 9 (line 1 column 10)"}]
-[["[[[]],{\"a\":false,\"01\":[\"x�‍\u0001 :\\n\\ud83dİ字a\",\"￿ 字 9\",false,0]}]"],{"error":"Bad control character in string literal in JSON at position 27 (line 1 column 28)"}]
-[["1e-7"],{"ok":"1e-7","pretty":"1e-7"}]
-[["-\"İ:X  "],{"error":"No number after minus sign in JSON at position 1 (line 1 column 2)"}]
-[["fa\\u12e}"],{"error":"Unexpected token '\\', \"fa\\u12e}\" is not valid JSON"}]
-[["\"_{:\""],{"ok":"\"_{:\"","pretty":"\"_{:\""}]
-[["\"],:]' é ]]\""],{"ok":"\"],:]' é ]]\"","pretty":"\"],:]' é ]]\""}]
+[["-69.875f"],{"error":"Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)"}]
+[["f\"/c.\"é"],{"error":"Unexpected string in JSON at position 1 (line 1 column 2)"}]
+[["{.005"],{"error":"Expected property name or '}' in JSON at position 1 (line 1 column 2)"}]
+[["[null,true,-33.49,\"c_ X/\"]"],{"ok":"[null,true,-33.49,\"c_ X/\"]","pretty":"[\n  null,\n  true,\n  -33.49,\n  \"c_ X/\"\n]"}]
+[["\"\\tİ, \\\\\""],{"ok":"\"\\tİ, \\\\\"","pretty":"\"\\tİ, \\\\\""}]
+[["[{\"01\":[],\"a\":\"1ﬁ\"},{\"a\":{\"14\":\"￿:\\n🎉_bx�‍x� 𝒳\",\"a\":{\"a\":\"𝒳\",\"..￿]\":true}},\"𝒳-'\":0\u00015,\"01\":{\"4\":{\"01\":\"9\",\"\":false},\"0 1\":-876}}]"],{"error":"Expected ',' or '}' after property value in JSON at position 87 (line 1 column 88)"}]
+[["\t-4.2007409666022976e+21,null,\"x�‍x�n\\ud83d /Z,字﻿\\\\'\"]"],{"error":"Unexpected non-whitespace character after JSON at position 24 (line 1 column 25)"}]
+[["0.0628\\ud83d{de00"],{"error":"Unexpected non-whitespace character after JSON at position 6 (line 1 column 7)"}]
+[["[n\tull,{\"01\":\"]{\\ud83dZ,𝒳9:\",\"a\":true},[]]"],{"error":"Unexpected token '\t', \"[n\tull,{\"01\"\"... is not valid JSON"}]
+[["fa\rse"],{"error":"Unexpected token '\r', \"fa\rse\" is not valid JSON"}]
+[["\"\\,\"\""],{"error":"Bad escaped character in JSON at position 2 (line 1 column 3)"}]
+[["nul+"],{"error":"Unexpected token '+', \"nul+\" is not valid JSON"}]
+[["fa+se"],{"error":"Unexpected token '+', \"fa+se\" is not valid JSON"}]
 [["null"],{"ok":"null","pretty":"null"}]
-[["\"a  [\\n\""],{"ok":"\"a  [\\n\"","pretty":"\"a  [\\n\""}]
-[["éull"],{"error":"Unexpected token 'é', \"éull\" is not valid JSON"}]
-[["{\"a\":🎉}\\\"Xİﬁ\\ud83dY}\\n.\",\"01\":{8.7,\"ß \":null}"],{"error":"Unexpected token '\ud83c', \"{\"a\":🎉}\\\"Xİﬁ\\\"... is not valid JSON"}]
+[["[-2.0067924192611144e-19,[[]],{\"a\":[],\"01\":[\"x�‍x� :\\n\\ud83dİ字a\",\"￿ 字 9\",false,4.3474355107173325e-14],\"ccﬁ\":[\"\\ud83d.0Z]İ \",[false,0,false]]}]"],{"ok":"[-2.0067924192611144e-19,[[]],{\"a\":[],\"01\":[\"x�‍x� :\\n\\ud83dİ字a\",\"￿ 字 9\",false,4.3474355107173325e-14],\"ccﬁ\":[\"\\ud83d.0Z]İ \",[false,0,false]]}]","pretty":"[\n  -2.0067924192611144e-19,\n  [\n    []\n  ],\n  {\n    \"a\": [],\n    \"01\": [\n      \"x�‍x� :\\n\\ud83dİ字a\",\n      \"￿ 字 9\",\n      false,\n      4.3474355107173325e-14\n    ],\n    \"ccﬁ\": [\n      \"\\ud83d.0Z]İ \",\n      [\n        false,\n        0,\n        false\n      ]\n    ]\n  }\n]"}]
+[["falsetrue"],{"error":"Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"}]
+[["{\"5\":false,\"6\":[\"-1e5{:_ßé\",[\"]' é ]\",\"\\udc00Z00\"],\"a [\\n\"],\"19\":919595824.0889013,\"01\":false}"],{"ok":"{\"5\":false,\"6\":[\"-1e5{:_ßé\",[\"]' é ]\",\"\\udc00Z00\"],\"a [\\n\"],\"19\":919595824.0889013,\"01\":false}","pretty":"{\n  \"5\": false,\n  \"6\": [\n    \"-1e5{:_ßé\",\n    [\n      \"]' é ]\",\n      \"\\udc00Z00\"\n    ],\n    \"a [\\n\"\n  ],\n  \"19\": 919595824.0889013,\n  \"01\": false\n}"}]
+[["\":\\[𝒳\""],{"error":"Bad escaped character in JSON at position 3 (line 1 column 4)"}]
+[["{}n"],{"error":"Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"}]
+[["{\"3\":{\"a\":\"Ycİa𝒳Y字\"},\"01\":[{\"01\":\"éYb𝒳İ\"},-3.176 562874904115e-259,\"'\\\"﻿字\",\"ZßY𝒳}\"]}"],{"error":"Expected ',' or ']' after array element in JSON at position 53 (line 1 column 54)"}]
+[["\\rue"],{"error":"Unexpected token '\\', \"\\rue\" is not valid JSON"}]
+[["fal🎉se"],{"error":"Unexpected token '\ud83c', \"fal🎉se\" is not valid JSON"}]
+[["e0 𝒳'\\\"\""],{"error":"Unexpected token 'e', \"e0 𝒳'\\\"\"\" is not valid JSON"}]
+[["[\"null�\\ud83d𝒳 \t"],{"error":"Bad control character in string literal in JSON at position 16 (line 1 column 17)"}]
+[["[null,51e5.319611742879931e+68,null,null]"],{"error":"Expected ',' or ']' after array element in JSON at position 10 (line 1 column 11)"}]
+[["\"\\t-\""],{"ok":"\"\\t-\"","pretty":"\"\\t-\""}]
+[["nultl,"],{"error":"Unexpected token 't', \"nultl,\" is not valid JSON"}]
+[["tru\""],{"error":"Unexpected string in JSON at position 3 (line 1 column 4)"}]
+[["t4.18"],{"error":"Unexpected number in JSON at position 1 (line 1 column 2)"}]
+[["é￿c\""],{"error":"Unexpected token 'é', \"é￿c\"\" is not valid JSON"}]
+[["\"a字:x�‍x�ba字.\\"],{"error":"Unexpected end of JSON input"}]
+[["\"n"],{"error":"Unterminated string in JSON at position 2 (line 1 column 3)"}]
+[["[0,null,nu:l,2.5]"],{"error":"Unexpected token ':', \"[0,null,nu:l,2.5]\" is not valid JSON"}]
+[["{+"],{"error":"Expected property name or '}' in JSON at position 1 (line 1 column 2)"}]
+[["fa,lee"],{"error":"Unexpected token ',', \"fa,lee\" is not valid JSON"}]
+[["[\t.08985,\"\\ud'83d\\\\\",\"Y] Z '/Xß/]\"]"],{"error":"Unexpected token '.', \"[\t.08985,\"\\u\"... is not valid JSON"}]
+[["[]"],{"ok":"[]","pretty":"[]"}]
+[["\"Xﬁ﻿0￿\\udc00\""],{"ok":"\"Xﬁ﻿0￿\\udc00\"","pretty":"\"Xﬁ﻿0￿\\udc00\""}]
+[["nulle5"],{"error":"Unexpected non-whitespace character after JSON at position 4 (line 1 column 5)"}]
+[["tru,e"],{"error":"Unexpected token ',', \"tru,e\" is not valid JSON"}]
+[["}[]"],{"error":"Unexpected token '}', \"}[]\" is not valid JSON"}]
+[["\"9 ￿1e5"],{"error":"Unterminated string in JSON at position 7 (line 1 column 8)"}]

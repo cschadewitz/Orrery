@@ -19,7 +19,7 @@ const B = { workspaceId: "ws-b", instanceId: "in-b" };
 const REFUSED = "the note about the staging password is superseded";
 const DRAFT = "The staging password rotates on Mondays.";
 
-const READS = { digest: "memoryDigest", list: "memoryList" } as const;
+const READS = { digest: "memoryDigest", list: "memoryList", history: "memoryHistory" } as const;
 const CHANGES = {
   accept: ["memoryAccept", { id: "mem_1", text: DRAFT }],
   reject: ["memoryReject", { id: "mem_1" }],
@@ -99,6 +99,13 @@ const MOVES: [string, (f: Fixture) => void][] = [
   ["another target", ({ now, b }) => void Object.assign(now, { epoch: 2, authority: 2, identity: B, on: b })],
 ];
 
+/** Every read, asked from the first screen. */
+const reads = ({ handlers }: Fixture): Promise<unknown>[] => [
+  handlers.list({ expected: SHOWN }),
+  handlers.digest({ expected: SHOWN }),
+  handlers.history({ id: "mem_1", expected: SHOWN }),
+];
+
 async function refusal(call: Promise<unknown>): Promise<string> {
   const reason: unknown = await call.then(
     () => undefined,
@@ -138,8 +145,7 @@ describe.each(MOVES)("after a move to %s", (_name, move) => {
     const f = fixture();
     move(f);
     for (const name of changes) expect(await refusal(f.change(name, SHOWN))).toMatch(/Nothing was changed/);
-    await refusal(f.handlers.list({ expected: SHOWN }));
-    await refusal(f.handlers.digest({ expected: SHOWN }));
+    for (const read of reads(f)) await refusal(read);
     expect(f.selected).not.toHaveBeenCalled();
     expect([...f.a.seen, ...f.b.seen]).toEqual([]);
   });
@@ -157,10 +163,10 @@ describe.each(MOVES)("after a move to %s", (_name, move) => {
     }
     const f = fixture();
     const release = f.a.hold();
-    const reads = [f.handlers.list({ expected: SHOWN }), f.handlers.digest({ expected: SHOWN })];
+    const asked = reads(f);
     move(f);
     release();
-    for (const read of reads) await refusal(read);
+    for (const read of asked) await refusal(read);
   });
 
   it("hands over nothing the last connection refused with, either", async () => {
@@ -178,10 +184,10 @@ describe.each(MOVES)("after a move to %s", (_name, move) => {
     const f = fixture();
     f.a.refuse();
     const release = f.a.hold();
-    const reads = [f.handlers.list({ expected: SHOWN }), f.handlers.digest({ expected: SHOWN })];
+    const asked = reads(f);
     move(f);
     release();
-    for (const read of reads) expect(await refusal(read)).not.toContain(REFUSED);
+    for (const read of asked) expect(await refusal(read)).not.toContain(REFUSED);
   });
 
   it("compares after the wait for readiness, when the move happened during it", async () => {

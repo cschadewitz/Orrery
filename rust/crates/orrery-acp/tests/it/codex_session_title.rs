@@ -1,4 +1,4 @@
-//! Naming a session of Codex's ACP adapter (#2507).
+//! Naming a session of Codex's ACP adapter (#2507), and what closing one clears up (#1068).
 //!
 //! From packages/agents/test/acp-session.test.ts.
 
@@ -8,6 +8,7 @@ use std::rc::Rc;
 use orrery_acp::open_acp_session;
 use orrery_base::{ErrorCode, LogLevel, OrreryError, Result};
 use orrery_contracts::acp::StopReason;
+use orrery_contracts::agents::shell_quote;
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions, PromptOptions};
 use orrery_testkit::{Lines, TempWorkspace, local};
 use serde_json::{Value, json};
@@ -20,6 +21,7 @@ const CODEX: &str = "@agentclientprotocol/codex-acp";
 struct Named {
     opened: Result<Rc<dyn AgentSession>>,
     lines: Rc<Lines>,
+    host: Rc<Here>,
     log: PathBuf,
     _dir: TempWorkspace,
 }
@@ -30,7 +32,8 @@ async fn open_as(name: &str, env: &[(&str, &str)], spec: Value, more: impl FnOnc
     let log = dir.join("log");
     let mut all = vec![("LOG", log.to_str().unwrap()), ("NAME", name)];
     all.extend_from_slice(env);
-    let mut options = options(&Here::new(), node_agent("cx", "codex-title", &all, spec));
+    let host = Here::new();
+    let mut options = options(&host, node_agent("cx", "codex-title", &all, spec));
     let lines = Lines::new();
     options.logger = Some(lines.clone());
     more(&mut options);
@@ -38,6 +41,7 @@ async fn open_as(name: &str, env: &[(&str, &str)], spec: Value, more: impl FnOnc
     Named {
         opened,
         lines,
+        host,
         log: log.clone(),
         _dir: dir,
     }
@@ -185,5 +189,30 @@ fn refuses_the_session_then_when_it_promises_orrerys_hook_which_the_title_reques
         let told = "Orrery cannot promise that every call passes Orrery's hook (`nativeToolHook`)";
         assert!(named.refusal().message().contains(told), "{}", named.refusal());
         assert!(!named.methods().contains(&"session/prompt".to_owned()));
+    });
+}
+
+/// What is then removed is for `orrery_guards::codex_sandbox_leftovers` to test.
+#[test]
+fn looks_once_for_what_a_stopped_commands_sandbox_left_when_the_adapter_is_gone() {
+    local(async {
+        let codex = open_as(CODEX, &[], json!({}), |_| {}).await;
+        codex.prompt().await;
+        assert!(codex.host.cleared.borrow().is_empty());
+        codex.close().await;
+        codex.close().await;
+        let cwd = std::env::current_dir().unwrap();
+        let command = format!("bash -s -- {} /tmp", shell_quote(cwd.to_str().unwrap()));
+        // Only Linux has that sandbox, so nothing is looked for on another system.
+        let looks: Vec<_> = cfg!(target_os = "linux")
+            .then_some((command, true))
+            .into_iter()
+            .collect();
+        assert_eq!(*codex.host.cleared.borrow(), looks);
+
+        let other = open_as("another-agent", &[], json!({}), |_| {}).await;
+        other.prompt().await;
+        other.close().await;
+        assert!(other.host.cleared.borrow().is_empty());
     });
 }
