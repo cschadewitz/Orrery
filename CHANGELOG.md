@@ -29,6 +29,945 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
+## 0.12.0-rc.1 - 2027-01-02
+
+### Store format
+
+`auth/device-push.json` entries now name their push service (`"provider": "apns"` or `"fcm"`,
+#1848). An entry written before has none and reads as APNs, so existing iPhone addresses keep
+working with no migration. A daemon from before this reads an FCM entry as no address and sends
+nothing to it. `auth/mobile-outbox.json` health gains optional `acceptedBy` and `lastErrorReason`. Each
+`auth/device-push.json` entry also gains `generation`, and the file a top-level `generation`
+high-water mark; an entry or file without them reads as generation 0, with no migration, and an
+older daemon ignores both.
+
+On Windows, the hook journal now records `assurance: job` for a command hook that ran (experimental
+`hooks`, #2073). Nothing is migrated. An Orrery from before this refuses a hook journal that holds
+one (`STORE_FORMAT`), so do not go back to an older version with a Windows store whose command hooks
+have run. Other stores are unaffected.
+
+### Added
+
+#### agents
+
+- With project memory (experimental) and `memory.search` or `memory.marks` on, Claude through the
+  Claude Agent SDK and Codex through the app-server are now given `memory_search`, `memory_mark` and
+  `memory_propose` (#1815). The rules are those of the hooked Claude Code route: a permission rule on
+  `orrery-memory: <tool>` decides on all three. See `docs/PROJECT-MEMORY.md`, "Searching mid-turn".
+
+#### app
+
+- Settings › Devices pairs a phone with a QR code and a six-digit code compared on both
+  screens, and lists paired phones with what each may see and when it was last seen, to rename
+  or revoke them (#472). Shown only by a daemon with the `mobile-companion` flag on, and only
+  usable with the owner credential.
+- Settings › Devices stops drawing a pairing QR code once its payload expires, on the
+  app's own clock, and says the code expired instead of waiting for the next list read (#472).
+- Settings › Devices shows whether each paired phone may send commands and whether it
+  registered the confirmation key (Face ID or passcode) they need, with **Allow commands** and
+  **Make read-only** (`devices.setMode`) (#476). Allowing commands is disabled, with the reason,
+  for a phone that must pair again with the latest app first. On a daemon from before protocol
+  2.171 both buttons are disabled with "This daemon needs an update before you can change this
+  phone's mode." and nothing is sent. A refusal is said in plain words.
+- **Add from your tailnet** can make a new pool and the agent that delegates to it, so adding
+  your first pool of machines needs no YAML (#1237, experimental `tailnet-hosts`).
+- A **Memory** view for project memory (#1407, experimental `project-memory`): every note you may
+  see with whose it is, where it applies, its trust, level, status and sources, and the digest over
+  7, 30 or 90 days. You can write a note, edit, pin, unpin or forget one, and answer the ones that
+  wait for you. The `memory.*` settings are now in Settings, under **Project memory**. The view is there
+  only while the daemon has the feature on.
+- **Watch a machine…** on the Machines view also offers your saved HTTPS connections, so a
+  machine you reach only through your tailnet's HTTPS address shows its runs, asks and alerts there,
+  and whether it is online on your tailnet. SSH profiles and HTTPS connections share the limit of 16
+  watched machines. Needs the experimental `tailnet-https` flag, like the connections themselves
+  (#1811).
+- The Triggers view opens a binding to show its pull requests' lanes, their recent
+  batches with the dispatch receipt, and each effect's outcome (one with no outcome says "not
+  decided yet"); a batch's run opens in the run tree. Attention gains a **Feedback triggers**
+  section for suspended bindings and held or uncertain pull requests, with the daemon's reason
+  and the lane's run (#1852). Behind the `feedback-triggers` flag.
+- The Runs surface has a **Triggers** view beside **Board** (#1852) against a daemon that
+  lists the trigger reads: each enrolled repository with its state, source health, intake counts and
+  lane counts, with **Pause** and **Resume** where the daemon offers `triggers.setEnabled`. Behind
+  the `feedback-triggers` flag.
+- Settings lists the hooks a configuration change adds or changes, before the save and again
+  once it is applied, where each can be reviewed with its program and digest and then trusted. Saving
+  never trusts a hook (experimental flag `hooks`).
+- A node of a workflow graph in an agent-designed view opens the step a run made there, or
+  the node in the workflow viewer. `orrery://workflow/<id>?node=<node>` opens the viewer with that
+  node selected (#2253).
+- **Restart daemon now** also works on a Linux server that Orrery set up. A configuration
+  change that needs a restart no longer means signing in to the server (#2448).
+
+#### app, agents, protocol
+
+- The Live session section of a running Codex app-server step lists the commands Codex left running
+  in background terminals and can stop one (#1652). The driver is still experimental and off by default. Protocol 2.181.
+
+#### app, daemon
+
+- The coordinator panel names the agent that answers and the model its session last
+  reported, or says that no coordinator agent is configured (#2255, protocol 2.189, experimental
+  `coordinator`). A note the coordinator proposed for memory says so in the memory review.
+
+#### app/cli
+
+- With the experimental `feedback-triggers` flag on, a feedback trigger can be paused, resumed and
+  inspected from **Runs → Triggers** in the app. **Pause and cancel runs** also stops the runs it started, after
+  asking, and **Show feedback** lists the reviews and comments it saw, what became of each, and their text on request.
+- With the experimental `feedback-triggers` flag on, a push or comment whose outcome Orrery cannot confirm no
+  longer blocks its pull request for good. **Stop trying**, in **Runs → Triggers**, checks GitHub once more, then records it
+  as not confirmed and never sends it again, so the pull request can take new feedback.
+
+#### app/daemon
+
+- the run board's **Usage** shows the tokens a run's agents reported, input (cached
+  input included) and output, beside the estimated cost. Codex on the app-server route reports
+  tokens and no cost, so its runs now show usage too. A session that reported nothing is said to be
+  not counted, and a total that leaves out a Codex subagent's work reads "at least". Agents
+  connected over ACP report no tokens. Only turns run after this update are counted (#345).
+
+#### cli
+
+- `orrery triggers enroll github <owner>/<repo>`, `list`, `disable`, `enable` and
+  `unenroll` (#449), behind the `feedback-triggers` flag: one binding per repository per workspace,
+  kept owner-only in `auth/feedback-bindings.json` beside the config and changed only by
+  compare-and-swap on its revision. Enrollment resolves the repository, reviewers, opt-out label and
+  the token's own account to numeric ids once, refuses a name the provider answers for under another
+  spelling, and leaves the binding `enrolling` until its baseline is taken. A suspended binding
+  keeps its reason: `disable` refuses it, and `enable` refuses a profile suspension until the
+  profile is re-verified.
+- `orrery triggers enroll` verifies the execution profile (#449) and records its digest:
+  a Linux daemon, a `git-worktree` workspace with `isolateRoots: true`, and an agent on the
+  experimental `codex-app-server` driver on Orrery's own host with no MCP servers, capabilities,
+  secret references, exec gate or native hook, whose effective permission rules allow no command
+  at all. Enrollment writes nothing to the config: the binding's `prepare` and `verify` vectors
+  run on a grant scoped to one trigger run and their exact argv, re-checked against the binding
+  and its revision just before each command runs, so ordinary agent runs are unchanged. Anything
+  else is refused with every problem named. `enroll --update <bindingId>` re-verifies and accepts
+  a changed profile. The digest detects a changed profile; it enforces nothing and certifies
+  nothing, and the profile is not a certified execution guard. Behind the `feedback-triggers`
+  flag.
+- `orrery devices [list | revoke <enrollmentId>]` lists paired devices and revokes one,
+  also while the daemon is stopped. Off behind the `mobile-companion` flag.
+- `orrery devices policy <enrollmentId> commands|read-only [--json]` (#476). It goes
+  through the running daemon's `devices.setMode`, so the daemon decides whether it serves commands,
+  and refuses, sending nothing, when the daemon does not offer it (a daemon from before protocol
+  2.171 needs an update). With no daemon running, `read-only` is applied to the auth directory in
+  one transaction that keeps the stored artifact-body grant, and `commands` is refused.
+- `orrery store restore <backup.zip> <new folder>` restores a store-format backup on
+  Windows. The backup becomes a new store in a folder that does not exist yet. The folder appears
+  only after every file matches the backup and every entry is verified as yours and private to
+  you, which extracting the ZIP by hand does not give you. The backup and the store it came from
+  are not changed, and a store that is refused as newer or interrupted can still be restored from
+  its backup. Open the restored store with the older version you are going back to (#1797).
+- Hooks can call a tool. An `mcp` hook starts a server from the `capabilities` catalog and
+  calls one of its tools, and an `orrery` hook reads from Orrery or cancels the run that triggered
+  it. Before, the configuration accepted both kinds but the server never ran them. Each call uses
+  one current credential of the person who trusted the hook, and that credential must itself be
+  allowed to trust hooks. Changing the definition of an `mcp` hook's server ends trust in the hook
+  until it is trusted again. Hooks remain experimental (#1943).
+- Feedback triggers' acceptance (#1852, #2150) publishes on the verify step's own
+  `input-bound` evidence: the push-path cases give verify the host's bound inputs and no test marks
+  the evidence. Those cases run only where Linux and the system's bubblewrap offer it, and a
+  dedicated CI check requires that and fails on any skipped case; the hold path runs everywhere. The
+  feature page now describes the bound verify path, what it does not cover, and that a push is held
+  on any host or configuration where it cannot be enforced. Not a certified guard.
+
+#### cli, core, engine
+
+- Feedback triggers' sealed verify works for repositories with dependencies
+  whose tools write beside what they read (#453). `feedbackTriggers.verifyIsolation.scratch` names
+  directories inside the work directory, such as `node_modules/.vite-temp`, that each verify
+  command gets empty and writable; the rest stays read-only, and receipts and
+  `orrery triggers status` list them. The feedback triggers page says how to install npm, pnpm and Go
+  dependencies in the sealed step, which has no network. Not a certified guard.
+- Feedback triggers' sealed verify setting (#1852):
+  `feedbackTriggers.verifyIsolation.toolchain` in the workspace configuration, off unless written.
+  Set, `orrery serve` asks the host once at its start for a bubblewrap namespace that binds verify
+  inputs (Linux, the system's bubblewrap, a probe that passes), with the named toolchain directories
+  read-only (named, not digested; no network, prepare included); where it is not offered, it logs
+  why and verify stays provisional. `orrery triggers status` says whether this host offers it. It
+  approves no publication by itself: the publisher holds a push to a network remote that has none
+  (`publisher-secret-unavailable`) before anything is sent. Not a certified guard.
+
+#### cli, engine
+
+- Feedback triggers' publish token handed to git (#1852): under `orrery serve`, a
+  candidate that passes every publisher gate on input-bound verify evidence is pushed to its pull
+  request's branch on `github.com` over HTTPS, with the binding's pinned `feedback-publisher`
+  secret. The token is read for the binding's trigger principal through its token grant, only right
+  before the push (a held push opens no secret), only for exactly the remote
+  `https://api.github.com` serves for the binding's repository, and reaches only that git process,
+  on a pipe read by a one-shot credential helper: never on argv, in a URL, in git config on disk or
+  in the environment. Missing, refused or unreadable, the push is held
+  (`publisher-secret-unavailable`) as before. So with the flag on, sealed verify set and a
+  repository enrolled, `serve` will push to that repository's pull request branches. Not a certified
+  guard.
+
+#### cli, engine, core, app
+
+- Feedback triggers (#2152): with the flag on, `orrery serve` answers
+  `triggers.list`, `triggers.get` and `triggers.changed` from the stores the pipeline writes, read
+  without writing, with the poller's health and a change for each lane a cycle moved. An effect
+  left open that will not settle on its own (an uncertain comment, or a push whose resend is
+  refused, as on the hold path after a crash) is named on its `publishing` lane, and Attention
+  lists it.
+
+#### cli, store, engine
+
+- Feedback triggers (#2152): with the flag on, `orrery serve` now runs the
+  batcher, dispatcher, recovery sweep and publishing sweep beside the intake poller, under a
+  `feedback-dispatch` lease with a durable lane fence per holding, and idles holding no lease while
+  no repository is enrolled. The publication gates read the catalog's secret values only for the
+  secret-value check, after every earlier check passed, so a held push opens no secret, and values
+  that cannot be read hold the push. The acceptance tests and failure matrix run this composition.
+
+#### core
+
+- Feedback-triggered workflows have a model (#1852): versioned, strict schemas for the
+  intake event envelope, sealed batches, per-pull-request lanes, repository bindings with their
+  limits, dispatch intents, effect intents and outcomes, and stable reason codes. Every decision
+  binds to provider ids and git object ids; names are display only. It is off behind the
+  `feedback-triggers` flag.
+
+#### daemon
+
+- Feedback-trigger tokens (#449): a pinned secret may name its `purpose`
+  (`feedback-source` or `feedback-publisher`; absent stays `review-judge`). Such a token is read
+  only for a principal whose current credential has a matching `feedbackSecrets` entry (secret, host
+  binding, purpose, destination and source; no wildcard), checked before the read and again at the
+  hand-off on one copy of the request, and audited by ids. The pinned destination is a canonical
+  endpoint URL, enforced per request by the GitHub transport through `feedbackSecretToken`, paging
+  links and redirects included. A judge refuses it, `auth issue --secret` refuses to grant it, and
+  no source may be pinned for two purposes. Reads are refused while the `feedback-triggers` flag is
+  off.
+- Each enrolled repository gets a restricted trigger principal (#449),
+  `feedback-trigger.<bindingId>`, issued by `orrery triggers enroll` with exactly `runs.start`,
+  `runs.read`, `artifacts.read` and `runs.control` on the binding's one workflow and its own runs,
+  and recorded in the binding. Its token is never kept. Before each admission the daemon re-reads
+  the binding, which must still exist, be enabled and be at the batch's revision, and then the
+  credential; revoked, rotated, expired or widened, it is refused as `principal-revoked`.
+  Enrollment stores the binding before issuing the credential and unenrollment revokes before
+  removing, so an exit part way admits nothing; unenrolling also revokes trigger credentials that
+  no binding names. Behind the `feedback-triggers` flag.
+- With `feedback-triggers` on, `orrery serve` polls enrolled GitHub repositories into
+  the intake journal (#451). One daemon per store polls, under a lease and the journal's fence; a
+  worker whose lease tenure ended takes no fence and commits nothing. Every 60 seconds with jitter
+  it reconciles the due bindings, round-robin within a budget. An enrolling binding gets its
+  baseline and is then enabled. A rate limit waits for the provider's retry time and other failures
+  back off. A renamed repository or a lost baseline suspends the binding. Each binding has a health
+  record.
+- Pair a phone with the daemon and revoke it (#472, protocol 2.120): the
+  `devices.*` methods under the new owner-only permission `devices.manage`, a device registry in
+  `auth/devices.json`, and device credentials fenced to the mobile methods. Pairing needs a
+  confirmation code on the desktop before any device credential exists. Off behind the
+  `mobile-companion` flag.
+- A paired phone can read the daemon (#472, protocol 2.121): `mobile.session`,
+  `mobile.runs`, `mobile.run`, `mobile.attention` and `mobile.artifact` answer the mobile read
+  contract to a device credential holding `mobile.read`, within that device's scope. Replies hold
+  ids, statuses and times, and text only for plain text and Markdown artifacts; prompts,
+  variables, agent output, paths, host names and error text are never sent. Off behind the
+  `mobile-companion` flag.
+- A paired phone can follow the daemon and keep its credential (#472, protocol
+  2.122). `mobile.watch`, over the socket, starts a feed of `mobile.invalidated` notifications
+  that say which collection or run to reread, at most once per collection and run per second,
+  and only for runs within the device's scope. `mobile.renew` replaces the device credential for
+  another 30 days against a signature by the enrolled device key, so a copied token cannot renew
+  itself. One enrollment is held to 120 reads a minute, 20 of them artifact reads, and one
+  socket; a call past a limit answers `MOBILE_RATE_LIMITED`. Off behind the `mobile-companion`
+  flag.
+- An attention outbox for paired phones (#475, protocol 2.123): a phone registers a
+  push address with `mobile.pushRegister` (and removes it with `mobile.pushUnregister`), which
+  writes only `auth/device-push.json` and grants nothing. The daemon decides from what waits in
+  the device's scope which alerts are due (a permission ask at once, a gate after a minute, a
+  failed run once), records each before sending, rechecks the device's authority, address and items right before
+  the provider is called, and sends one fixed alert that holds only the waiting count and a
+  random hint (or, for a failed run with nothing waiting, a count-free failure alert).
+  `devices.list` shows each device's push health. Off behind the `mobile-companion` flag.
+- Attention alerts can reach a phone (#475): a `mobile.push` config section picks the
+  provider `orrery serve` sends through. `relay` posts the fixed template's numbers to a
+  push-only relay Worker that holds the APNs key, with a relay credential read from a file;
+  `apns` signs and calls APNs from the daemon with a `.p8` key file. Secrets are named by file,
+  never written in the config. Off behind the `mobile-companion` flag.
+- `devices.setMode { enrollmentId, mode }` (#476, protocol 2.171; `devices.manage`, owner
+  only, never a device credential) sets a paired phone's mode to `commands` or `read-only` alone. It
+  keeps the artifact-body grant the daemon holds, read in the same registry transaction, so a list
+  gone stale in one client can neither restore a grant withdrawn in another nor widen one. Its other
+  checks are `devices.setPolicy`'s. `devices.setPolicy` keeps its contract: it replaces the whole
+  policy, so one that does not name `artifactBodies` withdraws the grant.
+- A paired phone can cancel runs, each cancel confirmed on the phone (#476, protocol
+  2.124). Gate answers stay on the desktop, except a phone gate (below): every other gate answer
+  from a phone is refused `not-available`, with no option ids and no nonce. The rule is one
+  predicate, `phoneSafeGate`. The
+  owner enables commands per device with `devices.setPolicy` (`mode: "commands"`); a device can
+  never enable them for itself. `mobile.catalog`, `mobile.commandPrepare`,
+  `mobile.commandSubmit` and `mobile.commandGet` serve them. Every submission carries a
+  signature by the confirmation key the phone registered at pairing, over the exact command and
+  a nonce from the daemon, and is refused if what was shown has changed since. A resubmission
+  returns the original receipt and never applies the command twice. A command is authorized by
+  the device's own credential alone: the owner's policy gives it exactly the grant its command
+  kind needs, within the device's scope, checked again under the run's lease, and no other
+  credential of the person is consulted. It is recorded with the enrollment and `via: "mobile"`.
+  Starting a workflow from a phone is not available: `launch` is reserved and refused. One
+  enrollment is held to 30 preparations and 10 submissions a minute. Off behind the
+  `mobile-companion` flag.
+- Machines now shows CPU and memory for a daemon on Windows or macOS, the desktop app's own
+  included (#1819). Swap or pagefile is still unknown there. On macOS, a daemon run on a Node 24 with
+  libuv older than 1.52 reports memory as unknown; the desktop app is not affected.
+- Attention alerts can reach an Android phone through Firebase Cloud Messaging
+  (#1848). `mobile.pushRegister` takes `{ provider: "fcm", token, topic }` beside the APNs
+  address, through the same outbox, journal, dedupe, expiry and backoff; an address stored before
+  this reads as APNs. `devices.list` push health names the address's `provider`, which service
+  accepted the last alert (`acceptedBy`: accepted, not delivered), and `lastErrorReason:
+  provider-not-configured` when the relay has no key for that service, or
+  `provider-rejected-config` when the service refused the relay's project, credentials or topic;
+  only a token the service names as gone deletes the address. Off behind the
+  `mobile-companion` flag.
+
+#### daemon, cli
+
+- Feedback triggers' end-to-end acceptance (#1852): a review on a fake GitHub is
+  journaled, batched, admitted once as the trigger principal, addressed in an owned root worktree,
+  verified and committed, and its push is held (`verify-provisional`) with one summary comment. The
+  run a dispatcher admits now starts executing at once: the dispatcher's lease and lane check guards
+  the admission call only, no longer the later start of the accepted run, which had waited for the
+  recovery sweep. The feature page says plainly what is proven.
+
+#### daemon, integrations, cli
+
+- Feedback triggers (#2152): `orrery triggers enroll` issues the
+  trigger principal with its token grant for exactly the binding's source and publish secrets, as
+  the secret catalog pins them, and refuses a secret that is not pinned for its role before anything
+  is stored; a credential whose grant names any other use is not the trigger's. The batcher's
+  journal cursor moves only through the intake poller, under its lease tenure and journal fence.
+  The acceptance tests now run both production checks instead of their stand-ins.
+
+#### dashboard
+
+- On a hub, the Fleet screen says when the saved `dashboard.members` is not the list
+  the running daemon reads, and which members a restart would add or remove (#2331). A member that
+  does not serve the dashboard now says why: an earlier release, or its flag is off (#2252).
+
+#### engine
+
+- Self-trigger suppression for feedback triggers (#451): Orrery's own conversation
+  comments on a pull request are recognized by the ids recorded from that pull request's successful
+  comment effects, or as the exact comment of a comment effect the outbox holds for that pull
+  request: posted by the publisher's verified account, with the stored body digest and a tag that
+  verifies for that effect there. The author alone never decides, so this holds when people and
+  Orrery share one account; a quoted, edited or copied tag does not match. Only conversation
+  comments can match.
+- Feedback lanes and batches (#452), behind the `feedback-triggers` flag. Accepted
+  reviews join their pull request's lane and seal into one immutable batch 60 seconds after the last
+  and at most 5 minutes after the first, against the head read again just before. Over a quota (3
+  rounds without an approval, 6 batches per pull request per day, 2 active batches per repository)
+  the lane holds with the reason and keeps its events. A changed execution profile suspends the
+  binding instead of sealing. Lanes are written by compare-and-swap under the dispatcher's fence, so
+  a worker that lost its lease cannot write one, and the intake cursor (one per workspace and
+  binding) moves only under that lease and while the binding is still at the same revision; batches
+  are write-once by the digest of their content.
+- A feedback router (#452): a pure function with a rule version that decides, from
+  provider ids alone, whether a pull request review is accepted, suppressed or dropped, with a
+  stable reason code. It never reads feedback text. An account that is not enrolled is only counted,
+  never kept, and an inline comment is judged by the state of the review it names, checked by id. It
+  is off behind the `feedback-triggers` flag.
+- A shipped `address-feedback` workflow (#1852): `custom:feedback-load` puts a sealed
+  batch's review text in front of one agent as protected values (the public log shows `[REDACTED]`),
+  and `custom:feedback-report` checks the agent's answer against the batch, one status per item,
+  joins the verify step's own receipts (one per verify vector of the binding) and writes the report.
+  Both nodes refuse any run that a feedback trigger principal did not admit, a batch sealed under
+  another binding revision or profile, a profile that no longer verifies, and any item whose text is
+  not exactly what the batch sealed (its content digest). They refuse to run at all until a daemon
+  with the `feedback-triggers` flag binds them. Not a certified guard.
+- The feedback git publisher (#453): pushes a candidate commit to a pull request's
+  branch through the effect outbox, with an exact expected-head lease and only as a fast-forward,
+  never forced. Git runs with no system or global config, stored credential helper, hooks or
+  prompts, in a scratch repository of its own. An unacknowledged push is settled by reading the
+  remote ref by object identity. The destination is re-read from the current binding before the
+  remote is contacted and again right before each push, with the publisher lease: a changed
+  repository, binding revision or ref sends nothing, and an open effect is then read but not
+  retried.
+- Publication gates for feedback triggers (#453): before a candidate is pushed, each of
+  the binding's verify commands must have a passing receipt recorded by the run's command step, by
+  its exact argv and for the candidate's own tree, and marked `input-bound` (a receipt whose
+  assurance is missing, unknown or `provisional` is held); the candidate must be exactly the
+  recorded commit with the batch's head as its only parent; the ref must be the pull request's own
+  unprotected branch; no protected path (`.github/**`, Orrery config and agent permission files, git
+  attributes and submodules, and the binding's own patterns), symbolic link or submodule may change;
+  the diff must be within its bound and carry no secret value the daemon can read; and the binding
+  (at the batch's revision) and the pull request must still be current. A refusal is held in the
+  effect outbox with its reason, and nothing is pushed.
+- Publication of a finished feedback run (#453): the gates, the push and the summary
+  comment for one batch, each once through the effect outbox. Every push and post is authorized
+  again at its boundary by the binding (at the batch's revision) and the pull request as they are
+  then; a refused new effect is held, and an effect already in flight is only read, never retried
+  without that authority. The comment waits until the push is settled, and a batch is complete only
+  when every effect has a settled outcome; calling it again (the reconcile sweep) never publishes
+  twice.
+
+#### engine, cli
+
+- Feedback triggers' failure matrix (#1852): a daemon killed at each named point
+  of the write order, then restarted, loses no accepted event, runs no batch twice and publishes
+  no effect twice; spoofed reviewers, forks, protected paths, a revoked trigger principal and a
+  changed profile each stop with their reason; Orrery's own effects start nothing and the round
+  limit holds. A daemon killed inside admission before the run was created now has its admission
+  finished by the recovery sweep instead of leaving the lane `dispatched` for good, including
+  after the run was created and before its execution policy was published (#2151).
+
+#### engine, daemon
+
+- Feedback dispatch (#452), behind the `feedback-triggers` flag. Each sealed
+  batch is admitted once through the existing direct admission, as the binding's trigger principal
+  in the daemon's workspace, with the pull request's head branch and the head the batch was verified
+  against allowed for that one admission. The command and an idempotency key derived from the batch
+  are stored before admission is asked. A dispatched batch is then reconciled by looking the key up,
+  read only: a lost answer or a restart gets the original admission back, and a new admission is
+  asked only when nothing is claimed and every check passes again on the binding as it reads now.
+  Just before the call and at each authorization step, the dispatcher's lease, the binding's
+  revision and the profile are checked again, so a lost lease or a binding paused, revoked or
+  changed in between admits nothing. A moved head or a changed intent returns the batch's events to
+  the lane; a revoked principal or changed profile suspends the binding.
+- The publishing sweep (#453, #454): lanes whose run ended are published through
+  the outbox and leave `publishing` only when every effect of their batch is settled; a pending or
+  uncertain effect keeps the lane occupied and the next sweep reconciles it. A held or refused push
+  holds the lane with its reason; a branch that moved frees it to start over. The run's evidence is
+  read from its report and candidate artifacts. Each sweep publishes at most a page of lanes,
+  rotating within the process (not across restarts); it reads the whole lane listing. On provisional
+  verify evidence a push is held with `verify-provisional` and the comment claims no verification; a
+  push left open by a crash is only read, never sent again, on that evidence.
+
+#### engine, daemon, store
+
+- Feedback recovery sweep (#452, #454), behind the `feedback-triggers`
+  flag. Each sweep, meant to run at daemon start and on a timer, reads one page of lanes from the
+  store (`FeedbackLaneStore.page`) and starts the next sweep after it, so every lane is reached
+  within a bounded number of sweeps without writing to lanes it leaves unchanged. It looks up each
+  dispatched or uncertain batch's admission under its stored key as the trigger principal
+  (reconciling only while the binding is enabled at the same revision) and moves the lane on, or
+  leaves it occupied and `uncertain` while the answer is not known; it never admits a second run.
+  For a binding that is not enabled it fences the key instead, so a racing admission either is
+  answered or can never start a run. A run that ended hands the lane to publication; a started run
+  that nothing drives ends its batch (`run-interrupted`) so the next batch seals from the current
+  head.
+
+#### engine/agents
+
+- `address-feedback` prepares and verifies with the repository binding's own
+  fixed commands as command steps (#1852). Each runs under the trusted-step grant: right before it
+  runs, the run, its binding revision and the exact argv are checked again. No standing allow rule
+  runs it, and a deny in the agent's policy still wins. After the agent, a trusted snapshot node
+  records the checkout as one git tree on exactly the batch's head and refuses a moved HEAD. Verify
+  runs in a fresh checkout of exactly that tree beside the run's own, never in the agent's, after
+  running prepare there again; each check runs only while that checkout holds the snapshot, and its
+  receipt records its exact argv, the tree, its exit code and the tree after it. A check that
+  changed the files it checked fails the run. The candidate node commits exactly that tree with `git
+  commit-tree`, a fixed identity, the snapshot's recorded time and batch and run trailers. The
+  commit is pinned under the run's own ref, which is created only if absent. A retry makes the same
+  commit again from the run's record; it never adopts one by its labels. A failed verify, an empty
+  change or a receipt not on the snapshot's tree records no candidate, with the reason. On a host
+  that cannot bind verify inputs, every receipt and candidate is marked `assurance: "provisional"`
+  (the candidate artifact is `v: 2`): the verify checkout is writable, ignored inputs are not bound,
+  and an unchanged tree does not show what a check read, so a passing verify is not proof and the
+  candidate is not usable for publication. The agent never commits or pushes. Not a certified guard.
+- The mechanism for feedback triggers' bound verify inputs (#1852, #2150). It
+  writes a snapshot tree into a fresh directory by its object id, with no filter, hook or attribute
+  conversion and no `.git`, and proves the directory against the tree file by file; it digests a
+  whole work directory; and it runs a command through the system's bubblewrap with the work
+  directory read-only (writable for prepare), no network, a cleared environment, scratch `HOME` and
+  `/tmp` of its own, and of the host only an explicitly scoped toolchain, read-only: the system's
+  program and library roots with `/usr/local` covered, the dynamic linker's and alternatives'
+  entries of `/etc` (not `/etc` itself, nor `/opt`, `/var` or a home), and the toolchain directories
+  the daemon names. A probe shows the namespace holds exactly those mounts, read-only, before it is
+  offered. A trusted step's grant may carry the runner its own code bound, which the Codex session
+  calls in place of `command/exec` once the command is allowed; the policy and a deny rule still
+  decide first. Linux with bubblewrap only. Not a certified guard.
+
+#### engine/daemon
+
+- Feedback triggers' verify step can record `input-bound` evidence (#1852,
+  #2150), where the daemon gives it a host that can bind verify inputs (Linux with the system's
+  bubblewrap). Verify then writes the snapshot's tree by object id into a fresh directory and proves
+  it file by file, runs prepare there in a namespace of its own with no network, proves the tracked
+  files again and digests the whole directory, and runs each verify command there read-only, with
+  separate scratch and nothing else of the host but its system directories. Each receipt records the
+  inputs it ran on and says `input-bound` only when Orrery's own runner ran it and the directory did
+  not change; the candidate says so only when every receipt does. The publication evidence reader
+  accepts that mark only from the verify and candidate steps that recorded it, and the gate also
+  requires one inputs digest across every receipt. Anywhere else verify is `provisional` as before
+  and the push is held. The host's system directories are named, not digested. Not a certified
+  guard.
+
+#### engine/protocol
+
+- `runs.admit` takes `expectedGitRefObject` with a `gitRef` (protocol 2.78,
+  #1852): the admission ends with the final `GIT_REF_MOVED` unless the ref names exactly that
+  object. In-process composition can also allow a run's own ref, together with the exact object it
+  must name, for that one admission beyond `workspace.allowedRefs`; the admission records both and
+  creates, replays or recovers the run only under the same pair. The wire never sets it. The
+  allowance is for the `feedback-triggers` dispatcher.
+
+#### hooks
+
+- command hooks now run on Windows (experimental; #2073). Each runs in a Windows Job Object
+  of its own, so what it starts ends with it, and with the daemon; a process still running when the
+  hook exits makes the run a failure. The answer counts, as it does on Linux with bubblewrap. One
+  limit: a hook written to start a process under another program can leave it running without
+  Orrery seeing it. So a Windows run is recorded as `completion: observed` with `assurance: job`, not
+  as `verified`. macOS still refuses command hooks. See `docs/hooks.md`, "Windows: the Job Object".
+
+#### integrations
+
+- A read-only GitHub REST client (`@orrery/integrations/github`, #451) for
+  feedback triggers and, later, tracker import (#349): the token's account, users and repositories,
+  open pull requests, reviews, review comments and conversation comments, read by numeric id. Paged
+  up to a bound that it reports, conditional requests, classified failures with the provider's retry
+  guidance, a token read at each request that never leaves the configured endpoint, and validated
+  answers. Its transport is exported for write clients.
+- Baseline without backfill (`baselineRepository`, #451): feedback that exists
+  when a repository is enrolled is journaled as `baseline` (ids and digests, no text) and never
+  dispatched, with a write-once baseline record per binding in the intake journal. The binding
+  stays enrolling until a complete baseline is written, and an interrupted one resumes. A pull
+  request that was closed at enrollment has its earlier feedback baselined when it is first
+  read again.
+  Baseline membership is the binding's own: observations are journaled per binding, so a second
+  binding of the same repository in the same store neither inherits nor hides the first's.
+- The intake reconciler (`reconcileRepository`, #451) scans one enrolled GitHub
+  repository into the intake journal: read by id, forks and accounts that are not enrolled skipped,
+  each observation routed before it is journaled (only what the injected router accepts is
+  `accepted`), edits and dismissals recorded as new observations, a tombstone only for what is
+  missing from a list read in full, and the checkpoint only after a complete scan, as the successor
+  of the generation read when the scan began.
+
+#### integrations, engine
+
+- The feedback summary comment (#1852): a GitHub write client that can
+  only create a pull request comment, and a comment publisher that posts one summary per batch
+  through the effect outbox, only to the intent's own pull request and only while the current
+  binding still authorizes it. The comment mentions the reviewers, says what was pushed, and lists
+  what was not addressed. It carries a hidden tag, an HMAC under the daemon's key over the effect,
+  the repository and pull request, and the exact text. A lost response is settled only by a comment
+  from the publisher's own account with the exact stored body; a comment not found leaves the effect
+  uncertain and is never posted again automatically.
+
+#### ios
+
+- Pairing always shows **Scan pairing code**. The camera is asked for when it is first
+  tapped; where the scanner cannot open (camera not allowed, or no camera scanner, as in the
+  simulator) the button is disabled with the reason under it, and pasting the pairing text stays
+  available. A scanned code goes through the same reader as pasted text (#472).
+- The iPhone app answers a waiting durable gate with one of its declared options and
+  cancels a run, once the owner allows commands for the phone (#476). At pairing the phone now
+  makes a second Secure Enclave key, the confirmation key, with user-presence access control, and
+  registers it as `confirmKey`, covered by the claim's proof. Each command is presented by the
+  daemon first and shown on a confirm sheet (host, run, step, input, option and what it does);
+  confirming signs the exact command with the confirmation key, which asks for Face ID or the
+  passcode. The signed command is stored in the Keychain before it is sent, so a lost answer is
+  looked up by the same id and never sent as a new command; after a relaunch it is only looked up.
+  A phone left view only says how to allow commands, and one paired before commands says to pair
+  again. A notification tap never acts. The `commands.json` fixtures gain a cancel presentation
+  and a `requested` receipt, and `command-cases.json` holds the command results' refusals for
+  every consumer.
+- A view-only Apple Watch app comes with the iPhone app (#2480). It shows how many things
+  wait on you, what they are and the latest runs, read by the iPhone when the Watch app opens or
+  you tap Refresh. The Watch holds no credential and never connects to a daemon; between launches
+  it keeps only the count and when it was read, and shows it for at most 15 minutes. It cannot
+  answer or cancel anything. Starting the iPhone app in the background while the phone is locked no
+  longer counts as an unreadable credential, so it never forgets the pairing.
+
+#### memory
+
+- Each note's history (#1407, experimental `project-memory`): when it was written, accepted,
+  confirmed, marked stale, pinned or replaced, by whom, and any reason given. The app's Memory view
+  shows it on the open note as **Moves**, and `orrery memory history <id>` prints it. Protocol 2.190
+  adds the read, `memory.history`.
+
+#### protocol, daemon
+
+- Feedback triggers can be read over the daemon (#1852, protocol 2.79):
+  `triggers.list` and `triggers.get` show each enrolled repository's state, its source's health, its
+  intake counts and its lanes, with each recent batch's dispatch receipt and effects, and
+  `triggers.changed` says when one moved. Both are paged and bound each answer to 256 KiB, counting
+  whatever a view leaves out. Two new permissions, `triggers.read` and `triggers.manage`, are stored
+  apart from the others so an older release grants neither. The reads never write and carry ids,
+  digests, counts and reason codes, never reviewer text, tokens or secret ids. The methods appear
+  only with the `feedback-triggers` flag on and the trigger stores wired.
+- A feedback trigger can be paused and resumed over the daemon (#1852,
+  protocol 2.81): `triggers.setEnabled` under `triggers.manage`, at the binding revision the caller
+  read and on the same rules as `orrery triggers disable` and `enable`, refusing any change to a
+  suspended binding, with an optional `cancel` that stops exactly the runs the binding's lanes held
+  once the pause is durable, and only while it is still paused. A run a trigger admitted carries
+  `trigger` (binding, repository, pull request and batch ids) on its summary, taken from the
+  dispatch intent that recorded it. Behind the `feedback-triggers` flag.
+
+#### protocol, daemon, cli
+
+- The intake journal can be read over the daemon (#1852, protocol 2.80):
+  `intake.list` pages one binding's observations as envelopes (ids, actor, observed head, digest,
+  state and reason), and `intake.get` returns one, with its feedback text only when the caller also
+  holds `artifacts.read`. `orrery triggers status [<bindingId>]` shows where each enrolled
+  repository stands, from the running daemon. Both read only. Behind the `feedback-triggers` flag.
+
+#### store
+
+- A durable inbox base (`DurableInbox`, #450) for the intake journal and peer mailboxes
+  (#375): items unique by a caller's key (the same content and stream replay, anything else is
+  refused), a gap-free sequence per inbox and per stream, durable forward-only cursors per named
+  consumer, and fence tokens that refuse a writer that lost its lease. Files on every durable
+  backend, also beside SQLite metadata, so no store format, schema or migration change.
+- The intake journal (`IntakeJournal`, #450), a ninth store seam on the durable inbox:
+  one log per source repository of what a feedback source observed, unique on repository, kind,
+  provider id and content digest (a replay is a no-op, a new digest is an edit), tombstones that
+  keep an event's identity, a gap-free observation sequence, and checkpoints written in the same log
+  after the records they cover, one generation at a time. Consumer cursors and fencing come from the
+  base. Files on every durable backend; no store format, schema or migration change.
+- Protected payloads for the intake journal (#450): reviewer text is kept out of the
+  journal in authenticated, encrypted, owner-only, write-once records named by their content digest,
+  at most 64 KiB each. A payload is read only for the journal event that names it: the reference
+  must be that event's repository and digest, and what is read must be that event's feedback (kind,
+  id, review state, parent review), which the write also checks. The payload is synced before the
+  record that names it, and the checkpoint is written last; kill-point tests in a child process
+  cover each boundary.
+- An effect outbox (`EffectOutbox`, #453) on the durable inbox base: one immutable intent
+  per external write, synced before the write is made, then at most one settled outcome (`success`,
+  `failed` or `held`); an `uncertain` record never settles an effect, and an intent with no outcome
+  reads as pending, to be reconciled before any retry. Shaped for reuse by the tracker outbox
+  (#350).
+
+#### testing
+
+- tests of the peer mailbox limits under load and of two clients through reconnects and
+  a daemon restart, and one report that combines all peer collaboration evidence.
+
+#### tools
+
+- The push relay Worker (`tools/deploy/push-relay`): it accepts only the fixed alert
+  templates from a known daemon, refuses a body over 2048 bytes before reading it all, limits each
+  device token, and signs the APNs provider token with its own key. The maintainers deploy it
+  from a private infrastructure repository that vendors this file.
+- The push relay Worker sends FCM alerts as data-only HTTP v1 messages with the same
+  fixed fields, using an OAuth2 access token it mints from its `FCM_SERVICE_ACCOUNT_JSON` secret
+  (an RS256 grant signed with WebCrypto, cached until shortly before it expires). Without that
+  secret, FCM requests answer a typed `provider-not-configured` and APNs is unaffected.
+
+#### workflows, daemon, app, ios
+
+- Phone gates (#476, protocol 2.172). A `gate` marked
+  `phone: continue-or-stop` can be answered from a paired phone. Loading the workflow checks its
+  graph: exactly two options, one whose edge goes past the gate (Continue) and one whose edge goes
+  to an `end` with outcome `cancelled` or `failure` (Stop the run), each picked by
+  `when: "choice == '<id>'"` or the one default edge. A marked gate that does not prove both is
+  refused with the reason. The phone shows only Orrery's words, "Let <workflow> continue past
+  <step>?" with Continue and Stop the run, confirmed with Face ID or the passcode; the question,
+  the labels and every prompt stay on the desktop. The answer is recorded as a desktop answer is,
+  and the run takes the edge when it is resumed on the desktop. The daemon checks the marker again
+  on the definition the run pinned at every preparation and submission, so a gate that changed is
+  refused. Read-only, keyless and out-of-scope phones are never offered one, every unmarked gate
+  stays on the desktop, and an answer an earlier phone build recorded stays read-only. The desktop
+  marks such a gate "Can be answered from your phone". Off behind the `mobile-companion` flag.
+
+### Changed
+
+#### agents
+
+- ACP client SDK `@agentclientprotocol/sdk` 2.8.0 → 2.16.0, keeping the patch that leaves peer payloads out of SDK stderr diagnostics. Plan and subagent updates, which the new SDK accepts from any agent, are still dropped because Orrery does not advertise support for them.
+- When a Claude session on an SSH host closes normally, programs Claude left in the background
+  there, such as a dev server, now keep running, as they already do on your own machine. A failed or stuck
+  session and a lost connection still end everything (#1952).
+- a run's log no longer holds the start of an encoded picture, recording or embedded file that a tool
+  returned or was called with: it has a short note, such as `[image]`, in its place, so the text
+  around it is no longer cut off (#2536).
+- the Claude Agent SDK route moves to SDK 0.3.358 with Claude Code 2.1.358 (#2651).
+  With `nativeToolHook: experimental` only that Claude Code image (Linux x64,
+  `sha256:b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5`) is admitted, so a
+  machine that still has an older Claude Code (such as 2.1.357) is refused until it updates.
+
+#### agents, app, protocol
+
+- Orrery now works with Codex 0.180.0 and codex-acp 2.18.0 (#1807); before, 0.171.0 and 2.9.0.
+  The experimental `codex-app-server` driver and `nativeToolHook` start only the verified version, so install 0.180.0 if you
+  use either. Orrery installs the new version on servers it sets up. See "Moving to a newer Codex" in `docs/DEVELOPMENT.md`
+  for how the pin moves.
+
+#### app
+
+- In Settings › Dashboard, **Sign out** asks on the row before it ends a browser session,
+  and each address has **Copy address** (#2017).
+- when a workspace's first local daemon start fails, the app's log says whether the daemon
+  exited or did not answer in time.
+- The Machines view no longer asks Tailscale for its status when no machine on screen was
+  added from your tailnet (#2448).
+
+#### core, cli, daemon
+
+- The mobile companion is experimental and off by default (#472): turn it on
+  for one daemon with `experimental: { mobile-companion: true }` in `orrery.config.yaml` or
+  `ORRERY_EXPERIMENTAL=mobile-companion`. A phone reaches the daemon through the tailnet ingress,
+  which needs the experimental `tailnet-https` flag as well. The flag carries a warning, logged when
+  the daemon starts with it on and shown in Settings before a change that turns it on is saved:
+  what a paired phone reads, that its API does not expose the secret store, prompts or
+  configuration directly, that artifact text an owner grants is sent as written and can contain
+  sensitive content, that alerts pass through Apple or Google, that a phone starts read-only and,
+  only once the owner allows commands for it, cancels runs and answers gates marked
+  `phone: continue-or-stop`, that every other gate is answered on the desktop, and how to revoke a
+  lost phone.
+  `ORRERY_INCUBATING` no longer reaches it. `orrery devices` reads the workspace's opt-in, so no
+  environment variable is needed.
+- Feedback triggers are experimental and off by default (#1852): turn them on for one daemon with
+  `experimental: { feedback-triggers: true }` in `orrery.config.yaml` or `ORRERY_EXPERIMENTAL=feedback-triggers`; they also
+  need the experimental `codex-app-server` flag. The flag carries a warning, logged when the daemon starts with it on and shown
+  in Settings before it is turned on: enrolled repositories get unattended runs that can push to pull request branches, and
+  no part of it is a certified guard. `ORRERY_INCUBATING` no longer reaches it. See `docs/feedback-triggers.md`.
+
+#### daemon
+
+- the daemon no longer serves `templates.assign` (protocol 2.192), which changed a
+  workflow file without going through its draft. Choose a step's prompt template in the workflow
+  editor. No app since 0.9 used it; an older app hides its form.
+
+#### remote hosts
+
+- the tailnet HTTPS ingress and the app's saved HTTPS connections have their own
+  experimental flag, `tailnet-https`. If you turned `tailnet-hosts` on, they stay on until you turn
+  `tailnet-https` off, so nothing you set up stops working (#2448).
+
+### Fixed
+
+#### agents
+
+- Cancelling a sandboxed Codex command no longer leaves empty `.agents`, `.aws`, `.codex` and `.git` directories in
+  the workspace once the session closes (#1068). Orrery removes only the ones Codex's own records show it made, on Linux.
+- On Linux, a Claude Code that a crashed Orrery left running on the Claude Agent SDK route is
+  stopped when `orrery serve` next starts (#1953), and a session that has to be stopped by force now takes
+  the commands Claude started with it (#1954). Before, those commands kept running.
+- On a very busy Linux machine, a Claude Code session whose network grant was taken back could end
+  instead of restarting, because Orrery gave up checking that the old Claude Code was gone (#1954).
+- an agent's file request on an SSH host no longer waits forever when that host's
+  `python3` cannot bind files, or when what Orrery starts there does not answer as its helper. The
+  first now goes over SFTP, and the second fails with an error (#2530).
+
+#### app
+
+- The **New prompt template** sheet and the workflow editor's **Add … to the configuration**
+  buttons change the configuration only on the daemon they were read from. If the app moved to
+  another daemon meanwhile, the folder could be added there. The editor now also says why a folder
+  was not added.
+- The workflow editor sends **Review and publish**, **Publish**, **Discard draft** and
+  **Dry run** only to the daemon the draft on screen came from. If the app moved to another daemon
+  with a copy of the same draft, they could act on that one. The draft bar says when nothing was sent.
+- An open **New workflow** or **Duplicate** sheet creates its draft, and adds its folder to
+  the configuration, only on the daemon it was opened on. If the app moved to another daemon
+  meanwhile, they could go to that one. The sheet now says to close it and start again there. The
+  workflow list is read again on the other daemon, so **Duplicate** never offers the first one's.
+- The Revisions, Comment, Theme, Density and Close panel controls now say the words they
+  show in their spoken names, and the id on the selected view's row is readable in the dark theme
+  (#1971).
+- With a run overlaid, the workflow viewer now draws the version of the workflow that run
+  started on instead of the one on disk, and says when the file has moved on. A run whose workflow
+  file is gone can be viewed too (#2446).
+- when this computer's daemon stops while starting, the app always shows the reason the
+  daemon gave, such as an invalid workflow. Sometimes the app read the daemon's output too early and
+  showed only the general message (#2493).
+- quitting right after **Save and apply** no longer leaves a workspace that cannot be
+  opened again. The app waits up to 5 seconds for the save to finish before it closes.
+- a workspace opens again after any number of configuration saves. Before, the 33rd save
+  without a daemon restart left it unable to open. A workspace that is already stuck this way opens
+  again with this version.
+- Opened while its saved SSH server cannot be reached, the app names that server and the problem and keeps
+  trying, instead of asking for a local project and staying disconnected (#2679).
+- **Forget host key** works for the server the app is set to once that connection is lost, so a reinstalled
+  server no longer needs a restart of the app (#2680).
+- A launch that a `run.admit` hook refused says which hook did, or that it is not trusted yet, and can be
+  changed and sent again. It was shown as unresolved and locked the form (#2682).
+- Text typed into a field of the workflow editor is kept when the window closes or the app quits with the cursor
+  still in the field. Until the field is left, the bar says that the text is not in the draft yet (#2684).
+- on a Mac, the daemon can now start in a workspace whose first-run lock and first update
+  lock use the same local port. By how ports are chosen, that is about 1 workspace in 40,000.
+- Setting up a new app workspace no longer fails when another program takes the port the app
+  had just picked. The app settles that start and tries another port. Before, the setup stayed
+  blocked until the workspace was reconciled.
+- The marks beside a long list, one for each failed, waiting or blocked row, no longer cover each
+  other (#2774). Where they are too close together to click one, a click opens a menu of their rows.
+  Going to the last row of a list no longer leaves it below the edge of the list.
+
+#### app, cli
+
+- Feedback triggers: the desktop packages now ship the `address-feedback` workflow
+  beside the starters, and enrollment's `profile-unsupported` refusal for a workspace without it
+  says where the workflow and its template are (#2325). It is not offered as a starter.
+
+#### claude
+
+- A step that fails on the Claude Agent SDK route says why (#2672): the sign-in or API key, the account,
+  its credit, the model or Claude's servers, and what to do. All of them read "ended the turn with an error (success)".
+
+#### cli
+
+- text from agents, notes and other machines can no longer act on your terminal: move the cursor, rename the
+  window, hide or reorder what stands there. Control characters are shown as `\u001b` when a command prints to a
+  terminal. What a command writes to a file or a pipe is unchanged, except in `orrery memory`, which shows them that way
+  everywhere but in `--json`.
+- Feedback triggers: `orrery triggers enroll github` now stamps the store format when it is
+  the first command to write a new store, so the first `orrery serve` afterwards opens the store in
+  place instead of asking for `orrery store carry-forward` (#2326).
+- `orrery demo` runs from an installed desktop app, which now carries the demo's scripted agent (#2687).
+
+#### cli, daemon, integrations
+
+- Feedback triggers: `orrery triggers enroll github` reaches GitHub (#1852). Enrollment:
+  - resolves the repository, the reviewers, the source token's account and an opt-out label on `https://api.github.com`, using `GET` requests only;
+  - reads the binding's `feedback-source` token from the enrolling process's own environment, under the catalog's pin checks (`feedbackEnrollmentToken`);
+  - checks those pins on every request.
+  Run it with the source secret's variable set.
+
+#### config
+
+- no agent can be called `__proto__`. Rules saved for an agent of that name were lost without a word, a deny
+  among them. The config and the saved rules are now refused with the reason, as long as they hold that name: give the
+  agent another id, and move its rules in `orrery.permissions.json` to it.
+- a reference to a secret that is not configured is always reported as such, also when its
+  id is a word JavaScript objects already know, such as `constructor`. Before, some of these passed the
+  configuration check and failed only when the agent or hook started.
+
+#### coordinator
+
+- A thread says when the coordinator did not finish answering and why, for example
+  that it was busy in another thread or that its agent stopped. You can send your last message again
+  from there (#2674). Before, nothing came back and nothing was said.
+- Watches and mandates set in the app, or by the CLI on the daemon's own machine, carry
+  on after the daemon restarts (#2675). They were listed as active but did nothing, because the local
+  owner's credential is a new one at each start. Revoking the credential they were set under still ends
+  them, also once a restart has replaced it.
+- News from a watch is kept until a turn can tell it (#2676). It was lost when the
+  coordinator was answering in another thread as a watched run finished, and when its agent failed or
+  the daemon stopped during the turn that told it.
+- A workflow start the coordinator asked for before a restart can still be approved
+  after it while the configuration is the same (#2677). When an approved call fails, Attention says so
+  and why, instead of "Approved".
+
+#### daemon
+
+- An artifact that a plugin records under a kind that is not in kebab case, such as `Test Report`, is
+  refused. It used to be written to the workspace's list of artifacts, and from then on no run could read any.
+- a protected input or output with half a character in it, such as `"\ud800"` in JSON, no longer ends the
+  daemon when a run records a file. Anyone who may start a run could do that.
+- A hook with `followUp` in its `match` no longer keeps the whole list of hooks from the app
+  and from `orrery hooks list`: the field is shown as `true` or `false` in words, as other fields are.
+- a file's media type with a line break in it is no longer passed on to the answer's header (incubating
+  `remote-files`). Reading such a file failed; now it is served as an unknown type.
+- an answer that was saved but could not continue its run for want of authority now
+  always says it was saved. If the credential running your run is still valid but lost a grant, the
+  message says that instead of "expired", and resuming with a credential that has every grant works.
+- work delegated to another daemon now survives a lost connection properly. An answer
+  given to a remote gate while the connection is down is sent when it returns, a remote run whose
+  parent run ended meanwhile is stopped once the remote can be reached again, and work left by an
+  ended run no longer blocks enrolling that remote again.
+- The dashboard overview and the lists of runs and questions no longer read every finished run again on each request, so they stay fast with hundreds of runs (#2683).
+- When the login that started a run is revoked while its agent works, the run's log no longer misses the
+  last thing that the agent was allowed to do. The record was lost if it was still waiting to be written.
+
+#### dashboard
+
+- a daemon that serves the dashboard on the local network stops at once. One connection there that had sent
+  nothing could hold it up for two minutes.
+
+#### engine
+
+- A dry run now records the result of a typed (`output`), code review (`review`) or
+  command (`command`) step, so the steps that read it are reached (#1809). The result is a
+  placeholder, shaped by `output.schema` for a typed step, or the text a caller of
+  `workflowDrafts.dryRun` gives in the step's `artifacts` fixture under the result's name.
+- An agent's last permission decision in a run is no longer sometimes missing from the run's log
+  (#1815). A step now waits for the decisions it recorded before it ends; before, a run could finish first
+  and the record was dropped.
+- Feedback triggers: a batch whose run failed, was refused or was cancelled before
+  anything was pushed now holds its lane `run-interrupted`, so the lane says why and Attention lists
+  it, instead of going back to a plain `idle` (#2327). The next accepted review seals a new batch.
+  Such a batch no longer counts as a round, but it still counts against the day's batches.
+- an agent waiting on its peer inbox no longer sleeps until its timeout when a message
+  arrives just as the wait begins (#2493, experimental `peer-collaboration`).
+- a binary deliverable (a picture, a PDF, a recording, an archive) is stored byte for byte, from
+  this machine and from SSH hosts with and without SFTP. It used to be read as text, which damaged it. Its type
+  is the deliverable's `mediaType`, or with none its file extension. It may be at most 256 MiB, and one that
+  holds a secret value the run was given is refused, as it cannot be redacted. A `validate` rule about text on
+  one is now a problem that says so, and a prompt that takes one as input gets its name, type, size and path.
+- Cancelling a run also ends a child run that is just starting. Such a child could run on to
+  its end, and the refusal showed up only as an unhandled `RUN_LEASED` error.
+- an agent step whose turn goes over its time limit fails with `STEP_TIMEOUT` and says so
+  (#2671). A step with no required deliverable used to count as done, and the next step ran on unfinished
+  work. A step with required deliverables is still judged by those.
+
+#### hooks
+
+- a plugin that registers a gate on tool calls (`tool.pre`, `permission.request`) is refused with a clear
+  message, and the daemon does not start with it (experimental `hooks`). Such a gate was accepted and never asked, so
+  what it was to stop went ahead. Take it out of the plugin and configure a hook there instead.
+- a plugin's gate on memory notes (`memory.admitting`) is asked before a note becomes active, as documented. It
+  was accepted and never asked.
+- a trusted command hook that names a `shell` now runs; every one was refused before anything
+  started. On Windows the trusted copy of a hook's program keeps its extension, so `.exe`, `.cmd` and
+  `.ps1` programs can run. A command hook trusted on Windows by an earlier release has to be trusted
+  again (#2073).
+- Slow hooks that only observe no longer hold up hooks that decide. A quarter of
+  `hooks.limits.maxConcurrent` is kept for the ones at a gate, and they go first when processes are short (#2681).
+
+#### memory
+
+- A note waiting for you in Attention or Memory says when it is private and no agent is told it, because
+  `memory.privateEntries` is off, and can put that change in the Settings draft for you to save (#2678).
+- The desktop app carries the `memory-consolidate` workflow, and turning consolidation on is refused with the reason while the configuration does not list it (#2688).
+
+#### peers
+
+- Agents of a step that another daemon runs (experimental `peer-collaboration`) could lose messages
+  because of a key that one agent had chosen for its own. Such a key no longer counts as the delegation bridge's. A
+  message to two agents at the other end now reaches both, where one of them was missed before.
+- when a delegated step ends, the other daemon no longer keeps listing the parent's agents
+  as if they were still there, also when the step is cancelled or runs out of time. Two steps
+  delegated side by side to one daemon no longer cut each other off from the conversation.
+- a step that may send to its peers but not receive (`can: [send]`) now runs. It was
+  refused when its session opened, even on an agent that has the peer tools.
+
+#### settings
+
+- **Validate and review** refuses a change that the daemon could not start with, and
+  names the cause. Turning an experimental feature off while a workflow or a hook still used it, or
+  saving a missing template together with a change that needs a restart, was accepted before. The
+  daemon then could not start again.
+- A mistake in the configuration is named by its line, its setting and what was expected, instead of one sentence for every mistake (#2686).
+
+#### store
+
+- On a Mac, an operation could fail with `EINVAL: invalid argument, open '….lock/owner.….json'` when another
+  Orrery process started at the moment it took a lock in the same folder. It tries again now, as it already did on Linux.
+- On a Mac, an operation could fail with `EACCES: permission denied, open '….lock/owner.….json'` when
+  several wanted the same lock at once. It waits for its turn now, like any other.
+- A list of runs, one run and a run's events no longer look through every private record in the store for each
+  run they read, so they stay fast with thousands of finished runs. With 1,000, the first list takes about two seconds
+  where it took about half a minute. Each step of a run looks through them fewer times too (#408).
+- Feedback triggers: a scan that finds the same open pull requests at the same heads no longer writes a checkpoint.
+  A quiet repository, polled every minute, used to add about 600 KB a day with one open pull request, and would have reached
+  the journal's 16 MiB bound, where intake stops, in about a month.
+
+#### templates
+
+- A README in the templates folder no longer stops every prompt from being saved and applied, and a broken template stops only itself and the prompts that include it. The refusal names the file (#2685).
+
+#### triggers
+
+- the key for a reviewing model's provider no longer appears in an error. A key with a character that no
+  HTTP header can carry, such as a line break from a copied file, was quoted in the error text, which a run records;
+  now the error only says what is wrong with it. Should a provider repeat the key in its answer, it is hidden there
+  too, also in an answer that a run accepts and records.
+- a running daemon with feedback triggers on no longer turns experimental features on or
+  off when the config file changes. They wait for its next restart, as they do everywhere else (#1852).
+
+#### workspaces
+
+- With `isolateRoots` on, a launch is refused with the name of a `workspace.baseBranch` the repository
+  does not have (#2673). Every launch asked to reconcile an admission instead, which could not help.
+
 ## 0.11.1 - 2027-01-01
 
 ### Store format
