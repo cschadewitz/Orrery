@@ -421,7 +421,7 @@ async fn alerts_from_what_really_waits(register: Json, provider: MobilePushProvi
     let waiting = attention["result"]["data"]["waiting"].as_i64().unwrap();
     assert!(waiting > 0);
     assert_eq!(sent[1].request.badge, waiting);
-    for sent in &sent {
+    for (push, sent) in sent.iter().enumerate() {
         let payload = to_value(&sent.payload);
         assert_eq!(MOBILE_PUSH_PAYLOAD_SCHEMA.safe_parse(&payload).unwrap(), payload);
         assert_eq!(push_provider_of(&sent.request.address), provider);
@@ -431,8 +431,8 @@ async fn alerts_from_what_really_waits(register: Json, provider: MobilePushProvi
             assert_eq!(MOBILE_PUSH_FCM_DATA_SCHEMA.safe_parse(&data).unwrap(), data);
         }
         let wire = wire(sent);
-        for canary in [VARIABLE, PROMPT, OPTION, PATH, HOST, ERROR] {
-            assert!(!wire.contains(canary), "{canary}: {wire}");
+        for (at, canary) in [VARIABLE, PROMPT, OPTION, PATH, HOST, ERROR].into_iter().enumerate() {
+            assert!(!wire.contains(canary), "push {push} holds canary {at}");
         }
         for id in [&started, &failed, alice, "ask-canary-open", "secret", "gated", "other"] {
             assert!(!wire.contains(id), "{id}: {wire}");

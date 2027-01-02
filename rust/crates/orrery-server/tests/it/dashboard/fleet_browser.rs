@@ -38,8 +38,8 @@ async fn stream(on: &Started, browser: &Browser) -> EventStream {
 #[track_caller]
 fn holds_none_of(packet: &Json, planted: &[&str]) {
     let text = stringify(packet);
-    for canary in planted {
-        assert!(!text.contains(canary), "{canary} in {text}");
+    for (at, canary) in planted.iter().enumerate() {
+        assert!(!text.contains(canary), "the packet holds planted value {at}");
     }
 }
 
