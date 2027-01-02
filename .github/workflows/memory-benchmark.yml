@@ -234,8 +234,8 @@ jobs:
       - name: Start a proxy for each provider whose key is set
         shell: bash
         env:
-          ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: ${{ secrets.ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY }}
-          ORRERY_MEMORY_BENCH_OPENAI_API_KEY: ${{ secrets.ORCA_MEMORY_BENCH_OPENAI_API_KEY }}
+          ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: ${{ secrets.ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY }}
+          ORRERY_MEMORY_BENCH_OPENAI_API_KEY: ${{ secrets.ORRERY_MEMORY_BENCH_OPENAI_API_KEY }}
           CEILING_MICRO_USD: ${{ vars.ORRERY_MEMORY_BENCH_CEILING_MICRO_USD }}
           SMOKE: ${{ inputs.smoke == true }}
           BASELINES: ${{ inputs.baselines == true }}
