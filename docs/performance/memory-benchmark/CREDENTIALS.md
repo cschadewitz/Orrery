@@ -115,10 +115,14 @@ once per provider by the workflow's account, in the only step whose `env:` names
   provider's answer it returns the status, the body and a named list of headers.
 - It refuses, before anything is sent, a request it cannot bound or price: a model with no
   entry in the committed price file, a tool the provider bills outside token usage (a hosted
-  web search, for one; Codex 0.171.0 offers `web_search` and `tool_search` by default, so its
-  definition has to switch them off for a hosted run), a speed, a service tier or a place of
-  inference other than the standard one, or a call that lets another model answer
-  (`fallbacks`). This is also what makes cost complete: an agent's side calls on other models
+  web search, for one: Codex offers one by default, and its definition switches it off), a
+  speed, a service tier or a place of inference other than the standard one, a longer cache
+  life than the priced one, a prompt stored at the provider, or a call that lets another model
+  answer (`fallbacks`). Tools are looked for wherever a call can offer them: Codex 0.180.0
+  offers its newer models every tool in an item of the input (`additional_tools`) and sends no
+  `tools`, so a check of `tools` alone would let a hosted one through. A search that Codex runs
+  over its own tools (`tool_search` with `execution: "client"`) is billed as tokens and
+  passes. This is also what makes cost complete: an agent's side calls on other models
   (titles, memory extraction) either have a price or do not run.
 - It writes the standard service tier into every billed call, and for Anthropic the standard
   place of inference (`inference_geo: "global"`), whatever the caller left open. A workspace
@@ -624,13 +628,18 @@ copy of the workspace, the probes and the graders' side are not built or tried.
 
 The proxy and the price file are built (`tools/benchmarks/memory/provider-proxy.js`,
 `prices.json`), and held to a stand-in provider by `tools/test/memory-benchmark-proxy.test.js`:
-the tests of claims 4 and 5 in the table above, with a random string where a key would be. The
-price file has one model, `claude-opus-5-5`, with the figures Anthropic published on
+the tests of claims 4 and 5 in the table above, with a random string where a key would be. For
+Anthropic the price file has one model, `claude-opus-5-5`, with the figures Anthropic published on
 2026-12-01: its worst case is 1,000,000 input tokens at the 1-hour cache write price and
-128,000 output tokens, $10.56 a call, so a ceiling below that forwards nothing. It has no
-OpenAI model, because that provider's published prices and limits have not been read, so the
-OpenAI proxy refuses every call. Every proxy those tests start is a stand-in proxy; none has
-been started with a key or towards a provider, and outside the tests nothing starts one.
+128,000 output tokens, $10.56 a call, so a ceiling below that forwards nothing. For OpenAI
+it has the model Codex is asked for, `gpt-6.2-sol`, and the three that Codex 0.180.0 calls on
+the side: `gpt-5.6-luna` for a session's title, `gpt-6.1-terra` and `gpt-6-luna` for its own
+memories. The worst case of a `gpt-6.2-sol` call is 1,050,000 input tokens at the long
+prompt's cache write price and 128,000 output tokens, $7.17. Those figures were found on
+2027-01-02 through a web search of OpenAI's pages and agree with a public price list; the pages
+themselves have to be read before a key is set. Every proxy those tests start is a stand-in
+proxy; none has been started with a key or towards a provider, and outside the tests nothing
+starts one.
 
 The gateway's backend for a hosted model is built too (`tools/benchmarks/memory/hosted-backend.js`,
 held to a stand-in proxy and provider by `tools/test/memory-benchmark-hosted.test.js`). It hands
@@ -1416,8 +1425,8 @@ configuration the gate names runs where each of its agents has a proxy and the p
 the model the agent asks for. Every other one is NOT RUN, by name and with the reason, in the
 plan it writes (`--providers <list> --job job.json --out plan.json`). Before any proxy is
 started, a job asks which providers a key could be used for at all (`--every-provider`), and
-starts none for another: today that is Anthropic alone, because the price file has no OpenAI
-model. A later step is handed a list of the plan by the program (`--of plan.json --job job.json
+starts none for another: today that is both, and a provider whose key is not set still gets no
+proxy. A later step is handed a list of the plan by the program (`--of plan.json --job job.json
 --say run`), and not by a line of `jq`: the plan is made again from the checkout, the file has
 to be that plan, whole, and of this job, and otherwise no list is said. The plan is a record
 of what a job meant to run. It is no evidence of what ran, and nothing qualifies by it.

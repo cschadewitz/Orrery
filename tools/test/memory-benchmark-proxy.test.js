@@ -505,10 +505,99 @@ describe("memory benchmark: the provider proxy", () => {
       input: 1_000,
       output: 250,
       cacheRead: 4_000,
-      cacheWrite5m: 0,
-      cacheWrite1h: 0,
+      cacheWrite30m: 0,
     });
     expect(openai.state().spentMicroUsd).toBe(1_000 * 1 + 250 * 2 + 4_000 * 0.1);
+  });
+
+  it("prices what OpenAI writes to its cache apart, and stops at a write it has no price for", async () => {
+    const answering = (details) =>
+      provider(() => ({
+        body: {
+          object: "response",
+          status: "completed",
+          service_tier: "default",
+          usage: { input_tokens: 5_000, input_tokens_details: details, output_tokens: 100 },
+        },
+      }));
+    const prices = { "model-plain": { ...PRICES["model-plain"], cacheRead: 100_000, cacheWrite30m: 1_250_000 } };
+    const asked = { path: "/v1/responses", body: { model: "model-plain" } };
+    const details = {
+      cached_tokens: 3_000,
+      cache_write_tokens: 1_600,
+      cache_write_tokens_details: { ttl_30m_tokens: 1_600, ttl_12h_tokens: 0 },
+    };
+    const priced = await proxyFor(await answering(details), { provider: "openai", prices });
+    await call(priced, asked);
+    // Both are part of input_tokens: 400 fresh, 3000 read, 1600 written, 100 out.
+    expect(priced.state()).toMatchObject({
+      stopped: null,
+      spentMicroUsd: 400 * 1 + 3_000 * 0.1 + 1_600 * 1.25 + 100 * 2,
+      models: { "model-plain": { tokens: { input: 400, output: 100, cacheRead: 3_000, cacheWrite30m: 1_600 } } },
+    });
+    // The write is the dearest way in, so a call is bounded by it.
+    expect(worstCaseMicroUsd(prices["model-plain"])).toBe(50_000 * 1.25 + 5_000 * 2);
+
+    for (const [given, why, at = prices] of [
+      [
+        { ...details, cache_write_tokens_details: { ttl_30m_tokens: 0, ttl_12h_tokens: 1_600 } },
+        "the answer wrote to the cache that is kept for 12 hours",
+      ],
+      [{ cached_tokens: 3_000, cache_write_tokens: 2_001 }, "the answer's usage has no token counts"],
+      [{ cached_tokens: 0, cache_write_tokens: "1" }, "the answer's usage has no token counts"],
+      // A model whose price names no cache write is not taken to write for nothing.
+      [{ cache_write_tokens: 1 }, "model model-plain has no price for a kind of token the answer used", PRICES],
+    ]) {
+      const proxy = await proxyFor(await answering(given), { provider: "openai", prices: at });
+      await call(proxy, asked);
+      expect(proxy.state()).toMatchObject({ stopped: why, spentMicroUsd: worstCaseMicroUsd(at["model-plain"]) });
+    }
+  });
+
+  it("looks for hosted tools wherever an OpenAI call can offer one, and passes the caller's own", async () => {
+    const usage = { input_tokens: 1, output_tokens: 1 };
+    const upstream = await provider(() => ({
+      body: { object: "response", status: "completed", service_tier: "default", usage },
+    }));
+    const openai = await proxyFor(upstream, { provider: "openai" });
+    const ask = (more) => call(openai, { path: "/v1/responses", body: { model: "model-plain", ...more } });
+    const group = (...tools) => ({ type: "namespace", name: "functions", tools });
+    const item = (...tools) => ({ type: "additional_tools", role: "developer", tools });
+    const own = [
+      { type: "custom", name: "exec" },
+      { type: "function", name: "wait" },
+    ];
+    const hosted = { type: "web_search" };
+
+    for (const more of [
+      { tools: [...own, hosted] },
+      { tools: [group(...own, hosted)] },
+      { tools: [group(group(hosted))] },
+      { tools: [{ type: "namespace", name: "no list" }] },
+      { tools: [{ type: "tool_search" }] },
+      { tools: [{ type: "tool_search", execution: "server" }] },
+      // Codex offers its newer models every tool this way, and leaves `tools` out.
+      { input: [item(hosted)] },
+      { input: [{ type: "message" }, item(...own), item(group(...own, hosted))] },
+      { input: [{ type: "tool_search_output", tools: [hosted] }] },
+      { input: [{ type: "additional_tools", tools: { 0: hosted } }] },
+    ])
+      expect([more, refusedAs(await ask(more))]).toEqual([more, [400, "unpriced-tool"]]);
+    for (const more of [
+      { prompt_cache_options: { ttl: "12h" } },
+      { prompt_cache_retention: "24h" },
+      { prompt: { id: "pmpt_1" } },
+    ])
+      expect([more, refusedAs(await ask(more))]).toEqual([more, [400, "unpriced-field"]]);
+    expect(upstream.seen).toEqual([]);
+
+    for (const more of [
+      { tools: own, input: "text" },
+      { input: [item(group(...own)), { type: "message" }, { type: "tool_search_output", tools: own }] },
+      { tools: [{ type: "tool_search", execution: "client" }], prompt_cache_options: { ttl: "30m" } },
+    ])
+      expect((await ask(more)).status).toBe(200);
+    expect(openai.state()).toMatchObject({ forwarded: 3, stopped: null });
   });
 
   it("ships a price file the proxies accept, with the worst case of a call worked out by hand", () => {
@@ -525,8 +614,11 @@ describe("memory benchmark: the provider proxy", () => {
     expect(worstCaseMicroUsd(shipped.anthropic["claude-opus-5-5"])).toBe(8_000_000 + 2_560_000);
     // With the call's own cap of 32,000 tokens: $8 + $0.64.
     expect(worstCaseMicroUsd(shipped.anthropic["claude-opus-5-5"], 32_000)).toBe(8_000_000 + 640_000);
-    // No OpenAI model is priced yet, so none is called.
-    expect(shipped.openai).toEqual({});
+    // gpt-6.2-sol: 1,050,000 in at $5 (a cache write in a long prompt) + 128,000 out at $15.
+    expect(worstCaseMicroUsd(shipped.openai["gpt-6.2-sol"])).toBe(5_250_000 + 1_920_000);
+    // No other model Codex calls is dearer than the one it is asked for.
+    for (const price of Object.values(shipped.openai))
+      expect(worstCaseMicroUsd(price)).toBeLessThanOrEqual(worstCaseMicroUsd(shipped.openai["gpt-6.2-sol"]));
   });
 
   it("rounds each call up, and prices a long prompt at its own rates", () => {
