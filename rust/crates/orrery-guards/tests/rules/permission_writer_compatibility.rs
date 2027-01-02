@@ -43,6 +43,21 @@ fn replacement() -> Value {
     json!({ "version": 1, "agents": {} })
 }
 
+/// A person's "always deny" for `agent_id`.
+fn denying(agent_id: &str, file: &str) -> RecordAlwaysOptions {
+    RecordAlwaysOptions {
+        file: file.to_owned(),
+        agent_id: agent_id.to_owned(),
+        request: call("read", "Read", &[]),
+        decision: AlwaysDecision::Deny,
+        workspace_cwd: None,
+        expires_at: None,
+        rules: None,
+        now: None,
+        lock: SidecarLock::default(),
+    }
+}
+
 /// A replace that may ask whether its caller still has the authority, and how often it did.
 fn authorized(expected_revision: Option<String>) -> (ReplacePolicyOptions, Rc<Cell<usize>>) {
     let asked = Rc::new(Cell::new(0));
@@ -64,21 +79,36 @@ async fn the_existing_reader_and_append_writer_refuse_version_2_and_preserve_its
         let Fixture { dir: _dir, file, bytes } = fixture(json!(2));
         let refused = read_permission_policy_file(&file).await.unwrap_err();
         assert_eq!(refused.code(), &ErrorCode::ConfigInvalid);
-        let refused = record_always_decision(RecordAlwaysOptions {
-            file: file.clone(),
-            agent_id: "synthetic-agent".to_owned(),
-            request: call("read", "Read", &[]),
-            decision: AlwaysDecision::Deny,
-            workspace_cwd: None,
-            expires_at: None,
-            rules: None,
-            now: None,
-            lock: SidecarLock::default(),
-        })
-        .await
-        .unwrap_err();
+        let refused = record_always_decision(denying("synthetic-agent", &file))
+            .await
+            .unwrap_err();
         assert_eq!(refused.code(), &ErrorCode::ConfigInvalid);
         assert_eq!(read(&file), bytes);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn refuses_a_file_with_rules_for_an_agent_called_proto_and_leaves_them_in_it() {
+    local(async {
+        let dir = Dir::new();
+        let deny = json!({ "match": { "kind": "read" }, "decision": "deny" });
+        let bytes = format!(r#"{{"version":1,"agents":{{"other":{{"rules":[]}},"__proto__":{{"rules":[{deny}]}}}}}}"#);
+        let file = dir.write(FILE, &bytes);
+        let refused = read_permission_policy_file(&file).await.unwrap_err();
+        assert_eq!(refused.code(), &ErrorCode::ConfigInvalid);
+        let why = "no agent can be called '__proto__': move these rules to the name the agent has now, or remove them";
+        assert_eq!(refused.message(), format!("{file}: {why}"));
+        let refused = record_always_decision(denying("other", &file)).await.unwrap_err();
+        assert_eq!(refused.code(), &ErrorCode::ConfigInvalid);
+        assert_eq!(read(&file), bytes);
+        // A person moves them, as for any file that cannot be read.
+        let moved = json!({ "version": 1, "agents": { "constructor": { "rules": [deny] } } });
+        replace_permission_policy_file(&file, &moved, ReplacePolicyOptions::default())
+            .await
+            .unwrap();
+        let read = read_permission_policy_file(&file).await.unwrap();
+        assert_eq!(to_value(&read.agents), moved["agents"]);
     })
     .await;
 }

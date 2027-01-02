@@ -246,13 +246,41 @@ describe("config.get", () => {
     expect(bare?.default).toBe("ask");
   });
 
-  it("has the rules of an agent whose id every JavaScript object already knows", async () => {
+  it("has the saved deny of an agent called constructor, and refuses the name __proto__ in either document", async () => {
     const { dir, model } = await workspace();
-    const ids = "agents:\n  - { id: __proto__, command: a }\n  - { id: constructor, command: a }\n";
-    await writeFile(join(dir, "orrery.config.yaml"), ids, "utf8");
-    const { effective } = await model.get();
+    const config = (id: string) => `agents:\n  - { id: other, command: a }\n  - { id: ${id}, command: a }\n`;
+    const permissions = (id: string) =>
+      `{"version":1,"agents":{"${id}":{"rules":[{"match":{"kind":"read"},"decision":"deny"}]}}}`;
+    await writeFile(join(dir, "orrery.config.yaml"), config("constructor"), "utf8");
+    await writeFile(join(dir, "orrery.permissions.json"), permissions("constructor"), "utf8");
+    const read = ConfigGetResultSchema.parse(await model.get());
+    const sources = Object.entries(read.effective.agents).map(([id, { rules }]) => [id, rules[0]?.source]);
+    expect(sources).toEqual([
+      ["other", "default"],
+      ["constructor", "permissions"],
+    ]);
 
-    expect(Object.keys(effective.agents)).toEqual(["__proto__", "constructor"]);
+    for (const [document, text, error] of [
+      [
+        "config",
+        config("__proto__"),
+        { path: "agents[1].id", message: "an agent cannot be called '__proto__': give it another id" },
+      ],
+      [
+        "permissions",
+        permissions("__proto__"),
+        {
+          path: "agents.__proto__",
+          message: "no agent can be called '__proto__': move these rules to the name the agent has now, or remove them",
+        },
+      ],
+    ] as const) {
+      const write = { document, expectedRevision: read[document].revision, text };
+      const checked = await model.set({ ...write, validateOnly: true });
+      expect(checked.validation?.errors).toEqual([error]);
+      await expect(model.set(write)).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+      expect((await model.get())[document].text).toBe(read[document].text);
+    }
   });
 });
 

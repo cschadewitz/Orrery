@@ -29,8 +29,11 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "feca7167fc5cab5b",
         check_agent,
     ),
+    Function::is("core/src/model/agent.ts#AgentSpecSchema.2", "5b4649e6cfb81f2f", |id| {
+        id.as_str() != Some(crate::RESERVED_AGENT_ID)
+    }),
     Function::is(
-        "core/src/model/agent.ts#AgentSpecSchema.2",
+        "core/src/model/agent.ts#AgentSpecSchema.3",
         "1fc38a92dac0328f",
         |options| {
             !has(options, "sandbox")
@@ -39,7 +42,7 @@ pub(super) static FUNCTIONS: &[Function] = &[
         },
     ),
     Function::is(
-        "core/src/model/agent.ts#AgentSpecSchema.3",
+        "core/src/model/agent.ts#AgentSpecSchema.4",
         "779b0bc0553f8fb1",
         |sources| all_differ(list(sources)),
     ),
@@ -72,6 +75,11 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "core/src/model/agent.ts#JudgedPermissionRuleSchema.6",
         "8c2454580eddb54c",
         rules::refine_judged_no_command,
+    ),
+    Function::transform(
+        "core/src/model/agent.ts#PermissionPolicyDocumentSchema",
+        "7e8c1a8140e88d4c",
+        rules::refuse_reserved_agent_id,
     ),
     Function::issues(
         "core/src/model/agent.ts#PermissionPolicyFileSchema",

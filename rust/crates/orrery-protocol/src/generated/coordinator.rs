@@ -1937,7 +1937,7 @@ impl CoordinatorUpdateItemTool {
 }
 
 /// `ThreadId`
-pub static THREAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 440);
+pub static THREAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 443);
 /// `Title`
 pub static TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 493);
 /// `Code`

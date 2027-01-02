@@ -1,10 +1,10 @@
 {"names":{"PlanRegisterNodeSchema":16,"DecisionMatrixNodeSchema":19,"PlanScheduleNodeSchema":25,"PlanDispatchNodeSchema":38,"PlanAwaitNodeSchema":43,"MaterializeWorkItemsNodeSchema":45,"AdmissionSchema":51},"functions":{"engine/src/plan/nodes.ts#PolicyOverridesSchema":"bdc87ca4efe8d8df"}}
-{"k":"optional","of":[0,323],"oi":"optional","oo":1}
+{"k":"optional","of":[0,326],"oi":"optional","oo":1}
 {"k":"optional","of":[0,63],"oi":"optional","oo":1}
 {"k":"object","shape":[["criticalPath",2],["dependents",2],["risk",2],["mitigation",2],["priority",2],["age",2]]}
 {"k":"optional","of":3,"oi":"optional","oo":1}
 {"k":"optional","of":[0,122],"oi":"optional","oo":1}
-{"k":"optional","of":[0,268],"oi":"optional","oo":1}
+{"k":"optional","of":[0,271],"oi":"optional","oo":1}
 {"k":"optional","of":[0,72],"oi":"optional","oo":1}
 {"k":"object","shape":[["strategy",1],["weights",4],["concurrency",5],["riskAppetite",6],["holdAboveAppetite",7],["mitigateFirst",7],["orderSoftDependencies",7]]}
 {"k":"transform","f":"engine/src/plan/nodes.ts#PolicyOverridesSchema","oi":"optional"}

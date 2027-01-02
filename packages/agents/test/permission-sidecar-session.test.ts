@@ -155,10 +155,17 @@ describe("the sidecar decides the next ask, not the next session", () => {
     expect(written.agents["asker"]?.rules[0]?.match.path).toBe("note.md");
   });
 
-  it("falls back to the configured rules when the sidecar is corrupt, and says so once", async () => {
+  it.each([
+    ["is corrupt", "{ this is not json"],
+    // Its deny cannot be kept under that name, so nothing is allowed without a person.
+    [
+      "denies an agent called __proto__",
+      `{"version":1,"agents":{"asker":{"rules":[{"match":{"kind":"edit","path":"note.md"},"decision":"allow"}]},"__proto__":{"rules":[{"match":{"kind":"edit"},"decision":"deny"}]}}}`,
+    ],
+  ])("falls back to the configured rules when the sidecar %s, and says so once", async (_, text) => {
     const dir = await mkdtemp(join(tmpdir(), "orrery-perm-"));
     const file = permissionPolicyPath(dir);
-    await writeFile(file, "{ this is not json", "utf8");
+    await writeFile(file, text, "utf8");
     const logged: Logged[] = [];
     const asked: string[] = [];
 

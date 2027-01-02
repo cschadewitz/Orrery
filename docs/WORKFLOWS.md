@@ -322,6 +322,8 @@ Rules are checked in this order; first match wins:
 
 Then `default:` (`ask` if omitted) decides anything unmatched.
 
+- The sidecar keeps each agent's rules under its `id`. No agent can be called `__proto__`, because rules
+  under that name would be lost: the config and the sidecar are refused while they hold it.
 - A hand-written `deny` beats everything. Nothing a machine wrote can undo a rule you wrote
   (ADR 0009).
 - **Writing `default:` turns off layer 3**, whether it is `ask` or `allow`.

@@ -591,9 +591,9 @@ pub static RETRY_REQUESTS_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAP
 /// `AdmissionExpectedScopeSchema`
 pub static ADMISSION_EXPECTED_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 154);
 /// `RunOriginParamsSchema`
-pub static RUN_ORIGIN_PARAMS_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 676);
+pub static RUN_ORIGIN_PARAMS_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 679);
 /// `RunCoordinatorParamsSchema`
-pub static RUN_COORDINATOR_PARAMS_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 677);
+pub static RUN_COORDINATOR_PARAMS_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 680);
 /// `SensitiveVarNameSchema`
 pub static SENSITIVE_VAR_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 155);
 /// `RunsAdmitParamsSchema`

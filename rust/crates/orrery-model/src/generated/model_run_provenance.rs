@@ -170,8 +170,8 @@ pub struct RunProvenanceCollaborationNodes {
 }
 
 /// `ChoiceSchema`
-pub static CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 359);
+pub static CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 362);
 /// `RunProvenanceSchema`
-pub static RUN_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 379);
+pub static RUN_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 382);
 orrery_schema::parsed!(Choice, CHOICE_SCHEMA);
 orrery_schema::parsed!(RunProvenance, RUN_PROVENANCE_SCHEMA);

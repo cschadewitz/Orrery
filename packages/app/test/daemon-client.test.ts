@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -38,6 +41,7 @@ import {
   CONFIG_SET_METHOD,
   ConfigGetParamsSchema,
   ConfigSetParamsSchema,
+  type ConfigSetParams,
   DECISIONS_DECIDE_METHOD,
   DECISIONS_LIST_METHOD,
   DECISIONS_REOPEN_METHOD,
@@ -71,7 +75,7 @@ import {
   WorkflowsGetParamsSchema,
   WorkflowsListParamsSchema,
 } from "@orrery/protocol";
-import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orrery/daemon";
+import { ConfigModel, hello, startDaemon, type DaemonHandle, type MethodTable } from "@orrery/daemon";
 import { hostResourceFixture, hostResourcesForReader, OPERATOR_HOST_RESOURCES_METHOD } from "@orrery/protocol";
 import {
   REMOTES_ENROLL_METHOD,
@@ -98,6 +102,7 @@ import {
   SCHEDULE,
 } from "../renderer/test/fixtures-plan.js";
 import { AI_SDLC, WORKFLOWS } from "../renderer/test/fixtures-workflows.js";
+import { agentPolicies, type AgentPolicyView } from "../renderer/src/config/config-model.js";
 import { DaemonClient, DaemonClientError, DEFAULT_DAEMON_URL } from "../src/client/daemon-client.js";
 import {
   ADMISSIONS_RECONCILE_METHOD,
@@ -1150,6 +1155,54 @@ describe("the workflow, config and start methods", () => {
 });
 
 /** The live session methods (#1144, #1181): a read of a running step's session, and one control. */
+describe("the config methods over a workspace's own files", () => {
+  it("shows the saved deny of each agent there can be, and why there is none called __proto__", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-client-config-"));
+    const configFile = join(dir, "orrery.config.yaml");
+    const agents = (ids: string[]) => `agents:\n${ids.map((id) => `  - { id: ${id}, command: a }\n`).join("")}`;
+    const saved = (id: string) =>
+      `{"version":1,"agents":{"${id}":{"rules":[{"match":{"kind":"edit"},"decision":"deny"}]}}}`;
+    await writeFile(configFile, agents(["constructor", "other"]));
+    await writeFile(join(dir, "orrery.permissions.json"), saved("constructor"));
+    const config = new ConfigModel({ configDir: dir, configFile });
+    const real = await startDaemon({
+      orreryVersion: "0.1.0-test",
+      capabilities: ["runs.read"],
+      auth: { mode: "loopback-unauthenticated" },
+      methods: {
+        [HELLO_METHOD]: hello,
+        [CONFIG_GET_METHOD]: { params: ConfigGetParamsSchema, handle: () => config.get() },
+        [CONFIG_SET_METHOD]: { params: ConfigSetParamsSchema, handle: (params: ConfigSetParams) => config.set(params) },
+      },
+    });
+    try {
+      const client = new DaemonClient(real.url);
+      const before = await client.configGet();
+      const denied = ({ rows }: AgentPolicyView) =>
+        rows.filter((row) => row.source === "sidecar").map((row) => row.text);
+      const shown = agentPolicies(before.effective).map((policy) => [policy.agentId, denied(policy)]);
+      expect(shown).toEqual([
+        ["constructor", ["deny edit"]],
+        ["other", []],
+      ]);
+
+      for (const [document, text, path] of [
+        ["config", agents(["constructor", "__proto__"]), "agents[1].id"],
+        ["permissions", saved("__proto__"), "agents.__proto__"],
+      ] as const) {
+        const write = { document, expectedRevision: before[document].revision, text };
+        const checked = await client.configSet({ ...write, validateOnly: true });
+        expect(checked.validation?.errors.map((error) => error.path)).toEqual([path]);
+        await expect(client.configSet(write)).rejects.toMatchObject({ error: { code: "CONFIG_INVALID" } });
+      }
+      expect((await client.configGet()).effective).toEqual(before.effective);
+    } finally {
+      await real.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the live session methods", () => {
   const asOf = "2026-03-01T09:00:00.000Z";
   const seen: { method: string; params: unknown }[] = [];

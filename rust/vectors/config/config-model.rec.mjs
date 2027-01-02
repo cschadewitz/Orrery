@@ -1272,8 +1272,19 @@ const activation = [
   {
     name: "an agent called __proto__",
     input: {
-      files: files("agents:\n  - { id: __proto__, command: a }\n  - { id: other, command: a }\n"),
-      steps: [get(), set({ ...preview, ...patch(["storeDir", "x"]) })],
+      files: files(
+        "agents:\n  - { id: __proto__, command: a }\n  - { id: other, command: a }\n",
+        '{"version":1,"agents":{"__proto__":{"rules":[{"match":{"kind":"read"},"decision":"deny"}]}}}',
+      ),
+      steps: [
+        get(),
+        set({ ...preview, ...patch(["storeDir", "x"]) }),
+        set({ text: "agents:\n  - { id: constructor, command: a }\n" }),
+        get(),
+        setSidecar({ ...preview, ...patch(["agents.other.rules", []]) }),
+        setSidecar({ text: saved([TYPED], 1, "constructor") }),
+        get(),
+      ],
     },
   },
   {

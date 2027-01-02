@@ -653,8 +653,7 @@ export class ConfigModel {
     const doc: PermissionPolicyFile = sidecar.success
       ? { version: sidecar.data.version, agents: sidecar.data.agents }
       : { version: 1, agents: {} };
-    // Made into an object at the end: an agent may be called `__proto__`, and setting that is no entry.
-    const agents = new Map<string, ConfigEffectivePolicy["agents"][string]>();
+    const agents: ConfigEffectivePolicy["agents"] = {};
     // One instant for both lists, so an expiring rule cannot be in one and not the other (#702).
     const now = this.clock.now();
     for (const agent of parsed.data.agents) {
@@ -706,9 +705,9 @@ export class ConfigModel {
           ...(rule.expiresAt ? { expiresAt: rule.expiresAt } : {}),
         });
       });
-      agents.set(agent.id, { default: layered.default, rules, ...(judged.length > 0 ? { judged } : {}) });
+      agents[agent.id] = { default: layered.default, rules, ...(judged.length > 0 ? { judged } : {}) };
     }
-    return { agents: Object.fromEntries(agents) };
+    return { agents };
   }
 }
 
