@@ -173,7 +173,7 @@ unshare -m sh -c 'mount -t overlay overlay -o lowerdir="$PWD/rust/conformance/co
 
 The suite `dashboard-member-kinds-2014` wants the same stand-in there: its own is at a place that it can tell only the
 TypeScript daemon, and the one at the fixed path leads the Rust daemon to it. Its second test wants the published 0.10.0
-server, unpacked, in `ORRERY_OLDER_SERVER_BUNDLE`. The job `scenarios` of `rust-daemon.yml` has both, and runs it by name.
+server, unpacked, in `ORRERY_OLDER_SERVER_BUNDLE`. The job `suites` of `rust-daemon.yml` has both, and runs it by name.
 
 `ssh-hosts` and `plugin-hosts` sign in to an `sshd` of their own on this machine, so they need `/usr/sbin/sshd`
 (`openssh-server`; as root also the directory `/run/sshd`). A scenario lists such files as `programs`, and variables
