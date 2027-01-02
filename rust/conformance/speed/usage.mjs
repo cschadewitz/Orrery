@@ -28,7 +28,7 @@ export function fromPs(text) {
 const PS = (pid) => ["-o", "rss=,time=", "-p", String(pid)];
 
 /**
- * The daemon's part of all `processes`, as Windows lists them. `cmd.exe` (`launcher`) started the command line, which
+ * The daemon's part of all `processes`, as Windows lists them. `launcher` (launcher.mjs) started the command line, which
  * is the TypeScript daemon or waits for the Rust one that it started. That wait is part of what the Rust one costs.
  * The agents that a daemon started are not.
  */

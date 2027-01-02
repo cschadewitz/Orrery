@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { work } from "./apps.mjs";
@@ -342,10 +342,11 @@ test("what macOS and Windows print is read as megabytes and milliseconds", () =>
     ...{ Name, ProcessId, ParentProcessId, WorkingSetSize: megabytes * 1_048_576 },
     ...{ PeakWorkingSetSize: megabytes * 2048, KernelModeTime: 10_000, UserModeTime: 20_000 },
   });
+  const launcher = one("node.exe", 10, 1, 30);
   const cli = one("node.exe", 20, 10, 40);
   const agent = one("node.exe", 40, 30, 60);
   // The agents and other programs do not count. The command line that waits for the Rust daemon does.
-  const rust = [one("node.exe", 7, 1, 500), cli, one("orrery-daemon.exe", 30, 20, 50), agent];
+  const rust = [one("node.exe", 7, 1, 500), launcher, cli, one("orrery-daemon.exe", 30, 20, 50), agent];
   assert.deepEqual(fromWindows(rust, 10), { memory: 90, peak: 180, processor: 6 });
   // One process alone is no list.
   assert.deepEqual(fromWindows(cli, 10), { memory: 40, peak: 80, processor: 3 });
@@ -420,4 +421,32 @@ test("a long run whose last reading would not be at its end is refused", () => {
   });
   assert.equal(status, 1);
   assert.match(stderr, /the last reading is at the end/);
+});
+
+test("the launcher passes each argument on as it is, and the program outlives it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "speed launcher & (1) %PATH% ^ '"));
+  try {
+    const script = join(dir, "say & echo.mjs");
+    writeFileSync(
+      script,
+      "console.log(JSON.stringify(process.argv.slice(2)));" +
+        "setInterval(() => { try { process.kill(process.ppid, 0); } catch { said(); } if (process.ppid !== first) said(); }, 50);" +
+        "const first = process.ppid; function said() { console.log('closing'); process.exit(); }",
+    );
+    const given = ["a b", "c & echo d", "%PATH%", "^", '"quoted"', "$(e)", dir];
+    const launcher = fileURLToPath(new URL("./launcher.mjs", import.meta.url));
+    const child = spawn(process.execPath, [launcher, script, ...given], { stdio: ["ignore", "pipe", "inherit"] });
+    let output = "";
+    const closed = new Promise((end) => child.once("close", end));
+    child.stdout.setEncoding("utf8").on("data", (text) => (output += text));
+    while (!output.includes("]\n")) await sleep(20);
+    const [first, said] = output.split("\n");
+    assert.match(first, /^launched \d+$/);
+    assert.deepEqual(JSON.parse(said), given);
+    child.kill();
+    await closed; // Its output ends with the program, not with the launcher.
+    assert.match(output, /closing/);
+  } finally {
+    rmSync(dir, { recursive: true, maxRetries: 10 });
+  }
 });

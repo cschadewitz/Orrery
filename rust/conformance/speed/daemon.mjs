@@ -12,18 +12,16 @@ export const HELLO = { protocol: { major: 2, minor: 0 }, client: "speed/1.0.0" }
 
 const WINDOWS = process.platform === "win32";
 
+/** On Windows something has to stand between that can be ended, to tell the daemon to close (launcher.mjs). */
+const LAUNCHER = fileURLToPath(new URL("./launcher.mjs", import.meta.url));
+
 /**
- * How `node …args` is started. Windows has no signals: what tells a daemon there to close is that its launcher is gone
- * (packages/cli/src/launcher-watch.ts), as on a server, so `cmd.exe` starts it, and to end that is its SIGTERM.
+ * End the daemon at once. On Windows that is each process `of` the daemon with all that it started: once the launcher
+ * was told to end, the daemon is no longer found below it.
  */
-function launched(args) {
-  if (!WINDOWS) return [process.execPath, args, {}];
-  const line = [process.execPath, ...args].map((arg) => `"${arg}"`).join(" ");
-  return [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { windowsVerbatimArguments: true }];
-}
-/** End it at once. On Windows that is the daemon too, and what it started: its launcher alone would leave it. */
-function killed(child) {
-  if (WINDOWS) spawnSync("taskkill", ["/t", "/f", "/pid", String(child.pid)], { stdio: "ignore" });
+function killed(child, of = []) {
+  if (WINDOWS)
+    for (const pid of [child.pid, ...of]) spawnSync("taskkill", ["/t", "/f", "/pid", String(pid)], { stdio: "ignore" });
   return child.kill("SIGKILL");
 }
 
@@ -41,9 +39,8 @@ export const serveWith =
   ({ patience, atOnce, env = {} }) =>
   async ({ workspace, home }, impl) => {
     const began = performance.now();
-    const [command, args, how] = launched([CLI, "serve", "--port", "0", "--cwd", workspace]);
-    const child = spawn(command, args, {
-      ...how,
+    const args = [CLI, "serve", "--port", "0", "--cwd", workspace];
+    const child = spawn(process.execPath, WINDOWS ? [LAUNCHER, ...args] : args, {
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
@@ -63,11 +60,12 @@ export const serveWith =
     });
     running.add(child);
     let output = "";
+    const launched = () => [/^launched (\d+)$/m.exec(output)?.[1]].filter(Boolean);
     const exited = new Promise((end) => child.once("close", end)).finally(() => running.delete(child));
     const until = began + patience * 1000;
     await new Promise((ready, reject) => {
       const timer = setTimeout(() => {
-        killed(child);
+        killed(child, launched());
         reject(new Error(`the daemon did not start in ${patience} s:\n${output}`));
       }, patience * 1000);
       exited.finally(() => clearTimeout(timer));
@@ -103,7 +101,7 @@ export const serveWith =
         let late = false;
         const timer = setTimeout(() => {
           late = true;
-          killed(child);
+          killed(child, launched());
         }, patience * 1000);
         await exited;
         clearTimeout(timer);
@@ -112,7 +110,7 @@ export const serveWith =
       /** End it in the middle of its work. Its store is not used again. */
       async kill() {
         client.close();
-        killed(child);
+        killed(child, launched());
         await exited;
       },
     };
