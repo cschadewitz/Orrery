@@ -551,11 +551,18 @@ describe("while it runs", () => {
   });
 
   it("never says anything about a quick one, or about time spent in a dialog", async () => {
+    // Only the dialog takes time on this clock, however busy the machine is with the rest.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     system.askWhere.mockImplementation(async () => {
+      clock.mockReturnValue(Date.now() + TOLD_AFTER_MS + 600);
       await new Promise((resolve) => setTimeout(resolve, TOLD_AFTER_MS + 600));
       return join(downloads, "plot.png");
     });
-    await run("saveAs", daemon.add("a", "image/png", Buffer.from("x")));
+    try {
+      await run("saveAs", daemon.add("a", "image/png", Buffer.from("x")));
+    } finally {
+      clock.mockRestore();
+    }
     expect(told).toEqual([]);
   });
 
