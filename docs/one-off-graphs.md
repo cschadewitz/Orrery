@@ -13,8 +13,7 @@ works if the model can write a valid graph in one piece, so this is measured fir
   characters, limited to the steps a one-off graph may use. The model reads it
   as the description of the tool's `graph` argument. The coordinator's own `check_one_off_workflow`
   carries the same text in its tool description, followed by where the names in a graph come from.
-  The result below is for the original text: the sentence on `{{ artifacts.NAME.content }}` was added
-  after that run, and the six tasks have not been measured with it or with the coordinator's ending.
+  The six tasks have not been measured with that ending.
 - **One tool**, `check_one_off_workflow`, over Orrery's own check of a one-off graph
   (`checkOneOffWorkflow`, #2442) with no daemon behind it. It takes a complete graph and returns
   every problem with its place. Each task gets a fresh session and two tries.
@@ -64,12 +63,23 @@ Haiku 5.5 on Claude Code 2.1.358
 ([run 53113392686](https://github.com/cschadewitz/orrery/actions/runs/53113392686)), and **that run has no
 result**. The text to be kept named the test's own temporary directory, the check for secrets took that for
 a leak, and the test stopped before it kept or judged anything. The test now writes that directory as
-`<temp>` and prints its counts first. So the six tasks are still unmeasured with the format as it is now.
+`<temp>` and prints its counts first.
+
+**With the format as it is now: again six of six on the first try.** One run on 2027-01-02 with Claude Haiku
+5.5 on Claude Code 2.1.358, at main `083f880a`
+([run 53231885298](https://github.com/cschadewitz/orrery/actions/runs/53231885298)). It took 12 model calls,
+an estimated $0.37 at the same rates. There were no problems and no warnings. Read by hand:
+
+- The gate now shows the plan itself, with `{{ artifacts.plan.content }}`. The first run's did not.
+- The review loop stops after four rounds, as asked.
+- **The decision graph has a fault that the check does not see.** The steps after the decision are told to
+  read the verdict at the `path` it was produced under, and do not name it under `inputs`. Orrery keeps the
+  file elsewhere, so they would work without the reviewer's evidence. #2770 is for that.
 
 What this does not show:
 
 - **A correction after a problem.** No graph had one, so no real model has used the second try.
-- **How often it works.** It is one sample of each task, with one model.
+- **How often it works.** It is one sample of each task for each format, with one model.
 - **That the graphs run.** None was started.
 
 ## Run it
