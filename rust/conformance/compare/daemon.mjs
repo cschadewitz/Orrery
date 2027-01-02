@@ -24,6 +24,12 @@ const TAKES_SIGNALS_MS = 200;
 /** These answer once the run that they drive rests again, so as late as its work takes on this machine. */
 const DRIVES = /^(inputs\.answer|runs\.resume)$/;
 const DRIVEN_MS = 180_000;
+/**
+ * How many times longer than it says `until` waits. What comes late is no difference, and where all comes, as it
+ * does in a play that passes, waiting longer costs nothing. A run that takes half a minute took a whole one on a
+ * busy Windows machine.
+ */
+const SLACK = 3;
 
 /**
  * Headers as a client understands them: in any order, their names in any case. Left out is when the answer
@@ -545,7 +551,7 @@ function connect(options) {
      * is a matter of speed.
      */
     async until(method, params, done, timeoutMs = 60_000) {
-      const end = Date.now() + timeoutMs;
+      const end = Date.now() + timeoutMs * SLACK;
       for (;;) {
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;

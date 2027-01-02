@@ -569,6 +569,9 @@ jobs:
       - name: Compare
         env:
           SHARE: ${{ matrix.share }}
+          # Two at once were too much for GitHub's Windows machines: runs took long enough to meet time limits on
+          # one side only. They end before the Macs do with one as well.
+          LANES: ${{ matrix.os == 'windows-2025' && 1 || 2 }}
         run: |
           set -euo pipefail
           program=$(ls "$RUNNER_TEMP"/daemon/orrery-daemon*)
@@ -578,16 +581,18 @@ jobs:
           # ports of its own. The scenarios that name a port all play in the first half.
           # Each says what it does as it goes, with its lane in front, so a cut-off job keeps what both said.
           play() {
-            node rust/conformance/compare.mjs --bin "$program" --share "$SHARE" --lane "$1/2" 2>&1 \
+            node rust/conformance/compare.mjs --bin "$program" --share "$SHARE" --lane "$1/$LANES" 2>&1 \
               | while IFS= read -r line || [ -n "$line" ]; do printf 'lane %s | %s\n' "$1" "$line"; done
           }
-          play 1 &
-          first=$!
-          play 2 &
-          second=$!
+          lanes=()
+          for ((lane = 1; lane <= LANES; lane++)); do
+            play "$lane" &
+            lanes+=("$!")
+          done
           failed=0
-          wait "$first" || { echo "::error::lane 1 failed"; failed=1; }
-          wait "$second" || { echo "::error::lane 2 failed"; failed=1; }
+          for index in "${!lanes[@]}"; do
+            wait "${lanes[index]}" || { echo "::error::lane $((index + 1)) failed"; failed=1; }
+          done
           exit "$failed"
 
   handover:
