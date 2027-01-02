@@ -569,7 +569,7 @@ note = "'is listed in hello.admitFields' tests the server's method list"
 [[test]]
 ts = "packages/daemon/test/peers-bridge-wire-376.test.ts"
 state = "ported"
-blob = "af373aca962ba509d729c77df863ac6ba466bdaa"
+blob = "8da44b61f393de3d1e7013c6737b6172709d549b"
 rust = ["rust/crates/orrery-server/tests/it/peer_bridge.rs", "rust/crates/orrery-delegation/tests/it/peer_bridge_remote.rs"]
 
 [[test]]
