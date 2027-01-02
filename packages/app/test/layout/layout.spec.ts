@@ -822,6 +822,49 @@ async function expectFittedOrCentred(measured: { view: Box; nodes: (Box & { id: 
 }
 
 /*
+ * With only the failed and waiting runs listed, every row has a mark in the gutter: the closest they
+ * get, whatever the seeded runs have done so far.
+ */
+test("#2774 Runs: close marks in the status gutter do not overlap, and each can be clicked", async () => {
+  await frame(560, 380);
+  await surface("Runs");
+  const tree = page.getByRole("tree", { name: "Run tree" });
+  await tree.focus();
+  await page.keyboard.press("f");
+  const gutter = page.getByRole("group", { name: "Run tree, status gutter" });
+  const measure = () =>
+    gutter.evaluate((el) => {
+      const ticks = [...el.querySelectorAll("button")];
+      const boxes = ticks.map((tick) => {
+        const { top, bottom, left, right } = tick.getBoundingClientRect();
+        return { top, bottom, left, right };
+      });
+      const { top, height, left, width } = el.getBoundingClientRect();
+      return {
+        rows: ticks.length,
+        // The share of the gutter a mark stands at, in pixels of the window.
+        spacing: height / ticks.length,
+        overlapping: boxes.filter((box, at) => boxes.some((other, next) => next > at && other.top < box.bottom - 0.5)),
+        // What a click on each mark would reach, but for the first, whose middle is on the gutter's edge.
+        missed: ticks.slice(1).filter((tick) => {
+          const at = top + (Number.parseFloat(tick.style.top) / 100) * height;
+          return document.elementFromPoint(left + width / 2, at) !== tick;
+        }).length,
+      };
+    });
+  try {
+    await expect.poll(async () => (await measure()).rows).toBeGreaterThan(8);
+    await shot("2774-status-gutter");
+    const found = await measure();
+    expect(found.spacing, "close enough to have overlapped").toBeLessThan(24);
+    expect(found).toMatchObject({ overlapping: [], missed: 0 });
+  } finally {
+    await tree.focus();
+    await page.keyboard.press("f");
+  }
+});
+
+/*
  * #1112's scope: the whole app at common window sizes and at 100%, 125% and 150%. Every surface
  * is opened at each size and zoom; the page never scrolls sideways, and no two visible buttons
  * are drawn over each other. The surface-specific checks above cover the sites the sweeps found.

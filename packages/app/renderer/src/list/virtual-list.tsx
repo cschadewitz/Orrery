@@ -43,6 +43,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type JSX,
   type Ref,
   type ReactNode,
@@ -50,7 +51,7 @@ import {
 import { scopeProps } from "../keyboard-map.js";
 import { textClass } from "../ui/index.js";
 import type { ListScope } from "./list-scope.js";
-import { moveIndex, pageRows, tickOffset, type ListMove } from "./list-window.js";
+import { moveIndex, pageRows, tickOffset, tickRoom, type ListMove } from "./list-window.js";
 import { useListKeys } from "./use-list-keys.js";
 import { useListViewport } from "./use-list-viewport.js";
 
@@ -383,7 +384,8 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
  * The gutter. Each tick is a button, not a mark: the one reason to draw a failure you
  * cannot see is to be able to go to it, and a mark that is only informative leaves a person
  * scrolling for the row it promised. Position is a percentage of the whole list, so the
- * gutter reads as the list's own length whatever is rendered.
+ * gutter reads as the list's own length whatever is rendered. Close ticks share the space
+ * between them, so each can be clicked on its mark.
  */
 function Minimap({
   label,
@@ -396,10 +398,11 @@ function Minimap({
   count: number;
   onGoTo: (index: number) => void;
 }): JSX.Element {
-  const marks = useMemo(
-    () => ticks.map((tick) => ({ ...tick, offset: tickOffset(tick.index, count) })),
-    [ticks, count],
-  );
+  const marks = useMemo(() => {
+    const offsets = ticks.map((tick) => tickOffset(tick.index, count));
+    const room = tickRoom(offsets);
+    return ticks.map((tick, at) => ({ ...tick, offset: offsets[at]!, room: room[at]! }));
+  }, [ticks, count]);
 
   return (
     <div className="orrery-minimap" role="group" aria-label={`${label}, status gutter`}>
@@ -408,7 +411,13 @@ function Minimap({
           key={`${mark.kind}-${mark.index}`}
           type="button"
           className={`orrery-bare orrery-minimap__tick orrery-minimap__tick--${mark.kind}`}
-          style={{ top: `${mark.offset}%` }}
+          style={
+            {
+              top: `${mark.offset}%`,
+              "--room-above": mark.room.above,
+              "--room-below": mark.room.below,
+            } as CSSProperties
+          }
           aria-label={mark.label}
           onClick={() => onGoTo(mark.index)}
         />

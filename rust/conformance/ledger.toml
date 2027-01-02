@@ -59,9 +59,9 @@ rust_passed = 1
 file = "packages/app/test/layout/layout.spec.ts"
 how = "browser"
 project = "layout"
-node = 16
+node = 17
 rust = "passing"
-rust_passed = 16
+rust_passed = 17
 
 [[suite]]
 file = "packages/app/test/mac-candidate-session-guards.test.ts"
