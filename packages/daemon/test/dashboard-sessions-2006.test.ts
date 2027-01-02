@@ -766,7 +766,10 @@ describe("a session follows its credential", () => {
     expect(notFound.status).toBe(404);
     for (const path of ["/dashboard", "/dashboard/", "/dashboard/api/session", "/dashboard/api/rpc"])
       for (const method of ["GET", "POST", "DELETE"]) {
-        const reply = await send(target, path, { method, body: JSON.stringify({ credential: issued.token }) });
+        // Node gives the body of a GET or a DELETE no length, so the daemon would read it as a second request.
+        const body = JSON.stringify({ credential: issued.token });
+        const framed = { ...pageHeaders(target), "content-length": String(Buffer.byteLength(body)) };
+        const reply = await send(target, path, { method, body, headers: framed });
         expect([reply.status, reply.text], `${method} ${path}`).toEqual([404, notFound.text]);
         expect(reply.headers["set-cookie"]).toBeUndefined();
       }
