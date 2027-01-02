@@ -44,12 +44,12 @@ export const TEMPLATE_AUTHORING_BOUNDS = Object.freeze({ maxOutputLength: 262_14
 /** Stands for an item, and its index, of a list that only a run has. */
 export const UNKNOWN_ITEM: Readonly<Record<string, never>> = Object.freeze({});
 
-type Node =
+export type TemplateNode =
   | { t: "text"; s: string }
   | { t: "expr"; src: string }
   | { t: "partial"; name: string }
-  | { t: "if"; cond: string; then: Node[]; else: Node[] }
-  | { t: "each"; src: string; itemVar: string; indexVar?: string; body: Node[] };
+  | { t: "if"; cond: string; then: TemplateNode[]; else: TemplateNode[] }
+  | { t: "each"; src: string; itemVar: string; indexVar?: string; body: TemplateNode[] };
 
 /**
  * Find tags left to right in linear time. Same matches as the old
@@ -158,11 +158,11 @@ export function parseEachTag(tag: string): { src: string; itemVar: string; index
   return src === undefined ? undefined : { src, itemVar: tag.slice(last) };
 }
 
-function parseTemplate(src: string): Node[] {
+export function parseTemplate(src: string): TemplateNode[] {
   type Frame = {
-    nodes: Node[];
+    nodes: TemplateNode[];
     open?:
-      | { kind: "if"; cond: string; then: Node[]; inElse: boolean }
+      | { kind: "if"; cond: string; then: TemplateNode[]; inElse: boolean }
       | { kind: "each"; src: string; itemVar: string; indexVar?: string };
   };
   const root: Frame = { nodes: [] };
@@ -186,7 +186,7 @@ function parseTemplate(src: string): Node[] {
     } else if (tag === "/if") {
       const f = stack.pop();
       if (!f?.open || f.open.kind !== "if") throw new OrreryError("TEMPLATE_RENDER", "unexpected {{/if}}");
-      const node: Node = f.open.inElse
+      const node: TemplateNode = f.open.inElse
         ? { t: "if", cond: f.open.cond, then: f.open.then, else: f.nodes }
         : { t: "if", cond: f.open.cond, then: f.nodes, else: [] };
       stack[stack.length - 1]!.nodes.push(node);
@@ -226,7 +226,7 @@ export function formatValue(v: unknown): string {
 }
 
 function renderNodes(
-  nodes: Node[],
+  nodes: TemplateNode[],
   ctx: Record<string, unknown>,
   opts: RenderOptions,
   depth: number,
@@ -326,7 +326,7 @@ export function renamePartial(src: string, from: string, to: string): { text: st
 /** Parse every branch for authoring diagnostics and exact-ID partial references without rendering. */
 export function templateReferences(body: string): string[] {
   const partials = new Set<string>();
-  function walk(nodes: Node[]): void {
+  function walk(nodes: TemplateNode[]): void {
     for (const node of nodes) {
       if (node.t === "partial") partials.add(node.name);
       const expression = node.t === "expr" || node.t === "each" ? node.src : node.t === "if" ? node.cond : undefined;

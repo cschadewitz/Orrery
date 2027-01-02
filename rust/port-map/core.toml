@@ -223,7 +223,7 @@ rust = ["rust/crates/orrery-model/src/media_types.rs"]
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
 state = "ported"
-blob = "85465182b8b390e4e29748b97d439e790ebcdb3f"
+blob = "b2bd0a686b448cbe4cb261f3e39cbf6be350f019"
 rust = ["rust/crates/orrery-model/src/one_off.rs", "rust/crates/orrery-model/src/generated/model_one_off.rs"]
 
 [[source]]
@@ -355,7 +355,7 @@ rust = ["rust/crates/orrery-core/src/template/registry.rs"]
 [[source]]
 ts = "packages/core/src/template/render.ts"
 state = "ported"
-blob = "d57d93bca518f896d46b34b784bf282df2738bd2"
+blob = "4cc552106acba0bf182f20d5e868ac6473d3c5ec"
 rust = ["rust/crates/orrery-core/src/template/render.rs"]
 
 [[source]]
@@ -475,7 +475,7 @@ rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 [[source]]
 ts = "packages/core/src/workflow/one-off.ts"
 state = "ported"
-blob = "1b4961ef6915eabf5c69addc7ed6715575bba8da"
+blob = "c385349f65ab27f22716f2e56fa157109767f581"
 rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
 
 [[source]]
@@ -483,6 +483,12 @@ ts = "packages/core/src/workflow/phone-gate.ts"
 state = "ported"
 blob = "1787c723a474f4ff8f43d5a6ec05a7a285f5e930"
 rust = ["rust/crates/orrery-core/src/workflow/phone_gate.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/shown-files.ts"
+state = "ported"
+blob = "a270785097c41e428e26637b59be7ad8414eaf8b"
+rust = ["rust/crates/orrery-core/src/workflow/shown_files.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/unlisted.ts"
@@ -710,7 +716,7 @@ rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 [[test]]
 ts = "packages/core/test/one-off-2442.test.ts"
 state = "ported"
-blob = "73602b508273d65721243ba6e2508ee5f915c6f8"
+blob = "a52e2d5175964ca2f422d0eaa3759a709622e654"
 rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
 
 [[test]]
