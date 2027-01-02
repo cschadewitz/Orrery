@@ -419,7 +419,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crat
 [[test]]
 ts = "packages/daemon/test/dashboard-sessions-2006.test.ts"
 state = "ported"
-blob = "87c584d5e9709172806d1bd5b3411d3aee83cd72"
+blob = "5944a2a5e27638f537e098d7eedb2d093ce46519"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/sessions_test.rs", "rust/crates/orrery-server/tests/it/dashboard/deployed.rs", "rust/crates/orrery-server/tests/it/dashboard/pages.rs", "rust/crates/orrery-server/tests/it/dashboard/rows.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs"]
 
 [[test]]
