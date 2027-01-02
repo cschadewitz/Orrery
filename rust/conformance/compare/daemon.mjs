@@ -103,6 +103,13 @@ const heldByItsOwnSweep = ({ body }) =>
   /[\\/]admission-retries[\\/]catalog\.lock$/.test(body.error.details?.path ?? "");
 
 /**
+ * Whether a search stopped at its own time limit and so answered with what it had by then, and said so. How far
+ * it came is a matter of speed, so it is asked again, which the log of the comparison tells. A daemon that is too
+ * slow each time still answers otherwise than the other, and so does one that stops for its limit of hits.
+ */
+const ranOutOfTime = (method, { body }) => method === "search" && body?.result?.truncated === "deadline";
+
+/**
  * What makes a note, a view or a coordinator's thread. Each is made in a millisecond of its own: they are listed by
  * it, and those of the same one by their random ids.
  */
@@ -508,6 +515,14 @@ function connect(options) {
       for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
         console.log(`  asked again: ${method} came while the daemon itself held the list of admissions`);
         await new Promise((resolve) => setTimeout(resolve, 200));
+        answer = await ask();
+      }
+      for (let again = 0; again < 3 && ranOutOfTime(method, answer); again++) {
+        const { hits, scannedRuns } = answer.body.result;
+        const had = `${hits.length} hits from ${scannedRuns} runs`;
+        console.log(
+          `  asked ${typescript ? "TypeScript" : "Rust"} again: ${method} ${shown(params)} ran out of time at ${had}`,
+        );
         answer = await ask();
       }
       // An event stands in the log, and is told, a moment before the daemon counts it.
