@@ -64,10 +64,13 @@ export interface JevResponse {
 
 /**
  * The port the executor calls. `evaluate` returns the provider's raw JSON body (the executor
- * validates it) and throws `JevProviderError` for transport and HTTP failures.
+ * validates it) and throws `JevProviderError` for transport and HTTP failures. `withoutKey` is a text of
+ * that body as it may be quoted or recorded; a provider that holds no key needs none. It is for what was
+ * validated already, or is refused: a text that it changed is not what the provider answered.
  */
 export interface JevProvider {
   evaluate(request: JevRequest, options: { signal: AbortSignal }): Promise<unknown>;
+  withoutKey?(text: string): string;
 }
 
 /** A transport or HTTP failure. `retryable` follows the API's guidance: 429/529/5xx and network errors are. */

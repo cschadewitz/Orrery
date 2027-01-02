@@ -1,10 +1,10 @@
 //! The TypeSafe HTTP API as a [`JevProvider`]: one POST to `/v1/systemone` with a bearer key. A test
 //! can hand in a fake `fetch`. The key lives in this object and goes into the Authorization header and
 //! nowhere else: not into errors, not into logs, not into anything the executor records. So a key that no
-//! header can carry is refused here with words of our own, and an answer that repeats the key, be it an
-//! error or a good one, is handed on without it.
+//! header can carry is refused here with words of our own, and an error that repeats the key is quoted
+//! without it. A good answer is handed on as it came, to be checked for what it says; whoever quotes or
+//! records it takes the key out with [`JevProvider::without_key`].
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -19,26 +19,6 @@ pub const DEFAULT_JEV_BASE_URL: &str = "https://api.typesafe.ai";
 
 /// How much of an error body to quote back; enough to read, not enough to be a payload.
 const BODY_EXCERPT: isize = 400;
-
-/// The names that an answer has by its format, the numbers of a score's levels (at most ten) included.
-const WIRE_NAMES: &str = "answers model usage input_tokens output_tokens type noul choice score probabilities confidence legend 0 1 2 3 4 5 6 7 8 9";
-
-/// Adds every text and every name in `value` to `texts`.
-fn texts_in<'a>(value: &'a Json, texts: &mut HashSet<&'a str>) {
-    match value {
-        Json::String(text) => {
-            texts.insert(text);
-        }
-        Json::Array(items) => items.iter().for_each(|item| texts_in(item, texts)),
-        Json::Object(entries) => {
-            for (name, item) in entries {
-                texts.insert(name);
-                texts_in(item, texts);
-            }
-        }
-        _ => {}
-    }
-}
 
 pub struct JevHttpProvider {
     /// Where it posts: the base URL's origin and path, then always `/v1/systemone`.
@@ -87,35 +67,6 @@ impl JevHttpProvider {
         }
         Ok(value)
     }
-
-    /// The answer with the key taken out of every text and every name in it. What the question says itself,
-    /// and the names of the wire format, stay: the answer is checked against those, and a server that wants
-    /// no key may have been given one that is a word in them, such as `none`.
-    fn answer_without_key(&self, value: Json, asked: &HashSet<&str>) -> Json {
-        let clean = |text: String| match asked.contains(text.as_str()) {
-            true => text,
-            false => self.without_key(&text),
-        };
-        match value {
-            Json::String(text) => Json::String(clean(text)),
-            Json::Array(items) => items
-                .into_iter()
-                .map(|item| self.answer_without_key(item, asked))
-                .collect(),
-            Json::Object(entries) => entries
-                .into_iter()
-                .map(|(name, item)| (clean(name), self.answer_without_key(item, asked)))
-                .collect(),
-            value => value,
-        }
-    }
-
-    fn without_key(&self, text: &str) -> String {
-        match string::trim(&self.api_key) {
-            "" => text.to_owned(),
-            sent => text.replace(sent, "[REDACTED]"),
-        }
-    }
 }
 
 #[async_trait(?Send)]
@@ -139,15 +90,17 @@ impl JevProvider for JevHttpProvider {
             let retryable = status == 429 || status >= 500;
             return Err(JevProviderError::new(format!("HTTP {status}{text}"), retryable, Some(status)).into());
         }
-        let answer = response
+        response
             .json()
             .await
-            .map_err(|_| JevProviderError::new("response body is not JSON", false, Some(status)))?;
-        let questions = json::to_value(&request.questions);
-        let mut asked: HashSet<&str> = WIRE_NAMES.split(' ').collect();
-        asked.insert(&request.model);
-        texts_in(&questions, &mut asked);
-        Ok(self.answer_without_key(answer, &asked))
+            .map_err(|_| JevProviderError::new("response body is not JSON", false, Some(status)).into())
+    }
+
+    fn without_key(&self, text: &str) -> String {
+        match string::trim(&self.api_key) {
+            "" => text.to_owned(),
+            sent => text.replace(sent, "[REDACTED]"),
+        }
     }
 }
 

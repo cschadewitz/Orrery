@@ -455,7 +455,7 @@ impl JevEvalExecutor {
             questions: node.questions.clone(),
         };
         let raw = ask(ctx.signal(), &*provider, &request, node.timeout_ms).await?;
-        let evaluated = accept(&raw, model, &node.questions)?;
+        let evaluated = accept(&raw, model, &node.questions, &*provider)?;
         Ok(JevEvaluation {
             node,
             requested: model.to_owned(),
@@ -563,12 +563,14 @@ fn accept(
     raw: &Json,
     model: &str,
     questions: &IndexMap<String, JevQuestion>,
+    provider: &dyn JevProvider,
 ) -> std::result::Result<Evaluated, Failure> {
-    let response = validate_jev_response(questions, raw).map_err(|problems| {
+    let response = validate_jev_response(questions, raw, &|text| provider.without_key(text)).map_err(|problems| {
         let message = format!("JEV response rejected: {}", problems.join("; "));
         Failure::after("JEV_RESPONSE_INVALID", message, false).details(json!({ "problems": problems }))
     })?;
     if let Some(resolved) = response.model.as_deref().filter(|resolved| *resolved != model) {
+        let resolved = provider.without_key(resolved);
         let message = format!("asked for model '{model}' but '{resolved}' answered");
         let details = json!({ "requested": model, "resolved": resolved });
         return Err(Failure::after("JEV_MODEL_MISMATCH", message, false).details(details));

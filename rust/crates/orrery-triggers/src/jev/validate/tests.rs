@@ -40,12 +40,14 @@ fn with(name: &str, value: Json) -> Json {
 }
 
 fn problems_of(raw: &Json) -> Vec<String> {
-    validate_jev_response(&questions(), raw).err().unwrap_or_default()
+    validate_jev_response(&questions(), raw, &str::to_owned)
+        .err()
+        .unwrap_or_default()
 }
 
 #[test]
 fn accepts_a_well_formed_response_and_derives_the_scores_normalized_position() {
-    let response = validate_jev_response(&questions(), &good()).unwrap();
+    let response = validate_jev_response(&questions(), &good(), &str::to_owned).unwrap();
     assert_eq!(response.model.as_deref(), Some("jev-1.13.0"));
     assert_eq!(
         response.usage,
@@ -70,7 +72,7 @@ fn keeps_a_legend_with_every_label_as_text() {
         "rate",
         json!({ "legend": { "0": "low", "1": 1.5, "2": null, "3": ["a", null] } }),
     );
-    let response = validate_jev_response(&questions(), &raw).unwrap();
+    let response = validate_jev_response(&questions(), &raw, &str::to_owned).unwrap();
     let JevAnswer::Score { legend, .. } = &response.answers["rate"] else {
         panic!("not a score");
     };
@@ -189,7 +191,7 @@ fn rejects_a_response_of_another_shape() {
     assert_eq!(problems_of(&with("usage", Json::Null)), ["usage is malformed"]);
     assert_eq!(problems_of(&with("model", json!(13))), ["model is not a string"]);
     let bare = json!({ "answers": good()["answers"] });
-    let response = validate_jev_response(&questions(), &bare).unwrap();
+    let response = validate_jev_response(&questions(), &bare, &str::to_owned).unwrap();
     assert_eq!((response.model, response.usage), (None, None));
 }
 
@@ -205,4 +207,72 @@ fn reports_every_problem_not_just_the_first() {
             "answers.pick: choice 'z' is not one of [a, b]",
         ]
     );
+}
+
+#[test]
+fn keeps_the_names_of_a_legends_levels_whatever_the_key_is_and_every_other_name_without_it() {
+    let legend = json!({ "0": "0 of 10", "2": "all", "3": 10, "10": "none", "a": ["b", 0] });
+    let raw = with_answer("rate", json!({ "legend": legend }));
+    let response = validate_jev_response(&questions(), &raw, &|text| text.replace('0', "*")).unwrap();
+    let rate = orrery_js::json::to_value(&response.answers["rate"]);
+    assert_eq!(rate["probabilities"], json!({ "0": 0, "1": 0, "2": 1 }));
+    assert_eq!(
+        rate["legend"],
+        json!({ "0": "* of 1*", "2": "all", "3": "1*", "a": "b,*" })
+    );
+}
+
+/// With the very words that a key is replaced with among the ids. A workflow cannot use such an id, but what
+/// is checked is what the provider said, never what is left of it.
+#[test]
+fn does_not_take_the_key_for_an_id_that_looks_like_it_without_the_key() {
+    const KEY: &str = "fixture-token";
+    let hidden: IndexMap<String, JevQuestion> = orrery_js::json::from_value(json!({
+        "[REDACTED]": {
+            "type": "choice",
+            "instructions": "?",
+            "criteria": { "[REDACTED]": "Hidden", "plain": "Seen" },
+        },
+    }))
+    .unwrap();
+    let own = json!({
+        "type": "choice",
+        "choice": "[REDACTED]",
+        "probabilities": { "[REDACTED]": 1, "plain": 0 },
+        "confidence": 1,
+    });
+    let own_with = |name: &str, value: Json| {
+        let mut answer = own.clone();
+        answer[name] = value;
+        answer
+    };
+    let answered = |answers: Json| {
+        let quoted = |text: &str| text.replace(KEY, "[REDACTED]");
+        validate_jev_response(&hidden, &json!({ "answers": answers }), &quoted)
+    };
+    assert!(answered(json!({ "[REDACTED]": own })).is_ok());
+    let cases = [
+        (
+            json!({ "[REDACTED]": own_with("choice", KEY.into()) }),
+            vec!["answers.[REDACTED]: choice '[REDACTED]' is not one of [[REDACTED], plain]"],
+        ),
+        (
+            json!({ "[REDACTED]": own_with("probabilities", json!({ KEY: 1, "plain": 0 })) }),
+            vec!["answers.[REDACTED]: probabilities cover [[REDACTED], plain], expected [[REDACTED], plain]"],
+        ),
+        (
+            json!({ KEY: own }),
+            vec![
+                "answers.[REDACTED]: missing",
+                "answers.[REDACTED]: not a question that was asked",
+            ],
+        ),
+        (
+            json!({ "[REDACTED]": own, KEY: own_with("choice", "plain".into()) }),
+            vec!["answers.[REDACTED]: not a question that was asked"],
+        ),
+    ];
+    for (answers, problems) in cases {
+        assert_eq!(answered(answers).unwrap_err(), problems);
+    }
 }

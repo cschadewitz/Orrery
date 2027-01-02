@@ -144,24 +144,19 @@ fn takes_its_key_out_of_what_an_api_or_the_network_answers() {
 }
 
 #[test]
-fn leaves_the_questions_own_words_in_an_answer_when_the_key_is_one_of_them() {
+fn hands_a_good_answer_on_as_it_came_and_takes_its_key_out_of_a_text_for_whoever_quotes_it() {
     local(async {
-        let answer = |legend: &str| {
-            let q = json!({ "type": "choice", "choice": "none", "probabilities": { "none": 1, "some": 0 }, "legend": { "0": legend } });
-            json!({ "model": "jev-1.13.0", "answers": { "q": q } })
-        };
-        let body = answer("none left");
+        let answer = json!({ "model": "sk-SECRET", "answers": { "sk-SECRET": ["none"] } });
+        let body = answer.clone();
         let fetch = async move |_: Request| Ok(Response::json_of(200, &body));
-        // A server that wants no key was given one.
-        let provider = JevHttpProvider::with_fetch("none", None, Rc::new(fetch));
-        let criteria = json!({ "none": "Not one", "some": "One or more" });
-        let asked = json!({ "q": { "type": "choice", "instructions": "?", "criteria": criteria } });
-        let request = JevRequest {
-            questions: json::from_value(asked).unwrap(),
-            ..request()
-        };
-        let given = provider.evaluate(&request, &AbortSignal::never()).await.unwrap();
-        assert_eq!(given, answer("[REDACTED] left"));
+        let provider = JevHttpProvider::with_fetch(" sk-SECRET\n", None, Rc::new(fetch));
+        let given = provider.evaluate(&request(), &AbortSignal::never()).await.unwrap();
+        assert_eq!(given, answer);
+        assert_eq!(
+            provider.without_key("sk-SECRET, and sk-SECRET"),
+            "[REDACTED], and [REDACTED]"
+        );
+        assert_eq!(JevHttpProvider::new(" ", None).without_key("a b"), "a b");
     });
 }
 

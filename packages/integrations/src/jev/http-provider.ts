@@ -4,7 +4,8 @@
  * fake. The key lives in this object and goes into the Authorization header and nowhere
  * else - not into errors, not into logs, not into anything the executor records. So a key that no
  * header can carry is refused here, because `fetch` quotes such a header in its error, and an
- * answer that repeats the key, be it an error or a good one, is handed on without it.
+ * error that repeats the key is quoted without it. A good answer is handed on as it came, to be checked
+ * for what it says; whoever quotes or records it takes the key out with `withoutKey`.
  */
 import { withoutTrailingSlashes } from "@orrery/protocol";
 import { JevProviderError, type JevProvider, type JevRequest } from "./types.js";
@@ -21,22 +22,6 @@ export interface JevHttpProviderOptions {
 /** How much of an error body to quote back; enough to read, not enough to be a payload. */
 const BODY_EXCERPT = 400;
 
-/** The names that an answer has by its format, the numbers of a score's levels (at most ten) included. */
-const WIRE_NAMES =
-  "answers model usage input_tokens output_tokens type noul choice score probabilities confidence legend 0 1 2 3 4 5 6 7 8 9".split(
-    " ",
-  );
-
-/** Adds every text and every name in `value` to `texts`. */
-function textsIn(value: unknown, texts: Set<string>): void {
-  if (typeof value === "string") texts.add(value);
-  else if (typeof value === "object" && value !== null)
-    for (const [name, item] of Object.entries(value)) {
-      texts.add(name);
-      textsIn(item, texts);
-    }
-}
-
 export class JevHttpProvider implements JevProvider {
   readonly endpoint: string;
   private readonly apiKey: string;
@@ -50,13 +35,6 @@ export class JevHttpProvider implements JevProvider {
 
   /** The timeout is the caller's: the executor's `signal` folds the node's `timeoutMs` in with the run's cancellation. */
   async evaluate(request: JevRequest, options: { signal: AbortSignal }): Promise<unknown> {
-    const asked = new Set(WIRE_NAMES);
-    textsIn([request.model, request.questions], asked);
-    return this.answerWithoutKey(await this.answer(request, options), asked);
-  }
-
-  /** The answer as it came. A good one may repeat the key: this is for a caller that refuses it then. */
-  async answer(request: JevRequest, options: { signal: AbortSignal }): Promise<unknown> {
     const authorization = this.authorization();
     let res: Response;
     try {
@@ -95,22 +73,7 @@ export class JevHttpProvider implements JevProvider {
     return value;
   }
 
-  /**
-   * The answer with the key taken out of every text and every name in it. What the question says itself,
-   * and the names of the wire format, stay: the answer is checked against those, and a server that wants
-   * no key may have been given one that is a word in them, such as `none`.
-   */
-  private answerWithoutKey(value: unknown, asked: ReadonlySet<string>): unknown {
-    const clean = (text: string) => (asked.has(text) ? text : this.withoutKey(text));
-    if (typeof value === "string") return clean(value);
-    if (Array.isArray(value)) return value.map((item) => this.answerWithoutKey(item, asked));
-    if (typeof value !== "object" || value === null) return value;
-    return Object.fromEntries(
-      Object.entries(value).map(([name, item]) => [clean(name), this.answerWithoutKey(item, asked)]),
-    );
-  }
-
-  private withoutKey(text: string): string {
+  withoutKey(text: string): string {
     const sent = this.apiKey.trim();
     return sent ? text.replaceAll(sent, "[REDACTED]") : text;
   }
