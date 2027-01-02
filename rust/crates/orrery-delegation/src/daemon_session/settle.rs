@@ -288,8 +288,9 @@ pub async fn settle_left_delegations(options: SettleLeft, left: Vec<DelegationRe
     // so what is under way can be let go anywhere.
     let settled = stop.race(async {
         let proven = async {
-            greet(&remote, &peer).await?;
-            discover(&remote, &peer).await
+            let call = async |method: &str, params: Json| remote.call(method, params, Default::default()).await;
+            greet(&remote, &peer, &call).await?;
+            discover(&remote, &peer, &call).await
         };
         if let Err(error) = proven.await {
             // Said before the transport closes, which would forget why it failed.

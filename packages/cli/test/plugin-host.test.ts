@@ -6,7 +6,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -519,6 +519,7 @@ describe("loading plugins", () => {
             deliversSecrets: false,
             own: "local",
             bound: "orrery",
+            workspace: { by: "orrery", look: true, changes: true },
           },
         ],
         agents: [expect.objectContaining({ id: "own-agent", command: "unused", hostId: "own" })],
@@ -541,13 +542,47 @@ describe("loading plugins", () => {
         deliversSecrets: true,
         own: "local",
         bound: "orrery",
+        workspace: { by: "orrery", look: true, changes: true },
       },
     ]);
     expect(await daemon.call("host.fs.readFile", { host: "local", path: "/any" })).toBe("mine");
   });
 
-  const LOCAL = { execStatus: false, deliversSecrets: true, own: "local", bound: "orrery" };
-  const SSH = { execStatus: true, deliversSecrets: true, own: "ssh", remoteOwned: { bound: true } };
+  // #2543: what another daemon made is written a piece at a time, for a step on a host that a plugin has.
+  it("writes a file's exact bytes on a host, a piece at a time, and nothing once a piece does not come", async () => {
+    const { daemon } = await started('api.agents.host("local").fs.readFile = async () => "mine";');
+    const dir = await directory();
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe, 0x0a]);
+    const pieces = [bytes.subarray(0, 3), bytes.subarray(3)].map((piece) => piece.toString("base64"));
+    const asked: unknown[] = [];
+    daemon.answers["host.fs.writeFileBytes.piece"] = (params) => {
+      asked.push(params);
+      return pieces.shift() ?? null;
+    };
+    const write = { host: "local", size: bytes.length, write: 4 };
+    await daemon.call("host.fs.writeFileBytes", { ...write, path: join(dir, "whole.png") });
+    expect(await readFile(join(dir, "whole.png"))).toEqual(bytes);
+    expect(asked).toEqual([{ write: 4 }, { write: 4 }, { write: 4 }]);
+
+    let first = true;
+    daemon.answers["host.fs.writeFileBytes.piece"] = () => {
+      if (!first) throw new WireFailure({ kind: "error", name: "Error", message: "the connection is gone" });
+      first = false;
+      return bytes.subarray(0, 3).toString("base64");
+    };
+    const lost = await daemon.refusal("host.fs.writeFileBytes", { ...write, path: join(dir, "lost.png") });
+    expect(lost).toMatchObject({ message: "the connection is gone" });
+    expect(await readdir(dir)).toEqual(["whole.png"]);
+  });
+
+  const LOCAL = {
+    ...{ execStatus: false, deliversSecrets: true, own: "local", bound: "orrery" },
+    workspace: { by: "orrery", look: true, changes: true },
+  };
+  const SSH = {
+    ...{ execStatus: true, deliversSecrets: true, own: "ssh", remoteOwned: { bound: true } },
+    workspace: { by: "plugin", look: true, changes: true },
+  };
   it.each([
     ["remote", "execStatus = undefined", { ...SSH, execStatus: false }],
     ["remote", "execStatus = null", { ...SSH, execStatus: false }],
@@ -555,10 +590,19 @@ describe("loading plugins", () => {
     ["remote", "exec = async () => ({ code: 0 })", SSH],
     ["remote", "fs.remoteOwned = undefined", { ...SSH, remoteOwned: undefined }],
     ["remote", "fs.remoteOwned.readBound = undefined", { ...SSH, remoteOwned: { bound: false } }],
+    ["remote", "fs.workspace = undefined", { ...SSH, workspace: undefined }],
+    ["remote", "fs.workspace.copy = async () => {}", SSH],
+    ["remote", "fs.workspace.look = undefined", { ...SSH, workspace: { by: "plugin", look: false, changes: true } }],
     ["local", "execStatus = async () => 0", { ...LOCAL, execStatus: true }],
     ["local", "exec = async () => ({ code: 0 })", LOCAL],
     ["local", "fs.bound = undefined", { ...LOCAL, bound: undefined }],
     ["local", "fs.bound.write = async () => {}", { ...LOCAL, bound: "plugin" }],
+    ["local", "fs.workspace = undefined", { ...LOCAL, workspace: undefined }],
+    [
+      "local",
+      "fs.workspace.copy = async () => {}",
+      { ...LOCAL, workspace: { by: "plugin", look: true, changes: true } },
+    ],
   ])("reports a configured host that a plugin changed, with what it can do now: %s.%s", async (id, change, now) => {
     const remote = { id: "remote", type: "ssh", host: "example.invalid" };
     const config = { hosts: [{ id: "local", type: "local" }, remote] };
@@ -584,8 +628,13 @@ describe("loading plugins", () => {
     );
     const plain = { spec: expect.anything(), execStatus: false, deliversSecrets: false };
     expect(registered.agents["hosts"]).toEqual([
-      { id: "around-local", ...plain, bound: "orrery" },
-      { id: "around-remote", ...plain, remoteOwned: { bound: true } },
+      { id: "around-local", ...plain, bound: "orrery", workspace: { by: "orrery", look: true, changes: true } },
+      {
+        id: "around-remote",
+        ...plain,
+        remoteOwned: { bound: true },
+        workspace: { by: "plugin", look: true, changes: true },
+      },
     ]);
   });
 
@@ -1347,6 +1396,66 @@ describe("a plugin's agent host", () => {
     expect(await failed("large")).toMatchObject({ ...error, message: "it is larger", ownedFs: "too-large" });
     const full = { kind: "error", name: "TypeError", message: "no space", ownedFs: "without-effect" };
     expect(await failed("full")).toMatchObject(full);
+  });
+
+  it("gives a file of a run's workspace piece by piece, as the daemon takes it", async () => {
+    const { daemon } = await started(`
+      ${OWN}
+      own.fs.workspace = {
+        copy: async ({ path, known }, write) => {
+          if (known) return { outcome: "unchanged", path };
+          for (const text of ["one ", "two ", "three"]) await write(Buffer.from(text));
+          return { outcome: "copied", size: 13, version: "1:2", path };
+        },
+      };
+    `);
+    const request = { root: "/work", rootMayBeLink: false, path: "a.txt", refuse: [], maxBytes: 99 };
+    const copy = (more: object) => daemon.call("host.fs.workspace.copy", { host: "own", copy: 5, request, ...more });
+    const given: unknown[] = [];
+    daemon.answers["host.fs.workspace.piece"] = ({ copy, bytes }) => {
+      given.push([copy, Buffer.from(bytes as string, "base64").toString()]);
+      return undefined;
+    };
+    expect(await copy({})).toEqual({ outcome: "copied", size: 13, version: "1:2", path: "a.txt" });
+    expect(given.splice(0)).toEqual([
+      [5, "one "],
+      [5, "two "],
+      [5, "three"],
+    ]);
+    expect(await copy({ request: { ...request, known: "1:2" } })).toEqual({ outcome: "unchanged", path: "a.txt" });
+
+    // The daemon has no room for it: the plugin's copy ends there, with that error.
+    daemon.answers["host.fs.workspace.piece"] = ({ bytes }) => {
+      given.push(bytes);
+      throw new WireFailure({ kind: "orrery", code: "STORE_WRITE", message: "no space" });
+    };
+    const params = { host: "own", copy: 6, request };
+    expect(await daemon.refusal("host.fs.workspace.copy", params)).toMatchObject({ code: "STORE_WRITE" });
+    expect(given).toHaveLength(1);
+  });
+
+  it("looks at files of a run's workspace, and names those that git calls changed", async () => {
+    const { daemon } = await started(`
+      ${OWN}
+      own.fs.workspace = {
+        look: async ({ paths }) => {
+          const files = paths.map((path) => (path === "a.txt" ? { path, size: 1, changedAt: 2 } : undefined));
+          return { outcome: "looked", files };
+        },
+        changes: async ({ base }, name) => {
+          for (const path of ["b.txt", undefined, "a.txt"]) name(path);
+          return { outcome: "listed", gaps: [base] };
+        },
+      };
+    `);
+    const on = (method: string, request: object) =>
+      daemon.call(`host.fs.workspace.${method}`, { host: "own", request: { root: "/work", ...request } });
+    expect(await on("look", { rootMayBeLink: false, paths: ["none", "a.txt"], refuse: [] })).toEqual({
+      outcome: "looked",
+      files: [null, { path: "a.txt", size: 1, changedAt: 2 }],
+    });
+    const names = ["b.txt", null, "a.txt"];
+    expect(await on("changes", { base: "size" })).toEqual({ names, changes: { outcome: "listed", gaps: ["size"] } });
   });
 
   it("says how the ssh of an SSH host is run", async () => {

@@ -159,6 +159,9 @@ export function docOf(node) {
   return text.trim() === "" ? undefined : text.trim();
 }
 
+/** A file that makes schemas: with Zod itself, or out of another file's schema. */
+const MAKES_SCHEMAS = /from "zod"|Schema\s*\.(refine|superRefine|transform)\(/;
+
 /** The source text with registrations added. */
 function instrument(file) {
   const tree = syntax(file);
@@ -175,7 +178,7 @@ function instrument(file) {
       functions.set(statement.name.text, statement);
     }
   }
-  if (/from "zod"/.test(text)) {
+  if (MAKES_SCHEMAS.test(text)) {
     const counts = new Map();
     const visit = (node) => {
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {

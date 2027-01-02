@@ -364,14 +364,15 @@ const SSH_STEP_MS = 5_000;
  * client side trusts only the generated host key and reads no ambient SSH configuration.
  */
 export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<LoopbackSshd | undefined> {
-  const forced = options.forcedCommand ?? "true";
-  if (/["\\\n]/.test(forced)) throw new Error("forcedCommand cannot hold quotes, backslashes or newlines");
-  if (options.commands && options.forcedCommand !== undefined)
-    throw new Error("forcedCommand and commands do not combine");
+  // First: on Windows the path of a caller's script has backslashes.
   if (!existsSync(SSHD) || process.platform === "win32") {
     if (process.env[REQUIRE_SSHD_ENV] === "1") throw new Error(`${REQUIRE_SSHD_ENV}=1 but ${SSHD} is not installed`);
     return undefined;
   }
+  const forced = options.forcedCommand ?? "true";
+  if (/["\\\n]/.test(forced)) throw new Error("forcedCommand cannot hold quotes, backslashes or newlines");
+  if (options.commands && options.forcedCommand !== undefined)
+    throw new Error("forcedCommand and commands do not combine");
   const root = await mkdtemp(join(tmpdir(), "orrery-sshd-"));
   const processes: ChildProcessWithoutNullStreams[] = [];
   const close = async () => {

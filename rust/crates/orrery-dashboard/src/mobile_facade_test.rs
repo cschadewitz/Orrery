@@ -10,6 +10,7 @@ use orrery_auth::devices::DeviceRecord;
 use orrery_auth::operations::{MOBILE_OPERATIONS, OPERATIONS, ResourceKind, mobile_operation, operation};
 use orrery_auth::principal::{PresetName, PrincipalKind, ResourceScope};
 use orrery_base::FakeClock;
+use orrery_protocol::mobile_files::MOBILE_FILE_METHODS;
 use orrery_reads::operator_read_model::{OperatorSnapshot, listed_rows, open_collection};
 use orrery_reads::run_detail::RunStepIndexRow;
 use orrery_store::InMemoryEventStore;
@@ -270,6 +271,152 @@ fn leaves_off_a_marker_that_does_not_hold_to_the_contract_and_never_the_row() {
             attention_of(vec![row], Some(broken)).await,
             MobileErrorCode::MobileUnavailable,
         );
+    });
+}
+
+// ------------------------------------------------------------------ the names of files
+
+/// The same file for every run and for every row that has any, and what happens while it is found.
+struct Named {
+    files: MobileFiles,
+    during: Box<dyn Fn()>,
+    asked: RefCell<Vec<String>>,
+}
+
+impl Named {
+    fn of(items: Vec<Json>, during: impl Fn() + 'static) -> Rc<Self> {
+        let files = json!({ "completeness": "complete", "items": items });
+        Rc::new(Named {
+            files: js_json::from_value(files).expect("files"),
+            during: Box::new(during),
+            asked: RefCell::default(),
+        })
+    }
+
+    fn found(&self, asked: String) -> MobileFiles {
+        self.asked.borrow_mut().push(asked);
+        (self.during)();
+        self.files.clone()
+    }
+}
+
+#[async_trait(?Send)]
+impl MobileFileLists for Named {
+    async fn run(&self, run_id: &str, limit: usize) -> Result<MobileFiles> {
+        Ok(self.found(format!("{run_id} {limit}")))
+    }
+    async fn attention(&self, item: &MobileSourceAttention) -> Result<Option<MobileFiles>> {
+        let has = item.source != "failure";
+        Ok(has.then(|| self.found(format!("{} {}", item.source, item.run_id))))
+    }
+}
+
+fn file_row(id: &str) -> Json {
+    json!({
+        "ref": { "kind": "media", "runId": "run-1", "mediaId": id },
+        "stepRunId": "s1",
+        "name": "a.png",
+        "mediaType": "image/png",
+        "size": 4,
+    })
+}
+
+#[test]
+fn names_a_runs_files_last_and_only_the_latest_when_the_packet_would_be_too_large() {
+    local(async {
+        let world = World::new();
+        world.run("run-1", "alice", "running").await;
+        // Ids of the longest the contract allows, in characters of four bytes.
+        let rows = (0..100).map(|index| {
+            let id = format!("{index:03}{}", "\u{1F6F0}".repeat(500));
+            let mut row = file_row(&id);
+            row["stepRunId"] = json!(id);
+            row
+        });
+        let rows: Vec<Json> = rows.collect();
+        let asked = async |rows: &[Json]| {
+            let named = Named::of(rows.to_vec(), || {});
+            let mut options = world.options();
+            options.files = Some(named.clone());
+            let facade = MobileFacade::new(options);
+            let sent = facade.one_run(&json!({ "runId": "run-1" }), &*alice()).await;
+            assert_eq!(named.asked.take(), ["run-1 100"]);
+            let sent = packet(MobilePacketKind::Runs, sent);
+            // The page of runs names none.
+            let page = packet(MobilePacketKind::Runs, facade.runs(&json!({}), &*alice()).await);
+            assert_eq!(page["data"]["items"][0].get("files"), None);
+            assert_eq!(named.asked.take(), [""; 0]);
+            sent["data"]["items"][0].clone()
+        };
+        let run = asked(&rows[..1]).await;
+        assert_eq!(run["files"], json!({ "completeness": "complete", "items": rows[..1] }));
+        assert_eq!(
+            run.as_object()
+                .and_then(|run| run.keys().next_back())
+                .map(String::as_str),
+            Some("files")
+        );
+        // All 100 are too much for a packet. Half of them fit: the latest.
+        let files = asked(&rows).await["files"].clone();
+        assert_eq!(files["completeness"], json!("truncated"));
+        assert!(files["items"].as_array().map(Vec::as_slice) == Some(&rows[50..]));
+    });
+}
+
+#[test]
+fn names_the_files_of_what_waits_after_the_phone_gate_and_none_where_there_are_none() {
+    local(async {
+        let named = Named::of(vec![file_row("m1")], || {});
+        let marked = MobileSourceAttention {
+            phone_gate: Some(phone_gate("deploy", "halt")),
+            ..waiting("gate", "r")
+        };
+        let source = MobileProjectionSource {
+            attention: vec![Rc::new(Rows(vec![marked, waiting("failure", "r")]))],
+            ..leaky("w")
+        };
+        let mut options = MobileFacadeOptions::new(identity(), source, Rc::new(Anyone));
+        options.phone_gates = Some(Rc::new(|_, _| Box::pin(async { Ok(true) })));
+        options.files = Some(named.clone());
+        let sent = MobileFacade::new(options).attention(&json!({}), &*owner()).await;
+        let sent = packet(MobilePacketKind::Attention, sent);
+        let items = &sent["data"]["items"];
+        assert_eq!(
+            items[0]["files"],
+            json!({ "completeness": "complete", "items": [file_row("m1")] })
+        );
+        assert_eq!(items[1].get("files"), None);
+        assert_eq!(named.asked.take(), ["gate r"]);
+        // The revision is a digest of the data as it was put together: the files of a row come last.
+        let mut data = sent["data"].clone();
+        let row = data["items"][0].as_object_mut().expect("a row");
+        let files = row.shift_remove("files").expect("files");
+        row.insert("files".to_owned(), files);
+        assert_eq!(sent["revision"], json!(digest(&stringify(&data))));
+    });
+}
+
+#[test]
+fn names_no_file_of_a_run_that_left_the_scope_while_the_names_were_read() {
+    local(async {
+        let world = World::new();
+        world.run("run-1", "alice", "running").await;
+        world.input("gate-1", "run-1", "decision", None);
+        let hide = {
+            let world = world.clone();
+            move || world.hide_after.set(Some(0))
+        };
+        let mut options = world.options();
+        options.files = Some(Named::of(vec![file_row("m1")], hide));
+        let facade = MobileFacade::new(options);
+        let refused = facade.one_run(&json!({ "runId": "run-1" }), &*alice()).await;
+        assert_fixed_error(refused, MobileErrorCode::RunNotFound);
+        world.hide_after.set(None);
+        let sent = packet(
+            MobilePacketKind::Attention,
+            facade.attention(&json!({}), &*alice()).await,
+        );
+        assert_eq!(sent["data"]["items"], json!([]));
     });
 }
 
@@ -1526,6 +1673,32 @@ fn says_who_the_session_is_for_what_it_may_see_and_what_this_daemon_serves() {
         let wide = session(viewer("owner", "enrollment-1", scope(&many, RunScope::All))).await;
         let workflows = wide["visibility"]["workflows"].as_array().map(Vec::len);
         assert_eq!(workflows, Some(100));
+        // A daemon that names files says so after all else, and that it sends them where the owner
+        // granted bodies.
+        let mut options = world.options();
+        options.commands = true;
+        options.files = Some(Named::of(Vec::new(), || {}));
+        let facade = MobileFacade::new(options);
+        let mut commands = viewer("owner", "enrollment-1", everything());
+        commands.policy = Some(DevicePolicyRecord {
+            mode: DeviceMode::Commands,
+            ..GRANTED
+        });
+        let mut granted = commands.clone();
+        granted.artifact_bodies = Some(ArtifactBodies::Allowlisted);
+        for (viewer, listed) in [
+            (commands, json!(["runs", "attention", "commands", "files"])),
+            (
+                granted,
+                json!(["runs", "attention", "artifact", "commands", "files", "fileBodies"]),
+            ),
+        ] {
+            let sent = packet(
+                MobilePacketKind::Session,
+                facade.session(&Json::Null, &*held(viewer)).await,
+            );
+            assert_eq!(sent["data"]["capabilities"], listed);
+        }
         // Only capabilities the contract names, each enabling methods of the mobile reads. `watch`
         // enables a notification, not a method: `mobile.watch` starts it.
         for capability in MobileCapability::ALL {
@@ -1757,8 +1930,9 @@ fn has_the_five_reads_in_the_mobile_table_and_the_inventory_under_mobile_read() 
         .map(|(method, _)| *method)
         .filter(|method| method.starts_with("mobile.") && !push.contains(method))
         .collect();
-    assert_eq!(inventory, MOBILE_METHODS.iter().copied().collect());
-    for method in MOBILE_METHODS {
+    let reads = [MOBILE_METHODS, MOBILE_FILE_METHODS].concat();
+    assert_eq!(inventory, reads.iter().copied().collect());
+    for method in &reads {
         let held = MOBILE_OPERATIONS.iter().find(|(named, _)| named == method);
         assert_eq!(held.map(|(_, permission)| *permission), Some(MobilePermission::Read));
     }

@@ -10,7 +10,8 @@ import { createInterface } from "node:readline";
 const [, , does, log] = process.argv;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const write = (text) => new Promise((resolve) => process.stdout.write(text, resolve));
-const send = (message) => write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+const lineOf = (message) => `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`;
+const send = (message) => write(lineOf(message));
 /** Long enough that what was said before is dealt with: requests and updates are taken side by side. */
 const settle = () => pause(150);
 
@@ -85,6 +86,22 @@ const CONFIG = [
   { id: "fast", name: "Fast", type: "boolean", currentValue: false },
 ];
 const config = structuredClone(CONFIG);
+
+/** A list of commands as OpenCode sends it when it has opened a session: `id` is the session's. */
+const commandsOf = (id) => ({
+  method: "session/update",
+  params: {
+    sessionId: id,
+    update: {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [
+        { name: "init", description: "guided AGENTS.md setup" },
+        { name: "review", description: "review changes [commit|branch|pr], defaults to uncommitted", input: null },
+        { name: "compact", description: "compact the session", input: { hint: "what to keep" } },
+      ],
+    },
+  },
+});
 
 const INITIALIZED = {
   protocolVersion: 1,
@@ -481,6 +498,12 @@ const TURNS = {
     for (const name of [...there, "out/secret.txt", "none.txt", "folder"]) await read(name);
     for (const name of [...there, "out/made.txt", "fresh.txt", "made/deep/file.txt"]) await put(name);
     for (const name of ["plain.txt", "fresh.txt"]) await read(name);
+    // As a file tool tells it, for who asks which files the run has.
+    const locations = [...there, "out/secret.txt", "made/deep/file.txt", "none.txt"].map((name) => ({
+      path: at(name),
+    }));
+    const tool = { toolCallId: "written", title: "Wrote files", kind: "edit", status: "completed", locations };
+    await update({ sessionUpdate: "tool_call", ...tool });
     for (const answer of answers) await say(`${JSON.stringify(answer)}\n`);
     return { result: { stopReason: "end_turn" } };
   },
@@ -595,6 +618,17 @@ const TURNS = {
     await say("Stopping.");
     return { result: { stopReason: "cancelled" } };
   },
+  /** Lists its commands before anything else in its turn, which is when a step certainly listens to its session. */
+  async "lists-in-time"() {
+    await send(commandsOf(sessionId));
+    await say("Those are my commands.");
+    return { result: { stopReason: "end_turn" } };
+  },
+  async "lists-for-another"() {
+    await send(commandsOf("session-of-another"));
+    await say("Those were not mine.");
+    return { result: { stopReason: "end_turn" } };
+  },
   async "ends-when-told"() {
     await say("Until you say stop.");
     await new Promise((resolve) => (cancelled = resolve));
@@ -658,6 +692,7 @@ async function answer(method, params) {
     if (does === "never-starts" || does === "stays-unanswering") return new Promise(() => {});
     ({ cwd } = params);
     if (NEW[does]) return NEW[does];
+    if (does === "lists-before") await send(commandsOf(sessionId));
     return { result: { sessionId, ...(does.startsWith("has-options") && { configOptions: config }) } };
   }
   if (method === "session/set_config_option") {
@@ -682,5 +717,9 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
   if (message.method === undefined) waiting.get(message.id)?.(message);
   else if (message.method === "session/cancel") cancelled();
   else if (message.id !== undefined)
-    void answer(message.method, message.params).then((outcome) => send({ id: message.id, ...outcome }));
+    void answer(message.method, message.params).then((outcome) => {
+      // Both in one write, so that the daemon has the list as soon as it has the answer.
+      const behind = does === "lists-behind" && message.method === "session/new" ? lineOf(commandsOf(sessionId)) : "";
+      return write(`${lineOf({ id: message.id, ...outcome })}${behind}`);
+    });
 }

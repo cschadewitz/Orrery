@@ -1,5 +1,5 @@
 /**
- * The three `ShortcutScope`s a `VirtualList` may claim, named once so the prop, the key
+ * The `ShortcutScope`s a `VirtualList` may claim, named once so the prop, the key
  * registration and the subtree marker cannot disagree.
  *
  * It is a subset of `ShortcutScope` rather than the whole of it on purpose: `global` would
@@ -12,10 +12,23 @@
  * Runs, and the schedule table (`list`) above the plan journal (`plan-journal`) on Plan
  * (#170). A *fourth* list on the Runs screen is still not a missing scope — a scope is
  * added when a surface has a second list whose `J` means something else, which is what the
- * journal is, and not to let one screen grow another pane.
+ * journal is, and not to let one screen grow another pane. The files of a run (`run-files`, #2544)
+ * are beside all of those in the detail pane. The pictures over them (`run-pictures`) are a grid and
+ * no `VirtualList`: only the keys are shared.
  */
 import type { ShortcutScope } from "../keyboard-map.js";
 
-export type ListScope = Extract<ShortcutScope, "list" | "run-tree" | "stream" | "plan-journal" | "peer-messages">;
+export type ListScope = Extract<
+  ShortcutScope,
+  "list" | "run-tree" | "stream" | "plan-journal" | "peer-messages" | "run-files" | "run-pictures"
+>;
 
-export const LIST_SCOPES: readonly ListScope[] = ["list", "run-tree", "stream", "plan-journal", "peer-messages"];
+export const LIST_SCOPES: readonly ListScope[] = [
+  "list",
+  "run-tree",
+  "stream",
+  "plan-journal",
+  "peer-messages",
+  "run-files",
+  "run-pictures",
+];

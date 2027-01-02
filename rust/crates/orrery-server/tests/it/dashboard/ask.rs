@@ -126,8 +126,8 @@ impl Ask {
         fetch_over(stream, method, &path, &headers, &body).await
     }
 
-    /// Everything the main listener writes until it closes the connection, the body as it stands.
-    pub async fn until_closed(self, daemon: &DaemonHandle) -> String {
+    /// The connection to the main listener that this was written to, with nothing read of the answer.
+    pub async fn written(self, daemon: &DaemonHandle) -> TcpStream {
         let Ask {
             method,
             path,
@@ -142,6 +142,12 @@ impl Ask {
         text.push_str(&format!("\r\n{body}"));
         let mut stream = TcpStream::connect(("127.0.0.1", daemon.port)).await.unwrap();
         stream.write_all(text.as_bytes()).await.unwrap();
+        stream
+    }
+
+    /// Everything the main listener writes until it closes the connection, the body as it stands.
+    pub async fn until_closed(self, daemon: &DaemonHandle) -> String {
+        let mut stream = self.written(daemon).await;
         let mut answered = String::new();
         let read = stream.read_to_string(&mut answered);
         let ended = tokio::time::timeout(Duration::from_secs(10), read).await;

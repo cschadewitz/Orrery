@@ -240,7 +240,8 @@ export function jevEvalExecutor(options: JevEvalOptions = {}): NodeExecutor {
     }
 
     // From here the request was answered: every failure is after it was sent.
-    const checked = validateJevResponse(node.questions, raw);
+    const quoted = (text: string) => provider.withoutKey?.(text) ?? text;
+    const checked = validateJevResponse(node.questions, raw, quoted);
     if (!checked.ok)
       fail(
         "JEV_RESPONSE_INVALID",
@@ -253,9 +254,9 @@ export function jevEvalExecutor(options: JevEvalOptions = {}): NodeExecutor {
     if (resolvedModel !== undefined && resolvedModel !== model)
       fail(
         "JEV_MODEL_MISMATCH",
-        `asked for model '${model}' but '${resolvedModel}' answered`,
+        `asked for model '${model}' but '${quoted(resolvedModel)}' answered`,
         false,
-        { requested: model, resolved: resolvedModel },
+        { requested: model, resolved: quoted(resolvedModel) },
         true,
       );
 

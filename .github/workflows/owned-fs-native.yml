@@ -12,6 +12,9 @@ on:
       - packages/app/native/diagnostics/binding.gyp
       - packages/agents/src/owned-fs-*.ts
       - packages/agents/test/owned-fs-*.ts
+      - packages/daemon/src/files/snapshots.ts
+      - packages/daemon/test/files-snapshots-2539.test.ts
+      - packages/store/src/durable-file.ts
       - .github/workflows/owned-fs-native.yml
   workflow_dispatch:
 
@@ -78,3 +81,8 @@ jobs:
         env:
           ORRERY_OWNED_FS_NATIVE_REQUIRED: "1"
         run: pnpm exec vitest run packages/agents/test/owned-fs-native-1034.test.ts
+
+      # The daemon's copies of workspace files (#2539) are replaced and kept in place by name, which
+      # Windows refuses while a file is open. The main check runs these on Linux only.
+      - name: Copies of workspace files
+        run: pnpm exec vitest run packages/daemon/test/files-snapshots-2539.test.ts

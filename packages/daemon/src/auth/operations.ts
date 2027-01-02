@@ -9,6 +9,7 @@
  * cannot be reached by anyone until somebody decides who may call it. Reads are not exempt
  * and neither is anything that "only" reports a capability.
  */
+import type { FileRef } from "@orrery/protocol";
 import type { MobilePermission, Permission } from "./principal.js";
 
 /**
@@ -55,6 +56,13 @@ export interface OperationSpec {
   permission: Permission | null;
   /** Additional operation grants, all required before parameter diagnostics and discovery. */
   additionalPermissions?: readonly Permission[];
+  /**
+   * For `file` (#2539): everything a ref of each kind needs, in place of `permission`, which names
+   * the grant of the kinds every release knows. Before the params are read the caller must hold all
+   * a kind needs, for at least one kind; then all of the kind it named. Every kind is listed, so a
+   * new one does not compile without its grants, and one that is not listed is refused.
+   */
+  refPermissions?: Readonly<Record<FileRef["kind"], readonly Permission[]>>;
   resource: ResourceKind;
   /** For `workflow`: which param names the workflow. */
   param?: string;
@@ -63,6 +71,8 @@ export interface OperationSpec {
    * they succeed or fail; every denial is written regardless of this.
    */
   audit?: "mutation" | "decision";
+  /** A read of a run that is written to the audit log once it was answered, at most once a minute (#2544). */
+  auditListing?: true;
   /** The method is reserved for a story that has not shipped; nothing registers it yet. */
   reserved?: true;
   /**
@@ -78,8 +88,8 @@ export interface OperationSpec {
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
  * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
- * and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
- * the four command methods (2.124).
+ * and renewal methods that came with protocol 2.122, the two push address methods (2.123), the
+ * four command methods (2.124) and the two file methods (2.198).
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -103,10 +113,23 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.commandPrepare": "mobile.read",
   "mobile.commandSubmit": "mobile.read",
   "mobile.commandGet": "mobile.read",
+  // A run's files (#2548, protocol 2.198). The facade decides about each file and each piece.
+  "mobile.fileStat": "mobile.read",
+  "mobile.filePiece": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
 export const WORKFLOWS_VALIDATE_INPUTS_OPERATION = "workflows.validateInputs";
+
+/**
+ * What reading each kind of file needs. What a run recorded is the artifact grant's; a file in its
+ * workspace, which nobody chose to record, needs a grant of its own beside seeing the run (#2539).
+ */
+export const FILE_REF_PERMISSIONS: NonNullable<OperationSpec["refPermissions"]> = {
+  artifact: ["artifacts.read"],
+  media: ["artifacts.read"],
+  workspace: ["runs.read", "files.read"],
+};
 
 export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "scopedPermissions.review": {
@@ -148,6 +171,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // A hub's members (#2012): any authenticated principal may ask; the facade shows members only
   // to an unrestricted scope, each part under its own grant, and `forbidden` to anyone else.
   "dashboard.fleet": { permission: null, resource: "none" },
+  // A run's files (#2547): its one part checks `artifacts.read` in the facade, and each read behind
+  // it is the caller's own, guarded as itself.
+  "dashboard.files": { permission: null, resource: "none" },
   // The owner's dashboard methods (#2017): status and the browser sessions, by public id. Never a
   // browser session's (not in `dashboard/methods.ts`); a viewer or dashboard credential lacks the
   // grants. A revoke ends a session and leaves its credential as it was.
@@ -219,8 +245,11 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "artifacts.get": { permission: "artifacts.read", resource: "artifact" },
   // A run's files as bytes (#2534, incubating flag `remote-files`): answered only with the flag on.
   // Every piece is a call of its own, so each is authorized as it is asked for.
-  "files.stat": { permission: "artifacts.read", resource: "file" },
-  "files.read": { permission: "artifacts.read", resource: "file" },
+  "files.stat": { permission: "artifacts.read", refPermissions: FILE_REF_PERMISSIONS, resource: "file" },
+  "files.read": { permission: "artifacts.read", refPermissions: FILE_REF_PERMISSIONS, resource: "file" },
+  // Which files a run has (#2544, same flag). Those in its workspace are withheld from a caller who
+  // could not read them (`listsWorkspaceFiles` in the guard).
+  "files.list": { permission: "artifacts.read", resource: "run", auditListing: true },
   "workflows.list": { permission: "workflows.read", resource: "workflow-list" },
   "workflows.get": { permission: "workflows.read", resource: "workflow", param: "id" },
   [WORKFLOWS_VALIDATE_INPUTS_OPERATION]: {
@@ -438,6 +467,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
+  // The usage ledger (#345, incubating flag `usage-ledger`): answered only with the flag on. The
+  // model sums only the runs the caller may see (`planRunVisible`).
+  "usage.summary": { permission: "runs.read", resource: "none" },
+
   // Mobile devices (#472, experimental flag `mobile-companion`): answered only with the flag on.
   // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
   // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).
@@ -475,6 +508,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "mobile.commandPrepare": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.commandSubmit": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
   "mobile.commandGet": { permission: null, resource: "none", mobile: "mobile.read" },
+  // A run's files on a phone (#2548, protocol 2.198): reads, checked by the facade on every piece.
+  "mobile.fileStat": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.filePiece": { permission: null, resource: "none", mobile: "mobile.read" },
 
   // Peer collaboration's operator reads (#377, experimental flag `peer-collaboration`): answered
   // only with the flag on. `runId` names any run of the scope; access is its root run's, so a

@@ -12,14 +12,15 @@ mod script;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
-use orrery_base::{AbortSignal, ErrorCode, json, silent_logger};
+use orrery_base::{AbortSignal, ErrorCode, Promise, Resolver, json, silent_logger};
 use orrery_claude::attestation::ClaudeSdkRuntimeAttestation;
 use orrery_claude::launch::Env;
 use orrery_claude::permission_bridge::{
     ClaudeSdkLiveTurn, ClaudeSdkPermissionBridge, ClaudeSdkPermissionBridgeOptions,
 };
-use orrery_claude::remote::claude_sdk_ssh_preflight;
+use orrery_claude::remote::{ClaudeSdkRemoteStop, claude_sdk_ssh_preflight};
 use orrery_claude::session::ClaudeSdkSessionOptions;
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::AgentSession;
@@ -29,9 +30,10 @@ use orrery_js::regexp;
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
+use tokio::time::sleep;
 
 use self::machine::*;
-use crate::stand::{Stand, fails_as, on_stand, turn};
+use crate::stand::{Stand, begin, fails_as, on_stand, turn};
 use crate::support::{TempDir, agent, env};
 
 /// A test over sessions here and a machine that `claude` runs on. The machine is switched off after the last
@@ -121,28 +123,117 @@ fn runs_a_turn_with_claude_started_there_in_that_directory_with_none_of_the_daem
 }
 
 #[test]
-fn close_stops_claude_there_and_what_it_started_even_one_that_ignores_the_end_of_its_input() {
-    over_ssh(async |s, m| {
-        let env = [("STAND_IN_STUBBORN", "1"), ("STAND_IN_DESCENDANT", "1")];
-        let session = open_with(s, m, &env, |o| o.exit_grace_ms = 300).await;
-        turn(&session, "hello").await.unwrap();
-        let pids = started(s).await;
-        session.close().await.unwrap();
-        // Closed means stopped there: no waiting after close.
-        assert_eq!(pids.map(runs), [false, false]);
-        session.terminated().unwrap().await.unwrap();
-    });
+fn close_stops_claude_there_and_leaves_what_it_started_also_when_it_ignores_the_end_of_its_input() {
+    for stubborn in [&[][..], &[("STAND_IN_STUBBORN", "1")]] {
+        over_ssh(async |s, m| {
+            let env = [stubborn, &[("STAND_IN_DESCENDANT", "1")]].concat();
+            let session = open_with(s, m, &env, |o| o.exit_grace_ms = 300).await;
+            turn(&session, "hello").await.unwrap();
+            let pids = started(s).await;
+            session.close().await.unwrap();
+            // Closed means stopped there: no waiting after close.
+            assert_eq!(pids.map(runs), [false, true]);
+            session.terminated().unwrap().await.unwrap();
+            // Long enough for the host's own processes of this launch to have ended too.
+            sleep(Duration::from_millis(1500)).await;
+            assert!(runs(pids[1]));
+        });
+    }
 }
 
 #[test]
-fn a_claude_that_ends_by_itself_takes_what_it_started_with_it() {
+fn a_session_that_fails_takes_what_claude_started_there_with_it() {
     over_ssh(async |s, m| {
         let session = open(s, m, &[("STAND_IN_DESCENDANT", "1")]).await;
         turn(&session, "hello").await.unwrap();
         let pids = started(s).await;
-        session.close().await.unwrap();
+        assert!(turn(&session, "die").await.is_err());
+        session.terminated().unwrap().await.unwrap();
         assert_eq!(pids.map(runs), [false, false]);
     });
+}
+
+#[test]
+fn a_claude_that_does_not_end_a_cancelled_turn_is_stopped_there_with_what_it_started() {
+    over_ssh(async |s, m| {
+        let env = [("STAND_IN_STUBBORN", "1"), ("STAND_IN_DESCENDANT", "1")];
+        let session = open_with(s, m, &env, |o| {
+            o.agent.cancel_grace_ms = 200;
+            o.exit_grace_ms = 300;
+        })
+        .await;
+        let wedged = begin(&session, "wedge");
+        let pids = started(s).await;
+        sleep(Duration::from_millis(200)).await;
+        session.cancel().await.unwrap();
+        assert!(wedged.await.is_err());
+        session.terminated().unwrap().await.unwrap();
+        assert_eq!(pids.map(runs), [false, false]);
+    });
+}
+
+/// A model change Claude Code never answers fails once the close has ended its stream, and cannot be undone: that
+/// asks for the full stop while the normal close still waits for the host's word on its own.
+#[test]
+fn a_full_stop_asked_for_while_a_normal_close_is_confirmed_is_the_one_both_wait_for() {
+    for refused in [false, true] {
+        over_ssh(async |s, m| {
+            let stops: Rc<RefCell<Vec<(bool, Resolver<ClaudeSdkRemoteStop>)>>> = Rc::default();
+            let real: Rc<RefCell<Option<Rc<dyn Fn(bool) -> Promise<ClaudeSdkRemoteStop>>>>> = Rc::default();
+            let env = [("STAND_IN_STUBBORN", "1"), ("STAND_IN_HOLD_SET_MODEL", "1")];
+            let session = open_with(s, m, &env, |o| {
+                o.exit_grace_ms = 300;
+                let remote = o.remote.as_mut().unwrap();
+                let held = stops.clone();
+                let stop = Rc::new(move |everything| {
+                    let (outcome, over) = Promise::with_resolver();
+                    held.borrow_mut().push((everything, over));
+                    outcome
+                });
+                real.replace(Some(std::mem::replace(&mut remote.stop, stop)));
+            })
+            .await;
+            session.set_config_option("effort", "max".into()).await.unwrap();
+            // sonnet does not take max: the effort goes back first, then the model is asked for.
+            let change = Promise::spawn({
+                let session = session.clone();
+                async move { session.set_config_option("model", "sonnet".into()).await.map(drop) }
+            });
+            until_within(WAIT, || !s.logged(LOG, "heldModel").is_empty()).await;
+            let closed = Promise::spawn({
+                let session = session.clone();
+                async move { session.close().await }
+            });
+            let terminated = session.terminated().unwrap();
+            fails_as(change.await, ErrorCode::AgentTransport, "refused to undo it");
+            let asked = || stops.borrow().iter().map(|(all, _)| *all).collect::<Vec<_>>();
+            until_within(WAIT, || asked().len() == 2).await;
+            assert_eq!(asked(), [false, true]);
+
+            // Claude Code alone is confirmed gone: that says nothing of what it started.
+            stops.borrow()[0].1.resolve(Ok(()));
+            sleep(Duration::from_millis(200)).await;
+            assert_eq!([closed.is_settled(), terminated.is_settled()], [false, false]);
+
+            stops.borrow()[1]
+                .1
+                .resolve(if refused { Err("unreachable".to_owned()) } else { Ok(()) });
+            for outcome in [closed.await, terminated.await] {
+                if refused {
+                    fails_as(
+                        outcome,
+                        ErrorCode::AgentTransport,
+                        "could not confirm that Claude Code stopped",
+                    );
+                } else {
+                    outcome.unwrap();
+                }
+            }
+            assert_eq!(asked(), [false, true]);
+            let really_stop = real.take().unwrap();
+            really_stop(true).await.unwrap();
+        });
+    }
 }
 
 #[test]

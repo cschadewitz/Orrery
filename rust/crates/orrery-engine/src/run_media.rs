@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use orrery_base::{Clock, Promise, describe_error, json};
-use orrery_contracts::agents::AgentMediaItem;
+use orrery_contracts::agents::UpdateMedia;
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_core::util::hash::sha256_bytes;
 use orrery_js::{buffer, string};
@@ -33,44 +33,49 @@ pub struct KeptMedia {
 }
 
 /// Why one item was left out.
-#[derive(Clone, Copy)]
 enum LeftOut {
     TooLarge,
     RunLimit,
     Malformed,
     Protected,
     NotStored,
+    /// What the item itself said.
+    Said(AgentMediaOmitted),
 }
 
 impl LeftOut {
-    fn reason(self) -> &'static str {
-        match self {
-            LeftOut::TooLarge => "tooLarge",
-            LeftOut::RunLimit => "runLimit",
-            LeftOut::Malformed => "malformed",
-            LeftOut::Protected => "protected",
-            LeftOut::NotStored => "notStored",
-        }
-    }
-
-    fn why(self) -> String {
-        match self {
-            LeftOut::TooLarge => format!("it is larger than {} MiB", AGENT_MEDIA_ITEM_MAX_BYTES / MIB),
+    /// What the log says of an item of `media_type`.
+    fn omitted(self, media_type: &str) -> AgentMediaOmitted {
+        let (reason, why) = match self {
+            LeftOut::TooLarge => (
+                "tooLarge",
+                format!("it is larger than {} MiB", AGENT_MEDIA_ITEM_MAX_BYTES / MIB),
+            ),
             LeftOut::RunLimit => {
                 let most = AGENT_MEDIA_RUN_MAX_BYTES / MIB;
-                format!("a run keeps at most {most} MiB of pictures and audio")
+                (
+                    "runLimit",
+                    format!("a run keeps at most {most} MiB of pictures and audio"),
+                )
             }
-            LeftOut::Malformed => "it was not valid base64".to_owned(),
-            LeftOut::Protected => "it holds a value this run protects".to_owned(),
-            LeftOut::NotStored => "it could not be stored".to_owned(),
+            LeftOut::Malformed => ("malformed", "it was not valid base64".to_owned()),
+            LeftOut::Protected => ("protected", "it holds a value this run protects".to_owned()),
+            LeftOut::NotStored => ("notStored", "it could not be stored".to_owned()),
+            LeftOut::Said(omitted) => return omitted,
+        };
+        let audio = media_type.to_lowercase().starts_with("audio/");
+        let what = if audio { "A recording" } else { "A picture" };
+        AgentMediaOmitted {
+            reason: reason.to_owned(),
+            detail: format!("{what} was left out: {why}."),
         }
     }
 }
 
-/// The bytes `data` encodes, or `None` when it is empty or not plain, padded base64.
+/// The bytes `data` encodes, or `None` when it is not plain, padded base64.
 fn decoded(data: &str) -> Option<Vec<u8>> {
     let bytes = buffer::from_base64(data);
-    (!bytes.is_empty() && buffer::to_base64(&bytes) == data).then_some(bytes)
+    (buffer::to_base64(&bytes) == data).then_some(bytes)
 }
 
 /// Keeps media for `run`. Every step of the run counts against the same limit.
@@ -85,20 +90,13 @@ impl RunMediaKeeper {
         RunMediaKeeper { run, store, clock }
     }
 
-    pub async fn keep(&self, items: &[AgentMediaItem]) -> KeptMedia {
+    pub async fn keep(&self, items: &[UpdateMedia]) -> KeptMedia {
         let mut media = Vec::new();
         let mut omitted = Vec::new();
         for item in items.iter().take(PER_UPDATE) {
             match self.keep_one(item).await {
                 Ok(kept) => media.push(kept),
-                Err(left_out) => {
-                    let audio = item.media_type.to_lowercase().starts_with("audio/");
-                    let what = if audio { "A recording" } else { "A picture" };
-                    omitted.push(AgentMediaOmitted {
-                        reason: left_out.reason().to_owned(),
-                        detail: format!("{what} was left out: {}.", left_out.why()),
-                    });
-                }
+                Err(left_out) => omitted.push(left_out.omitted(item.media_type())),
             }
         }
         if items.len() > PER_UPDATE {
@@ -116,11 +114,15 @@ impl RunMediaKeeper {
         }
     }
 
-    async fn keep_one(&self, item: &AgentMediaItem) -> Result<AgentMedia, LeftOut> {
-        if string::len(&item.data) > ITEM_MAX_CHARS {
-            return Err(LeftOut::TooLarge);
+    async fn keep_one(&self, item: &UpdateMedia) -> Result<AgentMedia, LeftOut> {
+        let bytes = match item {
+            UpdateMedia::Remote(item) => item.bytes.fetch().await.map_err(LeftOut::Said)?,
+            UpdateMedia::Sent(item) if string::len(&item.data) > ITEM_MAX_CHARS => return Err(LeftOut::TooLarge),
+            UpdateMedia::Sent(item) => decoded(&item.data).ok_or(LeftOut::Malformed)?,
+        };
+        if bytes.is_empty() {
+            return Err(LeftOut::Malformed);
         }
-        let bytes = decoded(&item.data).ok_or(LeftOut::Malformed)?;
         let size = bytes.len() as i64;
         if size > AGENT_MEDIA_ITEM_MAX_BYTES {
             return Err(LeftOut::TooLarge);
@@ -129,7 +131,7 @@ impl RunMediaKeeper {
             return Err(LeftOut::Protected);
         }
         let content_hash = sha256_bytes(&bytes);
-        let media_type = checked_media_type(Some(&item.media_type), &bytes).to_owned();
+        let media_type = checked_media_type(Some(item.media_type()), &bytes).to_owned();
         if !self.write(&content_hash, bytes)?.await {
             return Err(LeftOut::NotStored);
         }
@@ -138,7 +140,7 @@ impl RunMediaKeeper {
             media_type,
             size,
             content_hash,
-            name: item.name.clone(),
+            name: item.name().map(str::to_owned),
         })
     }
 

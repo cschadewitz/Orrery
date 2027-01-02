@@ -653,73 +653,73 @@ impl TemplateHistoryResultEntries {
 }
 
 /// `identity`
-pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2593);
+pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2663);
 /// `revision`
-pub static REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2594);
+pub static REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2664);
 /// `text`
-pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2595);
+pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2665);
 /// `TemplateDiagnosticSchema`
-pub static TEMPLATE_DIAGNOSTIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 2597);
+pub static TEMPLATE_DIAGNOSTIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 2667);
 /// `TemplateCatalogSchema`
-pub static TEMPLATE_CATALOG_SCHEMA: Schema = Schema::at(&super::GRAPH, 2611);
+pub static TEMPLATE_CATALOG_SCHEMA: Schema = Schema::at(&super::GRAPH, 2680);
 /// `TemplateReadParamsSchema`
-pub static TEMPLATE_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2612);
+pub static TEMPLATE_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2681);
 /// `TemplateCandidateSchema`
-pub static TEMPLATE_CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2613);
+pub static TEMPLATE_CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2682);
 /// `TemplateReviewSchema`
-pub static TEMPLATE_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2615);
+pub static TEMPLATE_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2684);
 /// `TemplatePreviewParamsSchema`
-pub static TEMPLATE_PREVIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2621);
+pub static TEMPLATE_PREVIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2690);
 /// `TemplatePreviewSchema`
-pub static TEMPLATE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2622);
+pub static TEMPLATE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2691);
 /// `TemplateSaveParamsSchema`
-pub static TEMPLATE_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2623);
+pub static TEMPLATE_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2692);
 /// `TemplateSaveResultSchema`
-pub static TEMPLATE_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2625);
+pub static TEMPLATE_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2694);
 /// `TemplateVariantParamsSchema`
-pub static TEMPLATE_VARIANT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2626);
+pub static TEMPLATE_VARIANT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2695);
 /// `TemplateVariantResultSchema`
-pub static TEMPLATE_VARIANT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2627);
+pub static TEMPLATE_VARIANT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2696);
 /// `TemplateCreateParamsSchema`
-pub static TEMPLATE_CREATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2631);
+pub static TEMPLATE_CREATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2700);
 /// `TemplateCreateResultSchema`
-pub static TEMPLATE_CREATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2632);
+pub static TEMPLATE_CREATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2701);
 /// `TemplateDeleteParamsSchema`
-pub static TEMPLATE_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2633);
+pub static TEMPLATE_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2702);
 /// `TemplateDeleteResultSchema`
-pub static TEMPLATE_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2634);
+pub static TEMPLATE_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2703);
 /// `TemplateRenameParamsSchema`
-pub static TEMPLATE_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2635);
+pub static TEMPLATE_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2704);
 /// `TemplateRenameResultSchema`
-pub static TEMPLATE_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2636);
+pub static TEMPLATE_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2705);
 /// `TemplatePublicationParamsSchema`
-pub static TEMPLATE_PUBLICATION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2637);
+pub static TEMPLATE_PUBLICATION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2706);
 /// `TemplateHistoryParamsSchema`
-pub static TEMPLATE_HISTORY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2638);
+pub static TEMPLATE_HISTORY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2707);
 /// `TemplateHistoryResultSchema`
-pub static TEMPLATE_HISTORY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2644);
+pub static TEMPLATE_HISTORY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2713);
 /// `TEMPLATE_METHOD_CONTRACTS`
 pub static TEMPLATE_METHOD_CONTRACTS: SchemaTable = SchemaTable::new(&[
-    ("templates.get/params", &super::GRAPH, 2612),
-    ("templates.get/result", &super::GRAPH, 2611),
-    ("templates.validate/params", &super::GRAPH, 2613),
-    ("templates.validate/result", &super::GRAPH, 2615),
-    ("templates.preview/params", &super::GRAPH, 2621),
-    ("templates.preview/result", &super::GRAPH, 2622),
-    ("templates.variant/params", &super::GRAPH, 2626),
-    ("templates.variant/result", &super::GRAPH, 2627),
-    ("templates.create/params", &super::GRAPH, 2631),
-    ("templates.create/result", &super::GRAPH, 2632),
-    ("templates.save/params", &super::GRAPH, 2623),
-    ("templates.save/result", &super::GRAPH, 2625),
-    ("templates.publish/params", &super::GRAPH, 2637),
+    ("templates.get/params", &super::GRAPH, 2681),
+    ("templates.get/result", &super::GRAPH, 2680),
+    ("templates.validate/params", &super::GRAPH, 2682),
+    ("templates.validate/result", &super::GRAPH, 2684),
+    ("templates.preview/params", &super::GRAPH, 2690),
+    ("templates.preview/result", &super::GRAPH, 2691),
+    ("templates.variant/params", &super::GRAPH, 2695),
+    ("templates.variant/result", &super::GRAPH, 2696),
+    ("templates.create/params", &super::GRAPH, 2700),
+    ("templates.create/result", &super::GRAPH, 2701),
+    ("templates.save/params", &super::GRAPH, 2692),
+    ("templates.save/result", &super::GRAPH, 2694),
+    ("templates.publish/params", &super::GRAPH, 2706),
     ("templates.publish/result", &super::GRAPH, 455),
-    ("templates.history/params", &super::GRAPH, 2638),
-    ("templates.history/result", &super::GRAPH, 2644),
-    ("templates.delete/params", &super::GRAPH, 2633),
-    ("templates.delete/result", &super::GRAPH, 2634),
-    ("templates.rename/params", &super::GRAPH, 2635),
-    ("templates.rename/result", &super::GRAPH, 2636),
+    ("templates.history/params", &super::GRAPH, 2707),
+    ("templates.history/result", &super::GRAPH, 2713),
+    ("templates.delete/params", &super::GRAPH, 2702),
+    ("templates.delete/result", &super::GRAPH, 2703),
+    ("templates.rename/params", &super::GRAPH, 2704),
+    ("templates.rename/result", &super::GRAPH, 2705),
 ]);
 orrery_schema::parsed!(Identity, IDENTITY_SCHEMA);
 orrery_schema::parsed!(TemplateDiagnostic, TEMPLATE_DIAGNOSTIC_SCHEMA);

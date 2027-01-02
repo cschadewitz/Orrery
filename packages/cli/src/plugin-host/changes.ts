@@ -32,7 +32,7 @@ export function hostChanged(host: AgentHost): () => boolean {
 }
 
 function surfaceOf(host: AgentHost): unknown[] {
-  const parts = [host, host.fs, host.fs.bound, host.fs.remoteOwned];
+  const parts = [host, host.fs, host.fs.bound, host.fs.remoteOwned, host.fs.workspace];
   return [JSON.stringify(host.spec), host.deliversSecrets, ...parts.flatMap((part) => functionsOf(part))];
 }
 

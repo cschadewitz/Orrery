@@ -27,6 +27,8 @@ on:
       - packages/testing/machine/**
       - packages/testing/test/two-daemons.test.ts
       - packages/cli/test/delegation-883.test.ts
+      - packages/cli/test/delegation-files-2543.test.ts
+      - packages/cli/test/fixtures/files-agent.mjs
       - packages/cli/test/delegation-lost-connection-2606.test.ts
       - packages/cli/test/remote-enroll-app-workspace-1206.test.ts
       - packages/cli/test/delegation-machines-885.test.ts
@@ -69,6 +71,8 @@ on:
       - packages/agents/src/**
       - packages/agents/test/secrets-ssh-native-336.test.ts
       - packages/agents/test/ssh-file-bytes-native-2535.test.ts
+      - packages/agents/test/workspace-read-2539.test.ts
+      - packages/daemon/test/files-ssh-native-2544.test.ts
       - packages/agents/src/capability-use.ts
       - packages/engine/src/capabilities.ts
       - packages/engine/test/capabilities-ssh-native-337.test.ts
@@ -107,8 +111,9 @@ jobs:
         # Also: secret references (#336) delivered over a real sshd, with every argv scanned, and
         # a server update (#879) run over a profile's ssh, catalog MCP servers (#337) given to
         # an agent on the SSH host only after their command is found there, and a file's exact bytes
-        # (#2535) with and without the SFTP subsystem.
-        run: pnpm exec vitest run packages/testing/test/two-daemons.test.ts packages/agents/test/secrets-ssh-native-336.test.ts packages/agents/test/ssh-file-bytes-native-2535.test.ts packages/app/test/server-update-ssh.test.ts packages/engine/test/capabilities-ssh-native-337.test.ts
+        # (#2535) with and without the SFTP subsystem, and a file of a run's workspace read contained
+        # in it (#2539), through the helper, and a run's files listed and asked about again (#2544).
+        run: pnpm exec vitest run packages/testing/test/two-daemons.test.ts packages/agents/test/secrets-ssh-native-336.test.ts packages/agents/test/ssh-file-bytes-native-2535.test.ts packages/agents/test/workspace-read-2539.test.ts packages/daemon/test/files-ssh-native-2544.test.ts packages/app/test/server-update-ssh.test.ts packages/engine/test/capabilities-ssh-native-337.test.ts
       # A parent daemon delegating steps to the other over the same sshd (#883), also while the
       # connection is down (#2606), and a first-run app workspace enrolling its remote through its
       # own daemon (#1206).
@@ -116,6 +121,12 @@ jobs:
         env:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/delegation-lost-connection-2606.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts
+      # The files of a delegated run (#2543): binary deliverables, and the worker's workspace seen from
+      # the parent.
+      - name: Files of a delegated run over loopback ssh
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: pnpm exec vitest run packages/cli/test/delegation-files-2543.test.ts
       # A dashboard hub and its members over the same sshd (#2014): enrollment for the dashboard,
       # then each row of the matrix (stopped, restarted, revoked, expired, renewed, hub restarted,
       # store replaced, a member without the dashboard) read through the hub's browser routes.

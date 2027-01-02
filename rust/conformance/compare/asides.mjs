@@ -3,8 +3,8 @@
  * when it gets to it, in one order or another, and a step hears it only from when it listens. So whether a run's log
  * has such an update, and where, is up to the agent's speed. This tells whether two plays differ in nothing else.
  *
- * Nothing here makes two plays the same: a daemon plays again then, and all is compared. This imports nothing, so that
- * its tests need no build.
+ * Nothing here makes two plays the same: a daemon plays again then, and all is compared. What no repeat can settle is
+ * told apart from a match (`onlyOpenings`). This imports nothing, so that its tests need no build.
  */
 const ASIDES = ["available_commands_update", "config_option_update", "session_info_update", "usage_update"];
 const kindOf = (event) => (event?.type === "agent.update" ? ASIDES.indexOf(event.payload?.update?.kind) : -1);
@@ -46,12 +46,12 @@ export const logsOf = ({ files }) =>
 const isPlain = (events) => events.every(({ seq }) => seq === undefined) || events.every(({ seq }) => seq === 0);
 const inSequence = (events) => events.every(({ seq }, i) => seq === events[0].seq + i);
 
-/** The numbers of the asides of each run, where a list has all its events with their numbers. */
-function numbersOf(play) {
+/** The numbers of the asides of each run, where a list has all its events with their numbers: of those that `isOne` is for. */
+function numbersOf(play, isOne) {
   const numbers = new Map();
   for (const events of [...logsOf(play).map((log) => log.events), ...listsIn(play.transcript)])
     if (!isPlain(events) && events[0].seq === 0) {
-      const all = events.filter(isAside).map(({ seq }) => seq);
+      const all = events.filter(isOne).map(({ seq }) => seq);
       if (all.length >= (numbers.get(events[0].runId)?.length ?? 0)) numbers.set(events[0].runId, all);
     }
   return numbers;
@@ -131,10 +131,11 @@ function beyond(left, right, differ) {
 /**
  * A play without the asides in `extra` and their payloads, and with its others last in each list, by kind and then as
  * they came. Every other event keeps its own number less that of the asides before it, so one with a wrong number still
- * has a wrong one. Nothing, if a list or a number does not tell how many there were.
+ * has a wrong one. Nothing, if a list or a number does not tell how many there were. An aside that `isOne` is not for
+ * stays where it is, as every other event.
  */
-function evened(play, extra) {
-  const [numbers, logs] = [numbersOf(play), new Map(logsOf(play).map((log) => [log.id, log]))];
+function evened(play, extra, isOne = isAside) {
+  const [numbers, logs] = [numbersOf(play, isOne), new Map(logsOf(play).map((log) => [log.id, log]))];
   let known = true;
   const less = (number, asides) => number - asides.filter((aside) => aside < number).length;
   const last = (list) => {
@@ -143,11 +144,11 @@ function evened(play, extra) {
     const asides = isPlain(events)
       ? []
       : seq === 0
-        ? events.filter(isAside).map((aside) => aside.seq)
+        ? events.filter(isOne).map((aside) => aside.seq)
         : numbers.get(runId);
-    if (!asides || events.some((event) => !isAside(event) && asides.includes(event.seq))) known = false;
-    const rest = list.filter((event) => !isAside(event));
-    const kept = list.filter((event) => isAside(event) && !extra.has(event.id));
+    if (!asides || events.some((event) => !isOne(event) && asides.includes(event.seq))) known = false;
+    const rest = list.filter((event) => !isOne(event));
+    const kept = list.filter((event) => isOne(event) && !extra.has(event.id));
     return [
       ...rest.map((event) => (event.seq === undefined ? event : { ...event, seq: less(event.seq, asides ?? []) })),
       ...ASIDES.flatMap((_, kind) => kept.filter((event) => kindOf(event) === kind)).map(unnumbered),
@@ -157,7 +158,7 @@ function evened(play, extra) {
   const counted = ({ step, value }) => {
     const log = logs.get(/"runId":"([^"]+)"/.exec(step)?.[1]);
     const lastSeq = value?.result?.lastSeq;
-    const said = log?.events.filter(isAside).length ?? 0;
+    const said = log?.events.filter(isOne).length ?? 0;
     if (said === 0 || lastSeq === undefined) return value;
     const asides = numbers.get(log.id);
     if (!asides && lastSeq !== log.last) known = false;
@@ -190,4 +191,53 @@ export function onlyAsides(left, right, differ) {
   const [ofLeft, ofRight] = beyond(left, right, differ);
   const [a, b] = [evened(left, ofLeft), evened(right, ofRight)];
   return a !== undefined && b !== undefined && !differ(a, b);
+}
+
+/**
+ * The lists of commands in a run's events that an agent sent as it opened a session, each with the agent's id. Such a list
+ * is of the very session that was opened, new and not loaded, in the step that opened it, and it is the first that was
+ * heard of it: it comes right behind the start of the first turn, which comes right behind the opening. `known` are the
+ * sessions of the runs before, and gets those of this one.
+ */
+export function openingsIn(events, known = new Set()) {
+  return events.flatMap(({ type, payload }, i) => {
+    if (type !== "agent.session.opened") return [];
+    const { agentId, sessionId, stepRunId, continuity } = payload;
+    const isNew = !known.has(sessionId) && continuity?.mode !== "loaded";
+    known.add(sessionId);
+    const [turn, first] = [events[i + 1], events[i + 2]];
+    const isOfIt = (event) => event?.payload?.sessionId === sessionId && event.payload.stepRunId === stepRunId;
+    const isOne = isNew && turn?.type === "agent.turn.started" && isOfIt(turn) && kindOf(first) === 0 && isOfIt(first);
+    return isOne ? [{ agentId, event: first }] : [];
+  });
+}
+/** Those of a play that one of `agents` sent, by id. */
+export function openingsOf(play, agents) {
+  const known = new Set();
+  const openings = logsOf(play).flatMap(({ events }) => openingsIn(events, known));
+  return new Set(openings.filter(({ agentId }) => agents.includes(agentId)).map(({ event }) => event.id));
+}
+
+/** No play on GitHub's machines, of eight sessions each, had more than one. Many more are no matter of chance. */
+const MOST = 3;
+
+/**
+ * How many lists of commands each of two plays has beyond the other's, `[left, right]`, if that is all that differs, and
+ * each came as one of `agents` opened a session. OpenCode sends that list right after its answer to `session/new`, and a
+ * step listens from a few milliseconds after that answer, with either daemon. Which of the two is first is decided by
+ * neither, and playing again only draws lots again. Without these lists and their payloads all else must be the same:
+ * every event at its place with its number, every other aside, and a list that both have.
+ *
+ * That is no match. Nor does it tell whether a daemon ever hears such a list, so whoever excuses two plays for it has to
+ * know that from elsewhere: scenarios/acp-openings.mjs.
+ */
+export function onlyOpenings(left, right, differ, agents) {
+  if (!isSound(left) || !isSound(right)) return undefined;
+  const extra = beyond(left, right, differ);
+  if (extra[0].size + extra[1].size > MOST) return undefined;
+  const plays = [left, right].map((play, i) => {
+    const openings = openingsOf(play, agents);
+    return [...extra[i]].every((id) => openings.has(id)) && evened(play, extra[i], ({ id }) => extra[i].has(id));
+  });
+  return plays.every(Boolean) && !differ(...plays) ? extra.map(({ size }) => size) : undefined;
 }

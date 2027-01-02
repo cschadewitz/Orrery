@@ -27,7 +27,7 @@ use orrery_codex::codex_app_server_orrery_tools::{ORRERY_READ_MAX_FILE_BYTES, nu
 use orrery_contracts::agents::model::PermissionPolicy;
 use orrery_contracts::agents::{
     AgentHost, BoundFs, BoundReadOptions, FsAuthorizationRecord, FsOperationOutcome, FsOutcomeRecorder, HostFileSystem,
-    HostLayer, OwnedFsBinding, OwnedFsTooLarge, ProtectedPaths, ReadBytesOptions, RecordFsOperation,
+    HostLayer, OwnedFsBinding, OwnedFsTooLarge, ProtectedPaths, ReadBytesOptions, RecordFsOperation, WriteBytesSource,
 };
 use orrery_guards::owned_fs_io::{bind_owned_fs, read_bound};
 use orrery_hosts::local_host::LocalFileSystem;
@@ -108,6 +108,9 @@ impl HostFileSystem for SlowFs {
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         LocalFileSystem.write_file(path, content).await
     }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        LocalFileSystem.write_file_bytes(path, source).await
+    }
     async fn exists(&self, path: &str) -> Result<bool> {
         LocalFileSystem.exists(path).await
     }
@@ -147,6 +150,9 @@ impl HostFileSystem for UnboundFs {
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         LocalFileSystem.write_file(path, content).await
+    }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        LocalFileSystem.write_file_bytes(path, source).await
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         LocalFileSystem.exists(path).await

@@ -8,6 +8,7 @@ use orrery_base::{FakeClock, Json, json};
 use orrery_core::features::feature_enabled;
 use orrery_js::json::{stringify, to_value};
 use orrery_protocol::generated::agent_ui::UI_CATALOG_METHODS;
+use orrery_protocol::generated::file_list::FILES_LIST_METHOD;
 use orrery_protocol::generated::files::FILE_METHODS;
 use orrery_protocol::generated::handshake::READ_METHODS;
 use orrery_reads::read_model::ReadModel;
@@ -86,8 +87,9 @@ fn a_store_alone_serves_every_read_but_the_configuration() {
         let with = |flag, methods: &'static [&str]| if feature_enabled(flag) { methods } else { &[] };
         let ui = with("agent-ui", UI_CATALOG_METHODS);
         let files = with("remote-files", FILE_METHODS);
+        let list = with("remote-files", &[FILES_LIST_METHOD]);
         let reads = READ_METHODS.iter().filter(|method| **method != "config.get");
-        let expected = ["hello"].iter().chain(reads).chain(files).chain(ui);
+        let expected = ["hello"].iter().chain(reads).chain(files).chain(list).chain(ui);
         let expected: Vec<&str> = expected.copied().collect();
         assert_eq!(told["methods"], json!(expected));
         assert_eq!(told["capabilities"], json!(["runs.read"]));

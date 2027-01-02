@@ -186,6 +186,9 @@ impl HostFileSystem for NoFiles {
     async fn write_file(&self, _: &str, _: &str) -> Result<()> {
         self.forbidden()
     }
+    async fn write_file_bytes(&self, _: &str, _: WriteBytesSource) -> Result<()> {
+        self.forbidden()
+    }
     async fn exists(&self, _: &str) -> Result<bool> {
         self.forbidden()
     }

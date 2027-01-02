@@ -1204,67 +1204,67 @@ impl FeedbackTriggersConfigVerifyIsolation {
 }
 
 /// `v`
-pub static V_SCHEMA: Schema = Schema::at(&super::GRAPH, 1334);
+pub static V_SCHEMA: Schema = Schema::at(&super::GRAPH, 1337);
 /// `FeedbackProviderSchema`
-pub static FEEDBACK_PROVIDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1335);
+pub static FEEDBACK_PROVIDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1338);
 /// `GitHubNumericIdSchema`
-pub static GIT_HUB_NUMERIC_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1336);
+pub static GIT_HUB_NUMERIC_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1339);
 /// `GitObjectIdSchema`
-pub static GIT_OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1337);
+pub static GIT_OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1340);
 /// `FeedbackDigestSchema`
-pub static FEEDBACK_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1338);
+pub static FEEDBACK_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1341);
 /// `FeedbackBranchRefSchema`
-pub static FEEDBACK_BRANCH_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1339);
+pub static FEEDBACK_BRANCH_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1342);
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1340);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1343);
 /// `Timestamp`
-pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1341);
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1344);
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1342);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1345);
 /// `FeedbackReasonCodeSchema`
-pub static FEEDBACK_REASON_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1343);
+pub static FEEDBACK_REASON_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1346);
 /// `FeedbackEventKindSchema`
-pub static FEEDBACK_EVENT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1344);
+pub static FEEDBACK_EVENT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1347);
 /// `FeedbackReviewStateSchema`
-pub static FEEDBACK_REVIEW_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1345);
+pub static FEEDBACK_REVIEW_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1348);
 /// `FeedbackEventStateSchema`
-pub static FEEDBACK_EVENT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1346);
+pub static FEEDBACK_EVENT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1349);
 /// `FeedbackActorSchema`
-pub static FEEDBACK_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1349);
+pub static FEEDBACK_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1352);
 /// `FeedbackEventSchema`
-pub static FEEDBACK_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1356);
+pub static FEEDBACK_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1359);
 /// `FeedbackLaneKeySchema`
-pub static FEEDBACK_LANE_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1357);
+pub static FEEDBACK_LANE_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1360);
 /// `FeedbackBatchEventSchema`
-pub static FEEDBACK_BATCH_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1358);
+pub static FEEDBACK_BATCH_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1361);
 /// `FeedbackBatchSchema`
-pub static FEEDBACK_BATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1360);
+pub static FEEDBACK_BATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1363);
 /// `FeedbackLaneStateSchema`
-pub static FEEDBACK_LANE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1361);
+pub static FEEDBACK_LANE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1364);
 /// `CalendarDay`
-pub static CALENDAR_DAY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1362);
+pub static CALENDAR_DAY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1365);
 /// `FeedbackLaneSchema`
-pub static FEEDBACK_LANE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1367);
+pub static FEEDBACK_LANE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1370);
 /// `FeedbackLimitsSchema`
-pub static FEEDBACK_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1371);
+pub static FEEDBACK_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1374);
 /// `FeedbackArgvSchema`
-pub static FEEDBACK_ARGV_SCHEMA: Schema = Schema::at(&super::GRAPH, 1373);
+pub static FEEDBACK_ARGV_SCHEMA: Schema = Schema::at(&super::GRAPH, 1376);
 /// `SecretId`
-pub static SECRET_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1374);
+pub static SECRET_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1377);
 /// `FeedbackBindingStateSchema`
-pub static FEEDBACK_BINDING_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1375);
+pub static FEEDBACK_BINDING_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1378);
 /// `FeedbackBindingSchema`
-pub static FEEDBACK_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1387);
+pub static FEEDBACK_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1390);
 /// `FeedbackDispatchIntentSchema`
-pub static FEEDBACK_DISPATCH_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1393);
+pub static FEEDBACK_DISPATCH_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1396);
 /// `FeedbackEffectIntentSchema`
-pub static FEEDBACK_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1398);
+pub static FEEDBACK_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1401);
 /// `FeedbackEffectOutcomeKindSchema`
-pub static FEEDBACK_EFFECT_OUTCOME_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1399);
+pub static FEEDBACK_EFFECT_OUTCOME_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1402);
 /// `FeedbackEffectOutcomeSchema`
-pub static FEEDBACK_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1403);
+pub static FEEDBACK_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1406);
 /// `FeedbackTriggersConfigSchema`
-pub static FEEDBACK_TRIGGERS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1411);
+pub static FEEDBACK_TRIGGERS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1414);
 orrery_schema::parsed!(FeedbackActor, FEEDBACK_ACTOR_SCHEMA);
 orrery_schema::parsed!(FeedbackEvent, FEEDBACK_EVENT_SCHEMA);
 orrery_schema::parsed!(FeedbackLaneKey, FEEDBACK_LANE_KEY_SCHEMA);

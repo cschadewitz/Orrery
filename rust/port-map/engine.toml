@@ -48,7 +48,7 @@ rust = ["rust/crates/orrery-run/src/execution_inputs.rs"]
 [[source]]
 ts = "packages/engine/src/executors/agent-step.ts"
 state = "ported"
-blob = "20e3057e37b6fff5fadc6b7ae1620bd666b060a6"
+blob = "04c16d2ab73aa49ef0c21d9f71425d9f139f9e85"
 rust = ["rust/crates/orrery-engine/src/executors/agent_step/mod.rs"]
 
 [[source]]
@@ -72,7 +72,7 @@ rust = ["rust/crates/orrery-engine/src/executors/mod.rs"]
 [[source]]
 ts = "packages/engine/src/executors/types.ts"
 state = "ported"
-blob = "72c06fe34eb14b645875a6d6a75d597b9e81caff"
+blob = "5722ac50f4b9d22561a50b89e7bd51da65096e6f"
 rust = ["rust/crates/orrery-run/src/step.rs"]
 
 [[source]]
@@ -96,7 +96,7 @@ rust = ["rust/crates/orrery-run/src/human_input.rs"]
 [[source]]
 ts = "packages/engine/src/index.ts"
 state = "ported"
-blob = "25632f1ef94c4f045ac2f6bd2d93c56249809dfc"
+blob = "3644bf8d95bbacaa675ea9b1dfc4ae2b6a6210f8"
 rust = ["rust/crates/orrery-engine/src/lib.rs"]
 
 [[source]]
@@ -127,13 +127,13 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "888b9f34cf9744f939bc2d1f55684f0855f6023d"
+blob = "c4dfb60548e2f0f4912978ff60de781a10245f16"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
 ts = "packages/engine/src/run-media.ts"
 state = "ported"
-blob = "133038bd9d8bb699ed3cc79216180996eabc8f43"
+blob = "8507b484887baa89e56b2f504facdd9d6def7f5d"
 rust = ["rust/crates/orrery-engine/src/run_media.rs"]
 
 [[source]]
@@ -256,7 +256,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/artifact_present.rs"]
 [[test]]
 ts = "packages/engine/test/artifact-watcher.test.ts"
 state = "ported"
-blob = "9a524b723eaf0d63b9c243a6ea01039cc371259a"
+blob = "897eb85e1ff3dbbfd2cb416fa382892db30f92b9"
 rust = ["rust/crates/orrery-engine/tests/engine/artifact_watcher.rs"]
 
 [[test]]
@@ -457,7 +457,7 @@ note = "Tests only code in unreached.txt."
 [[test]]
 ts = "packages/engine/test/fixtures/synthetic-read-fence.ts"
 state = "not-needed"
-blob = "2db427b4a5bcdb8c2b10fc17f1f132d49ab78d31"
+blob = "bf5d59aca7c49898f735a9d976bdb7b150b71fb6"
 note = "Tests only code in unreached.txt."
 
 [[test]]
@@ -768,7 +768,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/run_lease.rs"]
 [[test]]
 ts = "packages/engine/test/run-media-2536.test.ts"
 state = "ported"
-blob = "bc66bfa191ad819c0609879200495a3caa673dd6"
+blob = "f7fffe265f093a19f3edfc15b05ebface6fcaded"
 rust = ["rust/crates/orrery-engine/tests/engine/run_media.rs"]
 
 [[test]]

@@ -40,8 +40,14 @@ const exists = (file) =>
     () => false,
   );
 
-const refuse = ({ name, message, code }) => {
-  throw { kind: "error", name, message, ...(code === "ENOENT" ? { missing: true } : {}) };
+const refusal = ({ name, message, code }) => ({
+  kind: "error",
+  name,
+  message,
+  ...(code === "ENOENT" ? { missing: true } : {}),
+});
+const refuse = (error) => {
+  throw refusal(error);
 };
 
 const FAILURES = {
@@ -67,7 +73,58 @@ const TARGETS = {
   nonsense: { ok: true, io: "/real/a" },
 };
 
+/** Calls of the daemon that wait for its answer. */
+const asked = new Map();
+const ask = (method, params) =>
+  new Promise((resolve, reject) => {
+    asked.set(asked.size + 1, { resolve, reject });
+    say({ op: "call", id: asked.size, method, params });
+  });
+const FILE = { outcome: "copied", size: 6, version: "1:2", path: "a.txt" };
+const COPIES = {
+  unchanged: { outcome: "unchanged", path: "a.txt" },
+  refused: { outcome: "refused", reason: "not-a-file" },
+  "refused-oddly": { outcome: "refused", reason: "by its color" },
+  "too-large": { outcome: "tooLarge", size: 9 },
+  changed: { outcome: "changed" },
+  gone: { outcome: "gone" },
+  withheld: { outcome: "withheld", reason: "tooLarge", detail: "not sent" },
+  unsupported: { outcome: "unsupported", detail: "not here" },
+  nonsense: { outcome: "copied", size: "s3cret" },
+};
+let overdue;
+const NOW = {
+  outcome: "looked",
+  files: [null, { path: "a.txt", size: 1, changedAt: 1.5 }, { path: "b.txt", size: 2 }],
+};
+const LOOKS = {
+  far: { outcome: "looked", files: [{ path: "a.txt", size: 1, changedAt: 1.8e22 }] },
+  gone: { outcome: "gone" },
+  unsupported: { outcome: "unsupported", detail: "not here" },
+  nonsense: { outcome: "looked", files: "s3cret" },
+};
+const CHANGES = {
+  gone: { outcome: "gone" },
+  "no-git": { outcome: "no-git" },
+  failed: { outcome: "failed", detail: "no answer" },
+  oddly: { outcome: "listed", gaps: ["by its color"] },
+};
+
 const methods = {
+  "host.fs.workspace.copy": async ({ copy, request }) => {
+    if (Object.hasOwn(COPIES, request.path)) return COPIES[request.path];
+    const give = (text) => ask("host.fs.workspace.piece", { copy, bytes: Buffer.from(text).toString("base64") });
+    if (request.path === "overdue") overdue = give;
+    // Not one after the other, as a plugin may do it too.
+    else await Promise.all([give("abc"), give("def")]);
+    return { ...FILE, path: JSON.stringify(request) };
+  },
+  "host.fs.workspace.look": ({ request }) => LOOKS[request.paths[0]] ?? NOW,
+  "host.fs.workspace.changes": ({ request }) => ({
+    names: ["b.txt", null, JSON.stringify(request)],
+    changes: CHANGES[request.base] ?? { outcome: "listed", gaps: ["changed", "untracked", "nested", "time", "size"] },
+  }),
+  "test.overdue": () => overdue("late").catch((error) => error.message),
   "host.fs.bound.read": checked,
   "host.fs.bound.write": checked,
   "host.fs.bound.writeCompatibility": checked,
@@ -88,6 +145,19 @@ const methods = {
     return { bytes: await readFile(file, "base64") };
   },
   "host.fs.writeFile": ({ path: file, content }) => writeFile(file, content),
+  "host.fs.writeFileBytes": async ({ path: file, size, write }) => {
+    const parts = [];
+    for (;;) {
+      const piece = await ask("host.fs.writeFileBytes.piece", { write });
+      if (piece === null) break;
+      parts.push(Buffer.from(piece, "base64"));
+      if (path.basename(file) === "lost") throw refusal({ name: "Error", message: "the disk is gone" });
+    }
+    const all = Buffer.concat(parts);
+    if (all.length !== size) throw refusal({ name: "Error", message: `got ${all.length} of ${size}` });
+    await writeFile(file, all);
+    overdue = () => ask("host.fs.writeFileBytes.piece", { write });
+  },
   "host.fs.exists": ({ path: file }) => exists(file),
   "host.fs.existsMany": ({ paths }) => Promise.all(paths.map(exists)),
   // What a method that promises nothing gives is ignored: `mkdir` gives the first directory it made.
@@ -154,7 +224,7 @@ const nonsense = {
   "host.execStatus": 1.5,
 };
 
-async function hear({ op, id, method, params, reason, stream, bytes: count }) {
+async function hear({ op, id, method, params, reason, stream, bytes: count, error, value }) {
   if (op === "cancel") return void cancelled.push(reason);
   if (op === "taken") {
     const outlet = outlets.get(stream);
@@ -162,6 +232,8 @@ async function hear({ op, id, method, params, reason, stream, bytes: count }) {
     return outlet.more();
   }
   if (op === "notify" && method === "process.kill") return void processes.get(params.process).child.kill(params.signal);
+  if (op === "result") return asked.get(id).resolve(value);
+  if (op === "error") return asked.get(id).reject(error);
   if (op !== "call") return;
   try {
     if (params.host === "odd" && method === "host.spawnAgent") {

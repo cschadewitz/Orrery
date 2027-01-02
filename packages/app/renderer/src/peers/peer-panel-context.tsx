@@ -9,6 +9,7 @@
  *
  * - `runId` is the run on screen. The Runs surface sets it while it has a run selected and
  *   clears it when it goes away, so the tab is offered only where there is a run to read.
+ * - `root` is that run's workspace, once it is known: which paths in a message are inside it.
  * - `participantId` narrows the list to one agent's messages: what the step strip opens.
  * - `tab` is which half of the dock is in front. An artifact opened anywhere puts the
  *   artifact half back in front (`DockedPanel` does that), because the person just asked for it.
@@ -30,10 +31,11 @@ export type PeerPanelTab = "artifact" | "messages";
 
 export interface PeerPanelController {
   runId: string | undefined;
+  root: string | undefined;
   participantId: string | undefined;
   tab: PeerPanelTab;
   /** The run on screen, or `undefined` when no run is. Clears the participant filter on a change. */
-  setRun: (runId: string | undefined) => void;
+  setRun: (runId: string | undefined, root?: string) => void;
   /** Put a tab in front without opening the dock. */
   show: (tab: PeerPanelTab) => void;
   /** Narrow the list to one participant, or `undefined` for every message in the run. */
@@ -51,7 +53,7 @@ export interface PeerPanelProviderProps {
 }
 
 export function PeerPanelProvider({ children, onOpen }: PeerPanelProviderProps): JSX.Element {
-  const [state, setState] = useState<{ runId?: string; participantId?: string; tab: PeerPanelTab }>({
+  const [state, setState] = useState<{ runId?: string; root?: string; participantId?: string; tab: PeerPanelTab }>({
     tab: "artifact",
   });
   const open = useRef(onOpen);
@@ -69,10 +71,12 @@ export function PeerPanelProvider({ children, onOpen }: PeerPanelProviderProps):
       setState((current) => (current.tab === "artifact" ? current : { ...current, tab: "artifact" }));
   }, [artifact]);
 
-  const setRun = useCallback((runId: string | undefined) => {
-    setState((current) =>
-      current.runId === runId ? current : { tab: current.tab, ...(runId === undefined ? {} : { runId }) },
-    );
+  const setRun = useCallback((runId: string | undefined, root?: string) => {
+    setState((current) => {
+      if (current.runId === runId && current.root === root) return current;
+      const at = { ...(runId === undefined ? {} : { runId }), ...(root === undefined ? {} : { root }) };
+      return current.runId === runId ? { ...current, ...at } : { tab: current.tab, ...at };
+    });
   }, []);
   const show = useCallback((tab: PeerPanelTab) => {
     setState((current) => (current.tab === tab ? current : { ...current, tab }));
@@ -84,17 +88,19 @@ export function PeerPanelProvider({ children, onOpen }: PeerPanelProviderProps):
     });
   }, []);
   const openMessages = useCallback((target: { runId: string; participantId?: string }) => {
-    setState({
+    setState((current) => ({
       tab: "messages",
       runId: target.runId,
+      ...(current.runId === target.runId && current.root !== undefined ? { root: current.root } : {}),
       ...(target.participantId === undefined ? {} : { participantId: target.participantId }),
-    });
+    }));
     open.current?.();
   }, []);
 
   const value = useMemo<PeerPanelController>(
     () => ({
       runId: state.runId,
+      root: state.root,
       participantId: state.participantId,
       tab: state.tab,
       setRun,

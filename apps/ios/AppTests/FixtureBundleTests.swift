@@ -49,6 +49,16 @@ final class FixtureBundleTests: XCTestCase {
         XCTAssertTrue(controller.synthetic)
     }
 
+    /// files.json is bundled and names a run's files (#2548), only when a launch asks for it.
+    @MainActor
+    func testTheBundledFileFixturesDecode() throws {
+        let source = try XCTUnwrap(FixtureBundle.source())
+        XCTAssertNil(FixtureBundle.files(LaunchOptions(arguments: [])))
+        let options = LaunchOptions(arguments: ["-orrery-files", "on"])
+        XCTAssertNotNil(FixtureBundle.files(options))
+        XCTAssertEqual(FileRights.of(FixtureBundle.snapshot(source, options).session?.data), .contents)
+    }
+
     /// phone-gates.json is bundled: `-orrery-phone-gate` leads Attention with a phone gate
     /// (protocol 2.172).
     func testThePhoneGateFixturesDecode() throws {

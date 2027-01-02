@@ -137,6 +137,10 @@ describe("JournalPeerService: the fake's contract", () => {
     expect(await code(service.send(a, { to: [b.participantId], body: "two", idempotencyKey: "k1" }))).toBe(
       "PEER_IDEMPOTENCY_CONFLICT",
     );
+    // The key comes before the recipient: the delegation bridge asks by this whether one is held.
+    const toItself = (key: string) =>
+      code(service.send(a, { to: [a.participantId], body: "one", idempotencyKey: key }));
+    expect([await toItself("k1"), await toItself("k2")]).toEqual(["PEER_IDEMPOTENCY_CONFLICT", "PEER_NOT_FOUND"]);
     await service.send(a, { to: [b.participantId], body: "two", idempotencyKey: "k2" });
     await service.send(a, { to: [b.participantId], body: "urgent", idempotencyKey: "k3", priority: "high" });
     const batch = await service.claim(b, { via: "tools" });

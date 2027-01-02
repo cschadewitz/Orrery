@@ -61,15 +61,15 @@ pub struct SessionToolCallResult {
 }
 
 /// `SessionToolDefinitionSchema`
-pub static SESSION_TOOL_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2269);
+pub static SESSION_TOOL_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2339);
 /// `SessionToolsListParamsSchema`
-pub static SESSION_TOOLS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
+pub static SESSION_TOOLS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2340);
 /// `SessionToolsListResultSchema`
-pub static SESSION_TOOLS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2272);
+pub static SESSION_TOOLS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2342);
 /// `SessionToolCallParamsSchema`
-pub static SESSION_TOOL_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2273);
+pub static SESSION_TOOL_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2343);
 /// `SessionToolCallResultSchema`
-pub static SESSION_TOOL_CALL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2274);
+pub static SESSION_TOOL_CALL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2344);
 orrery_schema::parsed!(SessionToolDefinition, SESSION_TOOL_DEFINITION_SCHEMA);
 orrery_schema::parsed!(SessionToolsListParams, SESSION_TOOLS_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(SessionToolsListResult, SESSION_TOOLS_LIST_RESULT_SCHEMA);

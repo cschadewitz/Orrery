@@ -21,7 +21,7 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{AbortSignal, ErrorCode, LogLevel, OrreryError, Result, json, system_clock};
+use orrery_base::{AbortSignal, ErrorCode, Json, LogLevel, OrreryError, Result, json, system_clock};
 use orrery_contracts::agents::model::PermissionBasis;
 use orrery_contracts::agents::tool_hooks::{
     ToolHookCall, ToolHookDecision, ToolHookEntry, ToolHookStricter, ToolHooks as _, ToolPreDecision, ToolPreQuery,
@@ -31,7 +31,9 @@ use orrery_core::hooks::HookDecisionValue;
 use orrery_daemon::hook_trust_serve::daemon_hook_trust;
 use orrery_engine::orchestrator::ToolHookSessionScope;
 use orrery_hooks::hook_runner::{HookContainmentRefusal, HookContainmentRefusalCode};
-use orrery_hooks::lifecycle::{GateVerdict, LifecycleEventIds, gate_event};
+use orrery_hooks::lifecycle::{
+    GateVerdict, LifecycleEventIds, LifecycleRegistry, PluginGate, PluginGateOptions, RawLifecycleEvent, gate_event,
+};
 use orrery_model::{AgentSpec, HookEventName, PermissionPolicy, StepRun};
 use orrery_protocol::{HookTestRecorded, HooksTestParams};
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin};
@@ -292,6 +294,44 @@ impl SessionFactory for Sessions {
     async fn open(&self, _: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
         Ok(Rc::new(FakeSession::new("s", "a")))
     }
+}
+
+/// A plugin's gate that holds every note it is asked about.
+struct Holds;
+
+#[async_trait(?Send)]
+impl PluginGate for Holds {
+    async fn gate(&self, _: RawLifecycleEvent, _: HookDecisionValue, _: AbortSignal) -> Result<Option<Json>> {
+        Ok(Some(json!({ "decision": "hold" })))
+    }
+}
+
+/// lifecycle-plugin-1932.test.ts, "asks a plugin's memory.admitting gate where orrery serve asks its hooks".
+#[test]
+fn a_plugins_gate_on_memory_notes_is_asked_where_the_hooks_are() {
+    local(async {
+        let plugins = LifecycleRegistry::default();
+        let options = PluginGateOptions {
+            id: Some("notes".to_owned()),
+            ..PluginGateOptions::default()
+        };
+        plugins.gate("memory.admitting", Rc::new(Holds), options).unwrap();
+        let host = Host::new().await;
+        let daemon = host
+            .start_with(|app| app.orchestrator.lifecycle_gates.set(Some(Rc::new(plugins))))
+            .await;
+        let gates = &daemon.dispatch.admission_gates;
+        assert!(gates.has(HookEventName::MemoryAdmitting));
+        let text = json!({ "length": 4, "digest": "a".repeat(64) });
+        let note = json!({ "noteId": "mem_1", "kind": "convention", "owner": "user", "place": "repo", "level": "L1", "text": text });
+        let at = "2026-12-10T21:00:00.000Z";
+        let note = note.as_object().unwrap().clone();
+        let event = gate_event(HookEventName::MemoryAdmitting, at, LifecycleEventIds::default(), note);
+        let verdict = gates.decide(event, HookDecisionValue::Continue, None).await.unwrap();
+        assert_eq!(verdict.decision, HookDecisionValue::Hold);
+        assert_eq!(verdict.decided_by.unwrap().gate_id, "notes");
+        daemon.stop().await;
+    });
 }
 
 #[test]

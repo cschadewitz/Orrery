@@ -17,7 +17,7 @@ use orrery_store::{EventRange, Stores};
 use super::name::{Named, safe_file_name};
 use super::prepared_bodies::{Body, Prepared, PreparedBodies};
 use super::protected_bytes::holds_protected;
-use super::{ResolvedFile, ServedFile, protected_values, redactor_of};
+use super::{BeforePrepare, ResolvedFile, ServedFile, protected_values, redactor_of};
 use crate::run_media::{may_name_media, read_run_media};
 
 fn omitted(reason: FileOmittedReason, detail: &str) -> Prepared {
@@ -69,6 +69,7 @@ pub(super) async fn resolve(
     stores: &Rc<Stores>,
     prepared: &PreparedBodies,
     r#ref: &MediaFileRef,
+    before: BeforePrepare<'_>,
 ) -> Result<ResolvedFile> {
     let MediaFileRef { run_id, media_id } = r#ref;
     if !may_name_media(run_id, media_id) {
@@ -86,7 +87,10 @@ pub(super) async fn resolve(
     loop {
         let (needles, revision) = current;
         let made = prepared
-            .get(&key, &revision, || prepare(r#ref, needles.clone(), stores))
+            .get(&key, &revision, async || {
+                before.map_or(Ok(()), |before| before())?;
+                prepare(r#ref, needles.clone(), stores).await
+            })
             .await?;
         // A value may have been added while the body was prepared.
         current = protected_now(stores, run_id).await?;

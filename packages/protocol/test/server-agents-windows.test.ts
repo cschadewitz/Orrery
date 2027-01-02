@@ -555,8 +555,18 @@ describe.skipIf(!live || !windows || !process.env.ORRERY_PUSHED_SETUP_VERSION)(
       async (id) => {
         const controller = new AbortController();
         const prompts: HostAgentLoginPrompt[] = [];
+        // What the agent said itself: its service may refuse it a code, and only it says why.
+        const said: string[] = [];
         const running = signInHostAgent(
-          (command, onLine, input) => tunnel.execStreaming(command, onLine, input),
+          (command, onLine, input) =>
+            tunnel.execStreaming(
+              command,
+              (from, line) => {
+                said.push(line);
+                onLine(from, line);
+              },
+              input,
+            ),
           id,
           program,
           (prompt) => {
@@ -566,7 +576,11 @@ describe.skipIf(!live || !windows || !process.env.ORRERY_PUSHED_SETUP_VERSION)(
           120_000,
           controller.signal,
         );
-        await expect(running).rejects.toThrow(/sign-in was cancelled/);
+        const ended = await running.then(
+          () => "signed in",
+          (error: Error) => error.message,
+        );
+        expect(ended, said.join("\n")).toMatch(/sign-in was cancelled/);
         expect(HOST_AGENTS[id]!.loginOrigins).toContain(new URL(prompts.at(-1)!.url!).origin);
       },
       180_000,

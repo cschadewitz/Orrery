@@ -7,7 +7,9 @@
  * the bus publishes, after its record is durable, in log order per run. `gate(name, gate)` is
  * asked at a decision point and may only make the decision there stricter (`gates.ts`). A gate
  * name passed to `on`, an observe name passed to `gate`, a reserved or unknown name, are refused
- * with the contract's message. There are no matchers here: a plugin filters in its own code.
+ * with the contract's message. So is a gate on a tool call (`tool.pre`, `permission.request`): only
+ * hooks are asked there, and a plugin that guards tool calls has to learn that it does not. There
+ * are no matchers here: a plugin filters in its own code.
  *
  * Observers and gates run with their event's default timeout (`hookTimeoutSeconds`); a signal
  * tells them when it ran out. An observer that throws or runs out is reported, by a fixed message
@@ -18,6 +20,7 @@
  * `api.lifecycle` exists only with the flag on; without it a plugin sees no `lifecycle` at all.
  */
 import {
+  HOOK_FIXED_EVENTS,
   HOOK_GATE_EVENTS,
   HOOK_LIMITS,
   HOOK_OBSERVE_EVENTS,
@@ -39,6 +42,9 @@ export type LifecycleObserver<E extends HookObserveEvent> = (
   signal: AbortSignal,
 ) => void | Promise<void>;
 
+/** The gates plugins are asked at: all but those on tool calls. */
+export type PluginGateEvent = Exclude<HookGateEvent, (typeof HOOK_FIXED_EVENTS)[number]>;
+
 export interface PluginGateOptions {
   /** Names the gate in failure records and step errors; at most `HOOK_LIMITS.idChars` characters. */
   readonly id?: string;
@@ -53,7 +59,7 @@ export interface PluginLifecycleApi {
   /** Observe `name`. Returns how to stop. */
   on<E extends HookObserveEvent>(name: E, observer: LifecycleObserver<E>): () => void;
   /** Be asked at `name`'s decision points. Returns how to stop. */
-  gate<E extends HookGateEvent>(name: E, gate: Gate<E>["gate"], options?: PluginGateOptions): () => void;
+  gate<E extends PluginGateEvent>(name: E, gate: Gate<E>["gate"], options?: PluginGateOptions): () => void;
 }
 
 /** An observer that threw or ran out of time. Its event was delivered to the others all the same. */
@@ -76,6 +82,7 @@ export interface LifecycleRegistryOptions {
 
 const OBSERVE: ReadonlySet<string> = new Set(HOOK_OBSERVE_EVENTS);
 const GATES: ReadonlySet<string> = new Set(HOOK_GATE_EVENTS);
+const TOOL_GATES: ReadonlySet<string> = new Set(HOOK_FIXED_EVENTS);
 
 class ObserverTimeout extends Error {}
 
@@ -90,7 +97,7 @@ export class LifecycleRegistry implements LifecycleGateRunner {
   constructor(private readonly options: LifecycleRegistryOptions = {}) {
     this.api = Object.freeze({
       on: <E extends HookObserveEvent>(name: E, observer: LifecycleObserver<E>) => this.on(name, observer),
-      gate: <E extends HookGateEvent>(name: E, gate: Gate<E>["gate"], options?: PluginGateOptions) =>
+      gate: <E extends PluginGateEvent>(name: E, gate: Gate<E>["gate"], options?: PluginGateOptions) =>
         this.gate(name, gate, options),
     });
   }
@@ -156,7 +163,7 @@ export class LifecycleRegistry implements LifecycleGateRunner {
     return () => void remove(list, entry);
   }
 
-  private gate<E extends HookGateEvent>(name: E, fn: Gate<E>["gate"], options?: PluginGateOptions): () => void {
+  private gate<E extends PluginGateEvent>(name: E, fn: Gate<E>["gate"], options?: PluginGateOptions): () => void {
     this.open();
     if (!GATES.has(name))
       throw new Error(
@@ -164,6 +171,8 @@ export class LifecycleRegistry implements LifecycleGateRunner {
           ? `${name} is an observe event: register it with api.lifecycle.on`
           : hookEventNameProblem(name),
       );
+    if (TOOL_GATES.has(name))
+      throw new Error(`a plugin's gate is not asked at ${name}: configure a hook there (docs/hooks.md)`);
     if (typeof fn !== "function") throw new Error(`a gate at ${name} is a function`);
     const id = options?.id ?? `plugin-gate-${++this.gateCount}`;
     if (typeof id !== "string" || id.length === 0 || id.length > HOOK_LIMITS.idChars)

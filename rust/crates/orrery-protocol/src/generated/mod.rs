@@ -18,6 +18,7 @@ pub mod control;
 pub mod coordinator;
 pub mod coordinator_relay;
 pub mod dashboard;
+pub mod dashboard_files;
 pub mod dashboard_sessions;
 pub mod dashboard_signin;
 pub mod devices;
@@ -27,6 +28,7 @@ pub mod errors;
 pub mod eval_suites;
 pub mod evals;
 pub mod event_support;
+pub mod file_list;
 pub mod files;
 pub mod first_run_fence;
 pub mod first_run_windows;
@@ -47,6 +49,7 @@ pub mod live_sessions;
 pub mod maintenance;
 pub mod memory;
 pub mod mobile;
+pub mod mobile_files;
 pub mod mobile_push;
 pub mod one_off;
 pub mod one_off_card;
@@ -89,6 +92,7 @@ mod typed;
 pub mod update_go_back;
 pub mod update_handoff;
 pub mod update_window;
+pub mod usage;
 pub mod version;
 pub mod views;
 pub mod workflow_drafts;
@@ -324,20 +328,22 @@ pub use dashboard::{
     DASHBOARD_ATTENTION_PAGE_SCHEMA, DASHBOARD_ATTENTION_PARAMS_SCHEMA, DASHBOARD_ATTENTION_ROW_SCHEMA,
     DASHBOARD_ATTENTION_SUMMARY_SCHEMA, DASHBOARD_ATTENTION_UNCHANGED_PACKET_SCHEMA, DASHBOARD_COLLECTIONS,
     DASHBOARD_CONTEXT_SCHEMA, DASHBOARD_DAEMON_SCHEMA, DASHBOARD_EVENT_LENGTH, DASHBOARD_EVENT_STREAMS_PER_SESSION,
-    DASHBOARD_EVENTS_HEARTBEAT_MS, DASHBOARD_EVENTS_PATH, DASHBOARD_FLEET_DATA_SCHEMA, DASHBOARD_FLEET_MAX_MEMBERS,
-    DASHBOARD_FLEET_MEMBER_SCHEMA, DASHBOARD_FLEET_METHOD, DASHBOARD_FLEET_PACKET_SCHEMA,
-    DASHBOARD_FLEET_PARAMS_SCHEMA, DASHBOARD_HOST_SCHEMA, DASHBOARD_INVALIDATED, DASHBOARD_INVALIDATED_PARAMS_SCHEMA,
-    DASHBOARD_INVALIDATION_INTERVAL_MS, DASHBOARD_INVALIDATION_REASONS, DASHBOARD_LIVE_SESSION_SCHEMA,
-    DASHBOARD_MEMBER_LINK_SCHEMA, DASHBOARD_MEMBER_LINKS, DASHBOARD_MEMBER_OVERVIEW_SCHEMA,
-    DASHBOARD_MEMBER_REASON_SCHEMA, DASHBOARD_MEMBER_REASONS, DASHBOARD_MEMBER_STATE_SCHEMA, DASHBOARD_MEMBER_STATES,
-    DASHBOARD_METHODS, DASHBOARD_OVERVIEW_DATA_SCHEMA, DASHBOARD_OVERVIEW_FULL_PACKET_SCHEMA,
-    DASHBOARD_OVERVIEW_METHOD, DASHBOARD_OVERVIEW_PARAMS_SCHEMA, DASHBOARD_OVERVIEW_UNCHANGED_PACKET_SCHEMA,
-    DASHBOARD_PACKET_KINDS, DASHBOARD_PROTOCOL_MAJOR, DASHBOARD_RATE_LIMIT_DETAILS_SCHEMA, DASHBOARD_RATE_LIMITED,
-    DASHBOARD_RATE_WINDOW_MS, DASHBOARD_READS_PER_MINUTE, DASHBOARD_RELAY_STATE_SCHEMA, DASHBOARD_RELAY_STATES,
-    DASHBOARD_RELAYED_MEMBER_SCHEMA, DASHBOARD_RUN_COLLECTIONS, DASHBOARD_RUN_COUNTS_SCHEMA, DASHBOARD_RUN_DATA_SCHEMA,
-    DASHBOARD_RUN_FULL_PACKET_SCHEMA, DASHBOARD_RUN_METHOD, DASHBOARD_RUN_PARAMS_SCHEMA, DASHBOARD_RUN_SCHEMA,
-    DASHBOARD_RUN_STEP_SCHEMA, DASHBOARD_RUN_UNCHANGED_PACKET_SCHEMA, DASHBOARD_RUNS_DATA_SCHEMA,
-    DASHBOARD_RUNS_FULL_PACKET_SCHEMA, DASHBOARD_RUNS_METHOD, DASHBOARD_RUNS_PAGE_SCHEMA, DASHBOARD_RUNS_PARAMS_SCHEMA,
+    DASHBOARD_EVENTS_HEARTBEAT_MS, DASHBOARD_EVENTS_PATH, DASHBOARD_FILES_DATA_SCHEMA,
+    DASHBOARD_FILES_FULL_PACKET_SCHEMA, DASHBOARD_FILES_PARAMS_SCHEMA, DASHBOARD_FILES_UNCHANGED_PACKET_SCHEMA,
+    DASHBOARD_FLEET_DATA_SCHEMA, DASHBOARD_FLEET_MAX_MEMBERS, DASHBOARD_FLEET_MEMBER_SCHEMA, DASHBOARD_FLEET_METHOD,
+    DASHBOARD_FLEET_PACKET_SCHEMA, DASHBOARD_FLEET_PARAMS_SCHEMA, DASHBOARD_HOST_SCHEMA, DASHBOARD_INVALIDATED,
+    DASHBOARD_INVALIDATED_PARAMS_SCHEMA, DASHBOARD_INVALIDATION_INTERVAL_MS, DASHBOARD_INVALIDATION_REASONS,
+    DASHBOARD_LIVE_SESSION_SCHEMA, DASHBOARD_MEMBER_LINK_SCHEMA, DASHBOARD_MEMBER_LINKS,
+    DASHBOARD_MEMBER_OVERVIEW_SCHEMA, DASHBOARD_MEMBER_REASON_SCHEMA, DASHBOARD_MEMBER_REASONS,
+    DASHBOARD_MEMBER_STATE_SCHEMA, DASHBOARD_MEMBER_STATES, DASHBOARD_METHODS, DASHBOARD_OVERVIEW_DATA_SCHEMA,
+    DASHBOARD_OVERVIEW_FULL_PACKET_SCHEMA, DASHBOARD_OVERVIEW_METHOD, DASHBOARD_OVERVIEW_PARAMS_SCHEMA,
+    DASHBOARD_OVERVIEW_UNCHANGED_PACKET_SCHEMA, DASHBOARD_PACKET_KINDS, DASHBOARD_PROTOCOL_MAJOR,
+    DASHBOARD_RATE_LIMIT_DETAILS_SCHEMA, DASHBOARD_RATE_LIMITED, DASHBOARD_RATE_WINDOW_MS, DASHBOARD_READS_PER_MINUTE,
+    DASHBOARD_RELAY_STATE_SCHEMA, DASHBOARD_RELAY_STATES, DASHBOARD_RELAYED_MEMBER_SCHEMA, DASHBOARD_RUN_COLLECTIONS,
+    DASHBOARD_RUN_COUNTS_SCHEMA, DASHBOARD_RUN_DATA_SCHEMA, DASHBOARD_RUN_FULL_PACKET_SCHEMA, DASHBOARD_RUN_METHOD,
+    DASHBOARD_RUN_PARAMS_SCHEMA, DASHBOARD_RUN_SCHEMA, DASHBOARD_RUN_STEP_SCHEMA,
+    DASHBOARD_RUN_UNCHANGED_PACKET_SCHEMA, DASHBOARD_RUNS_DATA_SCHEMA, DASHBOARD_RUNS_FULL_PACKET_SCHEMA,
+    DASHBOARD_RUNS_METHOD, DASHBOARD_RUNS_PAGE_SCHEMA, DASHBOARD_RUNS_PARAMS_SCHEMA,
     DASHBOARD_RUNS_UNCHANGED_PACKET_SCHEMA, DASHBOARD_SCHEMA_MAJOR, DASHBOARD_SCHEMA_MINOR,
     DASHBOARD_SECTION_STATE_SCHEMA, DASHBOARD_SECTION_STATES, DASHBOARD_SECTIONS, DASHBOARD_SESSION_DATA_SCHEMA,
     DASHBOARD_SESSION_METHOD, DASHBOARD_SESSION_PACKET_SCHEMA, DASHBOARD_SESSION_PARAMS_SCHEMA,
@@ -358,13 +364,17 @@ pub use dashboard::{
     DashboardAttentionDataAttentionUnavailable, DashboardAttentionFullPacket, DashboardAttentionFullPacketSchema,
     DashboardAttentionItem, DashboardAttentionList, DashboardAttentionPage, DashboardAttentionParams,
     DashboardAttentionRow, DashboardAttentionSummary, DashboardAttentionUnchangedPacket,
-    DashboardAttentionUnchangedPacketSchema, DashboardContext, DashboardDaemon, DashboardFleetData,
-    DashboardFleetMember, DashboardFleetPacket, DashboardFleetPacketSchema, DashboardFleetParams, DashboardHost,
-    DashboardInvalidatedParams, DashboardInvalidatedParamsCollection, DashboardInvalidatedParamsReason,
-    DashboardLiveSession, DashboardMemberLink, DashboardMemberOverview, DashboardMemberReason, DashboardMemberState,
-    DashboardOverviewData, DashboardOverviewDataAgents, DashboardOverviewDataAgentsForbidden,
-    DashboardOverviewDataAgentsNotMeasured, DashboardOverviewDataAgentsOk, DashboardOverviewDataAgentsUnavailable,
-    DashboardOverviewDataAttention, DashboardOverviewDataAttentionForbidden, DashboardOverviewDataAttentionNotMeasured,
+    DashboardAttentionUnchangedPacketSchema, DashboardContext, DashboardDaemon, DashboardFilesData,
+    DashboardFilesDataFiles, DashboardFilesDataFilesForbidden, DashboardFilesDataFilesNotMeasured,
+    DashboardFilesDataFilesOk, DashboardFilesDataFilesUnavailable, DashboardFilesFullPacket,
+    DashboardFilesFullPacketSchema, DashboardFilesParams, DashboardFilesUnchangedPacket,
+    DashboardFilesUnchangedPacketSchema, DashboardFleetData, DashboardFleetMember, DashboardFleetPacket,
+    DashboardFleetPacketSchema, DashboardFleetParams, DashboardHost, DashboardInvalidatedParams,
+    DashboardInvalidatedParamsCollection, DashboardInvalidatedParamsReason, DashboardLiveSession, DashboardMemberLink,
+    DashboardMemberOverview, DashboardMemberReason, DashboardMemberState, DashboardOverviewData,
+    DashboardOverviewDataAgents, DashboardOverviewDataAgentsForbidden, DashboardOverviewDataAgentsNotMeasured,
+    DashboardOverviewDataAgentsOk, DashboardOverviewDataAgentsUnavailable, DashboardOverviewDataAttention,
+    DashboardOverviewDataAttentionForbidden, DashboardOverviewDataAttentionNotMeasured,
     DashboardOverviewDataAttentionOk, DashboardOverviewDataAttentionUnavailable, DashboardOverviewDataHost,
     DashboardOverviewDataHostForbidden, DashboardOverviewDataHostNotMeasured, DashboardOverviewDataHostOk,
     DashboardOverviewDataHostUnavailable, DashboardOverviewDataRuns, DashboardOverviewDataRunsForbidden,
@@ -387,6 +397,11 @@ pub use dashboard::{
     DashboardSessionDataSections, DashboardSessionPacket, DashboardSessionPacketSchema, DashboardSessionParams,
     DashboardSessionSlots, DashboardUnavailableReason, DashboardUnchangedData, DashboardWatchLimitDetails,
     DashboardWatchLimitDetailsLimit, DashboardWatchParams, DashboardWatchResult,
+};
+pub use dashboard_files::{
+    DASHBOARD_FILE_LIST_SCHEMA, DASHBOARD_FILE_NAME_LENGTH, DASHBOARD_FILE_PREVIEWS, DASHBOARD_FILE_REVISION,
+    DASHBOARD_FILE_SCHEMA, DASHBOARD_FILE_TOKEN, DASHBOARD_FILES_METHOD, DASHBOARD_FILES_PATH, DashboardFile,
+    DashboardFileList, DashboardFileListCompleteness, DashboardFilePreview, DashboardFileStep,
 };
 pub use dashboard_sessions::{
     DASHBOARD_FINGERPRINT_SCHEMA, DASHBOARD_LISTENER_NAME_SCHEMA, DASHBOARD_LISTENER_NAMES, DASHBOARD_MAX_SESSIONS,
@@ -493,12 +508,17 @@ pub use evals::{
     EvalsTrialsListParams, EvalsTrialsListParamsVerdict, EvalsTrialsListResult,
 };
 pub use event_support::{HOOK_VIA_SINCE, HookViaSince};
+pub use file_list::{
+    FILE_ENTRY_SCHEMA, FILE_SOURCES, FILES_LIST_DEFAULT_LIMIT, FILES_LIST_MAX_LIMIT, FILES_LIST_METHOD,
+    FILES_LIST_PARAMS_SCHEMA, FILES_LIST_RESULT_SCHEMA, FileEntry, FileEntrySource, FilesListParams, FilesListResult,
+};
 pub use files::{
-    ARTIFACT_FILE_REF_SCHEMA, ArtifactFileRef, FILE_CONTENT_HASH_SCHEMA, FILE_MAX_BYTES, FILE_METHODS,
+    ARTIFACT_FILE_REF_SCHEMA, ArtifactFileRef, FILE_CONTENT_HASH_SCHEMA, FILE_FIELDS, FILE_MAX_BYTES, FILE_METHODS,
     FILE_OMITTED_REASONS, FILE_OMITTED_SCHEMA, FILE_PIECE_MAX_BYTES, FILE_REF_SCHEMA, FILE_VIEW_SCHEMA,
     FILES_READ_METHOD, FILES_READ_PARAMS_SCHEMA, FILES_READ_RESULT_SCHEMA, FILES_STAT_METHOD, FILES_STAT_PARAMS_SCHEMA,
     FILES_STAT_RESULT_SCHEMA, FileContentHash, FileOmitted, FileOmittedReason, FileRef, FileView, FilesReadParams,
     FilesReadResult, FilesStatParams, FilesStatResult, MEDIA_FILE_REF_SCHEMA, MediaFileRef, OPAQUE_MEDIA_TYPE,
+    WORKSPACE_FILE_REF_SCHEMA, WORKSPACE_PATH_MAX, WorkspaceFileRef,
 };
 pub use first_run_fence::{
     FENCE_BOOT_SCHEMA, FENCE_DIRECTORY_SCHEMA, FenceBoot, FenceDirectory, FirstRunWriter, WRITER_SCHEMA,
@@ -664,36 +684,46 @@ pub use mobile::{
     MOBILE_COMMAND_REFUSALS, MOBILE_COMMAND_REFUSED_MESSAGE, MOBILE_COMMAND_SHAPES, MOBILE_COMMAND_SUBMIT_METHOD,
     MOBILE_COMMAND_SUBMIT_PARAMS_SCHEMA, MOBILE_COMMANDS_CAPABILITY, MOBILE_COMMANDS_PER_MINUTE, MOBILE_COMPANION_FLAG,
     MOBILE_COMPLETENESS, MOBILE_COMPLETENESS_SCHEMA, MOBILE_CONTEXT_SCHEMA, MOBILE_CURSOR_LENGTH,
-    MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA, MOBILE_ID_LENGTH, MOBILE_INVALIDATED, MOBILE_INVALIDATED_PARAMS_SCHEMA,
-    MOBILE_INVALIDATION_INTERVAL_MS, MOBILE_MAX_CAPABILITIES, MOBILE_MAX_DEPTH, MOBILE_MAX_PAGE_SIZE, MOBILE_METHODS,
-    MOBILE_NAME_LENGTH, MOBILE_PACKET_BYTES, MOBILE_PACKET_KINDS, MOBILE_PAGE_SIZE, MOBILE_PHONE_GATE_SCHEMA,
-    MOBILE_PHONE_GATE_SHAPES, MOBILE_PHONE_GATE_STEP_NAME_LENGTH, MOBILE_PHONE_GATE_WORDS, MOBILE_PROTOCOL_MAJOR,
-    MOBILE_READ_METHODS, MOBILE_READS_PER_MINUTE, MOBILE_REJECT_REASONS, MOBILE_RENEW_METHOD,
-    MOBILE_RENEW_NONCE_TTL_SECONDS, MOBILE_RENEW_PARAMS_SCHEMA, MOBILE_RENEW_RESULT_SCHEMA, MOBILE_RENEWALS_PER_MINUTE,
-    MOBILE_RESERVED_COMMAND_KINDS, MOBILE_RUN_METHOD, MOBILE_RUN_PARAMS_SCHEMA, MOBILE_RUN_SCHEMA, MOBILE_RUN_STATUSES,
-    MOBILE_RUNS_DATA_SCHEMA, MOBILE_RUNS_METHOD, MOBILE_RUNS_PACKET_SCHEMA, MOBILE_RUNS_PARAMS_SCHEMA,
-    MOBILE_SCHEMA_MAJOR, MOBILE_SCHEMA_MINOR, MOBILE_SESSION_DATA_SCHEMA, MOBILE_SESSION_METHOD,
-    MOBILE_SESSION_PACKET_SCHEMA, MOBILE_SESSION_PARAMS_SCHEMA, MOBILE_SUMMARY_LENGTH, MOBILE_TEXT_BYTES,
-    MOBILE_WATCH_METHOD, MOBILE_WATCH_PARAMS_SCHEMA, MOBILE_WATCH_RESULT_SCHEMA, MobileArtifactData,
-    MobileArtifactDataState, MobileArtifactPacket, MobileArtifactPacketSchema, MobileArtifactParams,
-    MobileAttentionData, MobileAttentionDataItems, MobileAttentionItem, MobileAttentionItemEvidence,
-    MobileAttentionItemOwner, MobileAttentionItemSource, MobileAttentionPacket, MobileAttentionPacketSchema,
-    MobileAttentionParams, MobileCatalogParams, MobileCatalogResult, MobileCatalogResultCommands,
-    MobileCatalogResultLaunch, MobileCloseCodes, MobileCommandAttribution, MobileCommandGetParams, MobileCommandId,
-    MobileCommandPrepareParams, MobileCommandPresentation, MobileCommandPresentationBlocked,
-    MobileCommandPresentationConsequence, MobileCommandPresentationEvidence, MobileCommandReceipt,
-    MobileCommandReceiptAbsent, MobileCommandReceiptInProgress, MobileCommandReceiptResolved,
-    MobileCommandReceiptResolvedOutcome, MobileCommandShapesAnswerPayload, MobileCommandShapesAnswerTarget,
-    MobileCommandShapesCancelPayload, MobileCommandShapesCancelTarget, MobileCommandShapesLaunchPayload,
-    MobileCommandShapesLaunchTarget, MobileCommandSubmitParams, MobileCompleteness, MobileContext,
-    MobileGenericAttentionItem, MobileInvalidatedParams, MobileInvalidatedParamsCollection, MobilePhoneGate,
-    MobilePhoneGateWords, MobileRenewParams, MobileRenewResult, MobileRenewResultChallenge,
-    MobileRenewResultChallengeChallenge, MobileRenewResultRenewed, MobileRenewResultRenewedCredential, MobileRun,
-    MobileRunArtifacts, MobileRunDetailCompleteness, MobileRunParams, MobileRunSteps, MobileRunsData, MobileRunsPacket,
-    MobileRunsPacketSchema, MobileRunsParams, MobileSessionData, MobileSessionDataLimits, MobileSessionDataPolicy,
-    MobileSessionDataProtocol, MobileSessionDataVisibility, MobileSessionDataVisibilityRuns,
-    MobileSessionDataVisibilityWorkflows, MobileSessionPacket, MobileSessionPacketSchema, MobileSessionParams,
-    MobileWatchParams, MobileWatchResult,
+    MOBILE_FILE_ITEM_SCHEMA, MOBILE_FILE_REF_SCHEMA, MOBILE_FILES_SCHEMA, MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA,
+    MOBILE_ID_LENGTH, MOBILE_INVALIDATED, MOBILE_INVALIDATED_PARAMS_SCHEMA, MOBILE_INVALIDATION_INTERVAL_MS,
+    MOBILE_MAX_CAPABILITIES, MOBILE_MAX_DEPTH, MOBILE_MAX_PAGE_SIZE, MOBILE_METHODS, MOBILE_NAME_LENGTH,
+    MOBILE_PACKET_BYTES, MOBILE_PACKET_KINDS, MOBILE_PAGE_SIZE, MOBILE_PHONE_GATE_SCHEMA, MOBILE_PHONE_GATE_SHAPES,
+    MOBILE_PHONE_GATE_STEP_NAME_LENGTH, MOBILE_PHONE_GATE_WORDS, MOBILE_PROTOCOL_MAJOR, MOBILE_READ_METHODS,
+    MOBILE_READS_PER_MINUTE, MOBILE_REJECT_REASONS, MOBILE_RENEW_METHOD, MOBILE_RENEW_NONCE_TTL_SECONDS,
+    MOBILE_RENEW_PARAMS_SCHEMA, MOBILE_RENEW_RESULT_SCHEMA, MOBILE_RENEWALS_PER_MINUTE, MOBILE_RESERVED_COMMAND_KINDS,
+    MOBILE_RUN_METHOD, MOBILE_RUN_PARAMS_SCHEMA, MOBILE_RUN_SCHEMA, MOBILE_RUN_STATUSES, MOBILE_RUNS_DATA_SCHEMA,
+    MOBILE_RUNS_METHOD, MOBILE_RUNS_PACKET_SCHEMA, MOBILE_RUNS_PARAMS_SCHEMA, MOBILE_SCHEMA_MAJOR, MOBILE_SCHEMA_MINOR,
+    MOBILE_SESSION_DATA_SCHEMA, MOBILE_SESSION_METHOD, MOBILE_SESSION_PACKET_SCHEMA, MOBILE_SESSION_PARAMS_SCHEMA,
+    MOBILE_SUMMARY_LENGTH, MOBILE_TEXT_BYTES, MOBILE_WATCH_METHOD, MOBILE_WATCH_PARAMS_SCHEMA,
+    MOBILE_WATCH_RESULT_SCHEMA, MobileArtifactData, MobileArtifactDataState, MobileArtifactPacket,
+    MobileArtifactPacketSchema, MobileArtifactParams, MobileAttentionData, MobileAttentionDataItems,
+    MobileAttentionItem, MobileAttentionItemEvidence, MobileAttentionItemOwner, MobileAttentionItemSource,
+    MobileAttentionPacket, MobileAttentionPacketSchema, MobileAttentionParams, MobileCatalogParams,
+    MobileCatalogResult, MobileCatalogResultCommands, MobileCatalogResultLaunch, MobileCloseCodes,
+    MobileCommandAttribution, MobileCommandGetParams, MobileCommandId, MobileCommandPrepareParams,
+    MobileCommandPresentation, MobileCommandPresentationBlocked, MobileCommandPresentationConsequence,
+    MobileCommandPresentationEvidence, MobileCommandReceipt, MobileCommandReceiptAbsent,
+    MobileCommandReceiptInProgress, MobileCommandReceiptResolved, MobileCommandReceiptResolvedOutcome,
+    MobileCommandShapesAnswerPayload, MobileCommandShapesAnswerTarget, MobileCommandShapesCancelPayload,
+    MobileCommandShapesCancelTarget, MobileCommandShapesLaunchPayload, MobileCommandShapesLaunchTarget,
+    MobileCommandSubmitParams, MobileCompleteness, MobileContext, MobileFileItem, MobileFileRef, MobileFileRefArtifact,
+    MobileFileRefMedia, MobileFiles, MobileGenericAttentionItem, MobileInvalidatedParams,
+    MobileInvalidatedParamsCollection, MobilePhoneGate, MobilePhoneGateWords, MobileRenewParams, MobileRenewResult,
+    MobileRenewResultChallenge, MobileRenewResultChallengeChallenge, MobileRenewResultRenewed,
+    MobileRenewResultRenewedCredential, MobileRun, MobileRunArtifacts, MobileRunDetailCompleteness, MobileRunParams,
+    MobileRunSteps, MobileRunsData, MobileRunsPacket, MobileRunsPacketSchema, MobileRunsParams, MobileSessionData,
+    MobileSessionDataLimits, MobileSessionDataPolicy, MobileSessionDataProtocol, MobileSessionDataVisibility,
+    MobileSessionDataVisibilityRuns, MobileSessionDataVisibilityWorkflows, MobileSessionPacket,
+    MobileSessionPacketSchema, MobileSessionParams, MobileWatchParams, MobileWatchResult,
+};
+pub use mobile_files::{
+    MOBILE_FILE_BODIES_CAPABILITY, MOBILE_FILE_DESCRIPTION_SCHEMA, MOBILE_FILE_METHODS, MOBILE_FILE_PIECE_BYTES,
+    MOBILE_FILE_PIECE_METHOD, MOBILE_FILE_PIECE_PARAMS_SCHEMA, MOBILE_FILE_PIECE_REPLY_BYTES,
+    MOBILE_FILE_PIECE_RESULT_SCHEMA, MOBILE_FILE_PIECES_PER_MINUTE, MOBILE_FILE_STAT_METHOD,
+    MOBILE_FILE_STAT_PARAMS_SCHEMA, MOBILE_FILE_STAT_RESULT_SCHEMA, MOBILE_FILE_STATES, MOBILE_FILE_TYPES,
+    MOBILE_FILES_CAPABILITY, MobileFileDescription, MobileFilePieceParams, MobileFilePieceResult, MobileFileStatParams,
+    MobileFileStatResult, MobileFileStatResultAvailable, MobileFileStatResultTooLargeProtectedGone,
+    MobileFileStatResultTooLargeProtectedGoneState, MobileFileStatResultWithheld,
 };
 pub use mobile_push::{
     APNS_DEVICE_TOKEN, DEVICE_PUSH_HEALTH_SCHEMA, DevicePushHealth, FCM_REGISTRATION_TOKEN,
@@ -756,6 +786,7 @@ pub use operator_reads::{
     OperatorLaunchSelectionTemplate, OperatorPageParams, OperatorPageResult, OperatorPreflightParams,
     OperatorPreflightParamsPurpose, OperatorPreflightParamsRequest, OperatorPreflightResult, OperatorRow,
     OperatorRowOptions, OperatorScope, OperatorScopeRuns, OperatorScopeWorkflows, OperatorTarget,
+    PERMISSIONS_ADDED_AFTER_2_194,
 };
 pub use operator_sessions::{
     OPERATOR_CONTROL_SESSION_METHOD, OPERATOR_CONTROL_SESSION_PARAMS_SCHEMA, OPERATOR_CONTROL_SESSION_RESULT_SCHEMA,
@@ -1032,6 +1063,11 @@ pub use update_handoff::{
     HANDOFF_ATTEMPTS, UPDATE_HANDOFF_FILE, UPDATE_HANDOFF_SCHEMA, UpdateHandoff, UpdateHandoffKind,
 };
 pub use update_window::{UPDATE_WINDOW_STATE_SCHEMA, UpdateWindowState, UpdateWindowStatePhase};
+pub use usage::{
+    USAGE_SUMMARY_METHOD, USAGE_SUMMARY_PARAMS_SCHEMA, USAGE_SUMMARY_RESULT_SCHEMA, USAGE_TOTALS_VIEW_SCHEMA,
+    UsageSummaryParams, UsageSummaryParamsBy, UsageSummaryResult, UsageSummaryResultGroups, UsageSummaryResultSources,
+    UsageTotalsView, UsageTotalsViewCost, UsageTotalsViewTokens,
+};
 pub use version::{CLIENT_PROTOCOL, PROTOCOL_VERSION, PROTOCOL_VERSION_SCHEMA, ProtocolVersion};
 pub use views::{
     ARTIFACT_VIEW_SCHEMA, ArtifactView, VIEW_ERROR_SCHEMA, ViewError, WORK_ITEM_VIEW_SCHEMA, WorkItemView,

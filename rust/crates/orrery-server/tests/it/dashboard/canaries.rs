@@ -7,13 +7,14 @@ use orrery_base::{Json, json};
 use orrery_core::util::hash::sha256;
 use orrery_js::json::{from_value, stringify};
 use orrery_protocol::{
-    DASHBOARD_AGENTS_METHOD, DASHBOARD_ATTENTION_METHOD, DASHBOARD_FLEET_METHOD, DASHBOARD_METHODS,
-    DASHBOARD_OVERVIEW_METHOD, DASHBOARD_RUN_METHOD, DASHBOARD_RUNS_METHOD,
+    DASHBOARD_AGENTS_METHOD, DASHBOARD_ATTENTION_METHOD, DASHBOARD_METHODS, DASHBOARD_OVERVIEW_METHOD,
+    DASHBOARD_RUN_METHOD, DASHBOARD_RUNS_METHOD,
 };
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 
 use super::flag_on;
+use super::reads::is_offered;
 use super::reads_fixture::{Boot, Collector, Live, Populated, canary, column, ok, populated, rows, spawn_failed, text};
 use crate::support::{Client, run};
 
@@ -140,7 +141,7 @@ fn nothing_planted_in_the_store_the_agents_or_the_configuration_reaches_a_dashbo
             }
             // Each read once more over the socket.
             let mut socket = Client::open_as(&h.daemon, token).await;
-            for method in DASHBOARD_METHODS.iter().filter(|name| **name != DASHBOARD_FLEET_METHOD) {
+            for method in DASHBOARD_METHODS.iter().filter(|name| is_offered(name)) {
                 let params = match *method {
                     DASHBOARD_RUN_METHOD => json!({ "runId": h.working.run_id }),
                     _ => json!({}),

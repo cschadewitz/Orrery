@@ -32,13 +32,13 @@ rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/f
 [[source]]
 ts = "packages/store/src/protected-event-store.ts"
 state = "ported"
-blob = "3493dfa5d5e9cc2a1fc84480379e614cb95529ff"
+blob = "223f1afd1b6b94c9bdbdaaec299813bdb7f14fd8"
 rust = ["rust/crates/orrery-store/src/protected_event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/protected-file.ts"
 state = "ported"
-blob = "6562d91832a435e95d87328c9eaf3d76567d3290"
+blob = "e28168a51820a17f781af2e7ee1facb7a19ead03"
 rust = ["rust/crates/orrery-sys/src/protected_file.rs"]
 
 [[source]]
@@ -49,12 +49,12 @@ blob = "b198c9487db2082c85eab645ef23e18cd95fd21f"
 [[source]]
 ts = "packages/store/src/recovery-manifest.ts"
 state = "todo"
-blob = "b637f2aa985657146f7803a313d4400649e386cb"
+blob = "75f0d3893991886d2dd9408419958d423176e04d"
 
 [[source]]
 ts = "packages/store/src/recovery-validation.ts"
 state = "todo"
-blob = "ff969cedd902ee3a193cca10b574a96313674bb4"
+blob = "2ad5ffb972b7669b352884d0e25f003c7010447f"
 
 [[source]]
 ts = "packages/store/src/sqlite/artifacts.ts"

@@ -191,6 +191,17 @@ export function isAtBottom(metrics: ListMetrics): boolean {
 }
 
 /**
+ * Whether less than one more viewport of rows is left below what is on screen, which is when a list
+ * that loads as it is scrolled asks for its next page. Unmeasured, it is whether the window that is
+ * rendered holds the last row.
+ */
+export function isNearEnd(metrics: ListMetrics): boolean {
+  if (!isMeasured(metrics)) return listWindow(metrics).end >= metrics.count;
+  const content = Math.max(0, metrics.count) * metrics.rowHeight;
+  return content - (metrics.scrollTop + metrics.viewportHeight) <= metrics.viewportHeight;
+}
+
+/**
  * Where the selection lands. `next` and `previous` take the end they point at when nothing
  * is selected — so the first `J` is the top of the list and the first `K` the bottom,
  * rather than both being row one — and every move stops at the ends rather than wrapping:
@@ -217,6 +228,50 @@ export function moveIndex(move: ListMove, selected: number | undefined, count: n
  */
 export const tickOffset = (index: number, count: number): number =>
   count <= 0 ? 0 : (clampIndex(index, count) / count) * 100;
+
+/** A place to click in the gutter, in pixels from its top, and which ticks it is for. */
+export interface TickTarget {
+  top: number;
+  height: number;
+  /** Positions in the offsets that were given, by offset. Never empty. */
+  ticks: number[];
+}
+
+/**
+ * The gutter's targets, over all of `offsets` (`tickOffset`), in a gutter `height` pixels high: none
+ * lower than `hit`, none over another and none outside the gutter. A tick with room has one of its
+ * own, `hit` high and around it. Ticks closer than that to the next one form a run, which is cut into
+ * as many equal targets as fit, so a crowded target stays near the rows it is for.
+ */
+export function tickTargets(offsets: readonly number[], height: number, hit: number): TickTarget[] {
+  const size = Math.min(hit, height);
+  const last = height - size / 2;
+  // The middle of a target of its own, moved in where the tick is at an end of the gutter.
+  const middles = offsets
+    .map((offset, tick) => ({ tick, at: clamp((offset / 100) * height, size / 2, last) }))
+    .sort((a, b) => a.at - b.at || a.tick - b.tick);
+
+  const runs: (typeof middles)[] = [];
+  for (const middle of middles) {
+    const run = runs.at(-1);
+    if (run && middle.at - run.at(-1)!.at < size) run.push(middle);
+    else runs.push([middle]);
+  }
+  return runs.flatMap((run) => {
+    const top = run[0]!.at - size / 2;
+    const length = run.at(-1)!.at + size / 2 - top;
+    const count = Math.max(1, Math.floor(length / size));
+    const part = length / count;
+    // No part is empty: it is no smaller than `size`, and the next tick is nearer than that.
+    const targets = Array.from({ length: count }, (_, n): TickTarget => ({
+      top: top + n * part,
+      height: part,
+      ticks: [],
+    }));
+    for (const { tick, at } of run) targets[Math.min(count - 1, Math.floor((at - top) / part))]!.ticks.push(tick);
+    return targets.filter((target) => target.ticks.length > 0);
+  });
+}
 
 /** Which row a fraction of the gutter's height names — clicking a tick's twin. */
 export const indexAtOffset = (fraction: number, count: number): number =>

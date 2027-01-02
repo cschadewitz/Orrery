@@ -57,6 +57,7 @@ import {
   type Enrollment,
 } from "./enrollment.js";
 import { DelegationReceipts, type DelegationBinding } from "./receipts.js";
+import type { ReachOptions } from "./remote-reach.js";
 
 export {
   takesBridge,
@@ -127,6 +128,7 @@ export {
   type LinkCheckOptions,
   type PurposeFiles,
 } from "./links.js";
+export type { ReachOptions } from "./remote-reach.js";
 export { remotesModel, type RemotesModel, type RemotesSource } from "./remotes-model.js";
 
 /** Tunnel refusals that only the person can fix; a retry would meet them again. */
@@ -453,18 +455,15 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
 }
 
 /**
- * Connect to an enrolled remote: its record, the credential it names and a tunnel over its pinned
- * keys. Refuses before ssh starts when any of them is not what enrollment proved. `stop` gives up a
- * tunnel that is still being opened.
+ * A remote's enrollment and the credential that was enrolled, checked before ssh starts. A refusal
+ * says what a person has to do.
  */
-export async function connectEnrolled(
+function enrolledRemote(
   remote: RemoteDaemonSpec,
   profile: ConnectionProfile,
   files: RemoteFiles,
-  dial: DelegationOptions["tunnel"],
-  stop?: AbortSignal,
-): Promise<{ enrollment: Enrollment; token: string; transport: DelegationTransport }> {
-  const id = remote.id;
+): { enrollment: Enrollment; token: string } {
+  const { id } = remote;
   // The record first: it names the credential generation (an issued one's own file), so a
   // re-enrollment that has not committed yet never changes what this session sends.
   const enrollment = enrolled(remote, files);
@@ -483,7 +482,17 @@ export async function connectEnrolled(
       "not-enrolled",
       `The credential for remote ${id} is not the one it was enrolled with. Run \`orrery remote enroll ${id}\` to enroll it.`,
     );
-  const tunnel =
+  return { enrollment, token };
+}
+
+/** The tunnel to an enrolled remote: only its enrolled host keys are taken. */
+function remoteTunnel(
+  dial: DelegationOptions["tunnel"],
+  profile: ConnectionProfile,
+  files: RemoteFiles,
+  enrollment: Enrollment,
+): SshTunnel {
+  return (
     dial?.(profile, files, enrollment) ??
     new SshTunnel({
       profile,
@@ -491,7 +500,40 @@ export async function connectEnrolled(
       pinnedOnly: true,
       expectKeys: enrollment.keys,
       ...tailnetDial(profile),
-    });
+    })
+  );
+}
+
+/** How `delegatedWorkspaces` reaches a delegated step's remote (#2543), with a session's own checks. */
+export function remoteReach(options: Pick<DelegationOptions, "remotes" | "configDir" | "tunnel">): ReachOptions {
+  return {
+    remotes: options.remotes,
+    ready: (remote) => {
+      const profile = remoteProfile(remote);
+      const files = remoteFiles(options.configDir, remote);
+      const { enrollment, token } = enrolledRemote(remote, profile, files);
+      const tunnel = remoteTunnel(options.tunnel, profile, files, enrollment);
+      const { workspaceId, principalId } = enrollment;
+      return { token, tunnel, transport: tunnelTransport(tunnel), workspaceId, principalId };
+    },
+  };
+}
+
+/**
+ * Connect to an enrolled remote: its record, the credential it names and a tunnel over its pinned
+ * keys. Refuses before ssh starts when any of them is not what enrollment proved. `stop` gives up a
+ * tunnel that is still being opened.
+ */
+export async function connectEnrolled(
+  remote: RemoteDaemonSpec,
+  profile: ConnectionProfile,
+  files: RemoteFiles,
+  dial: DelegationOptions["tunnel"],
+  stop?: AbortSignal,
+): Promise<{ enrollment: Enrollment; token: string; transport: DelegationTransport }> {
+  const { id } = remote;
+  const { enrollment, token } = enrolledRemote(remote, profile, files);
+  const tunnel = remoteTunnel(dial, profile, files, enrollment);
   const giveUp = () => void tunnel.close().catch(() => undefined);
   stop?.addEventListener("abort", giveUp, { once: true });
   try {

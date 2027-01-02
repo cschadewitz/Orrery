@@ -299,23 +299,23 @@ impl IntakePayloadViewGone {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2348);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2418);
 /// `ProviderId`
-pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2349);
+pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2419);
 /// `Seq`
-pub static SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 2350);
+pub static SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 2420);
 /// `IntakeEventViewSchema`
-pub static INTAKE_EVENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2357);
+pub static INTAKE_EVENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2427);
 /// `IntakeListParamsSchema`
-pub static INTAKE_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2359);
+pub static INTAKE_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2429);
 /// `IntakeListResultSchema`
-pub static INTAKE_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2361);
+pub static INTAKE_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2431);
 /// `IntakeGetParamsSchema`
-pub static INTAKE_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2362);
+pub static INTAKE_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2432);
 /// `IntakePayloadViewSchema`
-pub static INTAKE_PAYLOAD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2367);
+pub static INTAKE_PAYLOAD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2437);
 /// `IntakeGetResultSchema`
-pub static INTAKE_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2369);
+pub static INTAKE_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2439);
 orrery_schema::parsed!(IntakeEventView, INTAKE_EVENT_VIEW_SCHEMA);
 orrery_schema::parsed!(IntakeListParams, INTAKE_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(IntakeListResult, INTAKE_LIST_RESULT_SCHEMA);

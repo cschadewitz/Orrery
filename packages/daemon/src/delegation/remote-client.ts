@@ -168,6 +168,49 @@ export class RemoteDaemonClient {
     }
   }
 
+  /**
+   * Run `fn` with calls that each go to a daemon `prove` accepted on the very connection that carries
+   * the call (#2543). Unlike `onOneConnection` it lives on when a connection is lost: the call that
+   * met the loss rejects, and the next one opens another connection and proves that one first. What
+   * `prove` throws rejects the call, and nothing of the call was sent. A call's limit covers its proof
+   * too. One call at a time.
+   */
+  async onProvenConnections<T>(
+    prove: (call: ConnectionCall) => Promise<void>,
+    fn: (call: ConnectionCall) => Promise<T>,
+  ): Promise<T> {
+    let proven: Agent | undefined;
+    const drop = (agent: Agent) => {
+      if (proven === agent) proven = undefined;
+      agent.destroy();
+    };
+    const call: ConnectionCall = async (method, params, { timeoutMs, signal } = {}) => {
+      const until = Date.now() + (timeoutMs ?? this.options.timeoutMs ?? 30_000);
+      const agent = proven ?? new OneStreamAgent(this.options.connect);
+      const send: ConnectionCall = (name, given) => {
+        const left = until - Date.now();
+        if (left <= 0) return Promise.reject(new RemoteUnreachable(name, new Error("timed out")));
+        return this.send(agent, name, given, { timeoutMs: left, signal });
+      };
+      try {
+        if (proven !== agent) {
+          await prove(send);
+          proven = agent;
+        }
+        return await send(method, params);
+      } catch (error) {
+        // An answer leaves the connection as it was. Anything else ends it, and what it proved.
+        if (proven !== agent || !(error instanceof RemoteFault)) drop(agent);
+        throw error;
+      }
+    };
+    try {
+      return await fn(call);
+    } finally {
+      if (proven) drop(proven);
+    }
+  }
+
   private async send(
     agent: Agent,
     method: string,

@@ -40,7 +40,7 @@ import {
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { artifactUrl, agentUrl, runUrl, stepUrl } from "../route-table.js";
-import { usePaletteSource, type SourceEntry } from "./sources.js";
+import { matches, usePaletteSource, type SourceEntry } from "./sources.js";
 
 /**
  * How many runs the palette knows about. The daemon orders `runs.list` newest first, so
@@ -231,13 +231,6 @@ function hitEntry(hit: SearchHit, onOpen: (url: string) => void): SourceEntry {
     detailId: hit.runId,
     run: () => onOpen(hit.step ? stepUrl(hit.runId, hit.step.nodeId, hit.step.attempt) : runUrl(hit.runId)),
   };
-}
-
-/** Case-insensitive substring, over whichever of an object's names were handed in. */
-function matches(query: string, ...fields: readonly string[]): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return fields.some((field) => field.toLowerCase().includes(needle));
 }
 
 interface RunContents {

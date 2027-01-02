@@ -139,6 +139,155 @@ describe("orrery trackers", () => {
     expect((await store.get(id))!.mappings).toHaveLength(5);
   });
 
+  /** Run `watch`, doing one of `between` after each turn, and stop it after the last. */
+  async function watch(between: (() => unknown)[], flags = {}) {
+    const stop = new AbortController();
+    const out: string[] = [];
+    const err: string[] = [];
+    const pauses: number[] = [];
+    const code = await trackersCommand(
+      { cwd: dir, flags, positionals: ["watch"], out: (line) => out.push(line), err: (line) => err.push(line) },
+      {
+        baseUrl: gh.url,
+        perPage: 1,
+        now: () => gh.now(),
+        signal: stop.signal,
+        pause: async (ms) => {
+          await between[pauses.length]?.();
+          if (pauses.push(ms) > between.length) stop.abort();
+        },
+      },
+    );
+    expect(code).toBe(0);
+    return { out, err, pauses };
+  }
+
+  it("keeps what is on in sync until stopped, and follows one turned on or off meanwhile", async () => {
+    const one = gh.openIssue(repo, { title: "One" });
+    const id = await add();
+    await run(["preview", id]);
+    const edit = (title: string) => {
+      gh.advanceClock(5_000);
+      gh.editIssue(repo, one.number, { title });
+    };
+    let asked = 0;
+    const { out, err, pauses } = await watch(
+      [
+        () => (expect(gh.requests.length).toBe((asked ||= gh.requests.length)), run(["on", id])),
+        () => edit("Two"),
+        () => {},
+        () => (edit("Three"), run(["off", id])),
+      ],
+      { json: true },
+    );
+    expect(err).toEqual([]);
+    expect(new Set(pauses)).toEqual(new Set([15 * 60_000]));
+    // One line for each sync: none while it is off.
+    expect(out.map((line) => JSON.parse(line).changes.map((c: { action: string }) => c.action))).toEqual([
+      ["add"],
+      ["update"],
+      [],
+    ]);
+    const store = new FileTrackerSourceStore(join(dir, ".orrery"));
+    expect((await store.get(id))!.mappings[0]!.item.title).toBe("Two");
+  });
+
+  it.each([false, true])(
+    "after a rate limit leaves every repository of that token alone until it ends (changed meanwhile: %s)",
+    async (changed) => {
+      vi.stubEnv("GH_ALIAS", "issues-token-value");
+      vi.stubEnv("GH_OTHER", "other-token-value");
+      gh.addToken("other-token-value", gh.addUser("hubot").id, { write: false });
+      const secret = (name: string) =>
+        `{ host: local, provider: env, name: ${name}, destination: ${JSON.stringify(gh.url)}, purpose: tracker-source }`;
+      await writeFile(
+        join(dir, "orrery.config.yaml"),
+        `${config("tracker-source")}  gh-alias: ${secret("GH_ALIAS")}\n  gh-other: ${secret("GH_OTHER")}\n`,
+      );
+      const repositories = { widgets: repo, gadgets: 0, tools: 0 };
+      for (const name of ["gadgets", "tools"] as const) repositories[name] = gh.addRepository("octo", name).id;
+      for (const [name, using] of [
+        ["widgets", "gh-issues"],
+        ["gadgets", "gh-alias"],
+        ["tools", "gh-other"],
+      ] as const) {
+        for (const title of ["One", "Two"]) gh.openIssue(repositories[name], { title });
+        const { id } = await json(["add", "github", `octo/${name}`], { secret: [using] });
+        await run(["preview", id]);
+        await run(["on", id]);
+      }
+      if (changed) {
+        // Another process saves the record just before the limited sync keeps its first page.
+        // eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own store below
+        const save = FileTrackerSourceStore.prototype.save;
+        let once = true;
+        vi.spyOn(FileTrackerSourceStore.prototype, "save").mockImplementation(async function (
+          this: FileTrackerSourceStore,
+          record,
+        ) {
+          if (once && record.scan) {
+            once = false;
+            await save.call(this, (await this.get(record.id))!);
+          }
+          return save.call(this, record);
+        });
+      }
+      gh.setRateRemaining("issues-token-value", 1);
+      const limited = () => gh.requests.filter(({ path }) => !path.includes(`/${repositories.tools}/`)).length;
+      const before = limited();
+      let asked = 0;
+      try {
+        const { out, err } = await watch(
+          [
+            () => void (asked = limited()),
+            () => {
+              // The second turn asked nothing with that token.
+              expect(limited()).toBe(asked);
+              gh.advanceClock(2 * 60 * 60_000);
+              gh.setRateRemaining("issues-token-value", 1_000);
+            },
+          ],
+          { json: true },
+        );
+        // One page, and the one request that was refused.
+        expect(asked - before).toBe(2);
+        expect(err).toEqual([
+          expect.stringMatching(changed ? /changed meanwhile/ : /rate limit was reached; it ends at/),
+        ]);
+        const synced = out.map((line) => JSON.parse(line).name as string);
+        expect(synced.slice(0, 2)).toEqual(["octo/tools", "octo/tools"]);
+        expect(synced.slice(2).sort()).toEqual(["octo/gadgets", "octo/tools", "octo/widgets"]);
+        expect([...out, ...err].join("\n")).not.toContain("token-value");
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+  );
+
+  it("stops a sync that is under way, and keeps what it read", async () => {
+    for (const title of ["a", "b", "c"]) gh.openIssue(repo, { title });
+    const id = await add();
+    await run(["preview", id]);
+    await run(["on", id]);
+    const stop = new AbortController();
+    const before = gh.requests.length;
+    const err: string[] = [];
+    const watching = trackersCommand(
+      { cwd: dir, flags: {}, positionals: ["watch"], out: () => {}, err: (line) => err.push(line) },
+      {
+        baseUrl: gh.url,
+        perPage: 1,
+        signal: stop.signal,
+        now: () => (gh.requests.length > before && stop.abort(), gh.now()),
+      },
+    );
+    expect(await watching).toBe(0);
+    expect(err).toEqual([]);
+    expect(await run(["list"])).toContain("a full read is unfinished");
+    await run(["sync", id]);
+    expect((await json(["list"])).trackers).toMatchObject([{ issues: 3, scanning: false }]);
+  });
+
   it("never stores or prints the token, and never writes to GitHub", async () => {
     gh.openIssue(repo, { title: "First" });
     const id = await add();

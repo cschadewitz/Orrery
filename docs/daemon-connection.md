@@ -320,6 +320,63 @@ could not be replaced, a refused import, an import waiting for authorization aft
 reset, and a keychain that could not keep the new credential. Server output is never shown or
 logged.
 
+#### Signing in again for workspace files (#2540)
+
+Reading a file in a run's workspace takes the permission `files.read`
+([daemon security](daemon-security.md)), which a credential issued before it existed does not hold.
+With the incubating flag `remote-files` on, the app replaces its own credential for that, without
+asking and without a notice. The app's log gets one line that names the profile. What the server
+runs, in this order and nothing else:
+
+```
+<server command> auth list [--config <workspace config>] --json      only after a try whose answer was lost
+<server command> auth issue <the same principal> --preset <the same preset> \
+  --expires-at <now + 90 days> --label orrery-app-<profile>-<16 random hex digits> \
+  [--config <workspace config>] --json
+<server command> auth revoke [--config <workspace config>] --json -- <old credential id>
+```
+
+The words follow the same rule as automatic sign-in's, and travel through the same sealed pins.
+
+- **When:** once for each connection, when it is up, to a saved SSH profile whose daemon lists
+  `files.stat` and `files.read`. A daemon that restarted counts as another connection; a stream that
+  dropped and came back does not. Not while the connection is being changed, or the server or the app
+  is being updated or restarted: then it is tried when that is over.
+- **For which credential:** only the one the app's record names as issued by the app, from a preset
+  that holds the permission. An imported credential, a saved HTTPS connection, a read-only profile and
+  a credential without a record are left alone.
+- **Nothing but `files.read` is added.** The preset, the principal and the lifetime are the ones there
+  were. If that preset has come to hold anything else on the server meanwhile, the new credential is
+  not used: bringing that is an ordinary sign-in's.
+- **The order:** the daemon must accept the new credential for the same principal and workspace, with
+  `files.read` and otherwise exactly the permissions, runs and workflows of the old one. Only then is it
+  stored and becomes the profile's, in one write. The push stream is opened again with it, and then the
+  old one is revoked. Stopped anywhere, the profile has a sign-in that works.
+- **Until the daemon said so, it is not staged** as an ordinary renewal is, since every connect, also an
+  older app's, switches to what is staged without asking what it holds. It is only a sign-in attempt on
+  record. So one that was never compared is revoked and never used.
+- **What a stopped try leaves is found again.** Each try is written down before the server is asked,
+  with its label, in `<userData>/remote-daemons/sign-in-attempts.json`, as every sign-in's is. The next
+  connect or try looks for exactly that label, principal and expiry in the server's own list, and has
+  what it finds revoked. It issues nothing while the server cannot be asked, and stops after 32 tries
+  that nobody could follow up on.
+  Removing the profile looks for them too.
+- **A server that cannot:** when its command line issues a credential without the permission, or the
+  daemon says that it differs from the old one in anything else, it is revoked and the old one stays. The app
+  remembers that for this server, command line and daemon version, and asks again after an update.
+  While `remote-files` is incubating, the command line gives the permission only if the flag is on in
+  the environment of an SSH session there. The daemon's own environment does not reach it.
+
+What a person sees: a picture that is open stays, and its address stays good, since the daemon refused
+nothing. Screens read again, as after a stream that dropped for a moment. If opening the stream again
+takes more than five seconds, the status bar says that the app is reconnecting. A workspace file that is
+opened meanwhile shows that it is loading, for at most 20 seconds. Where the sign-in stays without the
+permission, the file's place says: "This sign-in may not read workspace files: it lacks the files.read
+permission." It is asked for again when the stream has been opened again.
+
+Neither `orrery auth issue` nor `orrery auth revoke` writes to the daemon's audit log. `orrery auth
+list` on the server shows both credentials, the old one as revoked.
+
 ### Choosing a remote access path
 
 - **App-managed SSH profile (default).** Nothing listens beyond the server's
@@ -507,6 +564,29 @@ each other:
 
 Not here yet: observe-only profiles with read-only credentials wait on #875's
 credential bootstrap.
+
+## Files fetched ahead (#2546)
+
+With the incubating flag `remote-files` on, the app fetches a run's files from another machine when
+the run finishes or stops to ask a person, so that they open at once and after the connection is gone.
+
+- **Which runs:** the ones a window has open, the ones started with this connection's credential, and
+  the runs those started. Runs a hook started do not count. Only the daemon on screen: machines the
+  app watches are left alone, and so is the daemon on this computer.
+- **Which files:** artifacts, and the pictures and recordings agents returned, newest first, up to
+  25 MiB for a file and 200 MiB for a run. Never a file in a workspace. The first 500 artifacts of a
+  run are looked at. What an agent returned while the app was not connected is not known to it, and
+  is fetched when it is opened.
+- **Behind everything else:** one call at a time, at most 1 MiB, and only while no other file is asked
+  for, so it holds one of the connection's eight sockets at most. A file somebody opens starts at once
+  in the places that are free. That one call still shares the line's bandwidth while it is on its way.
+- **Not on battery.** Electron tells the app that the computer runs on battery, but neither the charge
+  nor a battery saver, so the app waits for as long as it is unplugged. **A metered connection is not
+  noticed:** Electron offers nothing that says so. Choose **None** under **Space for files from other
+  machines** in Settings to stop fetching ahead.
+
+What the app may open without the daemon, and for whom, is in
+[daemon security](daemon-security.md#files-the-desktop-app-keeps).
 
 ## Target identity and drafts
 

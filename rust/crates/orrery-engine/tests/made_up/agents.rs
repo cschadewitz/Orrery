@@ -14,7 +14,7 @@ use orrery_contracts::acp::{SessionUpdate, StopReason};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AskPermission, CommandResult, ConfigOptionValue, ExecOptions,
     ExecResult, HostFileSystem, HostFileTooLarge, OpenSessionOptions, ReadBytesOptions, SecretUse, SessionConfigOption,
-    SessionPromptCapabilities, SessionUpdateEvent, SpawnAgentOptions, TurnDeliverable, TurnResult,
+    SessionPromptCapabilities, SessionUpdateEvent, SpawnAgentOptions, TurnDeliverable, TurnResult, WriteBytesSource,
 };
 use orrery_core::util::hash::sha256;
 use orrery_js::buffer::{from_base64, to_utf8};
@@ -261,6 +261,7 @@ impl Agents {
                 raw: SessionUpdate::agent_message(""),
                 summary: from_value(summary.clone()).unwrap(),
                 media: Rc::default(),
+                media_omitted: Rc::default(),
                 at: 0,
             });
         }
@@ -317,6 +318,9 @@ impl HostFileSystem for Agents {
         Ok(bytes_of(&file))
     }
     async fn write_file(&self, _: &str, _: &str) -> Result<()> {
+        unreachable!("only agents write")
+    }
+    async fn write_file_bytes(&self, _: &str, _: WriteBytesSource) -> Result<()> {
         unreachable!("only agents write")
     }
     async fn exists(&self, path: &str) -> Result<bool> {
@@ -385,6 +389,9 @@ fn shown(deliverable: &TurnDeliverable) -> Json {
     let mut shown = json!({ "kind": deliverable.kind, "path": deliverable.path, "required": deliverable.required });
     if let Some(name) = &deliverable.name {
         shown["name"] = json!(name);
+    }
+    if let Some(media_type) = &deliverable.media_type {
+        shown["mediaType"] = json!(media_type);
     }
     shown
 }

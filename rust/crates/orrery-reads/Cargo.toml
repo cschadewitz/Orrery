@@ -19,8 +19,10 @@ orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
+tempfile.workspace = true
 
 [dependencies]
+aes-gcm.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 hex.workspace = true
@@ -33,6 +35,7 @@ orrery-config.workspace = true
 orrery-contracts.workspace = true
 orrery-core.workspace = true
 orrery-guards.workspace = true
+orrery-hosts.workspace = true
 orrery-engine.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true

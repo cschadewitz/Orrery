@@ -61,7 +61,7 @@ rust = ["rust/crates/orrery-store/src/event_store.rs"]
 [[source]]
 ts = "packages/store/src/execution-store.ts"
 state = "ported"
-blob = "84b4b9291a5fb8ad7fef7d539a51ba1d78e065ec"
+blob = "30df0e18a6085947e171671241e23ed1a3265711"
 rust = ["rust/crates/orrery-store/src/execution_store.rs"]
 
 [[source]]
@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "53e54fd6c438eb44758b40362280f66e62c8e58e"
+blob = "a8954c234194db5d73f99876f301abeb61a31ec2"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
@@ -216,9 +216,9 @@ rust = ["rust/crates/orrery-store/src/ui_view_store.rs"]
 
 [[source]]
 ts = "packages/store/src/usage-ledger-store.ts"
-state = "not-needed"
-blob = "6b555bba1692fe5c892db4a65e55c36575886a1a"
-note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+state = "ported"
+blob = "c4727aaa3e08a528e05e4c40ca5295e5cf75ad0c"
+rust = ["rust/crates/orrery-store/src/usage_ledger_store.rs"]
 
 [[source]]
 ts = "packages/store/src/workflow-store.ts"
@@ -625,6 +625,12 @@ blob = "f1c1671361b517c9fd2bc6393615a5748d92c1e0"
 rust = ["rust/crates/orrery-store/tests/store/plan_store.rs"]
 
 [[test]]
+ts = "packages/store/test/private-listing-408.test.ts"
+state = "ported"
+blob = "3ed67c684facc98ef9dd5c9b5d545b5397da1e50"
+rust = ["rust/crates/orrery-store/tests/store/private_listing_408.rs"]
+
+[[test]]
 ts = "packages/store/test/private-names-2683.test.ts"
 state = "ported"
 blob = "bcdc2721ab5ba14bfbe7e56b9741b560f649d92a"
@@ -705,9 +711,9 @@ rust = ["rust/crates/orrery-store/tests/store/ui_view_store.rs"]
 
 [[test]]
 ts = "packages/store/test/usage-ledger-345.test.ts"
-state = "not-needed"
-blob = "bc3447c03ca2c1c4379fe1957bd01f2339cf0f2d"
-note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+state = "ported"
+blob = "c2eb56fd83c9736b1eb39495e68f8e7fd51bede7"
+rust = ["rust/crates/orrery-store/tests/store/usage_ledger_store.rs"]
 
 [[test]]
 ts = "packages/store/test/user-memory-home.test.ts"

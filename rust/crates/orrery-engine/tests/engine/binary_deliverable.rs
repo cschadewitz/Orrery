@@ -16,6 +16,7 @@ use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{
     AgentHost, AgentRegistry, AgentSession, AgentSpec, BoundFs, HostFileSystem, HostLayer, LocalHost as LocalSpec,
     OpenSessionOptions, PromptInput, ReadBytesOptions, RemoteOwnedFs, SshHost as SshSpec, TurnDeliverable, TurnResult,
+    WriteBytesSource,
 };
 use orrery_core::util::hash::{sha256, sha256_bytes};
 use orrery_engine::dry_run::{DryRunRequest, start_dry_run};
@@ -96,6 +97,9 @@ impl HostFileSystem for WatchedFs {
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.inner.write_file(path, content).await
+    }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        self.inner.write_file_bytes(path, source).await
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         self.inner.exists(path).await

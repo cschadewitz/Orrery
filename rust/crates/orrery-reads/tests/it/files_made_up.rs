@@ -14,6 +14,7 @@ use orrery_model::{Artifact, OrreryEvent, OrreryEventInput};
 use orrery_protocol::errors::wire_error;
 use orrery_protocol::{ArtifactFileRef, FileOmitted, FileRef, FilesReadParams};
 use orrery_reads::ReadModel;
+use orrery_reads::files::FileCall;
 use orrery_reads::files::prepared_bodies::{Body, Prepared, PreparedBodies};
 use orrery_store::*;
 use orrery_testkit::{TempWorkspace, local};
@@ -298,7 +299,7 @@ async fn walk(disk: bool, steps: Vec<Step>) -> Vec<Json> {
                 stores.put(artifact(id, &step, &body), body).await?;
                 Ok(Json::Null)
             } else if let Some(id) = &step.stat {
-                let found = files.stat(artifact_ref(id)).await?;
+                let found = files.stat(artifact_ref(id), FileCall::default()).await?;
                 if let Some(file) = &found.file {
                     described.insert(id.clone(), file.content_hash.clone());
                 }
@@ -311,7 +312,7 @@ async fn walk(disk: bool, steps: Vec<Step>) -> Vec<Json> {
                     offset: step.offset.unwrap(),
                     length: step.length.unwrap(),
                 };
-                Ok(json!(files.read(read).await?))
+                Ok(json!(files.read(read, FileCall::default()).await?))
             } else {
                 stores.change(&step).await;
                 Ok(Json::Null)

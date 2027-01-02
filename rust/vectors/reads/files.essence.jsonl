@@ -34,3 +34,7 @@
 {"case":"34","input":"text/ht*ml","output":"text/ht*ml"}
 {"case":"35","input":"tëxt/html","output":"tëxt/html"}
 {"case":"36","input":"text/html ;x","output":"text/html"}
+{"case":"37","input":"text/html\r\n","output":"text/html"}
+{"case":"38","input":"text/html\n; x=1","output":"text/html"}
+{"case":"39","input":"text/html \t","output":"text/html"}
+{"case":"40","input":"text/html ","output":"text/html"}

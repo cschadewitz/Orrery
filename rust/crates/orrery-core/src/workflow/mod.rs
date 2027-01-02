@@ -5,6 +5,7 @@ pub mod load;
 pub mod one_off;
 pub mod phone_gate;
 pub mod revision;
+mod shown_files;
 pub mod unlisted;
 pub mod validate;
 pub mod vars;

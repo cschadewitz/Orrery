@@ -15,8 +15,8 @@ use crate::model_agent::{ConfiguredPermissionRule, ConfiguredPermissionRuleDecis
 use crate::wide_permission_rule::{is_root_path, is_wide_path_prefix, title_pattern_names_something};
 use crate::{
     JudgedMcpTool, JudgedNetwork, JudgedPermissionRule, PermissionDecision, PermissionRule, PermissionRuleMatch,
-    PermissionRuleMatchScope, SidecarJudgedPermissionRule, SidecarPermissionRule, SidecarPermissionRuleGrantedFor,
-    ToolKind,
+    PermissionRuleMatchScope, RESERVED_AGENT_ID, SidecarJudgedPermissionRule, SidecarPermissionRule,
+    SidecarPermissionRuleGrantedFor, ToolKind,
 };
 use orrery_js::{date, regexp::RegExp, string};
 use orrery_schema::{RefineCtx, path};
@@ -1024,6 +1024,14 @@ pub fn refine_saved_judged_match(rule: &Value, ctx: &mut RefineCtx) {
             ),
         );
     }
+}
+
+/// `z.preprocess` of a sidecar's `agents`, before the record drops this name.
+pub fn refuse_reserved_agent_id(agents: Value, ctx: &mut RefineCtx) -> Value {
+    if agents.get(RESERVED_AGENT_ID).is_some() {
+        ctx.add_issue(path![RESERVED_AGENT_ID], format!("no agent can be called '{RESERVED_AGENT_ID}': move these rules to the name the agent has now, or remove them"));
+    }
+    agents
 }
 
 /// `PermissionPolicyFileSchema`. A version 1 document carrying an `expiresAt` is exactly the file a

@@ -32,7 +32,7 @@ export class TokenTable {
   private readonly grants = new Map<string, { grant: LiveGrant; end: AbortController }>();
 
   /** `onEnd` hears once when the address stops working, whatever ended it. */
-  constructor(private readonly onEnd: (grant: Grant) => void) {}
+  constructor(private readonly onEnd: (grant: LiveGrant) => void) {}
 
   issue(grant: Grant): LiveGrant {
     const end = new AbortController();
@@ -61,7 +61,9 @@ export class TokenTable {
   }
 
   private end(url: string): void {
-    const entry = this.grants.get(url)!;
+    const entry = this.grants.get(url);
+    // What ended just before gave this one back itself.
+    if (!entry) return;
     this.grants.delete(url);
     entry.end.abort();
     this.onEnd(entry.grant);

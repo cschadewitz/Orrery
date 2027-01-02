@@ -1,7 +1,7 @@
 // The parts under `files.stat` and `files.read` (#2534): the media type a file is sent with, its name, and
 // what a run's protected values do to its bytes.
 import { MEDIA_HEAD_BYTES, mediaTypeEssence, servedMediaType } from "../../../packages/daemon/src/files/media-type.js";
-import { safeFileName } from "../../../packages/daemon/src/files/name.js";
+import { mediaTypeOfName, safeFileName } from "../../../packages/daemon/src/files/name.js";
 import { holdsProtected, redactTextBytes } from "../../../packages/daemon/src/files/protected-bytes.js";
 import { protectedNeedles, redactExecutionValue } from "@orrery/store";
 
@@ -93,6 +93,7 @@ const CLAIMS = [
   ...["image/svg+xml", "application/zip", "application/vnd.api+json", "Text/HTML", "x/y;a;b", "a!#$&^_.+-/b!#$&^_.+-"],
   ...["", "png", "/", "a/", "/b", "a/b/c", "text/ html", "text /html", " text/html", "text/html\r\nx-other: 1"],
   ...["constructor", "__proto__", "toString/x", "text/html;\ttab", "text/ht*ml", "tëxt/html", "text/html\u00a0;x"],
+  ...["text/html\r\n", "text/html\n; x=1", "text/html \t", "text/html\u2028"],
 ];
 const PIECES = [
   ...["a", "B", "é", "😀", ".", "..", " ", "/", "\\", ":", "?", "*", "<", '"', "|", "\0", "\n", "\u007f", "\u0085"],
@@ -159,6 +160,48 @@ export default {
       }
     },
   },
+  /** What a name in a workspace says a file is (#2539), where nobody recorded a type. */
+  "of-name": {
+    run: (name) => mediaTypeOfName(name) ?? null,
+    *cases({ random }) {
+      const ends = [
+        "png",
+        "jpg",
+        "jfif",
+        "svg",
+        "m4v",
+        "mp4",
+        "weba",
+        "webm",
+        "ogg",
+        "opus",
+        "ogx",
+        "wav",
+        "pdf",
+        "zip",
+      ];
+      ends.push(
+        "json",
+        "jsonl",
+        "yml",
+        "xml",
+        "md",
+        "markdown",
+        "htm",
+        "html",
+        "csv",
+        "txt",
+        "log",
+        "ts",
+        "gz",
+        "JsoN",
+      );
+      for (const end of ends) for (const start of ["a.", "."]) yield { input: `${start}${end}` };
+      for (const before of ["\n", "\r", "\u2028", "\u0085", "\ud83d", "/", " ", ".", "é"])
+        yield { input: `${before}.md` };
+      for (let i = 0; i < 200; i++) yield { input: some(random, 5, () => pick(random, PIECES)).join("") };
+    },
+  },
   /** Text, whole, and by the segments that the daemon goes over it with. */
   redacted: {
     run: async ({ text, secrets, max }) => {
@@ -195,7 +238,7 @@ export default {
     run: ({ bytes, needles }) => holdsProtected(Buffer.from(bytes, "base64"), needles),
     *cases({ random }) {
       for (let i = 0; i < 200; i++) {
-        const needles = some(random, 3, () => pick(random, ["clé-9", "9", "é", "\xff", "\ufffd", "😀"]));
+        const needles = some(random, 3, () => pick(random, ["clé-9", "9", "é", "\xff", "\ufffd", "😀", "\ud83d"]));
         const parts = some(random, 5, () =>
           pick(random, [
             latin("\x89\xff\0"),

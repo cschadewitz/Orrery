@@ -29,6 +29,7 @@ import { featureTurnOn, OrreryError } from "@orrery/core";
 import {
   daemonRelation,
   discoveredOperations,
+  discoveredPermissions,
   formatProtocolVersion,
   REMOTE_ENROLLMENT_PURPOSES,
   type HelloResult,
@@ -175,7 +176,7 @@ function dashboardAuthority({ hello, discovery, exact }: PurposeProof): string |
   if (!exact) return "it was not issued by this enrollment";
   if (discovery.principalId !== exact.principal) return `the credential answers for ${discovery.principalId}`;
   // What the daemon itself says the credential holds and may call, against what this release knows.
-  const beyond = discovery.scope.permissions.filter((p) => !DASHBOARD_READS.has(p));
+  const beyond = discoveredPermissions(discovery).filter((p) => !DASHBOARD_READS.has(p));
   if (beyond.length) return `the credential holds ${beyond.join(", ")} there`;
   const writes = discoveredOperations(discovery).filter(beyondDashboardReads);
   if (writes.length)
@@ -209,7 +210,7 @@ function coordinatorAuthority({ hello, discovery, exact }: PurposeProof): string
   if (discovery.scope.workflows !== "*" || discovery.scope.runs !== "all")
     return "the credential is not scoped to every workflow and run, as the coordinator preset is";
   const expected = [...PRESETS.coordinator.permissions].sort();
-  const read = [...new Set(discovery.scope.permissions)].sort();
+  const read = [...new Set(discoveredPermissions(discovery))].sort();
   // Named first: a write grant is what the remote must never hand the coordinator yet.
   const writes = read.filter((p) => (COORDINATOR_ACTION_PERMISSIONS as readonly string[]).includes(p));
   if (writes.length)

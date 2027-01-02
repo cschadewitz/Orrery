@@ -150,7 +150,7 @@ pub struct GateRefusal {
     pub reason: &'static str,
 }
 
-fn forbid(reason: &'static str) -> GateRefusal {
+pub(super) fn forbid(reason: &'static str) -> GateRefusal {
     GateRefusal {
         status: 403,
         code: AuthFailureCode::Forbidden,

@@ -23,6 +23,14 @@ export const FILE_PIECE_MAX_BYTES = 1_048_576;
 /** The largest file a daemon serves. A bigger one is `omitted` (`tooLarge`). */
 export const FILE_MAX_BYTES = 268_435_456;
 
+/**
+ * The optional `files.*` parameters of this build, as `hello.fileFields` names them (2.199, #2545).
+ * The params are strict, so a caller sends one only to a daemon that lists it. `knownHash`: of
+ * `files.stat`.
+ */
+export const FILE_FIELDS = ["knownHash"] as const;
+export type FileField = (typeof FILE_FIELDS)[number];
+
 /** The media type of bytes that are not what their name or producer says they are. */
 export const OPAQUE_MEDIA_TYPE = "application/octet-stream";
 
@@ -44,8 +52,40 @@ export const MediaFileRefSchema = z.strictObject({
 });
 export type MediaFileRef = z.infer<typeof MediaFileRefSchema>;
 
+/** The longest path a workspace file ref may carry, in characters. */
+export const WORKSPACE_PATH_MAX = 4096;
+
+/** Whether a text holds NUL or another control character (C0, DEL, C1), or half a surrogate pair. */
+function hasControlCharacter(text: string): boolean {
+  return Array.from(text).some((char) => {
+    const code = char.codePointAt(0)!;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f) || (code >= 0xd800 && code <= 0xdfff);
+  });
+}
+
+/**
+ * A file in a run's workspace (#2539), as it is now: the bytes may change between two calls, and
+ * `contentHash` names the version. `path` is relative to the workspace, or absolute and inside it.
+ * `stepRunId` asks for the folder of one step, for a step that worked in a folder of its own.
+ */
+export const WorkspaceFileRefSchema = z.strictObject({
+  kind: z.literal("workspace"),
+  runId: z.string().min(1),
+  stepRunId: z.string().min(1).optional(),
+  path: z
+    .string()
+    .min(1)
+    .max(WORKSPACE_PATH_MAX)
+    .refine((path) => !hasControlCharacter(path), { message: "a path holds no control characters" }),
+});
+export type WorkspaceFileRef = z.infer<typeof WorkspaceFileRefSchema>;
+
 /** What a file is. Strict: a kind this build does not know is refused, not read as another. */
-export const FileRefSchema = z.discriminatedUnion("kind", [ArtifactFileRefSchema, MediaFileRefSchema]);
+export const FileRefSchema = z.discriminatedUnion("kind", [
+  ArtifactFileRefSchema,
+  MediaFileRefSchema,
+  WorkspaceFileRefSchema,
+]);
 export type FileRef = z.infer<typeof FileRefSchema>;
 
 /** SHA-256 as 64 lower-case hex digits, as `ArtifactView.contentHash`. */
@@ -54,7 +94,8 @@ export const FileContentHashSchema = z.string().regex(/^[0-9a-f]{64}$/);
 /**
  * Why a file is not sent. `tooLarge`: past `FILE_MAX_BYTES`. `protected`: it holds a value the
  * run protects and cannot be sent with it taken out. `gone`: the record is there and its bytes
- * are not. A later minor may add one: show `detail`.
+ * are not; of a workspace file, the whole workspace is not there any more. A later minor may add
+ * one: show `detail`.
  */
 export const FILE_OMITTED_REASONS = ["tooLarge", "protected", "gone"] as const;
 export type FileOmittedReason = (typeof FILE_OMITTED_REASONS)[number];
@@ -80,14 +121,30 @@ export const FileViewSchema = z.object({
 });
 export type FileView = z.infer<typeof FileViewSchema>;
 
-export const FilesStatParamsSchema = z.strictObject({ ref: FileRefSchema });
+export const FilesStatParamsSchema = z.strictObject({
+  ref: FileRefSchema,
+  /**
+   * The version the caller has (2.199, #2545). While the daemon would send that very one, the answer
+   * is `unchanged` and not `file`. Only for a daemon whose `hello.fileFields` lists `knownHash`.
+   */
+  knownHash: FileContentHashSchema.optional(),
+});
 export type FilesStatParams = z.infer<typeof FilesStatParamsSchema>;
 
-/** Exactly one of `file` and `omitted`. */
+/** Exactly one of `file`, `omitted` and `unchanged`. */
 export const FilesStatResultSchema = z
-  .object({ file: FileViewSchema.optional(), omitted: FileOmittedSchema.optional() })
-  .refine((r) => (r.file === undefined) !== (r.omitted === undefined), {
-    message: "a file is either described or omitted",
+  .object({
+    file: FileViewSchema.optional(),
+    omitted: FileOmittedSchema.optional(),
+    /** The file is still the version of `knownHash`, which `contentHash` repeats (2.199). */
+    unchanged: z.literal(true).optional(),
+    contentHash: FileContentHashSchema.optional(),
+  })
+  .refine((r) => [r.file, r.omitted, r.unchanged].filter((one) => one !== undefined).length === 1, {
+    message: "a file is either described, omitted or unchanged",
+  })
+  .refine((r) => (r.unchanged === undefined) === (r.contentHash === undefined), {
+    message: "an unchanged file is named by its hash, and only that one",
   });
 export type FilesStatResult = z.infer<typeof FilesStatResultSchema>;
 

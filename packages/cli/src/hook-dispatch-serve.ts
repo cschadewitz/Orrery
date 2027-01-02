@@ -134,7 +134,7 @@ export interface ServeHookDispatchOptions {
 }
 
 export interface ServeHookDispatch {
-  /** The gates `memory.admitting` asks, for the consolidation source. */
+  /** The gates `memory.admitting` asks, for the consolidation source: plugins' first, then the hooks'. */
   readonly admissionGates: LifecycleGateRunner;
   /** The route command hooks run in here, or why they are refused. */
   readonly containment: HookContainmentChoice;
@@ -488,7 +488,8 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
   const admission = new HookGates({ ...shared, scope: gateScope });
   const completion = new HookCompletionGates({ ...shared, scope: gateScope });
   const hookGates = chainGateRunners(admission, completion)!;
-  orchestrator.lifecycleGates = chainGateRunners(orchestrator.lifecycleGates, hookGates);
+  const admissionGates = chainGateRunners(orchestrator.lifecycleGates, hookGates)!;
+  orchestrator.lifecycleGates = admissionGates;
   // The gates are asked from here on, so a run with gate hooks may be driven (#2600).
   orchestrator.refuseRun = undefined;
 
@@ -562,7 +563,7 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
     containment: containment.containment?.kind ?? containment.refusal?.code,
   });
   return {
-    admissionGates: hookGates,
+    admissionGates,
     containment,
     test,
     operator: (given) => {

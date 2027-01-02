@@ -172,6 +172,34 @@ pub type IdCheck = Rc<dyn Fn(&str) -> LocalBoxFuture<'static, Result<()>>>;
 pub type DraftCheck = Rc<dyn Fn(Option<&DraftInstance>) -> Result<()>>;
 pub type WriteCheck = Rc<dyn Fn() -> Result<()>>;
 
+/// What became of one read of a workspace file (#2539).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WorkspaceReadOutcome {
+    Served,
+    /// Described with why it is not sent.
+    Omitted,
+    /// Answered as if there were no such file.
+    Refused,
+    /// Nothing was sent, for a reason that is no decision about the file.
+    Failed,
+}
+
+/// One read of a workspace file, for the audit log (#2539): which file, never what is in it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct WorkspaceRead {
+    pub outcome: WorkspaceReadOutcome,
+    pub run_id: String,
+    pub step_run_id: Option<String>,
+    /// Relative to the workspace for a file that is served; as it was asked for otherwise. Untrusted text.
+    pub path: String,
+    /// The version that is served, or that the caller was told of.
+    pub content_hash: Option<String>,
+    /// Why it is not served, in the daemon's own words; or what is not proven of the one that is.
+    pub reason: Option<String>,
+}
+
+pub type RecordWorkspaceRead = Rc<dyn Fn(WorkspaceRead)>;
+
 /// Checks an answer must still pass as it is written, after everything that ran since the method made
 /// it: `operator.hostResources` may only be shown while its caller still may see it. The transport
 /// that answers the call runs them, synchronously, right before it writes.
@@ -208,6 +236,12 @@ pub struct MethodContext {
     /// Set by the guard for a plan-scoped caller (#366): which plans `plans.list` may build a view
     /// of. The plan model filters by it before it reads a plan's snapshot.
     pub plan_scope: Option<PlanScope>,
+    /// Set by the guard for `files.*` (#2539): writes one read of a workspace file to the audit log as
+    /// this caller. Without it no workspace file is served.
+    pub record_workspace_read: Option<RecordWorkspaceRead>,
+    /// Set by the guard for `files.list` (#2544): this caller could read files of a run's workspace, so
+    /// they are listed for it. Without it they are withheld.
+    pub lists_workspace_files: bool,
     /// Which runs `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list` may
     /// show, installed by the guard for a restricted caller (#367).
     pub list_scope: Option<Rc<dyn RunListScope>>,

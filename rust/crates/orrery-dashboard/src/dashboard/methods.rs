@@ -11,7 +11,9 @@
 //! `dashboard.overview` (#2004, protocol 2.92), and `dashboard.runs`, `dashboard.run`,
 //! `dashboard.attention` and `dashboard.agents` (#2005, protocol 2.93, opened to a browser for the
 //! screens of #2009), and `dashboard.fleet` (#2012, protocol 2.96, opened to a browser for the
-//! Fleet screen of #2013), the read facade's methods (`facade.ts`). Each is a read made as the
+//! Fleet screen of #2013), and `dashboard.files` (#2547, protocol 2.197, opened to a browser with the
+//! route that serves the bytes, both only while the `remote-files` flag is on: `routes.ts` refuses
+//! it like any other method otherwise), the read facade's methods (`facade.ts`). Each is a read made as the
 //! session's principal under its own grants and the per-session read limit. The four row reads
 //! also take `daemon` from a browser session (protocol 2.97): the hub relays that one read to
 //! that member under the same clamps a bearer caller gets, and a session whose scope on the hub is
@@ -53,7 +55,7 @@ const fn same(one: &[u8], other: &[u8]) -> bool {
     at == one.len() && at == other.len()
 }
 
-/// The methods a dashboard session may call: these seven contract reads, and no other.
+/// The methods a dashboard session may call: these eight contract reads, and no other.
 pub const DASHBOARD_METHODS: &[&str] = &[
     "dashboard.session",
     "dashboard.overview",
@@ -62,6 +64,7 @@ pub const DASHBOARD_METHODS: &[&str] = &[
     "dashboard.attention",
     "dashboard.agents",
     "dashboard.fleet",
+    "dashboard.files",
 ];
 
 const _: () = assert!(
@@ -145,6 +148,7 @@ mod tests {
             [
                 "dashboard.agents",
                 "dashboard.attention",
+                "dashboard.files",
                 "dashboard.fleet",
                 "dashboard.overview",
                 "dashboard.run",
@@ -170,6 +174,7 @@ mod tests {
         let two = ["dashboard.session", "dashboard.overview"];
         assert_eq!(read_by(&two), ["session", "overview"]);
         assert_eq!(read_by(&["dashboard.fleet"]), ["fleet"]);
+        assert_eq!(read_by(&["dashboard.files"]), [""; 0]);
         // The table is the contract's: every collection, each read by a contract method.
         for collection in DashboardCollection::ALL {
             let read = DASHBOARD_COLLECTION_READS.iter().find(|(one, _)| one == collection);

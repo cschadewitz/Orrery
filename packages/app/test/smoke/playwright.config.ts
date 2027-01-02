@@ -15,9 +15,12 @@
  *   audits every surface. It runs on Linux only: what it is about is the app coming up at
  *   all, and three runners would be paying three times for one answer. `views.spec.ts` is the
  *   same for the surfaces only a flag turns on, against a daemon of its own with the flags set.
- *   `remote-files.spec.ts` shows a picture and a video of a run in the same window (#2537),
- *   from a small daemon; `remote-files-daemon.spec.ts` shows a finished run's files in the
- *   artifact panel (#2533), from a real one.
+ *   `remote-files.spec.ts` shows a picture and a video of a run in the same window (#2537), from a small daemon;
+ *   `remote-files-daemon.spec.ts` shows a finished run's files in the artifact panel (#2533),
+ *   from a real one; `open-file-daemon.spec.ts` opens files from where an agent named them
+ *   (#2541), from a real one too; `kept-files.spec.ts` a picture whose daemon is gone (#2546);
+ *   `workspace-files.spec.ts` one in a workspace that the app's sign-in could not read (#2540); and
+ *   `current-files.spec.ts` files that a run goes on writing while they are on screen (#2545).
  * - **`upgrade-launch`** (`pnpm run app:upgrade-launch`) opens the built app on a store that
  *   Orrery 0.6.0 wrote, served by this commit's daemon (#863). Unlike the projects here it
  *   runs in `ci.yml` on pull requests, because it is small and an upgrade break is the kind
@@ -120,7 +123,16 @@ export default defineConfig({
   projects: [
     {
       name: "smoke",
-      testMatch: ["app-shell.spec.ts", "views.spec.ts", "remote-files.spec.ts", "remote-files-daemon.spec.ts"],
+      testMatch: [
+        "app-shell.spec.ts",
+        "views.spec.ts",
+        "remote-files.spec.ts",
+        "remote-files-daemon.spec.ts",
+        "workspace-files.spec.ts",
+        "open-file-daemon.spec.ts",
+        "kept-files.spec.ts",
+        "current-files.spec.ts",
+      ],
     },
     { name: "upgrade-launch", testMatch: "upgrade-launch.spec.ts" },
     {
@@ -174,7 +186,7 @@ export default defineConfig({
       testDir: here("../../../dashboard/test/browser"),
       testMatch: "*.spec.ts",
       outputDir: here("../../../../test-results/dashboard-policy"),
-      // A synthetic workspace with no runs; nothing to record.
+      // Synthetic workspaces, with no runs or one that delivers made-up files; nothing to record.
       use: { trace: "off", video: "off", screenshot: "off" },
     },
     {

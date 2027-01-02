@@ -12,7 +12,7 @@ use orrery_js::buffer::from_base64;
 use orrery_js::json::{parse, stringify};
 use orrery_protocol::OPAQUE_MEDIA_TYPE;
 use orrery_reads::files::media_type::{MEDIA_HEAD_BYTES, media_type_essence, served_media_type};
-use orrery_reads::files::name::{Named, safe_file_name};
+use orrery_reads::files::name::{Named, media_type_of_name, safe_file_name};
 use orrery_reads::files::prepared_bodies::{Body, Prepared, PreparedBodies};
 use orrery_reads::files::protected_bytes::{Redacted, holds_protected, redact_text_bytes};
 use orrery_store::{protected_needles, redact_execution_value};
@@ -123,13 +123,23 @@ fn answers_a_displayed_type_by_its_usual_name_and_passes_any_other_on_as_it_was_
     assert_eq!(served_media_type("audio/x-wav", &head("wav")), "audio/wav");
     for claimed in [
         "text/plain; charset=utf-8",
+        "text/plain \t; charset=utf-8",
         "image/svg+xml",
         "application/zip",
         "image/tiff",
     ] {
         assert_eq!(served_media_type(claimed, b"anything"), claimed);
     }
-    for broken in ["", "png", "text/html\r\nx-other: 1", "text/ html", "constructor"] {
+    for broken in [
+        "",
+        "png",
+        "text/html\r\nx-other: 1",
+        "text/html\r\n",
+        "text/html\n; charset=utf-8",
+        "text/html\u{2028}",
+        "text/ html",
+        "constructor",
+    ] {
         assert_eq!(served_media_type(broken, b"anything"), OPAQUE_MEDIA_TYPE);
     }
 }
@@ -212,6 +222,11 @@ fn names_as_typescript_makes_them() {
     });
 }
 
+#[test]
+fn names_say_what_a_file_is_as_in_typescript() {
+    load("reads/files.of-name").check(|case| text(&json!(media_type_of_name(input(case).as_str().unwrap()))));
+}
+
 /// `text` with the values of `secrets` taken out, or nothing when that is more than `max` bytes.
 fn redacted(text: &str, secrets: &[Json], max: usize) -> Option<(String, bool)> {
     let mut needles = protected_needles(secrets);
@@ -286,7 +301,6 @@ fn protected_bytes_as_typescript_finds_them() {
 fn body(size: usize) -> Prepared {
     Prepared::Body(Body {
         bytes: vec![0; size].into(),
-        content_hash: String::new(),
         ..Body::default()
     })
 }

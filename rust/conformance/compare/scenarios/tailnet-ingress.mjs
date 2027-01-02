@@ -11,6 +11,7 @@ import { headersOf } from "../daemon.mjs";
 import { behind, callers, forwarded, lying, placesItRefuses, privateDirectory, strangers } from "../door.mjs";
 import { everyFeature, noFeature } from "../features.mjs";
 import { needsLinux } from "../systems.mjs";
+import { oneFile } from "./dashboard-files.mjs";
 
 const TAILSCALE = TAILSCALE_CLI.linux;
 const STAND_IN = new URL("../tailscale/tailscale", import.meta.url);
@@ -18,7 +19,12 @@ const standsIn = () => existsSync(TAILSCALE) && readFileSync(TAILSCALE).equals(r
 
 export const about = "the listener for `tailscale serve`: which Tailscale it takes, and phones and browsers through it";
 export const env = everyFeature;
-export const prepare = () => needsLinux("no daemon opens this listener elsewhere");
+/** The address of the one file there is. */
+let file;
+export async function prepare(workspace) {
+  needsLinux("no daemon opens this listener elsewhere");
+  file = await oneFile(workspace);
+}
 export const programs = standsIn() ? [] : [`stand-in at ${TAILSCALE}`];
 
 const NAME = "box.example.ts.net";
@@ -228,6 +234,19 @@ async function browser({ daemon, cli, at, headers, ends = true }) {
       cookie,
       JSON.stringify({ kind: "request", id: 7, method, params: {} }),
     );
+  const picture = Object.fromEntries(["origin", "x-orrery-dashboard", "content-type"].map((name) => [name, undefined]));
+  for (const [step, more] of [
+    ["a file", cookie],
+    ["a file without its cookie", {}],
+    ["a file for another site", { ...cookie, "sec-fetch-site": "cross-site" }],
+    ["a file under another name", { ...cookie, "x-forwarded-host": "example.com" }],
+    ["a file from the internet", { ...cookie, "tailscale-funnel-request": "?1" }],
+  ]) {
+    const sent = Object.fromEntries(
+      Object.entries({ ...page, ...picture, ...more }).filter(([, value]) => value !== undefined),
+    );
+    await through.http(step, { method: "GET", path: file, headers: sent });
+  }
   daemon.record("its event stream", await stream(at, { ...headers, ...page, ...cookie, accept: "text/event-stream" }));
   // A cookie of one door opens no other.
   await daemon.http("its cookie at the loopback listener", {

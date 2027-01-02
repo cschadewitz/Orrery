@@ -20,11 +20,14 @@ use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::client::conn::http1::{self, SendRequest};
 use hyper_util::rt::TokioIo;
 use orrery_auth::link_proof::{LinkProofOutcome, ask_link_proof};
-use orrery_base::{AbortController, AbortSignal, Json, JsonObject, OrreryError, Result, json};
+use orrery_base::{AbortController, AbortSignal, Json, JsonObject, LocalBoxFuture, OrreryError, Result, json};
 use orrery_protocol::remote_access::Connection;
 use orrery_protocol::{ProtocolError, RESPONSE_MESSAGE_SCHEMA, ResponseMessage};
 use tokio::sync::Semaphore;
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
+
+use crate::remote_file::ConnectionCall;
 
 /// Opens one stream to the remote daemon, or says why it cannot.
 pub type StreamConnect = Rc<dyn Fn() -> Result<Box<dyn Connection>>>;
@@ -206,6 +209,9 @@ impl Pool {
     }
 }
 
+/// Proves that the connection its calls go over is to the daemon they are meant for.
+pub type Prove = Rc<dyn Fn(ConnectionCall) -> LocalBoxFuture<'static, Result<()>>>;
+
 /// What a caller may say of one call.
 #[derive(Clone, Default)]
 pub struct CallOptions {
@@ -363,6 +369,41 @@ impl RemoteDaemonClient {
         Ok(connection)
     }
 
+    /// Calls that each go to a daemon `prove` accepted on the very connection that carries the call (#2543).
+    /// Unlike [`one_connection`](Self::one_connection) they live on when a connection is lost: the call that
+    /// met the loss fails, and the next one opens another connection and proves that one first. What `prove`
+    /// fails with fails the call, and nothing of the call was sent. A call's limit covers its proof too. One
+    /// call at a time; dropping them closes the connection.
+    pub fn proven_connections(&self, prove: Prove) -> ConnectionCall {
+        let (connect, caller) = (self.connect.clone(), self.caller.clone());
+        let proven: Rc<RefCell<Option<Rc<OneConnection>>>> = Rc::default();
+        Rc::new(move |method, params, within| {
+            let (prove, proven, caller, method) = (prove.clone(), proven.clone(), caller.clone(), method.to_owned());
+            let connect = connect.clone();
+            Box::pin(async move {
+                let until = Instant::now() + Duration::from_millis(within.timeout_ms.unwrap_or(caller.timeout_ms));
+                // Taken while the call is under way: what ends the call early ends the connection with it.
+                let held = proven.take();
+                let known = held.is_some();
+                let connection = held.unwrap_or_else(|| {
+                    let pool = Pool::new(connect, true);
+                    Rc::new(OneConnection { caller, pool })
+                });
+                let send = connection.until(until, within.signal);
+                if !known {
+                    prove(send.clone()).await?;
+                }
+                let answer = send(&method, params, CallOptions::default()).await;
+                // An answer leaves the connection as it was. Anything else ends it, and what it proved.
+                let answered = |error: &OrreryError| RemoteFault::of(error).is_some();
+                if answer.as_ref().err().is_none_or(answered) {
+                    proven.replace(Some(connection));
+                }
+                answer
+            })
+        })
+    }
+
     /// Ends every pooled connection; the tunnel's streams close with them.
     pub fn close(&self) {
         self.pool.close();
@@ -382,6 +423,25 @@ impl OneConnection {
 
     pub async fn call_with(&self, method: &str, params: Json, options: CallOptions) -> Result<Json> {
         self.caller.send(&self.pool, method, params, options).await
+    }
+
+    /// Calls on this connection that all end at `until`, and when `signal` aborts.
+    fn until(self: &Rc<Self>, until: Instant, signal: Option<AbortSignal>) -> ConnectionCall {
+        let connection = self.clone();
+        Rc::new(move |method, params, _| {
+            let (connection, method, signal) = (connection.clone(), method.to_owned(), signal.clone());
+            Box::pin(async move {
+                let left = until.saturating_duration_since(Instant::now()).as_millis();
+                if left == 0 {
+                    let late = OrreryError::plain("timed out");
+                    return Err(OrreryError::foreign(RemoteUnreachable::new(method, late)));
+                }
+                let timeout_ms = Some(u64::try_from(left).unwrap_or(u64::MAX));
+                connection
+                    .call_with(&method, params, CallOptions { timeout_ms, signal })
+                    .await
+            })
+        })
     }
 }
 

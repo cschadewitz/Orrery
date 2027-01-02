@@ -19,6 +19,7 @@ pub mod plan;
 pub mod release_assets;
 pub mod template;
 pub mod ui_view;
+pub mod usage;
 pub mod util;
 pub mod workflow;
 

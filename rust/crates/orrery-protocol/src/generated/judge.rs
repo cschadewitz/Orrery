@@ -562,17 +562,17 @@ orrery_schema::string_enum! {
 }
 
 /// `JudgeStatusParamsSchema`
-pub static JUDGE_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2051);
+pub static JUDGE_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2083);
 /// `JudgeConfigStatusSchema`
-pub static JUDGE_CONFIG_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2061);
+pub static JUDGE_CONFIG_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2093);
 /// `JudgeGrantStatusSchema`
-pub static JUDGE_GRANT_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2063);
+pub static JUDGE_GRANT_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2095);
 /// `JudgeBudgetStatusSchema`
-pub static JUDGE_BUDGET_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2072);
+pub static JUDGE_BUDGET_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2104);
 /// `JudgeStatusResultSchema`
-pub static JUDGE_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2075);
+pub static JUDGE_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2107);
 /// `JudgeAskNoteSchema`
-pub static JUDGE_ASK_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2081);
+pub static JUDGE_ASK_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2113);
 orrery_schema::parsed!(JudgeStatusParams, JUDGE_STATUS_PARAMS_SCHEMA);
 orrery_schema::parsed!(JudgeConfigStatus, JUDGE_CONFIG_STATUS_SCHEMA);
 orrery_schema::parsed!(JudgeGrantStatus, JUDGE_GRANT_STATUS_SCHEMA);

@@ -139,9 +139,11 @@ export const ONE_OFF_TASKS: readonly OneOffTask[] = [
               start: "start",
               nodes: {
                 start,
-                build: agent("builder", "Add a --json flag to the export script. Fix what the review found, if any.", {
-                  inputs: [{ name: "review", required: false }],
-                }),
+                build: agent(
+                  "builder",
+                  "Add a --json flag to the export script. Fix what the review found, if any:\n{{ inputs.review.content }}",
+                  { inputs: [{ name: "review", required: false }] },
+                ),
                 check: agent("reviewer", "Review the --json flag. Set verdict in the front matter.", {
                   produces: [file("review", "review", "verdict", ["approve", "changes-requested"])],
                 }),
@@ -212,7 +214,9 @@ export const ONE_OFF_TASKS: readonly OneOffTask[] = [
           produces: [file("plan", "plan")],
         }),
         ask: { type: "gate", question: "Go ahead with this plan?\n\n{{ artifacts.plan.content }}" },
-        rename: agent("builder", "Rename the config file as planned.", { inputs: [{ name: "plan" }] }),
+        rename: agent("builder", "Rename the config file as planned:\n{{ inputs.plan.content }}", {
+          inputs: [{ name: "plan" }],
+        }),
         done,
         stopped: { type: "end", outcome: "cancelled" },
       },
@@ -241,8 +245,10 @@ export const ONE_OFF_TASKS: readonly OneOffTask[] = [
           source: { kind: "artifact", artifact: "finding", field: "cause" },
           options: ["test", "code"],
         },
-        fix: agent("builder", "Fix the login test. Leave the code alone.", { inputs: [{ name: "finding" }] }),
-        report: agent("writer", "Write a bug report. Change no code.", {
+        fix: agent("builder", "Fix the login test. Leave the code alone.\n{{ inputs.finding.content }}", {
+          inputs: [{ name: "finding" }],
+        }),
+        report: agent("writer", "Write a bug report. Change no code.\n{{ inputs.finding.content }}", {
           inputs: [{ name: "finding" }],
           produces: [file("generic", "bug-report")],
         }),

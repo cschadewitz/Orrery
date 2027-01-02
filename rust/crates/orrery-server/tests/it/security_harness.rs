@@ -21,6 +21,7 @@ use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource, MethodTable};
 use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, json};
 use orrery_config::{ConfigModel, ConfigModelOptions};
+use orrery_contracts::agents::AgentHost;
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::util::hash::sha256;
@@ -30,10 +31,11 @@ use orrery_js::json::{from_value, parse, stringify, to_value};
 use orrery_model::{ORRERY_EVENT_SCHEMA, OrreryEvent, OrreryEventInput, RunStatus, WorkflowDefinition};
 use orrery_protocol::DaemonCapability;
 use orrery_reads::ReadModel;
+use orrery_reads::files::WorkspaceFileOptions;
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::{AgentRegistry, AgentSession, OpenSessionOptions, WorkflowRegistry};
 use orrery_run::orchestrator::{OrchestratorControl, SessionFactory, SessionOrigin, StartRunOptions};
-use orrery_run::workspace::LocalWorkspaceProvider;
+use orrery_run::workspace::{LocalWorkspaceProvider, WorkspaceProvider};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, methods_for, start_daemon};
 use orrery_store::{EventStore, Stores, memory_stores};
 use tempfile::TempDir;
@@ -42,7 +44,7 @@ use super::support::{Answered, Client, fetch, request};
 
 const GATED: [&str; 3] = ["gated", "other", "secret"];
 
-fn gated(id: &str) -> WorkflowDefinition {
+pub fn gated(id: &str) -> WorkflowDefinition {
     let text = format!(
         r#"
 id: {id}
@@ -87,9 +89,15 @@ impl SessionFactory for NoAgents {
 
 /// An engine over `stores` that has no workflows and no agents. From packages/daemon/test/fixture.ts.
 pub fn empty_engine(stores: Stores, clock: Rc<dyn Clock>) -> Rc<Engine> {
+    let agents = AgentRegistry::new(clock.clone());
+    empty_engine_with(stores, clock, agents)
+}
+
+/// The same with these agents.
+pub fn empty_engine_with(stores: Stores, clock: Rc<dyn Clock>, agents: AgentRegistry) -> Rc<Engine> {
     let mut options = OrchestratorOptions::new(
         stores,
-        Rc::new(AgentRegistry::new(clock.clone())),
+        Rc::new(agents),
         Rc::new(WorkflowRegistry::default()),
         Rc::new(TemplateRegistry::default()),
         Rc::new(NoAgents),
@@ -160,6 +168,17 @@ pub struct Extra {
     /// Answer in place of the daemon's own.
     pub methods: MethodTable,
     pub options: Option<ChangeOptions>,
+    pub work: Work,
+}
+
+/// Where the runs work, on which hosts, and what the read model is told of it (#2539).
+#[derive(Default)]
+pub struct Work {
+    pub cwd: Option<String>,
+    pub hosts: Vec<Rc<dyn AgentHost>>,
+    /// In place of one that gives every run `cwd`.
+    pub provider: Option<Rc<dyn WorkspaceProvider>>,
+    pub files: Option<WorkspaceFileOptions>,
 }
 
 /// What else a test gives the daemon: a workspace, devices, operator sources.
@@ -204,6 +223,8 @@ pub struct Harness {
     pub clock: FakeClock,
     pub stores: Stores,
     pub orchestrator: Rc<dyn OrchestratorControl>,
+    /// The same, for what only an engine does.
+    pub engine: Rc<Engine>,
     pub credentials: Rc<CredentialStore>,
     pub ownership: OwnershipStore,
     pub audit: Rc<MemoryAuditSink>,
@@ -272,9 +293,14 @@ pub async fn harness_with(extra: Extra) -> Harness {
     for id in GATED {
         workflows.register(gated(id));
     }
+    let work = extra.work;
+    let agents = AgentRegistry::new(shared.clone());
+    for host in work.hosts {
+        agents.add_host(host).unwrap();
+    }
     let mut options = OrchestratorOptions::new(
         stores.clone(),
-        Rc::new(AgentRegistry::new(shared.clone())),
+        Rc::new(agents),
         Rc::new(workflows),
         Rc::new(TemplateRegistry::default()),
         Rc::new(NoAgents),
@@ -282,8 +308,12 @@ pub async fn harness_with(extra: Extra) -> Harness {
     options.clock = Some(shared.clone());
     options.lease.ttl_ms = Some(120_000);
     options.human_input = Some(Rc::new(PausingHumanInput));
-    options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/tmp")));
-    let orchestrator: Rc<dyn OrchestratorControl> = Engine::new(options);
+    options.workspace_provider = Some(work.provider.unwrap_or_else(|| {
+        let cwd = work.cwd.as_deref().unwrap_or("/tmp");
+        Rc::new(LocalWorkspaceProvider::new(cwd))
+    }));
+    let own_engine = Engine::new(options);
+    let orchestrator: Rc<dyn OrchestratorControl> = own_engine.clone();
 
     let directory = TempDir::new().unwrap();
     let config = ConfigModel::new(ConfigModelOptions {
@@ -293,7 +323,11 @@ pub async fn harness_with(extra: Extra) -> Harness {
         permissions_file: None,
         clock: None,
     });
-    let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
+    let reads = ReadModel::new(orchestrator.clone(), None);
+    let reads = Rc::new(match work.files {
+        Some(files) => reads.with_workspace_files(files),
+        None => reads,
+    });
     let control = Rc::new(ControlModel::new(ControlModelOptions {
         orchestrator: orchestrator.clone(),
         reads: reads.clone(),
@@ -376,6 +410,7 @@ pub async fn harness_with(extra: Extra) -> Harness {
         clock,
         stores,
         orchestrator,
+        engine: own_engine,
         credentials,
         ownership,
         audit,

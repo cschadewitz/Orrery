@@ -23,7 +23,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
 import { partOf } from "./compare/parts.mjs";
-import { onlyAsides } from "./compare/asides.mjs";
+import { onlyAsides, onlyOpenings, openingsOf } from "./compare/asides.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { receiptOf } from "./compare/receipts.mjs";
@@ -140,6 +140,9 @@ function tidy() {
   }
 }
 
+/** What is said of two plays that differ, where all that does is excused. It is neither a match nor a failure. */
+const MATCHED = "matched with documented opening-command variance";
+
 const short = (value) => {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "nothing");
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
@@ -176,23 +179,26 @@ function tell(differences) {
     );
 }
 
-/** Plays the scenario `name` on both daemons and tells what differs. Whether nothing did. */
+/**
+ * Plays the scenario `name` on both daemons and tells what differs: "same" if nothing did, "different", "matched" if all
+ * that did is excused (`onlyOpenings`), or "not played".
+ */
 async function compared(name) {
   const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
   // Real agents are not in every checkout: `needs` are the variables that name the programs, `programs` their paths.
   const unnamed = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
   if (unnamed.length > 0) {
     console.log(`not played ${name}: ${unnamed.join(" and ")} must name a program`);
-    return true;
+    return "not played";
   }
   const missing = (scenario.programs ?? []).filter((program) => !existsSync(program));
   if (missing.length > 0) {
     console.log(`not played ${name}: there is no ${missing.join(" and no ")}`);
-    return true;
+    return "not played";
   }
   if (flags.sqlite && scenario.inFiles) {
     console.log(`not played ${name}: it needs a store in files, because ${scenario.inFiles}`);
-    return true;
+    return "not played";
   }
   let began = Date.now();
   const seconds = (since) => Math.round((Date.now() - since) / 1_000);
@@ -214,7 +220,7 @@ async function compared(name) {
       throw error;
     }
     console.log(`left ${name}: ${error.message}`);
-    return true;
+    return "not played";
   }
   const first = seconds(began);
   const again = Date.now();
@@ -229,6 +235,12 @@ async function compared(name) {
       : { differences: [], reordered: [] };
   };
   let { differences, reordered } = judged();
+  /** How many of the lists that `onlyOpenings` is for each play of the two has heard. */
+  const heard = { left: [], right: [] };
+  const listen = (side, played) =>
+    scenario.openings && heard[side].push(openingsOf(played, scenario.openings.agents).size);
+  listen("left", left);
+  listen("right", right);
   // All that one of them numbers after a note that it lost is another number, so that one plays again. A daemon that
   // always loses it still differs then.
   const differ = (one, two) => compareRuns(one, two, store.before, []).differences.length > 0;
@@ -258,8 +270,8 @@ async function compared(name) {
     // What did not agree stays beside what is compared in the end.
     if (flags.dir) for (const [side, seen] of Object.entries({ left, right })) keep(name, `${side}-${tries + 1}`, seen);
     keepReceipt(name, { why, left, right, differences });
-    if (ofFirst) left = await measure();
-    else right = await play(scenario, other);
+    if (ofFirst) listen("left", (left = await measure()));
+    else listen("right", (right = await play(scenario, other)));
     ({ differences, reordered } = judged());
   }
   if (flags.dir) {
@@ -267,10 +279,23 @@ async function compared(name) {
     keep(name, "right", right);
   }
   const same = isSame(left, right, differences);
-  if (!same) keepReceipt(name, { why: "they are not the same", left, right, differences });
-  console.log(
-    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`,
-  );
+  // No repeat settles this one. It stays a difference, and is told as what it is.
+  const more =
+    !same && scenario.openings && isSame(left, right, [])
+      ? onlyOpenings(left, right, differ, scenario.openings.agents)
+      : undefined;
+  const matched = more !== undefined && (await proven(scenario.openings.provenBy));
+  const plays = `${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`;
+  if (matched) {
+    const [ours, theirs] = [heard.left, heard.right].map((all) => all.join(", "));
+    const why = `${more.join(" and ")} lists of commands more, each sent as its agent opened a session; of such lists the plays of the first daemon heard ${ours}, and those of the second ${theirs}`;
+    console.log(`${MATCHED} ${name}: ${plays}\n  ${why}`);
+    keepReceipt(name, { why: `${MATCHED}: ${why}`, left, right, differences });
+  } else {
+    console.log(`${same ? "same" : "DIFFERENT"} ${name}: ${plays}`);
+    if (!same) keepReceipt(name, { why: "they are not the same", left, right, differences });
+    if (more) console.log(`  only such lists of commands differ, but ${scenario.openings.provenBy} is not the same`);
+  }
   const late = [left, right].map(notedLate);
   if (late.some((many) => many > 0)) console.log(`  decisions noted too late: ${late.join(" and ")}`);
   // What neither daemon came to is the same with both, and says little.
@@ -288,21 +313,32 @@ async function compared(name) {
     console.log(`  refused by ${other === "node" ? "the second" : "Rust"} alone: ${refused}`);
   for (const refused of refusals(left, right).slice(0, 5)) console.log(`  refused by TypeScript alone: ${refused}`);
   tell(differences);
-  return same;
+  if (same) return "same";
+  return matched ? "matched" : "different";
 }
+
+/** What came of each scenario when it was last played. */
+const verdicts = new Map();
+async function verdictOf(name) {
+  const verdict = await compared(name).catch((error) => {
+    // A comparison with a daemon that is not Rust says nothing, whatever the scenario.
+    if (error instanceof NotRust) throw error;
+    // The next scenarios say more than this one alone.
+    console.log(`BROKEN ${name}: ${error.stack ?? error}${error.cause ? `\n${error.cause.stack}` : ""}`);
+    return "broken";
+  });
+  verdicts.set(name, verdict);
+  return verdict;
+}
+/** Whether both daemons do the same in the scenario `name`, which is played now if it was not yet. */
+const proven = async (name) => (verdicts.get(name) ?? (await verdictOf(name))) === "same";
 
 let failed = 0;
 try {
   store = demoStore(work, { sqlite: flags.sqlite });
   for (const name of chosen) {
-    const same = await compared(name).catch((error) => {
-      // A comparison with a daemon that is not Rust says nothing, whatever the scenario.
-      if (error instanceof NotRust) throw error;
-      // The next scenarios say more than this one alone.
-      console.log(`BROKEN ${name}: ${error.stack ?? error}${error.cause ? `\n${error.cause.stack}` : ""}`);
-      return false;
-    });
-    if (!same) failed++;
+    const verdict = await verdictOf(name);
+    if (verdict === "different" || verdict === "broken") failed++;
   }
 } finally {
   if (!flags.dir) tidy();

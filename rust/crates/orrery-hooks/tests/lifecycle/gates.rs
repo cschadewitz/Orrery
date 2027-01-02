@@ -15,7 +15,7 @@ use orrery_testkit::{local, local_paused};
 
 use crate::fixtures::{RUN, STEP, at};
 
-use HookDecisionValue::{Ask, Block, Continue, Deny};
+use HookDecisionValue::{Ask, Block, Continue, Deny, Fail, Retry};
 
 fn object(value: Json) -> JsonObject {
     match value {
@@ -439,6 +439,10 @@ fn observers_and_gates_register_at_their_own_events_only() {
     );
     assert!(on("peer.message.delivered").contains("reserved for another feature"));
     assert!(gate("coordinator.action.decided").contains("reserved"));
+    for name in ["tool.pre", "permission.request"] {
+        let refused = format!("a plugin's gate is not asked at {name}: configure a hook there (docs/hooks.md)");
+        assert_eq!(gate(name), refused);
+    }
     assert!(on("run.done").contains("not a hook event"));
     assert!(!registry.observing());
     assert!(!registry.gating());
@@ -475,7 +479,7 @@ fn registration_is_bounded_and_ends_when_bootstrap_seals_it() {
     );
     for id in [String::new(), "g".repeat(HOOK_LIMITS.id_chars + 1)] {
         assert_eq!(
-            gate("tool.pre", Some(id)).unwrap_err().message(),
+            gate("prompt.pre", Some(id)).unwrap_err().message(),
             "a gate's id is a non-empty string of at most 64 characters"
         );
     }
@@ -500,9 +504,13 @@ fn registered_gates_are_asked_and_their_failures_told() {
             retain_reason,
         };
         let loosen = Rc::new(gate("", json!({ "decision": "continue" })));
-        registry.gate("tool.pre", loosen, named("loosen", false)).unwrap();
-        let verdict = registry.decide(tool_pre(), Ask, None).await.unwrap();
-        assert_eq!(verdict.decision, Deny);
+        registry
+            .gate("step.completing", loosen, named("loosen", false))
+            .unwrap();
+        let payload = json!({ "artifacts": [], "followUpsLeft": 1 });
+        let completing = event(HookEventName::StepCompleting, payload);
+        let verdict = registry.decide(completing, Retry, None).await.unwrap();
+        assert_eq!(verdict.decision, Fail);
         assert_eq!(failures.borrow()[0].gate_id, "loosen");
         assert_eq!(failures.borrow()[0].reason, GateFailureReason::Weaker);
 

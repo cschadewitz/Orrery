@@ -61,7 +61,7 @@ fn no_env() -> String {
 }
 
 fn stop(m: &Machine, token: &str) -> Promise<BoundedResult> {
-    m.run(&claude_sdk_remote_stop_script(token).unwrap(), None)
+    m.run(&claude_sdk_remote_stop_script(token, true).unwrap(), None)
 }
 
 async fn stopped(m: &Machine, token: &str) -> Option<i64> {
@@ -281,7 +281,11 @@ fn refuses_a_variable_name_the_remote_shell_would_read_as_something_else_and_a_m
     };
     let refused = claude_sdk_remote_script(&withholding);
     fails_as(refused, ErrorCode::ConfigInvalid, "cannot be set");
-    fails_as(claude_sdk_remote_stop_script("../x"), ErrorCode::Internal, "token");
+    fails_as(
+        claude_sdk_remote_stop_script("../x", true),
+        ErrorCode::Internal,
+        "token",
+    );
 }
 
 #[test]
@@ -344,6 +348,97 @@ fn keeps_claude_while_the_heartbeat_arrives_and_stops_it_a_grace_after_its_input
         assert!(beaten.is_err() && all_run(&pids));
         drop(launch.input);
         until_within(WAIT, || none_runs(&pids)).await;
+    });
+}
+
+const LEAVE: &str = "Orrery-CLAUDE-SDK-LEAVE\n";
+
+/// A normal close from Orrery's own connection.
+async fn closed_alone(m: &Machine, token: &str) -> Option<i64> {
+    m.run(&claude_sdk_remote_stop_script(token, false).unwrap(), None)
+        .await
+        .code
+}
+
+/// A launch that ends with its input and leaves a `sleep`, run with this input; its exit, and the two processes.
+async fn polite(m: &Machine, token: &str, input: &str) -> (Option<i64>, [i32; 2]) {
+    let file = m.dir().join(token);
+    let args = shell(format!(
+        "sleep 600 > /dev/null & echo \"$$ $!\" > {file}.pids; cat > {file}.in; exit 3"
+    ));
+    let (code, _) = ran(m, &launch_of(m, token, &args), format!("{}{input}", no_env())).await;
+    (code, stubborn_pids(m, token).await)
+}
+
+#[test]
+fn a_normal_close_leaves_what_claude_started_and_passes_the_line_on_to_nobody() {
+    on_machine(async |m| {
+        let token = claude_sdk_remote_token();
+        let (code, pids) = polite(m, &token, &format!("a line\n{LEAVE}")).await;
+        assert_eq!((code, pids.map(runs)), (Some(3), [false, true]));
+        assert_eq!(state_of(m, &token), "done");
+        assert_eq!(m.read(&format!("{token}.in")), "a line\n");
+        assert_eq!(closed_alone(m, &token).await, Some(0));
+        assert!(runs(pids[1]));
+        // A full stop still finds it, also after a normal close.
+        assert_eq!(stopped(m, &token).await, Some(0));
+        assert!(none_runs(&pids));
+    });
+}
+
+#[test]
+fn stops_everything_when_the_input_ends_without_that_line_as_a_lost_connections_does() {
+    on_machine(async |m| {
+        let token = claude_sdk_remote_token();
+        let (code, pids) = polite(m, &token, "").await;
+        assert_eq!((code, pids.map(runs)), (Some(3), [false, false]));
+        assert_eq!(state_of(m, &token), "done");
+    });
+}
+
+#[test]
+fn ends_a_claude_that_stays_alone_from_orrerys_own_connection_or_by_the_host_itself() {
+    on_machine(async |m| {
+        for by_orrery in [true, false] {
+            let token = claude_sdk_remote_token();
+            let (launch, pids) = stubborn(m, &token, heartbeat(500, 30, if by_orrery { 30 } else { 1 })).await;
+            until_within(WAIT, || state_of(m, &token).starts_with("running ")).await;
+            launch.input.write(LEAVE.to_owned());
+            drop(launch.input);
+            if by_orrery {
+                assert_eq!(closed_alone(m, &token).await, Some(0));
+            }
+            until_within(WAIT, || state_of(m, &token) == "done").await;
+            assert_eq!(pids.map(runs), [false, true]);
+            assert_eq!(stopped(m, &token).await, Some(0));
+            assert!(none_runs(&pids));
+        }
+    });
+}
+
+#[test]
+fn a_normal_close_finishes_a_full_stop_that_was_already_asked_for() {
+    on_machine(async |m| {
+        let token = claude_sdk_remote_token();
+        let (_launch, pids) = stubborn(m, &token, None).await;
+        until_within(WAIT, || state_of(m, &token).starts_with("running ")).await;
+        let stopping = state_of(m, &token).replace("running", "stopping");
+        set_state(m, &token, &format!("{stopping}\n"));
+        assert_eq!(closed_alone(m, &token).await, Some(0));
+        assert!(none_runs(&pids));
+        assert_eq!(state_of(m, &token), "stopped");
+    });
+}
+
+#[test]
+fn a_normal_close_signals_no_other_process_that_has_claudes_pid_by_now() {
+    on_machine(async |m| {
+        let token = claude_sdk_remote_token();
+        let other = stranger(m);
+        set_state(m, &token, &format!("running {} 1\n", pid_of(&other)));
+        assert_eq!(closed_alone(m, &token).await, Some(0));
+        assert!(runs(pid_of(&other)));
+        assert_eq!(state_of(m, &token), "done");
     });
 }
 

@@ -51,6 +51,8 @@ import {
 } from "@orrery/protocol";
 import {
   CONFIG_APPLY_METHOD,
+  FILE_FIELDS,
+  FILES_STAT_METHOD,
   ConfigApplyParamsSchema,
   type ConfigApplyParams,
   type ConfigApplyResult,
@@ -135,6 +137,8 @@ import {
   MOBILE_COMMAND_PREPARE_METHOD,
   MOBILE_COMMAND_SUBMIT_METHOD,
   MOBILE_COMMAND_GET_METHOD,
+  MOBILE_FILE_PIECE_METHOD,
+  MOBILE_FILE_STAT_METHOD,
   MOBILE_WATCH_METHOD,
   MOBILE_ATTENTION_METHOD,
   MOBILE_RUN_METHOD,
@@ -157,6 +161,9 @@ import {
   MEMORY_GET_METHOD,
   MEMORY_HISTORY_METHOD,
   MEMORY_LIST_METHOD,
+  USAGE_SUMMARY_METHOD,
+  UsageSummaryParamsSchema,
+  type UsageSummaryParams,
   MEMORY_PIN_METHOD,
   MEMORY_SUPERSEDE_METHOD,
   MEMORY_UNPIN_METHOD,
@@ -176,9 +183,11 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { UsageModel } from "./usage-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
 import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
 import type { MobileCommands } from "./mobile-commands.js";
+import type { MobileFileMethods } from "./mobile-files.js";
 import type { MobilePushRegistration } from "./push/registration.js";
 import type { PeersModel } from "./peers-model.js";
 import type { PeerBridgeModel } from "./delegation/peer-bridge-remote.js";
@@ -308,6 +317,7 @@ import { uiFeedbackMethods } from "./ui/feedback.js";
 import type { UiViewService } from "./ui/view-service.js";
 import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
 import { fileMethods } from "./files/methods.js";
+import type { WorkspaceRead } from "./files/model.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -509,6 +519,16 @@ export interface MethodContext {
    */
   planScope?: (plan: { id: string; key: string }) => boolean;
   /**
+   * Set by the guard for `files.*` (#2539): writes one read of a workspace file to the audit log as
+   * this caller. Without it no workspace file is served.
+   */
+  recordWorkspaceRead?: ((read: WorkspaceRead) => void) | undefined;
+  /**
+   * Set by the guard for `files.list` (#2544): this caller could read files of a run's workspace, so
+   * they are listed for it. Without it they are withheld.
+   */
+  listsWorkspaceFiles?: boolean | undefined;
+  /**
    * Which runs `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list` may
    * show, installed by the guard for a restricted caller (#367). The read model filters
    * through it before it reads a run's log, so the list costs what the caller can see.
@@ -563,6 +583,8 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /** The usage ledger (#345), present only while the `usage-ledger` flag is on. */
+  usage?: Pick<UsageModel, "summary"> | undefined;
   /**
    * Device pairing, inventory and revocation (#472), present only while the `mobile-companion`
    * flag is on. `admin` and `pairing` resolve the caller the transport verified, as it is now:
@@ -586,6 +608,8 @@ export interface MethodContext {
         authority(invocation: MethodContext): MobileReadAuthority;
         /** The command surface (#476, protocol 2.124), when this daemon serves it. */
         commands?: MobileCommands | undefined;
+        /** A run's files (#2548, protocol 2.198), only while the `remote-files` flag is on too. */
+        files?: MobileFileMethods | undefined;
         /**
          * The `mobile.invalidated` feed (protocol 2.122), for the socket: the authority of the
          * device a connection verified, and the Authorizer's check on each notification.
@@ -953,6 +977,7 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ]),
       methods,
+      ...(methods.includes(FILES_STAT_METHOD) ? { fileFields: [...FILE_FIELDS] } : {}),
       ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
@@ -1570,7 +1595,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     };
   }
   // A run's files as bytes (#2534, 2.193): with the incubating flag only.
-  if (ctx.reads && featureEnabled("remote-files")) Object.assign(table, fileMethods(ctx.reads.files));
+  if (ctx.reads && featureEnabled("remote-files"))
+    Object.assign(table, fileMethods(ctx.reads.files, ctx.reads.fileList));
   // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
   // no store, so a `--read-only` daemon answers them too.
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());
@@ -1629,6 +1655,13 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         },
       };
     }
+  }
+  if (ctx.usage) {
+    const usage = ctx.usage;
+    table[USAGE_SUMMARY_METHOD] = {
+      params: UsageSummaryParamsSchema,
+      handle: (p: UsageSummaryParams, call) => usage.summary(p, call.planRunVisible),
+    };
   }
   if (ctx.memory) {
     const memory = ctx.memory;
@@ -1747,6 +1780,11 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       table[MOBILE_COMMAND_PREPARE_METHOD] = { params, handle: (p, call) => commands.prepare(p, authority(call)) };
       table[MOBILE_COMMAND_SUBMIT_METHOD] = { params, handle: (p, call) => commands.submit(p, authority(call)) };
       table[MOBILE_COMMAND_GET_METHOD] = { params, handle: (p, call) => commands.get(p, authority(call)) };
+    }
+    const files = mobile.files;
+    if (files) {
+      table[MOBILE_FILE_STAT_METHOD] = { params, handle: (p, call) => files.stat(p, authority(call)) };
+      table[MOBILE_FILE_PIECE_METHOD] = { params, handle: (p, call) => files.piece(p, authority(call)) };
     }
     // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.ts).
     // Anywhere else there is nowhere to push to, and the call is refused with a fixed error.

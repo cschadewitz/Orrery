@@ -107,7 +107,8 @@ export const Timeline = memo(function Timeline(props: TimelineProps): JSX.Elemen
         const status = entry.status;
         const mark = status === undefined ? undefined : TICK_KINDS[status];
         if (!mark || status === undefined) return [];
-        return [{ index, kind: mark, label: `${entry.summary}, ${STATUS_PRESENTATION[status].word}` }];
+        const { word } = STATUS_PRESENTATION[status];
+        return [{ index, kind: mark, label: `${entry.summary}, ${word}`, word }];
       }),
     [entries],
   );

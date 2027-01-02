@@ -52,6 +52,15 @@ export function mediaNotFound({ runId, mediaId }: { runId: string; mediaId: stri
   return new OrreryError("ARTIFACT_MISSING", `media ${mediaId} in run ${runId} not found`, { runId, mediaId });
 }
 
+/**
+ * What `files.*` say for every workspace file they do not serve (#2539): outside the workspace,
+ * protected, not an ordinary file, not there, or in a run the caller cannot see or that does not
+ * exist. One text with nothing of the request in it, so it cannot say which.
+ */
+export function workspaceFileNotFound(): OrreryError {
+  return new OrreryError("FILE_NOT_FOUND", "no such file in this run's workspace");
+}
+
 /** What `artifacts.get` says for an address that names nothing - the same address, the same details. */
 export function artifactNotFound(params: {
   artifactId?: string | undefined;

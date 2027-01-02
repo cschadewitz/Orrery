@@ -257,3 +257,42 @@ body {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* The files of a run (#2547): cards of `.orrery-file`, each as tall as what it shows. The frame's
+   fixed height is the design layer's, so nothing moves when a file arrives. */
+.orrery-dash-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 44ch), 1fr));
+  align-items: start;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.orrery-dash-files > li {
+  min-width: 0;
+}
+.orrery-dash-files a.orrery-btn {
+  color: inherit;
+  text-decoration: none;
+}
+/* type: caption */
+.orrery-dash-file__from {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+}
+/* The text scrolls inside the frame, and only downwards: a long line wraps. */
+.orrery-dash-file__text {
+  grid-area: 1 / 1;
+  place-self: stretch;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+}
+.orrery-dash-file__text:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+.orrery-dash-file__text > * {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

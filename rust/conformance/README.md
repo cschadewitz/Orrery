@@ -129,6 +129,17 @@ plays differ in nothing else (`compare/asides.mjs`), one daemon after the other 
 is compared again. An update that says something else, a wrong number, or anything else that differs as well, is a
 difference at once.
 
+One of them no repeat can settle: the list of commands that OpenCode sends right after it has answered `session/new`, while
+a step begins to listen. So two plays of `opencode` alone (`export const openings`) that still differ after the repeats,
+and in nothing but such lists, are neither the same nor a failure. The comparison says
+`matched with documented opening-command variance`, how many lists more each has, how many each play has heard and all
+that differs, and keeps a receipt. Such a list must be the first that was heard of the very session that was opened new, the
+two plays may have three at most between them, and all else must be the same, each number and each other update at its
+place included.
+Whether a daemon hears such a list at all, two such plays do not tell. So the comparison says that only where
+`acp-openings` is the same, and plays it first if it has not yet: there a scripted agent sends the list too early and in
+time, and both daemons must have the one that came in time.
+
 With `--receipts <path>` what each two plays that did not agree have done stays there, also where the next ones do. A play
 may hold credentials anywhere, so a receipt has only known words and numbers (`compare/receipts.mjs`): the events of each
 run, where the plays differ, and which texts are the same. GitHub keeps those of the real agents for 30 days.
@@ -334,6 +345,24 @@ makes most (one at a time and 16 at once), runs of twenty steps, and the memory 
 (cd rust && cargo build --release -p orrery-daemon)      # a debug build says nothing about speed
 node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
 ```
+
+Both daemons take longer for each request and step the more runs a store has (#408). `--history 10,1000` measures
+on a store with 10 finished runs and then on one with 1,000. A daemon would need days to make thousands, so it makes
+ten and `speed/history.mjs` copies those, each copy with ids, times, encrypted records and proofs of its own. At 100
+runs the daemons were as fast on copies as on runs they had made; longer histories were not compared. The copies have
+no record in the journal of retried commands, and are all runs of one small workflow.
+
+Each measure ends after two minutes (`--patience`), since on a long history one listing of the runs can take longer.
+The table says what was cut short, and has a ratio only where every round of both daemons completed. The file of
+`--json` has for each round whether a measure completed, how long it took and how much was done in it.
+`node --test rust/conformance/speed/speed.test.mjs` tries this on a daemon that stops answering. The daemons take
+turns at being first, and the file says which was. The store is a fresh copy each time, but the machine still has
+some of its files in memory: these are not the times of a cold machine.
+
+`.github/workflows/daemon-speed.yml` measures 10, 100, 1,000 and 5,000 runs every Thursday, for each release
+candidate and release, and when you start it by hand. It takes one machine for about two hours. Its tables are in
+the run's summary. The machines at GitHub differ from week to week, so follow the last column, Rust / TypeScript,
+and not the times.
 
 It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
 the daemon's. The start includes the `orrery` command, which is a Node program for both.

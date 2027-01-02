@@ -12,7 +12,8 @@ use orrery_base::{JsonObject, OrreryError, Result, Subscription, json, node_path
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, ExecOptions, ExecResult, HostFileSystem, HostSpec, LocalHost,
-    OpenSessionOptions, PromptInput, ReadBytesOptions, SpawnAgentOptions, TurnResult, mark_host_file_missing,
+    OpenSessionOptions, PromptInput, ReadBytesOptions, SpawnAgentOptions, TurnResult, WriteBytesSource,
+    mark_host_file_missing,
 };
 use orrery_core::template::parse_deliverables_block;
 use orrery_core::util::frontmatter::serialize_front_matter;
@@ -66,6 +67,9 @@ impl HostFileSystem for Files {
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         fs::write(path, content).map_err(io)
+    }
+    async fn write_file_bytes(&self, _: &str, _: WriteBytesSource) -> Result<()> {
+        Err(OrreryError::plain("unused"))
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         Ok(Path::new(path).exists())

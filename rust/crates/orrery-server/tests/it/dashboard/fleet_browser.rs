@@ -3,12 +3,16 @@
 
 use std::time::Duration;
 
+use http::Method;
 use orrery_auth::principal::Permission;
 use orrery_base::{Json, json};
+use orrery_core::util::hash::sha256;
+use orrery_dashboard::dashboard::files::file_token;
 use orrery_dashboard::dashboard::hub::HUB_WATCHED_POLL_MS;
-use orrery_js::json::stringify;
-use orrery_protocol::{DashboardListenerName, DashboardPacketKind};
-use orrery_run::orchestrator::OrchestratorControl as _;
+use orrery_js::json::{from_value, stringify};
+use orrery_model::features::{OnlyFeatures, only_features};
+use orrery_protocol::{ArtifactFileRef, DASHBOARD_FILES_PATH, DashboardListenerName, DashboardPacketKind};
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _};
 use orrery_testkit::until;
 use pretty_assertions::assert_eq;
 
@@ -32,10 +36,10 @@ async fn stream(on: &Started, browser: &Browser) -> EventStream {
 }
 
 #[track_caller]
-fn holds_none_of(packet: &Json, secrets: &[&str]) {
+fn holds_none_of(packet: &Json, planted: &[&str]) {
     let text = stringify(packet);
-    for secret in secrets {
-        assert!(!text.contains(secret), "{secret} in {text}");
+    for (at, canary) in planted.iter().enumerate() {
+        assert!(!text.contains(canary), "the packet holds planted value {at}");
     }
 }
 
@@ -271,6 +275,153 @@ fn refuses_a_session_any_param_the_read_does_not_take_before_a_member_is_reached
         }
         assert_eq!(f.wires.opened("build-box"), 0);
         f.close().await;
+    });
+}
+
+// ---------------------------------------------------------------- a member's files (#2547)
+
+const FILE: &str = "SYNTHETIC-CANARY-FILE-b3Tn7Qw";
+
+/// A hub with the flag `remote-files`, and its member, whose run made one file.
+struct MemberFiles {
+    f: Fleet,
+    run_id: String,
+    _flags: OnlyFeatures,
+}
+
+impl MemberFiles {
+    async fn new(member_has_the_flag: bool) -> Self {
+        let members = {
+            let both = &["daemon-dashboard", "remote-files"][..];
+            let _flags = only_features(if member_has_the_flag { both } else { &both[..1] });
+            Fleet::started(&[("build-box", 1)]).await
+        };
+        let flags = only_features(&["daemon-dashboard", "remote-files"]);
+        let f = Fleet::of_started(members).await;
+        let orchestrator = &f.member("build-box").orchestrator;
+        let run_id = orchestrator.list_runs().await.unwrap().remove(0);
+        let artifact = json!({
+            "id": "art-member",
+            "kind": "generic",
+            "name": "notes",
+            "mediaType": "text/plain",
+            "contentHash": sha256(FILE),
+            "size": FILE.len(),
+            "version": 1,
+            "producedBy": { "runId": run_id },
+            "parents": [],
+            "data": {},
+            "createdAt": "2026-12-11T12:00:00.000Z",
+        });
+        let artifacts = &orchestrator.stores().artifacts;
+        let put = artifacts.put(from_value(artifact).unwrap(), FILE.as_bytes().to_vec());
+        put.await.unwrap();
+        MemberFiles {
+            f,
+            run_id,
+            _flags: flags,
+        }
+    }
+
+    async fn browser(&self, token: &str) -> Browser {
+        Browser::signed_in(&self.f.hub.daemon, token).await
+    }
+
+    /// A session that may read every file there is.
+    async fn reader(&self) -> Browser {
+        let token = self.f.hub.caller(&[Permission::RunsRead, Permission::ArtifactsRead]);
+        self.browser(&token.await).await
+    }
+
+    fn params(&self) -> Json {
+        json!({ "daemon": "build-box", "runId": self.run_id })
+    }
+}
+
+#[test]
+fn lists_a_members_files_by_name_without_an_address_and_relays_no_bytes() {
+    run(async {
+        let h = MemberFiles::new(true).await;
+        let browser = h.reader().await;
+        let packet = read(&browser, DashboardPacketKind::Files, h.params()).await;
+        assert_eq!(packet["member"]["id"], json!("build-box"));
+        assert_eq!(packet["member"]["state"], json!("current"));
+        // The member says it is text and gives it an address; neither is passed on.
+        let listed = json!({
+            "state": "ok",
+            "value": {
+                "items": [{
+                    "name": "notes.txt",
+                    "mediaType": "text/plain",
+                    "size": FILE.len(),
+                    "version": 1,
+                    "createdAt": "2026-12-11T12:00:00.000Z",
+                }],
+                "completeness": "complete",
+            },
+        });
+        assert_eq!(packet["data"]["files"], listed);
+        holds_none_of(&packet, &[FILE]);
+        // The member's own address, used here, is no file of the hub's.
+        let opened = h.f.wires.opened("build-box");
+        let artifact_id = "art-member".to_owned();
+        let token = file_token(&ArtifactFileRef { artifact_id }.into()).unwrap();
+        let address = format!("{DASHBOARD_FILES_PATH}{token}");
+        let bytes = browser.send(Method::GET, &address, "").await;
+        assert_eq!(bytes.status, 404);
+        assert_eq!(bytes.json()["error"]["code"], json!("ARTIFACT_MISSING"));
+        assert_eq!(h.f.wires.opened("build-box"), opened);
+        let missing = json!({ "daemon": "build-box", "runId": "no-such-run" });
+        let missing = refusal(&browser, method_of(DashboardPacketKind::Files), missing).await;
+        assert_eq!(missing, json!("RUN_NOT_FOUND"));
+        h.f.close().await;
+    });
+}
+
+#[test]
+fn forbids_a_members_files_without_asking_it_the_same_for_a_run_it_has_and_one_it_has_not() {
+    run(async {
+        let h = MemberFiles::new(true).await;
+        let hub = &h.f.hub;
+        let both = [Permission::RunsRead, Permission::ArtifactsRead];
+        // The link is up, so a member that is asked would answer.
+        read(&h.reader().await, DashboardPacketKind::Files, h.params()).await;
+        let opened = h.f.wires.opened("build-box");
+        for (who, token) in [
+            ("runs only", hub.caller(&[Permission::RunsRead]).await),
+            ("artifacts only", hub.caller(&[Permission::ArtifactsRead]).await),
+            ("neither", hub.caller(&[Permission::AgentsRead]).await),
+            ("scoped", hub.restricted_to(&both).await),
+        ] {
+            let browser = h.browser(&token).await;
+            for (daemon, run_id) in [
+                ("build-box", &*h.run_id),
+                ("build-box", "no-such-run"),
+                ("no-such-box", &*h.run_id),
+            ] {
+                let params = json!({ "daemon": daemon, "runId": run_id });
+                let packet = read(&browser, DashboardPacketKind::Files, params).await;
+                let member = json!({ "id": daemon, "state": "forbidden", "reason": "scope-restricted" });
+                assert_eq!(packet["member"], member, "{who}");
+                assert_eq!(packet["data"], json!({ "files": { "state": "forbidden" } }), "{who}");
+                holds_none_of(&packet, &["notes"]);
+            }
+        }
+        assert_eq!(h.f.wires.opened("build-box"), opened);
+        h.f.close().await;
+    });
+}
+
+#[test]
+fn a_members_files_have_no_source_when_its_own_flag_is_off() {
+    run(async {
+        let h = MemberFiles::new(false).await;
+        let packet = read(&h.reader().await, DashboardPacketKind::Files, h.params()).await;
+        let member = json!({ "id": "build-box", "state": "unavailable", "reason": "no-dashboard" });
+        assert_eq!(packet["member"], member);
+        let none = json!({ "files": { "state": "unavailable", "reason": "no-source" } });
+        assert_eq!(packet["data"], none);
+        h.f.close().await;
     });
 }
 

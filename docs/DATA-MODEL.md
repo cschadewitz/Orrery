@@ -248,6 +248,21 @@ turn can be in another window or group: a sum with some is not all its turns use
 turns started in, on every backend. A damaged file is refused with `USAGE_INVALID`; the run logs still
 hold what it did, so moving it away and recording the runs again writes it anew.
 
+The daemon (`packages/daemon/src/usage-model.ts`) records a run when it ends. `usage.summary` first
+records the runs it finds missing or still going, so a run that ended with no daemon up is counted
+too. A run counts as recorded only by its receipt in `usage/runs.jsonl` (`UsageReceiptSchema`): the last
+event read that entries are made from, and a digest of the run's records, written after all of them. After
+a later such event, a changed or missing record or a recording that was cut short, no receipt fits, and the
+run is read again; a `--read-only` daemon counts it in `missingRuns`.
+
+A run is recorded from one log. If another took its place, as when runs are put back from an older backup,
+recording it is refused. It stays in `missingRuns`, and what the old log said stays in the sums of a caller
+that may see every run. A caller limited to some runs gets nothing of a run in `missingRuns`, because the
+log that says who may see it is not known to be the one its records are from.
+
+`usage/sources.ts` declares what each way of running an agent can say: no usage API is assumed to exist for
+every provider.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
@@ -341,7 +356,8 @@ called with) are kept, and the `agent.update` names them:
   MP3, WAV, Ogg), else `application/octet-stream`. `name` is the agent's, without folders: untrusted text.
 - `mediaOmitted: [{ reason, detail }]` for each one left out: over 20 MiB (`tooLarge`), past 200 MiB
   for the run (`runLimit`), past 32 in one update (`tooMany`), not base64 (`malformed`), holding a
-  value the run protects (`protected`), or not written by the store (`notStored`). The step goes on.
+  value the run protects (`protected`), not written by the store (`notStored`), or not copied from the
+  daemon a step was delegated to (`notCopied`, #2543). The step goes on.
 
 The check for protected values looks for each value the run knows at that moment, of four bytes or more, as plain
 text in the bytes. It does not see text drawn in a picture, spoken in a recording, or compressed or
@@ -351,7 +367,12 @@ the agent could see.
 `readRunMedia` (`daemon/src/run-media.ts`) reads one back by run and media id, only if that run's
 events name it. Bytes that no log names, after a crash or once run logs are removed, are harmless;
 `collectUnnamedMedia` (`store/src/media-store.ts`) removes those stored more than a day ago. Nothing
-calls it yet. A delegated run's media stays with the daemon that ran it (#2543).
+calls it yet.
+
+A delegated run's media is copied from the daemon that ran it into this store, by the same rules, and
+the event here names the copy by an id of its own (#2543). With the flag on, the store also has one small
+file for each attempt of a delegated step in `delegations/steps/`: the remote, and the run there that the
+attempt followed. An older Orrery does not read them.
 
 `human.requested.options` is a list of `{ id, label, consequence?, destructive? }`. `human.answered`
 carries the chosen option's `id`, never its label, so rewording a label cannot orphan an answer

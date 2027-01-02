@@ -21,5 +21,6 @@ mod remotes_model;
 mod session;
 mod session_admission;
 mod session_collaboration;
+mod session_files;
 mod session_protected;
 mod worker;

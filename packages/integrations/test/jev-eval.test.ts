@@ -3,7 +3,7 @@
  * provenance, every way a response can be wrong, provider failures, the bounded state, and the
  * downstream routing that reads the answers. No network anywhere.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { needsEffectReview, parseFrontMatter, parseWorkflow, validateWorkflow } from "@orrery/core";
 import { NodeExecutorRegistry } from "@orrery/engine";
 import {
@@ -371,6 +371,93 @@ describe("custom:jev-eval", () => {
       JSON.stringify(state) + (await h.stores.artifacts.content(artifactsOfKind(state, "evaluation")[0]!.id));
     expect(everything).not.toContain("SECRET");
   });
+
+  describe("when a good answer repeats the key", () => {
+    const KEY = "sk-live-SECRET";
+    type Body = Omit<typeof GOOD_ANSWERS, "answers"> & { answers: Record<string, Record<string, unknown>> };
+    /** What a run, its events and its artifacts hold of an answer with `change`, by either way to a provider. */
+    async function answeredWith(
+      change: (body: Body) => void,
+      given: boolean,
+      onError: "fail" | "record",
+      { workflow = ROUTED, apiKey = KEY } = {},
+    ) {
+      const body = structuredClone(GOOD_ANSWERS) as Body;
+      change(body);
+      const http = vi.fn<typeof fetch>(async () => Response.json(body));
+      vi.stubGlobal("fetch", http);
+      const yaml = workflow.replace("    rubric:", `    onError: ${onError}\n    rubric:`);
+      const h = jevHarness(yaml, given ? { provider: new JevHttpProvider({ apiKey }) } : { apiKey, env: {} });
+      const state = await h.run("routed", { acceptance: ACCEPTANCE });
+      expect(http).toHaveBeenCalledTimes(1);
+      const artifacts = await Promise.all(Object.keys(state.artifacts).map((id) => h.stores.artifacts.content(id)));
+      const kept =
+        JSON.stringify(state) + JSON.stringify(await h.stores.events.read(state.run.id)) + artifacts.join("");
+      expect(kept).not.toContain("SECRET");
+      return { state, kept };
+    }
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it.each<[string, (body: Body) => void]>([
+      ["asked for model 'jev-1.13.0' but 'x-[REDACTED]' answered", (body) => (body.model = `x-${KEY}`)],
+      ["type is '[REDACTED]', asked for 'noul'", ({ answers }) => (answers.tested!.type = KEY)],
+      ["choice '[REDACTED]' is not one of", ({ answers }) => (answers.conflict!.choice = KEY)],
+      ["choice 'a,[REDACTED]' is not one of", ({ answers }) => (answers.conflict!.choice = ["a", KEY])],
+      ["probabilities cover [[REDACTED]]", ({ answers }) => (answers.conflict!.probabilities = { [KEY]: 1 })],
+      ["score '[REDACTED]' is not a number", ({ answers }) => (answers.coverage!.score = KEY)],
+      ["answers.[REDACTED]: not a question that was asked", ({ answers }) => (answers[KEY] = {})],
+    ])("says what is wrong without it: %s", async (message, change) => {
+      for (const given of [false, true])
+        for (const onError of ["fail", "record"] as const) {
+          const { state, kept } = await answeredWith(change, given, onError);
+          expect(kept).toContain(message);
+          if (onError === "fail") expect(state.run.status).toBe("failed");
+          else expect(artifactsOfKind(state, "evaluation")).toHaveLength(1);
+        }
+    });
+
+    it("records the texts of an accepted answer without it, and decides the same", async () => {
+      for (const given of [false, true]) {
+        // A name that holds it goes with its text: it would take the place of the last one.
+        const legend = { "0": `None, says ${KEY}`, [KEY]: "All", "[REDACTED]": "Its own" };
+        const change = ({ answers }: Body) => (answers.coverage!.legend = legend);
+        const { state } = await answeredWith(change, given, "fail");
+        expect(endedAt(state)).toBe("agree");
+        const { answers } = stepFor(state, "jev")!.result!.data as { answers: Record<string, unknown> };
+        expect(answers.coverage).toMatchObject({ score: 1.6 });
+        expect(answers.coverage).toHaveProperty("legend", { "0": "None, says [REDACTED]", "[REDACTED]": "Its own" });
+      }
+    });
+
+    it("takes no model for the pinned one because the key is hidden in its name", async () => {
+      const workflow = ROUTED.replace("model: jev-1.13.0", 'model: "jev-[REDACTED]"');
+      const change = (body: Body) => (body.model = `jev-${KEY}`);
+      for (const given of [false, true]) {
+        const { state } = await answeredWith(change, given, "fail", { workflow });
+        expect(state.run.error).toMatchObject({
+          code: "JEV_MODEL_MISMATCH",
+          message: "asked for model 'jev-[REDACTED]' but 'jev-[REDACTED]' answered",
+        });
+      }
+    });
+
+    it("leaves the question's own words when a server that wants no key was given one of them", async () => {
+      const own = { apiKey: "none" };
+      const change = ({ answers }: Body) => (answers.coverage!.legend = { "0": "none of them" });
+      const { state } = await answeredWith(change, false, "fail", own);
+      expect(endedAt(state)).toBe("agree");
+      expect(stepFor(state, "jev")!.result?.data).toMatchObject({
+        answers: {
+          conflict: { choice: "none", probabilities: { none: 0.9 } },
+          coverage: { legend: { "0": "[REDACTED] of them" } },
+        },
+      });
+      const wrong = ({ answers }: Body) => (answers.conflict!.probabilities = { none: 1, "none of them": 0 });
+      expect((await answeredWith(wrong, false, "fail", own)).state.run.error?.message).toContain(
+        "probabilities cover [none, [REDACTED] of them], expected [major, minor, none]",
+      );
+    });
+  });
 });
 
 describe("JevHttpProvider", () => {
@@ -438,6 +525,59 @@ describe("JevHttpProvider", () => {
       retryable: false,
       message: /not JSON/,
     });
+  });
+
+  it.each([["sk-live\nSECRET"], ["sk-live\r\nx-more: SECRET"], ["sk-live\u0000SECRET"], ["sk-live-SECRET\u2026"]])(
+    "refuses the key %j, which no header can carry, without quoting it",
+    async (apiKey) => {
+      // The real `fetch`: its own error for such a header quotes the whole of it.
+      const error = await new JevHttpProvider({ apiKey, baseUrl: "http://127.0.0.1:9" })
+        .evaluate(request, { signal })
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(JevProviderError);
+      expect(error).toMatchObject({
+        retryable: false,
+        message: "the API key holds a character that an HTTP header cannot carry",
+      });
+    },
+  );
+
+  it("takes its key out of what an API or the network answers", async () => {
+    const apiKey = "sk-live-SECRET";
+    const failing = (fetchImpl: () => Promise<Response>) =>
+      new JevHttpProvider({ apiKey, fetch: fetchImpl }).evaluate(request, { signal });
+    // The key lies across the end of the excerpt: none of it is quoted.
+    const body = `${"x".repeat(395)}${apiKey}`;
+    await expect(failing(async () => new Response(`bad key ${apiKey}`, { status: 401 }))).rejects.toMatchObject({
+      message: "HTTP 401: bad key [REDACTED]",
+    });
+    await expect(failing(async () => new Response(body, { status: 401 }))).rejects.toMatchObject({
+      message: `HTTP 401: ${"x".repeat(395)}[REDA`,
+    });
+    await expect(failing(() => Promise.reject(new Error(`no route for ${apiKey}`)))).rejects.toMatchObject({
+      message: "request failed: no route for [REDACTED]",
+    });
+  });
+
+  it("hands a good answer on as it came, and takes its key out of a text for whoever quotes it", async () => {
+    const answer = { model: "sk-SECRET", answers: { "sk-SECRET": ["none"] } };
+    const p = new JevHttpProvider({ apiKey: " sk-SECRET\n", fetch: async () => Response.json(answer) });
+    await expect(p.evaluate(request, { signal })).resolves.toEqual(answer);
+    expect(p.withoutKey("sk-SECRET, and sk-SECRET")).toBe("[REDACTED], and [REDACTED]");
+    expect(new JevHttpProvider({ apiKey: " " }).withoutKey("a b")).toBe("a b");
+  });
+
+  it("sends a key that ends in a line break, as a header drops it", async () => {
+    const sent: string[] = [];
+    const p = new JevHttpProvider({
+      apiKey: "k\n",
+      fetch: async (_url: unknown, init?: RequestInit) => {
+        sent.push(new Headers(init!.headers).get("authorization")!);
+        return new Response('{"answers":{}}');
+      },
+    });
+    await p.evaluate(request, { signal });
+    expect(sent).toEqual(["Bearer k"]);
   });
 
   it("lets the caller's abort through untouched", async () => {
@@ -544,6 +684,62 @@ describe("validateJevResponse", () => {
     expect(problemsOf({ ...good, model: 13 })).toEqual(["model is not a string"]);
     const v = validateJevResponse(questions, { answers: good.answers });
     expect(v.ok && v.response.model === undefined && v.response.usage === undefined).toBe(true);
+  });
+
+  it("keeps the names of a legend's levels, whatever the key is, and every other name without it", () => {
+    const raw = withAnswer("rate", { legend: { "0": "0 of 10", "2": "all", "3": 10, "10": "none", a: ["b", 0] } });
+    const v = validateJevResponse(questions, raw, (text) => text.replaceAll("0", "*"));
+    expect(v.ok && v.response.answers.rate).toMatchObject({ probabilities: { "0": 0, "1": 0, "2": 1 } });
+    expect(v.ok && v.response.answers.rate).toHaveProperty("legend", {
+      "0": "* of 1*",
+      "2": "all",
+      "3": "1*",
+      a: "b,*",
+    });
+  });
+
+  // A workflow cannot use such an id, but what is checked is what the provider said, never what is left of it.
+  describe("with the very words that a key is replaced with among the ids", () => {
+    const KEY = "fixture-token";
+    const hidden: Record<string, JevQuestion> = {
+      "[REDACTED]": { type: "choice", instructions: "?", criteria: { "[REDACTED]": "Hidden", plain: "Seen" } },
+    };
+    const own = { type: "choice", choice: "[REDACTED]", probabilities: { "[REDACTED]": 1, plain: 0 }, confidence: 1 };
+    const answered = async (answers: object) => {
+      const provider = new JevHttpProvider({ apiKey: KEY, fetch: async () => Response.json({ answers }) });
+      const request = { state: "", model: "jev-1.13.0", questions: hidden };
+      const raw = await provider.evaluate(request, { signal: new AbortController().signal });
+      return validateJevResponse(hidden, raw, (text) => provider.withoutKey(text));
+    };
+
+    it.each<[string, object, string[]]>([
+      [
+        "a choice",
+        { "[REDACTED]": { ...own, choice: KEY } },
+        ["answers.[REDACTED]: choice '[REDACTED]' is not one of [[REDACTED], plain]"],
+      ],
+      [
+        "an option of the distribution",
+        { "[REDACTED]": { ...own, probabilities: { [KEY]: 1, plain: 0 } } },
+        ["answers.[REDACTED]: probabilities cover [[REDACTED], plain], expected [[REDACTED], plain]"],
+      ],
+      [
+        "a question",
+        { [KEY]: own },
+        ["answers.[REDACTED]: missing", "answers.[REDACTED]: not a question that was asked"],
+      ],
+      [
+        "a second answer",
+        { "[REDACTED]": own, [KEY]: { ...own, choice: "plain" } },
+        ["answers.[REDACTED]: not a question that was asked"],
+      ],
+    ])("does not take the key for one of them: %s", async (_, answers, problems) => {
+      await expect(answered({ "[REDACTED]": own })).resolves.toMatchObject({
+        ok: true,
+        response: { answers: { "[REDACTED]": own } },
+      });
+      await expect(answered(answers)).resolves.toEqual({ ok: false, problems });
+    });
   });
 
   it("reports every problem, not just the first", () => {

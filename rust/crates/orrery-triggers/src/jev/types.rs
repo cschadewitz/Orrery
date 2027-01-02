@@ -39,6 +39,7 @@ pub enum JevAnswer {
         levels: usize,
         /// `score / (levels - 1)`, so scores on different rubrics compare on one 0..1 scale.
         normalized: f64,
+        /// The provider's own text about the levels, for people. Nothing in it is checked: decide nothing by it.
         #[serde(skip_serializing_if = "Option::is_none")]
         legend: Option<IndexMap<String, String>>,
     },
@@ -65,6 +66,13 @@ pub trait JevProvider {
     /// The provider's raw JSON body, which the executor validates. Transport and HTTP failures are a
     /// [`JevProviderError`]; an aborted `signal` is its reason.
     async fn evaluate(&self, request: &JevRequest, signal: &AbortSignal) -> Result<Json>;
+
+    /// A text of that body as it may be quoted or recorded, without the key of a provider that holds one. It
+    /// is for what was validated already, or is refused: a text that it changed is not what the provider
+    /// answered.
+    fn without_key(&self, text: &str) -> String {
+        text.to_owned()
+    }
 }
 
 /// A transport or HTTP failure. `retryable` follows the API's guidance: 429/529/5xx and network errors are.

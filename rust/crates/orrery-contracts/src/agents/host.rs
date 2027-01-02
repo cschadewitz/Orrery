@@ -185,6 +185,20 @@ pub struct ReadBytesOptions {
     pub signal: Option<AbortSignal>,
 }
 
+/// The pieces of a file that is written, one after the other (`AsyncIterable<Uint8Array>`).
+#[async_trait(?Send)]
+pub trait BytePieces {
+    /// The next piece, which may be empty; `None` after the last one.
+    async fn next(&mut self) -> Result<Option<Vec<u8>>>;
+}
+
+/// What `write_file_bytes` writes: `pieces` in order, `size` bytes together.
+pub struct WriteBytesSource {
+    pub size: u64,
+    pub pieces: Box<dyn BytePieces>,
+    pub signal: Option<AbortSignal>,
+}
+
 #[async_trait(?Send)]
 pub trait HostFileSystem {
     /// The file's text. A host that can tell the file does not exist marks the error with
@@ -201,6 +215,13 @@ pub trait HostFileSystem {
     async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>>;
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()>;
+
+    /// Writes a file's exact bytes a piece at a time, whole or not at all (#2543): into a staging file
+    /// beside `path` that only the host's account can read, which gets the name `path` once all of
+    /// `size` came. When the pieces fail, come short or are too many, or `signal` aborts before the
+    /// last one, it is an error and what was at `path` stays. The parent folder is made when missing. A
+    /// link at `path` is replaced, not followed.
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()>;
 
     async fn exists(&self, path: &str) -> Result<bool>;
 
@@ -226,6 +247,12 @@ pub trait HostFileSystem {
     fn remote_owned(&self) -> Option<&dyn RemoteOwnedFs> {
         None
     }
+
+    /// Reads one file of a run's workspace whole, and shows it to be in that workspace (#2539). A
+    /// host without it has no contained read, and none is served from it.
+    fn workspace(&self) -> Option<&dyn WorkspaceReads> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -243,6 +270,234 @@ pub trait BoundFs {
     async fn write(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
     /// Compatibility, best effort and outside the guarantee: a new file `write` cannot bind.
     async fn write_compatibility(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
+}
+
+/// Why a path is not served. For the daemon's audit log only: a caller is told one thing for all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceRefusal {
+    /// The path, or what it leads to, is not in the workspace.
+    Outside,
+    /// One of the `refuse` locations, or what cannot be shown not to be one.
+    Protected,
+    /// A folder, FIFO, socket or device.
+    NotAFile,
+    /// Nothing there.
+    Missing,
+    /// There, and the daemon's account may not read it.
+    Unreadable,
+    /// The path came to lead elsewhere while it was opened.
+    Swapped,
+    /// Another daemon ran the step, and does not serve it (#2543).
+    Remote,
+}
+
+impl WorkspaceRefusal {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Outside => "outside",
+            Self::Protected => "protected",
+            Self::NotAFile => "not-a-file",
+            Self::Missing => "missing",
+            Self::Unreadable => "unreadable",
+            Self::Swapped => "swapped",
+            Self::Remote => "remote",
+        }
+    }
+
+    pub fn parse(reason: &str) -> Option<Self> {
+        let known = [
+            Self::Outside,
+            Self::Protected,
+            Self::NotAFile,
+            Self::Missing,
+            Self::Unreadable,
+            Self::Swapped,
+            Self::Remote,
+        ];
+        known.into_iter().find(|refusal| refusal.as_str() == reason)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceCopyRequest {
+    /// The workspace's folder, absolute on the host.
+    pub root: String,
+    /// Whether `root` may itself be a link, as a folder a person configured may be. One Orrery made
+    /// for the run may not: a link in its place is not the folder that was made, and is answered `Gone`.
+    pub root_may_be_link: bool,
+    /// Relative to the workspace, or absolute and inside it.
+    pub path: String,
+    /// Files and folders never served, absolute on the host. One that is not there is passed over.
+    pub refuse: Vec<String>,
+    pub max_bytes: u64,
+    /// The `version` of a copy the caller still has. While the file is that version nothing is copied.
+    pub known: Option<String>,
+}
+
+/// What another daemon's rules keep back of a file it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceWithheld {
+    Protected,
+    TooLarge,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceCopy {
+    Copied {
+        size: u64,
+        /// Device, inode, size, and times in ns.
+        version: String,
+        /// Where the file is, relative to the workspace, with links followed and `/` between names.
+        path: String,
+        /// Another daemon sent it with its run's protected values taken out (#2543).
+        redacted: bool,
+    },
+    Unchanged {
+        path: String,
+    },
+    Refused {
+        reason: WorkspaceRefusal,
+    },
+    TooLarge {
+        size: u64,
+    },
+    /// It changed while it was copied. What was given to `write` is not a version of the file.
+    Changed,
+    /// The workspace's folder is not there.
+    Gone,
+    /// Another daemon ran the step and does not send the file (#2543); `detail` says why.
+    Withheld {
+        reason: WorkspaceWithheld,
+        detail: String,
+    },
+    /// This host cannot show for any path that what it opens is in the workspace, so it opens none.
+    /// `detail` says why, and says nothing about the path.
+    Unsupported {
+        detail: String,
+    },
+}
+
+/// Which of some paths may be served (#2544). `root`, `root_may_be_link` and `refuse` are as in a
+/// [`WorkspaceCopyRequest`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceLookRequest {
+    pub root: String,
+    pub root_may_be_link: bool,
+    /// Each relative to the workspace, or absolute and inside it.
+    pub paths: Vec<String>,
+    pub refuse: Vec<String>,
+}
+
+/// An ordinary file of the workspace that this account may read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceEntry {
+    /// Where it is, relative to the workspace, with links followed and `/` between names.
+    pub path: String,
+    pub size: u64,
+    /// When it last changed, in ms since 1970.
+    pub changed_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceLook {
+    /// One answer for each path, in order: `None` for what is not served, and nobody is told why.
+    Looked { files: Vec<Option<WorkspaceEntry>> },
+    /// The workspace's folder is not there.
+    Gone,
+    /// This host cannot do it for any path; `detail` says why, and says nothing about a path.
+    Unsupported { detail: String },
+}
+
+/// Which files git calls changed or untracked since a commit (#2544).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceChangesRequest {
+    /// The workspace's folder, absolute on the host: the top of a git checkout.
+    pub root: String,
+    /// As in a look: whether `root` itself may be a link to the folder.
+    pub root_may_be_link: bool,
+    /// The full id of the commit to compare with.
+    pub base: String,
+    pub timeout_ms: Option<u64>,
+    pub max_bytes: Option<u64>,
+}
+
+/// What the names given do not cover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangesGap {
+    /// git could not compare with the commit.
+    Changed,
+    /// git could not say what is untracked.
+    Untracked,
+    /// There are submodules or repositories in the folder.
+    Nested,
+    /// Stopped at the time limit.
+    Time,
+    /// Stopped at the output limit.
+    Size,
+}
+
+impl ChangesGap {
+    pub fn parse(gap: &str) -> Option<Self> {
+        Some(match gap {
+            "changed" => Self::Changed,
+            "untracked" => Self::Untracked,
+            "nested" => Self::Nested,
+            "time" => Self::Time,
+            "size" => Self::Size,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceChanges {
+    /// Each gap once.
+    Listed { gaps: Vec<ChangesGap> },
+    /// The folder is not there.
+    Gone,
+    /// The folder is not the top of a git checkout.
+    NoGit,
+    /// Nothing on the host answered. `detail` is for a log.
+    Failed { detail: String },
+}
+
+/// Where the pieces of a copy go, one after the other.
+#[async_trait(?Send)]
+pub trait WorkspacePieces {
+    async fn write(&self, piece: &[u8]) -> Result<()>;
+}
+
+#[async_trait(?Send)]
+pub trait WorkspaceReads {
+    /// Gives the file to `pieces` a piece at a time, from its start. An error of `write` ends the copy.
+    async fn copy(&self, request: &WorkspaceCopyRequest, pieces: &dyn WorkspacePieces) -> Result<WorkspaceCopy>;
+
+    /// Whether the host has `look`, without which none of its files are listed.
+    fn has_look(&self) -> bool {
+        true
+    }
+
+    /// Whether the host has `changes`, without which no folder in git is listed.
+    fn has_changes(&self) -> bool {
+        true
+    }
+
+    /// For a listing (#2544): which of some paths may be served. A host without it lists none.
+    async fn look(&self, _request: &WorkspaceLookRequest) -> Result<WorkspaceLook> {
+        let detail = "this host does not list the files of a workspace".to_owned();
+        Ok(WorkspaceLook::Unsupported { detail })
+    }
+
+    /// For a listing (#2544): which files git calls changed. Each file's name goes to `name`, in no
+    /// order and possibly twice; `None` for one that is not text.
+    async fn changes(
+        &self,
+        _request: &WorkspaceChangesRequest,
+        _name: &dyn for<'n> Fn(Option<&'n str>),
+    ) -> Result<WorkspaceChanges> {
+        let detail = "this host does not list the files of a workspace".to_owned();
+        Ok(WorkspaceChanges::Failed { detail })
+    }
 }
 
 /// A remote target. `bound` is set when the host's helper resolved it (#1032): the I/O is then

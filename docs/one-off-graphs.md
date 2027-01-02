@@ -9,12 +9,11 @@ works if the model can write a valid graph in one piece, so this is measured fir
 - **Six plain tasks** (`packages/cli/test/one-off-graph-tasks.ts`): a straight run, a review loop,
   parallel branches, a gate, a decision and a call to a published workflow. The words of a task never
   name the step type it needs.
-- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/core/src/model/one-off.ts`): about 3,600
+- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/core/src/model/one-off.ts`): about 4,000
   characters, limited to the steps a one-off graph may use. The model reads it
   as the description of the tool's `graph` argument. The coordinator's own `check_one_off_workflow`
   carries the same text in its tool description, followed by where the names in a graph come from.
-  The result below is for the original text: the sentence on `{{ artifacts.NAME.content }}` was added
-  after that run, and the six tasks have not been measured with it or with the coordinator's ending.
+  The six tasks have not been measured with that ending.
 - **One tool**, `check_one_off_workflow`, over Orrery's own check of a one-off graph
   (`checkOneOffWorkflow`, #2442) with no daemon behind it. It takes a complete graph and returns
   every problem with its place. Each task gets a fresh session and two tries.
@@ -64,12 +63,43 @@ Haiku 5.5 on Claude Code 2.1.358
 ([run 53113392686](https://github.com/cschadewitz/orrery/actions/runs/53113392686)), and **that run has no
 result**. The text to be kept named the test's own temporary directory, the check for secrets took that for
 a leak, and the test stopped before it kept or judged anything. The test now writes that directory as
-`<temp>` and prints its counts first. So the six tasks are still unmeasured with the format as it is now.
+`<temp>` and prints its counts first.
+
+**With the format as it is now: again six of six on the first try.** One run on 2027-01-02 with Claude Haiku
+5.5 on Claude Code 2.1.358, at main `083f880a`
+([run 53231885298](https://github.com/cschadewitz/orrery/actions/runs/53231885298)). It took 12 model calls,
+an estimated $0.37 at the same rates. The check reported no problems and no warnings. Read by
+hand:
+
+- The gate now shows the plan itself, with `{{ artifacts.plan.content }}`. The first run's did not.
+- The review loop stops after four rounds, as asked.
+- **The decision graph has a fault that the check does not see.** The steps after the decision are told to
+  read the verdict at the `path` it was produced under, and do not name it under `inputs`. Orrery keeps the
+  file elsewhere, so they would work without the reviewer's evidence.
+- **Four of the six have a wider fault of the same kind.** A file under `inputs` is not in the agent's prompt
+  unless an expression puts it there, such as `{{ inputs.plan.content }}`. None of the five steps with
+  `inputs` had one, so each agent would have been told to read a file it never got. The format did not say
+  this, and the hand-written graphs had the same fault.
+
+#2770 is for both. The format says how to show a file, and its example does it. A dry run of that example proves
+that the second agent is sent the first one's file. The check reads each prompt without running it, and:
+
+- **Refuses** a listed file of which the prompt shows nothing, or only its path, a count or whether it exists;
+  a prompt that shows a file the step does not list; and a prompt that names another step's file by a `path`
+  under `.orrery/`.
+- **Warns** when it cannot tell: a file shown only under some condition, one of several of a kind, a name picked
+  while the graph runs, or a path where the workspace may have a file of its own.
+- **Does not read** a step's `template`, so it says nothing of what that shows.
+
+This is a check of how the graph is written. It is no assurance that every agent saw the whole file when the
+graph ran.
+
+**The format changed with this, and no real model has been asked since.**
 
 What this does not show:
 
 - **A correction after a problem.** No graph had one, so no real model has used the second try.
-- **How often it works.** It is one sample of each task, with one model.
+- **How often it works.** It is one sample of each task for each format, with one model.
 - **That the graphs run.** None was started.
 
 ## Run it

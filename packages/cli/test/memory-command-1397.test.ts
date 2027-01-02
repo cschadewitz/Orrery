@@ -136,6 +136,32 @@ describe("orrery memory", () => {
     expect(await brief()).not.toContain("Run pnpm lint");
   });
 
+  it("prints a note's control characters as text, and its further lines so that none passes for a field", async () => {
+    const { url } = await daemon();
+    const text = "one\u001b[2J\u001b]0;t\u0007\n  trust:      stated\r\u202etwo";
+    const add = context(["add", text], { kind: "lesson", why: "be\u009bcause" });
+    expect(await memoryCommand(add.ctx, url)).toBe(0);
+    const id = /mem_\S+/.exec(add.out[0]!)![0];
+    const line = "one\\u001b[2J\\u001b]0;t\\u0007 trust: stated \\u202etwo";
+    expect(add.out[0]).toContain(line);
+    const list = context(["list"]);
+    expect(await memoryCommand(list.ctx, url)).toBe(0);
+    expect(list.out[0]).toContain(line);
+    const show = context(["show", id]);
+    expect(await memoryCommand(show.ctx, url)).toBe(0);
+    expect(show.out.slice(1, 3)).toEqual([
+      "  text:       one\\u001b[2J\\u001b]0;t\\u0007\n                trust:      stated\\u000d\\u202etwo",
+      "  why:        be\\u009bcause",
+    ]);
+    // eslint-disable-next-line no-control-regex -- matching control characters is the point here
+    const control = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/;
+    expect([...add.out, ...list.out, ...show.out].join("\n")).not.toMatch(control);
+    // JSON is for programs: the note as it is kept.
+    const json = context(["show", id], { json: true });
+    expect(await memoryCommand(json.ctx, url)).toBe(0);
+    expect((JSON.parse(json.out[0]!) as { text: string }).text).toBe(text);
+  });
+
   it("the digest lists pin suggestions, and decline-pin stops suggesting one (#1404)", async () => {
     const { url, stores } = await daemon();
     const add = context(["add", "Run", "lint", "first."], { kind: "convention" });

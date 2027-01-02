@@ -132,8 +132,8 @@ export const inertLine = (text: string, max = 400): string => uiInertText(text, 
  * an escape. `JSON.stringify` already escapes the C0 controls; this covers the rest, so a stored
  * spec that no longer validates still prints as plain visible text.
  */
-export function inertJson(value: unknown): string {
-  return JSON.stringify(value, null, 2)
+export function inertJson(value: unknown, indent = 2): string {
+  return JSON.stringify(value, null, indent)
     .split("\n")
     .map((line) => line.replace(UNSAFE, escaped))
     .join("\n");

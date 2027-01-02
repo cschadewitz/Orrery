@@ -12,7 +12,7 @@ use orrery_contracts::agents::model::{AgentSpec, LocalHost as LocalSpec, SshHost
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, FsAuthorizationRecord, FsIoMode,
     FsOperationOutcome, FsOutcomeRecorder, HostFileSystem, HostSpec, OpenSessionOptions, OwnedFsBinding,
-    PermissionRuleRecord, PromptOptions, ReadBytesOptions, RecordFsOperation, SpawnAgentOptions,
+    PermissionRuleRecord, PromptOptions, ReadBytesOptions, RecordFsOperation, SpawnAgentOptions, WriteBytesSource,
 };
 use orrery_hosts::LocalFileSystem;
 use orrery_sys::fs::{LinkKind, sync};
@@ -174,6 +174,10 @@ impl HostFileSystem for Files {
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         unless(&self.write_file)?;
         LocalFileSystem.write_file(path, content).await
+    }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        unless(&self.write_file)?;
+        LocalFileSystem.write_file_bytes(path, source).await
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         LocalFileSystem.exists(path).await

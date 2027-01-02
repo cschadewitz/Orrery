@@ -242,7 +242,7 @@ fn hands_over_a_picture_a_tool_returned_beside_an_update_that_only_notes_it() {
         prompt(&session, "go").await.unwrap();
         let events: Vec<SessionUpdateEvent> = events.all();
         assert_eq!(events.len(), 2);
-        assert_eq!(*events[0].media, []);
+        assert!(events[0].media.is_empty());
         let picture = AgentMediaItem {
             data: data.clone(),
             media_type: "image/png".to_owned(),

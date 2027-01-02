@@ -241,13 +241,13 @@ rust = ["rust/crates/orrery-triggers/src/github/write_client.rs"]
 [[source]]
 ts = "packages/integrations/src/jev/executor.ts"
 state = "ported"
-blob = "35497c68edb100bdb031c39c9afbefe865fe471f"
+blob = "e1b052343b6b2d8971f62f8b5b458f3a426a12ae"
 rust = ["rust/crates/orrery-triggers/src/jev/executor.rs"]
 
 [[source]]
 ts = "packages/integrations/src/jev/http-provider.ts"
 state = "ported"
-blob = "7bae647203a2f44dd79bcf00d49a7f837fe9ae0a"
+blob = "f09bd1cc6ae6804d0bcc75a6d7d9d8f25992a9c9"
 rust = ["rust/crates/orrery-triggers/src/jev/http_provider.rs"]
 
 [[source]]
@@ -271,19 +271,19 @@ rust = ["rust/crates/orrery-triggers/src/jev/plugin.rs"]
 [[source]]
 ts = "packages/integrations/src/jev/restoration.ts"
 state = "not-needed"
-blob = "08bda9eecb203aba3a6bfe58a4d76d3e529d8da9"
+blob = "45b5a3de995e3338a13ab884a4f579f1d8c2b9f2"
 note = "the shipped plugin never uses it; a JavaScript plugin that does runs in the plugin host with the TypeScript"
 
 [[source]]
 ts = "packages/integrations/src/jev/types.ts"
 state = "ported"
-blob = "09ddc0f5a9596490248f9b5f6d48968e8ba79c35"
+blob = "199796418ab40c8cfb8f115b2db8140c46d96323"
 rust = ["rust/crates/orrery-triggers/src/jev/types.rs"]
 
 [[source]]
 ts = "packages/integrations/src/jev/validate.ts"
 state = "ported"
-blob = "f9df4ab9d686697aa99b80a649c0e9b608a1e8e1"
+blob = "0b75278faab6f3f4a6860e2b7c239222127a4487"
 rust = ["rust/crates/orrery-triggers/src/jev/validate.rs"]
 
 [[source]]
@@ -541,7 +541,7 @@ rust = ["rust/crates/orrery-triggers/tests/jev_eval/live.rs"]
 [[test]]
 ts = "packages/integrations/test/jev-eval.test.ts"
 state = "ported"
-blob = "48c8b0aaa261baf652260556d827174d00967414"
+blob = "ef659b832400b3a962baaad62b3d23ebbc6b3151"
 rust = ["rust/crates/orrery-triggers/tests/jev_eval/main.rs"]
 
 [[test]]
@@ -553,7 +553,7 @@ rust = ["rust/crates/orrery-triggers/tests/jev_eval/support.rs"]
 [[test]]
 ts = "packages/integrations/test/jev-restoration.test.ts"
 state = "not-needed"
-blob = "de0912ac8acefa7e75ee56bdec9960711d90feea"
+blob = "4d92a87ace6f5e265f76a35f67996ecb2030bf00"
 note = "tests restoration.ts, which only a JavaScript plugin can use"
 
 [[test]]

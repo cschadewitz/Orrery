@@ -1272,6 +1272,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * assigned to other changes, so a daemon at 2.185 does not by that alone have them. An addition.
  */
 /**
+ * 2.186 (#345, incubating flag `usage-ledger`) adds `usage.summary` (`runs.read`): what the agent turns
+ * of a window used, from the usage ledger, in total and by agent, model, project, account, workflow or
+ * step. Listed in `hello.methods` only while the flag is on. Landed after 2.201, so a daemon at 2.186 or
+ * above does not by that alone have it. An addition.
+ */
+/**
  * 2.187 (#2331, the daemon dashboard; experimental flag `daemon-dashboard`) adds optional
  * `configuredMembers` to a hub's `dashboard.fleet` packet (dashboard schema minor 4): the member ids
  * its saved configuration lists, only while they are not the ones the running daemon reads, so a
@@ -1305,6 +1311,51 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * file ref (`runId`, `mediaId`) for `files.stat` and `files.read`, which are 2.193 (#2534). A
  * client that does not know the fields shows the `[image]` note in the update's text. 2.180-2.193
  * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
+ */
+/**
+ * 2.195 (#2539, remote files; incubating flag `remote-files`) adds the `workspace` file ref
+ * (`runId`, optional `stepRunId`, `path`) for `files.stat` and `files.read`: a file in the folder a
+ * run works in. It needs the new permission `files.read` besides `runs.read`, and is refused as
+ * `FILE_NOT_FOUND`, one answer for every path that is not served. `operator.discover` gains optional
+ * `scope.allPermissions`, every permission the caller holds; `scope.permissions` stays the list an
+ * earlier client has room for (32) and leaves `files.read` out. A client reads the two through
+ * `discoveredPermissions`. 2.180-2.194 are assigned to other changes, so a daemon at 2.195 does not
+ * by that alone have them. An addition.
+ */
+/**
+ * 2.196 (#2544, remote files; incubating flag `remote-files`) adds `files.list`: the files of a run
+ * or of one of its steps, a page at a time (`file-list.ts`). It needs `artifacts.read` and the run;
+ * files in the folder the run worked in need what a `workspace` ref needs (2.195) and are otherwise
+ * left out with `withheld: true`. `incomplete` says in sentences why files may be missing. A paired
+ * phone and the web dashboard do not have it. 2.180-2.195 are assigned to other changes, so a daemon
+ * at 2.196 does not by that alone have them: ask `hello.methods`. An addition.
+ */
+/**
+ * 2.197 (#2547, remote files; both the `daemon-dashboard` and the incubating `remote-files` flag)
+ * adds `dashboard.files` and its `files` packet (dashboard-files.ts, packet schema minor 5): a run's
+ * deliverables and the pictures and audio its agents returned, each with its name, type, size and
+ * step, and either an opaque `file` or the sentence that says why it is not sent. The part needs
+ * `artifacts.read`. The bytes are not RPC: a browser session gets them from
+ * `GET /dashboard/api/files/<file>`, by way of `files.stat` and `files.read` (2.193). `daemon` works
+ * as on the other row reads, without `file`: a hub relays the list and no bytes. The `session`
+ * packet gains optional `files: true` on a daemon that answers it. 2.195 and 2.196 are assigned to
+ * other changes, so a daemon at 2.197 does not by that alone have them. An addition.
+ */
+/**
+ * 2.198 (#2548, incubating flags `mobile-companion` and `remote-files`, both on) lets a paired phone
+ * see the pictures and files of a run: `mobile.fileStat` and `mobile.filePiece` (`mobile-files.ts`)
+ * for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional
+ * `files` (names, types and sizes) on the run of `mobile.run` and on a `mobile.attention` item. A
+ * phone that does not know the fields drops them. 2.195-2.197 are assigned to other remote files
+ * work, so a daemon at 2.198 does not by that alone have them: ask `hello.methods`. Additions.
+ */
+/**
+ * 2.199 (#2545, remote files; incubating flag `remote-files`) adds optional `knownHash` to the params
+ * of `files.stat`: the version the caller has. While the daemon would send that very version it
+ * answers `{ unchanged: true, contentHash }` in place of `file`, for a workspace file without copying
+ * or reading it again where the host can tell that it did not change. The params are strict, so a
+ * daemon that takes it lists `knownHash` in the new `hello.fileFields`, and a caller asks that list,
+ * never the minor. Nothing sent before is sent differently. An addition.
  */
 /**
  * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the

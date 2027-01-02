@@ -135,9 +135,13 @@ import {
 } from "@orrery/protocol";
 import { artifactFiles } from "./files/artifact.js";
 import { mediaFiles } from "./files/media.js";
+import { workspaceFiles, type WorkspaceFileOptions } from "./files/workspace.js";
 import { FilesModel } from "./files/model.js";
 import { PreparedBodies } from "./files/prepared-bodies.js";
+import { fileList, type FileList } from "./files/list/model.js";
+import { runFileIndex, type RunFileIndex } from "./files/run-files.js";
 import { PlanModel } from "./plan-model.js";
+import { listRunMedia, type ListedRunMedia } from "./run-media.js";
 import { standingRulePreview } from "./standing-preview.js";
 import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
@@ -706,6 +710,11 @@ export interface ReadModelOptions {
   plan?: PlanService | undefined;
   /** Defaults to the orchestrator's own clock, so a test can pin every `asOf` and duration. */
   clock?: Clock | undefined;
+  /**
+   * What reading a file of a run's workspace needs (#2539): Orrery's own files, which are never
+   * served, and the folder for copies. Without it no workspace file is served.
+   */
+  workspaceFiles?: WorkspaceFileOptions | undefined;
 }
 
 export class ReadModel {
@@ -721,6 +730,10 @@ export class ReadModel {
   readonly plans: PlanModel | undefined;
   /** The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on. */
   readonly files: FilesModel;
+  /** `files.list` (#2544), asked under the same flag. */
+  readonly fileList: FileList;
+  /** Which files a run's log names (#2548), for the mobile facade under the same flag. */
+  readonly runFiles: RunFileIndex = runFileIndex({ stores: () => this.orc.stores });
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
@@ -736,8 +749,15 @@ export class ReadModel {
           ...(opts.clock ? { clock: opts.clock } : {}),
         })
       : undefined;
-    // One for both kinds, so the memory it may hold is one amount.
+    // One for every kind, so the memory it may hold is one amount.
     const prepared = new PreparedBodies();
+    const workspaces = {
+      stores: () => this.orc.stores,
+      state: (runId: string) => this.orc.getState(runId),
+      hosts: () => this.orc.generations?.current.agents ?? this.orc.agents,
+      options: opts.workspaceFiles,
+    };
+    this.fileList = fileList(workspaces);
     this.files = new FilesModel({
       artifact: artifactFiles({
         stores: () => this.orc.stores,
@@ -749,6 +769,7 @@ export class ReadModel {
         requireReadable: async (runId) => void (await this.orc.stores.events.readRange(runId, { limit: 1 })),
         prepared,
       }),
+      workspace: workspaceFiles({ ...workspaces, prepared }),
     });
   }
 
@@ -1098,6 +1119,14 @@ export class ReadModel {
     const claims: ClaimView[] = [];
     for (const claim of held) claims.push(await this.claimView(pass, claim));
     return { claims, asOf: pass.asOf };
+  }
+
+  /**
+   * The newest pictures and recordings `runId`'s log names (#2547), for the dashboard's facade. It
+   * checks no caller: the facade asks after the caller's own `runs.get` answered for the run.
+   */
+  runMedia(runId: string, limit: number): Promise<{ media: ListedRunMedia[]; more: boolean }> {
+    return listRunMedia(this.orc.stores, runId, limit);
   }
 
   /**

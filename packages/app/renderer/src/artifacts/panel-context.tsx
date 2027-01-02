@@ -22,6 +22,7 @@
  * whether the panel is a grid column or an overlay today.
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import type { ArtifactView } from "@orrery/protocol";
 
 /** The artifact the docked panel is showing, as an address the wire can resolve. */
 export interface ArtifactTarget {
@@ -31,6 +32,11 @@ export interface ArtifactTarget {
   version: number;
   /** When set, the body renders as a diff against this version of the same name. */
   compareWith?: number;
+  /**
+   * The record, when what opened the panel holds it. Used until the daemon answers for this
+   * version, so that a file kept on this computer opens while the daemon cannot (#2546).
+   */
+  known?: ArtifactView;
 }
 
 export interface ArtifactPanelController {

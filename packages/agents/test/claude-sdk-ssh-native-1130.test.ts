@@ -140,9 +140,10 @@ describe("Claude Code over a real sshd (#1130)", () => {
     try {
       const session = await open(log, { ANTHROPIC_API_KEY: SECRET, STAND_IN_DESCENDANT: "1" });
       expect((await session.prompt("hello")).stopReason).toBe("end_turn");
-      const { env } = await started(log);
+      const { env, descendant } = await started(log);
       expect(env.ANTHROPIC_API_KEY).toBe(SECRET);
       await session.close();
+      process.kill(descendant, "SIGKILL");
     } finally {
       sampling = false;
       await sampler;
@@ -150,16 +151,27 @@ describe("Claude Code over a real sshd (#1130)", () => {
     expect(leaks).toEqual([]);
   }, 60_000);
 
-  it("close stops claude there and what it started, even one that ignores the end of its input", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
-    const log = join(dir, "close.log");
-    const session = await open(log, { STAND_IN_STUBBORN: "1", STAND_IN_DESCENDANT: "1" });
-    await session.prompt("hello");
-    const { pid, descendant } = await started(log);
-    await session.close();
-    expect(alive(pid)).toBe(false);
-    expect(alive(descendant)).toBe(false);
-  }, 60_000);
+  const closed: [string, Record<string, string>][] = [
+    ["ends with its input", {}],
+    ["ignores the end of its input", { STAND_IN_STUBBORN: "1" }],
+  ];
+  for (const [which, env] of closed)
+    it(`close stops a claude there that ${which}, and leaves what it started (#1952)`, async (context) => {
+      if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
+      const log = join(dir, `close-${Object.keys(env).length}.log`);
+      const session = await open(log, { ...env, STAND_IN_DESCENDANT: "1" });
+      await session.prompt("hello");
+      const { pid, descendant } = await started(log);
+      try {
+        await session.close();
+        expect(alive(pid)).toBe(false);
+        // Nothing of Orrery's own is left there, and the connection has ended.
+        await until(async () => !(await allArgv()).some((p) => p.argv.includes("orrery_") && p.argv.includes(log)));
+        expect(alive(descendant)).toBe(true);
+      } finally {
+        process.kill(descendant, "SIGKILL");
+      }
+    }, 60_000);
 
   it("a lost connection does not leave claude running there: the stop reaches it over a new one", async (context) => {
     if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
@@ -228,8 +240,11 @@ describe("Claude Code over a real sshd (#1130)", () => {
       expect(error).toBeInstanceOf(OrreryError);
       expect(error?.details).toMatchObject({ reason: "remote-cleanup-unconfirmed", host: "doomed" });
       await expect(session.terminated).rejects.toThrow(/could not confirm/);
-      // The host's own stop: the session's connection ended, so after the grace nothing runs.
-      await until(() => Promise.resolve(!alive(pid) && !alive(descendant)), 15_000);
+      // The host's own stop: the session's connection ended, so after the grace claude is gone. It was a
+      // normal close, so what it started is left.
+      await until(() => Promise.resolve(!alive(pid)), 15_000);
+      expect(alive(descendant)).toBe(true);
+      process.kill(descendant, "SIGKILL");
     } finally {
       await own.close().catch(() => undefined);
     }

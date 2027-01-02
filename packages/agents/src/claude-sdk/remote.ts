@@ -32,7 +32,7 @@
  * holds it while it marks the launch `stopping` and kills what carries the marker. So a stop
  * never runs while a launch is started but not yet visible, and a launch a stop overtook never
  * starts. `stopped` and `done` are written only on evidence that no marked process runs or
- * can start; otherwise it stays `stopping`, the stop is reported unconfirmed, and the watchdog
+ * can start (after a normal close, below, that `claude` itself does not); otherwise it stays `stopping`, the stop is reported unconfirmed, and the watchdog
  * keeps trying (`claudeSdkRemoteScript`, `claudeSdkRemoteStopScript`).
  *
  * **The host stops it by itself.** `claude`'s stdin comes through a relay in the remote shell,
@@ -46,8 +46,16 @@
  * connection back, and the relay and the watchdog end by themselves once the launch is `done`
  * or `stopped`.
  *
+ * **A normal close leaves what `claude` started (#1952).** As on Orrery's own machine (#1951), a
+ * dev server or a watcher goes on. Orrery says so with a line on the input just before it ends it
+ * (`CLAUDE_SDK_REMOTE_LEAVE`), which the relay records. Only then does the host end `claude`
+ * alone (`orrery_leave`). Without that line, every end stops everything: a connection that was lost, a
+ * heartbeat that stopped, a session that failed, and a `claude` that ended by itself, which the host
+ * cannot tell from one that crashed. What is left running is no longer watched by anything.
+ *
  * **Orrery confirms it.** After every session end Orrery also runs the stop over a new SSH
- * connection and checks that no marked process of the launch runs (`ClaudeSdkRemoteLaunch.stop`). A stop
+ * connection and checks that no marked process of the launch runs, or after a normal close that
+ * `claude` itself does not (`ClaudeSdkRemoteLaunch.stop`). A stop
  * that cannot be confirmed (the host unreachable, the lock not free in time) is not reported as
  * closure: the session's `terminated` rejects with reason `remote-cleanup-unconfirmed`, and the
  * host's own heartbeat stop is what remains.
@@ -92,6 +100,8 @@ const TOKEN = /^[0-9a-f]{32}$/;
 export const CLAUDE_SDK_REMOTE_ENV_END = "Orrery-CLAUDE-SDK-ENV-END";
 /** Orrery's heartbeat line on `claude`'s input, which the remote relay drops. */
 export const CLAUDE_SDK_REMOTE_PING = "Orrery-CLAUDE-SDK-PING";
+/** Orrery's line that the end of the input is a normal close, which the remote relay drops too. */
+export const CLAUDE_SDK_REMOTE_LEAVE = "Orrery-CLAUDE-SDK-LEAVE";
 /** The environment marker every process of a launch carries. */
 export const CLAUDE_SDK_LAUNCH_VARIABLE = "ORRERY_CLAUDE_SDK_LAUNCH";
 /** Where the remote shell keeps each launch's state files, under the remote `$HOME`. */
@@ -102,6 +112,8 @@ const STOP_MARGIN_MS = 30_000;
 const LOCK_WAIT_S = 20;
 /** How many tenths of a second admission waits for `claude` to carry the marker. */
 const ADMIT_TRIES = 100;
+/** How many tenths of a second a `claude` closed alone has to exit on SIGTERM, and then on SIGKILL. */
+const LEAVE_TRIES = { term: 20, kill: 50 } as const;
 /** Exit codes the remote scripts use. */
 const EXIT = { refused: 125, unsupported: 126, missing: 127, stopped: 137, survived: 4, busy: 5, state: 6 } as const;
 
@@ -191,7 +203,8 @@ function checkToken(token: string): void {
  * - `running <pid> <start>`: that process carries the marker, or has exited.
  * - `stopping [<pid> <start>]`: a stop was asked for and is not confirmed yet.
  * - `stopped`: a stop confirmed that no marked process runs and nothing can start.
- * - `done`: `claude` exited and the launch confirmed that nothing of it is left.
+ * - `done`: `claude` exited and the launch confirmed that nothing of it is left, or what it started was
+ *   left running on purpose.
  * - `orrery_own` prints the pid of every process carrying the marker; `orrery_reap` signals each
  *   one (after reading the marker again) until none is left, failing when one outlives about
  *   five seconds of kills.
@@ -206,12 +219,16 @@ function checkToken(token: string): void {
  *   not a zombie; `orrery_settle` waits, bounded, until it is gone or carries the marker.
  * - `orrery_stop`, with the lock held, takes the launch to `stopped` on evidence only, and leaves
  *   it `stopping` (exit 4) when it cannot show that nothing of it runs or can start.
+ * - `orrery_leave`, with the lock held, ends a running `claude` alone, by its pid and start time
+ *   (SIGTERM, then SIGKILL), and takes the launch to `done`. In any other state it is `orrery_stop`:
+ *   a full stop that was asked for is finished, never weakened.
  */
 function supervisorFunctions(token: string): string[] {
   return [
     `orrery_k=${CLAUDE_SDK_LAUNCH_VARIABLE}=${token}`,
     `orrery_sf="$orrery_d/${token}.state"`,
     `orrery_lk="$orrery_d/${token}.lock"`,
+    `orrery_kp="$orrery_d/${token}.leave"`,
     `orrery_mine() { tr '\\000' '\\n' < "/proc/$1/environ" 2>/dev/null | grep -qxF "$orrery_k"; }`,
     `orrery_own() {`,
     `  for orrery_e in /proc/[0-9]*; do`,
@@ -291,6 +308,19 @@ function supervisorFunctions(token: string): string[] {
     `  orrery_set stopped || return ${EXIT.state}`,
     `  return 0`,
     `}`,
+    `orrery_leave() {`,
+    `  orrery_state`,
+    `  case $orrery_st in done) return 0 ;; running) ;; *) orrery_stop; return ;; esac`,
+    `  orrery_i=0`,
+    `  while orrery_is "$orrery_sp" "$orrery_ss"; do`,
+    `    [ "$orrery_i" -eq 0 ] && kill -15 "$orrery_sp" 2>/dev/null`,
+    `    [ "$orrery_i" -ge ${LEAVE_TRIES.term} ] && kill -9 "$orrery_sp" 2>/dev/null`,
+    `    [ "$orrery_i" -ge ${LEAVE_TRIES.term + LEAVE_TRIES.kill} ] && return ${EXIT.survived}`,
+    `    orrery_i=$((orrery_i + 1))`,
+    `    sleep 0.1`,
+    `  done`,
+    `  orrery_set done || return ${EXIT.state}`,
+    `}`,
   ];
 }
 
@@ -327,11 +357,11 @@ const SUPPORTED = `[ -n "\${BASH_VERSION:-}" ] && [ -r /proc/self/environ ] && c
  *    meanwhile. Then `running <pid> <start>`.
  * 2. **Running**: `claude`'s input through the relay; the shell waits for it.
  * 3. **End**, holding the lock: every process of the launch killed and checked gone, then
- *    `done`. When one outlives the kills the state becomes `stopping`, so the watchdog keeps
+ *    `done`. After a normal close (`CLAUDE_SDK_REMOTE_LEAVE`) what `claude` started is left. When one outlives the kills the state becomes `stopping`, so the watchdog keeps
  *    trying. When a stop came first, the shell finishes it (`orrery_stop`) and exits 137.
  *
- * The watchdog stops the launch the same way under the lock (`orrery_stop`) when the heartbeat
- * ends, and tries again every second while the state is `stopping`; it and the relay end by
+ * The watchdog stops the launch the same way under the lock (`orrery_stop`, or `orrery_leave` after a
+ * normal close) when the heartbeat ends, and tries again every second while the state is `stopping`; it and the relay end by
  * themselves once the state is `done` or `stopped`, the two states that are confirmed. Exits
  * 127 when `command` is not found there, 126 on a host without bash, `/proc` or `flock`, 125
  * on input it refuses, 137 when a stop came first. Names are checked, the rest quoted; no value
@@ -395,6 +425,7 @@ export function claudeSdkRemoteScript(o: {
     `      orrery_line=$orrery_buf$orrery_line`,
     `      orrery_buf=`,
     `      [ "$orrery_line" = ${CLAUDE_SDK_REMOTE_PING} ] && continue`,
+    `      if [ "$orrery_line" = ${CLAUDE_SDK_REMOTE_LEAVE} ]; then : > "$orrery_kp"; continue; fi`,
     `      printf '%s\\n' "$orrery_line" || return 1`,
     `    elif [ "$orrery_r" -gt 128 ]; then`,
     `      if [ -n "$orrery_line" ]; then orrery_buf=$orrery_buf$orrery_line; orrery_up; printf '%s\\n' "$orrery_u" > "$orrery_hb"; fi`,
@@ -419,7 +450,7 @@ export function claudeSdkRemoteScript(o: {
     // The watchdog, apart from the relay so a relay blocked on a claude that stopped reading
     // cannot hold it: no beat for the timeout, or the grace over after the input ended, and the
     // launch is stopped under the lock (its own descriptor, so the lock is really taken). It only
-    // ever signals through orrery_reap.
+    // ever signals through orrery_reap and orrery_leave.
     `(`,
     `  exec </dev/null >/dev/null 2>&1 8>>"$orrery_lk"`,
     `  while :; do`,
@@ -437,7 +468,7 @@ export function claudeSdkRemoteScript(o: {
     `    case $orrery_st in stopping|invalid) orrery_w=0 ;; esac`,
     `    case $orrery_w in ''|*[!0-9]*) sleep 1; continue ;; esac`,
     `    if [ $((orrery_u - orrery_w)) -ge "$orrery_lim" ] && flock -w ${LOCK_WAIT_S} 8; then`,
-    `      orrery_stop && exit 0`,
+    `      if [ -e "$orrery_kp" ]; then orrery_leave; else orrery_stop; fi && exit 0`,
     `      flock -u 8`,
     `    fi`,
     `    sleep 1`,
@@ -480,13 +511,15 @@ export function claudeSdkRemoteScript(o: {
     `trap - HUP INT TERM`,
     `wait "$orrery_p"`,
     `orrery_x=$?`,
-    // The end, under the lock: what claude left is stopped and checked gone, then done.
+    // The end, under the lock: what claude left is stopped and checked gone, then done. After a
+    // normal close it is left, and a launch that Orrery's own close took to done is over already.
     `flock -w ${LOCK_WAIT_S} 9 || exit "$orrery_x"`,
     `orrery_was=`,
     `if orrery_state && [ "$orrery_st" = running ]; then`,
     `  orrery_was=running`,
-    `  orrery_reap && orrery_set done || orrery_set "stopping $orrery_sp $orrery_ss"`,
-    `else`,
+    `  if [ -e "$orrery_kp" ]; then orrery_set done`,
+    `  else orrery_reap && orrery_set done || orrery_set "stopping $orrery_sp $orrery_ss"; fi`,
+    `elif [ "$orrery_st" != done ]; then`,
     `  orrery_stop`,
     `fi`,
     `flock -u 9`,
@@ -505,8 +538,9 @@ export function claudeSdkRemoteScript(o: {
  * every marked process and checks them gone. Exits 0 when `stopped` (or `done`) is confirmed, 4
  * when it is not (one outlived the kills, or the admitted process neither went nor took the
  * marker), 5 when the lock is not free in time, 126 on a host without bash, `/proc` or `flock`.
+ * With `everything: false` it is a normal close, through `orrery_leave`: only `claude` ends.
  */
-export function claudeSdkRemoteStopScript(token: string): string {
+export function claudeSdkRemoteStopScript(token: string, o: { everything: boolean } = { everything: true }): string {
   checkToken(token);
   return [
     SUPPORTED,
@@ -515,7 +549,7 @@ export function claudeSdkRemoteStopScript(token: string): string {
     ...supervisorFunctions(token),
     `exec 9>>"$orrery_lk" || exit ${EXIT.refused}`,
     `flock -w ${LOCK_WAIT_S} 9 || exit ${EXIT.busy}`,
-    `orrery_stop`,
+    o.everything ? `orrery_stop` : `orrery_leave`,
   ].join("\n");
 }
 
@@ -531,7 +565,10 @@ function sshEnv(): Record<string, string> {
   return env;
 }
 
-/** What a stop found: `stopped` once no marked process of the launch runs on the host. */
+/**
+ * What a stop found: `stopped` once no marked process of the launch runs on the host, or, when what
+ * `claude` started is left, once `claude` itself does not.
+ */
 export interface ClaudeSdkRemoteStop {
   stopped: boolean;
   /** Why it could not be confirmed: the stop's own exit, timeout or cancellation. */
@@ -552,8 +589,8 @@ function stopReason(r: BoundedResult): string | undefined {
 }
 
 /** Stop the launch `token` on `host` over a connection of its own, bounded. */
-async function stopRemote(host: SshHost, token: string): Promise<ClaudeSdkRemoteStop> {
-  const r = await runBounded(host.spec.sshBinary, sshArgs(host, claudeSdkRemoteStopScript(token)), {
+async function stopRemote(host: SshHost, token: string, everything = true): Promise<ClaudeSdkRemoteStop> {
+  const r = await runBounded(host.spec.sshBinary, sshArgs(host, claudeSdkRemoteStopScript(token, { everything })), {
     cwd: process.cwd(),
     env: sshEnv(),
     timeoutMs: host.spec.connectTimeoutMs + STOP_MARGIN_MS,
@@ -627,15 +664,21 @@ export interface ClaudeSdkRemoteLaunch {
   hostId: string;
   /** Start `claude`; the environment is written to its stdin before the SDK writes anything. */
   spawn: (o: { command: string; args: string[]; cwd: string; env: Record<string, string> }) => ChildProcess;
-  /** Stop what this launch started on the host and confirm it is gone. A confirmed stop is kept; a failed one is tried again. */
-  stop: () => Promise<ClaudeSdkRemoteStop>;
+  /** Whether the end of the input is a normal close, which leaves what `claude` started running there. */
+  leaveOnEnd: (leave: boolean) => void;
+  /**
+   * Stop `claude` on the host, with `everything` also what it started, and confirm it is gone. A confirmed
+   * stop is kept, one of everything for both; a failed one is tried again.
+   */
+  stop: (o: { everything: boolean }) => Promise<ClaudeSdkRemoteStop>;
 }
 
 /**
  * `child.stdin` replaced by a writer that forwards the SDK's input and, while it is between
- * lines, adds Orrery's heartbeat, until the input ends or the process exits.
+ * lines, adds Orrery's heartbeat, until the input ends or the process exits. When `leaves` says so at
+ * the end, the line that makes it a normal close goes first.
  */
-function withHeartbeat(child: ChildProcess, intervalMs: number): void {
+function withHeartbeat(child: ChildProcess, intervalMs: number, leaves: () => boolean): void {
   const real = child.stdin;
   if (!real) return;
   let atLineStart = true;
@@ -661,6 +704,8 @@ function withHeartbeat(child: ChildProcess, intervalMs: number): void {
     },
     final(callback) {
       stopBeat();
+      // In the middle of a line it would be part of that line, and the host then stops everything.
+      if (leaves() && atLineStart) real.write(`${CLAUDE_SDK_REMOTE_LEAVE}\n`);
       real.end(() => callback());
     },
     destroy(error, callback) {
@@ -685,10 +730,12 @@ export function claudeSdkSshLaunch(
   heartbeat: ClaudeSdkRemoteHeartbeat = CLAUDE_SDK_REMOTE_HEARTBEAT,
 ): ClaudeSdkRemoteLaunch {
   const token = claudeSdkRemoteToken();
-  let confirmed: Promise<ClaudeSdkRemoteStop> | undefined;
-  let attempt: Promise<ClaudeSdkRemoteStop> | undefined;
+  let leave = false;
+  /** The stop of everything, and the one of `claude` alone: the one that runs, or that was confirmed. */
+  const stops = new Map<boolean, Promise<ClaudeSdkRemoteStop>>();
   return {
     hostId: host.id,
+    leaveOnEnd: (on) => void (leave = on),
     spawn: (o) => {
       const script = claudeSdkRemoteScript({
         agentId,
@@ -709,16 +756,18 @@ export function claudeSdkSshLaunch(
       });
       // First on stdin, ahead of anything the SDK writes.
       child.stdin?.write(claudeSdkRemoteEnvInput(o.env));
-      withHeartbeat(child, heartbeat.intervalMs);
+      withHeartbeat(child, heartbeat.intervalMs, () => leave);
       return child;
     },
-    stop: () => {
-      if (confirmed) return confirmed;
-      return (attempt ??= stopRemote(host, token).then((r) => {
-        if (r.stopped) confirmed = Promise.resolve(r);
-        attempt = undefined;
+    stop: ({ everything }) => {
+      const kept = stops.get(true) ?? stops.get(everything);
+      if (kept) return kept;
+      const stop = stopRemote(host, token, everything).then((r) => {
+        if (!r.stopped) stops.delete(everything);
         return r;
-      }));
+      });
+      stops.set(everything, stop);
+      return stop;
     },
   };
 }

@@ -32,7 +32,7 @@ use orrery_core::features::feature_turn_on;
 use orrery_js::{regexp, string};
 use orrery_protocol::{
     CLIENT_PROTOCOL_WINDOW, HelloResult, OperatorDiscovery, OperatorScopeRuns, OperatorScopeWorkflows, daemon_relation,
-    discovered_operations, format_protocol_version,
+    discovered_operations, discovered_permissions, format_protocol_version,
 };
 
 use crate::daemon_session::DELEGATION_METHODS;
@@ -341,7 +341,7 @@ fn dashboard_authority(proof: &PurposeProof<'_>) -> Option<String> {
         return Some(format!("the credential answers for {}", discovery.principal_id));
     }
     // What the daemon itself says the credential holds and may call, against what this release knows.
-    let beyond = beyond_dashboard(&discovery.scope.permissions);
+    let beyond = beyond_dashboard(discovered_permissions(discovery));
     if !beyond.is_empty() {
         return Some(format!("the credential holds {} there", beyond.join(", ")));
     }
@@ -399,7 +399,7 @@ fn coordinator_authority(proof: &PurposeProof<'_>) -> Option<String> {
     let preset = PresetName::Coordinator.permissions();
     let names: Vec<&str> = preset.iter().map(|permission| permission.as_str()).collect();
     let expected = sorted(&names);
-    let mut read = sorted(&scope.permissions);
+    let mut read = sorted(discovered_permissions(discovery));
     read.dedup();
     // Named first: a write grant is what the remote must never hand the coordinator yet.
     let writes: Vec<&str> = read

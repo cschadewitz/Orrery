@@ -4,7 +4,12 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readPermissionPolicyFile, recordAlwaysDecision, replacePermissionPolicyFile } from "@orrery/agents";
+import {
+  readPermissionPolicyFile,
+  recordAlwaysDecision,
+  replacePermissionPolicyFile,
+  saveJudgedRule,
+} from "@orrery/agents";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -40,6 +45,33 @@ describe("permission writer existing-document compatibility", () => {
       }),
     ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     expect(await readFile(file, "utf8")).toBe(bytes);
+  });
+
+  it("refuses a file with rules for an agent called __proto__, and leaves them in it", async () => {
+    const { file } = await fixture();
+    const deny = { match: { kind: "read" }, decision: "deny" };
+    const bytes = `{"version":1,"agents":{"other":{"rules":[]},"__proto__":{"rules":[${JSON.stringify(deny)}]}}}`;
+    await writeFile(file, bytes);
+    await expect(readPermissionPolicyFile(file)).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: `${file}: no agent can be called '__proto__': move these rules to the name the agent has now, or remove them`,
+    });
+    const saved = { file, agentId: "other", match: { kind: "read", pathPrefix: "docs" } } as const;
+    await expect(saveJudgedRule({ ...saved, criterion: "Reading the docs." })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    const request = {
+      sessionId: "s",
+      toolCall: { toolCallId: "c", title: "Read", kind: "read" as const },
+      options: [],
+    };
+    await expect(recordAlwaysDecision({ file, agentId: "other", request, decision: "allow" })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    expect(await readFile(file, "utf8")).toBe(bytes);
+    // A person moves them, as for any file that cannot be read.
+    await replacePermissionPolicyFile(file, { version: 1, agents: { constructor: { rules: [deny] } } });
+    expect(Object.entries((await readPermissionPolicyFile(file)).agents)).toEqual([["constructor", { rules: [deny] }]]);
   });
 
   it.each([false, true])("refuses replacing version 2 (matching revision: %s)", async (compare) => {

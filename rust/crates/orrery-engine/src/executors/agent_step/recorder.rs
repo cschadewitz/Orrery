@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use orrery_base::{OrreryError, Promise, describe_error, json};
-use orrery_contracts::agents::{AgentMediaItem, SessionUpdateEvent};
+use orrery_contracts::agents::SessionUpdateEvent;
 use orrery_js::string;
 use orrery_model::{AgentUpdate, AgentUpdateSummary};
 use orrery_run::step::StepContext;
@@ -58,10 +58,10 @@ impl UpdateRecorder {
         // than per chunk, and it notifies nobody - see `AgentHealthTracker::touch`.
         self.ctx.agents().health.touch(&self.agent_id);
         let summary = &event.summary;
-        if !event.media.is_empty() && self.keep_media.is_some() {
+        if (!event.media.is_empty() || !event.media_omitted.is_empty()) && self.keep_media.is_some() {
             // An event of its own, also within a message: it names what came at this point (#2536).
             self.queue_buffer();
-            self.append(summary.clone(), Some(event.media.clone()));
+            self.append(summary.clone(), Some(event));
             return;
         }
         if matches!(summary.kind.as_str(), "agent_message_chunk" | "agent_thought_chunk") {
@@ -110,10 +110,13 @@ impl UpdateRecorder {
         }
     }
 
-    fn append(&self, update: AgentUpdateSummary, media: Option<Rc<[AgentMediaItem]>>) {
+    fn append(&self, update: AgentUpdateSummary, held: Option<&SessionUpdateEvent>) {
         let before = self.tail.borrow().clone();
         let (ctx, failure) = (self.ctx.clone(), self.failure.clone());
-        let keep = media.and_then(|media| Some((self.keep_media.clone()?, media)));
+        let keep = held.and_then(|held| {
+            let keeper = self.keep_media.clone()?;
+            Some((keeper, held.media.clone(), held.media_omitted.clone()))
+        });
         let mut update = AgentUpdate {
             step_run_id: ctx.step_id().to_owned(),
             session_id: self.session_id.clone(),
@@ -127,10 +130,11 @@ impl UpdateRecorder {
                 return;
             }
             // Stored first: an event never names bytes that are not there.
-            if let Some((keeper, media)) = keep {
+            if let Some((keeper, media, omitted)) = keep {
                 let kept = keeper.keep(&media).await;
+                let omitted = [omitted.to_vec(), kept.media_omitted.unwrap_or_default()].concat();
                 update.update.media = kept.media;
-                update.update.media_omitted = kept.media_omitted;
+                update.update.media_omitted = (!omitted.is_empty()).then_some(omitted);
             }
             let (step_run_id, session_id) = (update.step_run_id.clone(), update.session_id.clone());
             if let Err(error) = ctx.emit(update.into()).await {

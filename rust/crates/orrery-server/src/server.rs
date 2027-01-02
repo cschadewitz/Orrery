@@ -63,6 +63,7 @@ use orrery_dashboard::mobile_outbox::MobileOutbox;
 use orrery_dashboard::operator_host_resources::HostResourceReadSource;
 use orrery_hooks::hooks::HookOrrerySettings;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
+use orrery_reads::usage_model::{UsageModel, UsageModelOptions};
 use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
@@ -163,6 +164,8 @@ pub struct DaemonOptions {
     /// What experiments are run with (#2474): used only while the `evals` flag is on. Without `control`
     /// (`--read-only`) they can be read, and none is run.
     pub evals: Option<EvalsSource>,
+    /// The usage ledger (#345): given only while the `usage-ledger` flag is on.
+    pub usage: Option<UsageModelOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -210,6 +213,7 @@ impl DaemonOptions {
             dashboard: None,
             dashboard_hub: None,
             evals: None,
+            usage: None,
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -257,6 +261,7 @@ struct Running {
     /// What sends the phones their alerts (#475).
     outbox: Option<Rc<MobileOutbox>>,
     evals: Option<EvalsService>,
+    usage: Option<Rc<UsageModel>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -323,6 +328,9 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     if let Some(evals) = evals {
         evals.await;
+    }
+    if let Some(usage) = &running.usage {
+        usage.close().await;
     }
     Ok(())
 }
@@ -528,6 +536,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         &authorizer,
     );
     sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
+    sources.usage = options.usage.map(UsageModel::new);
     evals::mount(options.evals, &mut sources, &auth, &authorizer, &maintenance);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
@@ -619,6 +628,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         dashboard: dashboard.clone(),
         outbox: outbox.clone(),
         evals: sources.evals.as_ref().map(|evals| evals.service.clone()),
+        usage: sources.usage.clone(),
         pending,
         closed: RefCell::new(None),
     };

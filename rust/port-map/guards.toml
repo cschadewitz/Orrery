@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-guards/src/codex_exec_gate_session.rs"]
 [[source]]
 ts = "packages/agents/src/codex-exec-gate.ts"
 state = "todo"
-blob = "f3b5e2f2ebc6a6fa93a675ba1a955bd43f05ffa6"
+blob = "4b71dbc9205c6cf7936f94b5cfdbc1c63e93cc2d"
 
 [[source]]
 ts = "packages/agents/src/codex-exec-isolation.ts"
@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 [[source]]
 ts = "packages/agents/src/index.ts"
 state = "not-needed"
-blob = "73d3b9a2b61d388f5d72c46a83e2e20ad5b18561"
+blob = "adb7537af38b155f8758dd346e03c3e35d926b0f"
 note = "Only re-exports."
 
 [[source]]
@@ -183,7 +183,7 @@ blob = "1eee524d20b9ae8352f941df758c085eb4938aaa"
 [[source]]
 ts = "packages/agents/src/update-media.ts"
 state = "ported"
-blob = "9efd8b07e17238ea52cfa97ae3a5ccf57eaa4648"
+blob = "22214423ced2d7ec28134dcda5d9f8862be2df6e"
 rust = ["rust/crates/orrery-contracts/src/agents/update_media.rs"]
 
 [[source]]
@@ -191,6 +191,27 @@ ts = "packages/agents/src/verified-targets.ts"
 state = "ported"
 blob = "6af378b1674fca03cd286f69af7f95454228449c"
 rust = ["rust/crates/orrery-guards/src/verified_targets.rs"]
+
+[[source]]
+ts = "packages/agents/src/workspace-changes.ts"
+state = "ported"
+blob = "9483f3c39f2dcff65785e8dbf6f6486c5f607de9"
+rust = ["rust/crates/orrery-hosts/src/workspace_changes.rs"]
+note = "the script is in workspace_changes.sh, and the types are in orrery-contracts, agents/host.rs"
+
+[[source]]
+ts = "packages/agents/src/workspace-look.ts"
+state = "ported"
+blob = "6e312d83192a9e8e8bb9daabe95ad9ea3b225d8e"
+rust = ["rust/crates/orrery-hosts/src/workspace_look.rs"]
+note = "the types are in orrery-contracts, agents/host.rs"
+
+[[source]]
+ts = "packages/agents/src/workspace-read.ts"
+state = "ported"
+blob = "c5cad26b9ddd7bfa9f68f3b47097e31e4f1ac12b"
+rust = ["rust/crates/orrery-hosts/src/workspace_read.rs", "rust/crates/orrery-hosts/src/workspace_read/on_linux.rs"]
+note = "the types are in orrery-contracts, agents/host.rs"
 
 [[source]]
 ts = "packages/core/src/model/command-words.ts"
@@ -428,7 +449,7 @@ rust = ["rust/crates/orrery-guards/tests/rules/permission_rule_record.rs"]
 [[test]]
 ts = "packages/agents/test/permission-writer-compatibility.test.ts"
 state = "ported"
-blob = "6de5d7deb45abc09d16114dcefee49111974de00"
+blob = "787e4d1e05171f2890cb0e71b2b86b8d03376900"
 rust = ["rust/crates/orrery-guards/tests/rules/permission_writer_compatibility.rs"]
 
 [[test]]
@@ -514,7 +535,7 @@ blob = "38b9b4fc8615016ac78cb3533c66f6e5d31e1722"
 [[test]]
 ts = "packages/agents/test/synthetic-read-boundary.test.ts"
 state = "todo"
-blob = "8ab1db37f0a7c9b02661b31fc9e288c8dea44853"
+blob = "3c437b13771f6151a67d51125e6778278d771f8e"
 
 [[test]]
 ts = "packages/agents/test/tool-hooks-1939.test.ts"
@@ -548,7 +569,7 @@ note = "Tests only code in unreached.txt."
 [[test]]
 ts = "packages/agents/test/update-media-2536.test.ts"
 state = "ported"
-blob = "f5c42a3fdfab499d57e1284155a0d2f010f7d522"
+blob = "a0880af629570389c946b5ceb659af8d3cc3453f"
 rust = ["rust/crates/orrery-contracts/src/agents/update_media.rs", "rust/crates/orrery-claude/tests/it/session.rs", "rust/crates/orrery-codex/src/codex_app_server_session/pure_tests.rs"]
 
 [[test]]
@@ -556,6 +577,24 @@ ts = "packages/agents/test/verified-targets-701.test.ts"
 state = "ported"
 blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
 rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crates/orrery-judge/tests/it/judge.rs"]
+
+[[test]]
+ts = "packages/agents/test/workspace-changes-2544.test.ts"
+state = "ported"
+blob = "b5b48306f48bd17ae77a08a221d5f95c2001c682"
+rust = ["rust/crates/orrery-hosts/tests/it/workspace_changes.rs"]
+
+[[test]]
+ts = "packages/agents/test/workspace-look-2544.test.ts"
+state = "ported"
+blob = "f8ac061abfa78fa5eed6b0b61276bbbc05f46052"
+rust = ["rust/crates/orrery-hosts/tests/it/workspace_look.rs"]
+
+[[test]]
+ts = "packages/agents/test/workspace-read-2539.test.ts"
+state = "ported"
+blob = "6b1e4ee820a46fed2803ce24e5f68f4d39f6bd4a"
+rust = ["rust/crates/orrery-hosts/tests/it/workspace_read.rs", "rust/crates/orrery-hosts/tests/it/workspace_contained.rs", "rust/crates/orrery-daemon/tests/capabilities/workspace_read_ssh.rs"]
 
 [[test]]
 ts = "packages/cli/test/plain-rule-judge-activated-701.test.ts"

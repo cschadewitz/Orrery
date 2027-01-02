@@ -4,7 +4,7 @@
  *
  * What it can do: `{ ask: toolCall, options? }` asks for permission, `{ read | write: path, … }` has the
  * daemon do the file work, `{ deliver: name, base64 }` writes the file of that name that the prompt asks for,
- * `{ call: method, params }` sends anything else, `{ together: [action, …] }` does several, each without waiting for
+ * `{ call: method, params }` sends anything else, `{ tell: update }` says what it did or got, `{ together: [action, …] }` does several, each without waiting for
  * the one before, and `{ wait: file }` waits until the scenario takes away the file that it makes. With `leaves` it then
  * leaves open what it asks: it `withdraws` that, `ends` its turn or `exits`. `{ told: file }` makes the file and waits
  * until its turn is cancelled. The answers are in `did/<name>.json` of the directory it works in.
@@ -46,13 +46,14 @@ const leave = {
 const stop = cancelled();
 
 async function act(action, index, prompt, turn) {
-  const { ask, options, read, write, deliver, base64, call, params, wait, together: several, ...more } = action;
+  const { ask, options, read, write, deliver, base64, call, params, tell, wait, together: several, ...more } = action;
   if (wait) {
     const waited = await letGo(wait);
     leave[action.leaves]?.(turn);
     return waited;
   }
   if (action.told) return stop.told(action.told);
+  if (tell) return send({ method: "session/update", params: { sessionId, update: tell } });
   if (several) return together(several, (one, i) => act(one, `${index}-${i}`, prompt, turn));
   if (deliver) {
     const file = prompt.split(/[\s`]/).find((word) => word !== deliver && basename(word) === deliver);

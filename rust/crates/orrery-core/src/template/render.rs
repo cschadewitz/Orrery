@@ -71,7 +71,7 @@ pub fn unknown_item() -> JsValue {
 const MAX_BLOCK_NESTING: u32 = 200;
 
 #[derive(Debug, Clone, PartialEq)]
-enum Node {
+pub(crate) enum Node {
     Text(String),
     Expr(String),
     Partial(String),
@@ -91,7 +91,7 @@ enum Node {
 /// A block's content. Blocks can nest as deeply as a text is long, so they are dropped from the outside
 /// in, without recursion.
 #[derive(Debug, Clone, PartialEq, Default)]
-struct Nodes(Vec<Node>);
+pub(crate) struct Nodes(pub(crate) Vec<Node>);
 
 impl Drop for Nodes {
     fn drop(&mut self) {
@@ -303,7 +303,7 @@ struct Frame {
     open: Option<Open>,
 }
 
-fn parse_template(src: &str) -> Result<Nodes, OrreryError> {
+pub(crate) fn parse_template(src: &str) -> Result<Nodes, OrreryError> {
     let mut stack: Vec<Frame> = Vec::new();
     let mut top = Frame::default();
     let mut last = 0;

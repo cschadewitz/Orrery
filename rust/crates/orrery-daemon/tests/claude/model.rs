@@ -59,6 +59,12 @@ fn wanted(text: &str, mark: &str) -> Option<Value> {
     })
 }
 
+/// The last message of the conversation. Claude Code can add `system` messages of its own after it (what the
+/// sandbox allows now).
+fn last_said(messages: &[Value]) -> Option<&Value> {
+    messages.iter().rfind(|message| message["role"] != "system")
+}
+
 fn blocks(message: &Value) -> Vec<Value> {
     match &message["content"] {
         Value::String(text) => vec![json!({ "type": "text", "text": text })],
@@ -88,7 +94,7 @@ impl Model {
 
     /// The last message of each request since there were `before` of them: what the model was told.
     pub fn told(&self, before: usize) -> String {
-        let last = |request: &Value| request["messages"].as_array().and_then(|all| all.last().cloned());
+        let last = |request: &Value| request["messages"].as_array().and_then(|all| last_said(all)).cloned();
         let told: Vec<_> = self.requests.borrow()[before..].iter().filter_map(last).collect();
         stringify(&Value::from(told))
     }
@@ -111,7 +117,7 @@ impl Model {
             .map(|block| block["text"].as_str().unwrap_or_default().to_owned())
             .collect();
         let text = texts.join("\n");
-        let last = blocks(messages.last().expect("a message"));
+        let last = blocks(last_said(&messages).expect("a message"));
         let result = last.into_iter().find(|block| block["type"] == "tool_result");
         if main {
             self.requests.borrow_mut().push(body.clone());
