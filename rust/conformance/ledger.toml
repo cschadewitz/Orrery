@@ -30,9 +30,9 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 [[suite]]
 file = "packages/app/test/daemon-owner-lost.test.ts"
 how = "process"
-node = 3
+node = 5
 rust = "passing"
-rust_passed = 3
+rust_passed = 5
 
 [[suite]]
 file = "packages/app/test/first-run-recovery.test.ts"

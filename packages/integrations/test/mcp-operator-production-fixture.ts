@@ -54,7 +54,14 @@ const cli = join(root, "packages/cli/dist/main.js");
 const moduleUrl = (path: string) => pathToFileURL(join(root, path)).href;
 
 /** Deliberately excludes ambient Orrery endpoints, tokens, plugins, NODE_OPTIONS and agent credentials. */
-const environment = (): Record<string, string> => ({ PATH: process.env.PATH ?? "", LANG: "C.UTF-8" });
+const environment = (): Record<string, string> => ({
+  PATH: process.env.PATH ?? "",
+  LANG: "C.UTF-8",
+  ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
+  ...(process.env.NODE_DISABLE_COMPILE_CACHE
+    ? { NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE }
+    : {}),
+});
 
 export async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean, label: string): Promise<T> {
   const deadline = Date.now() + 15_000;

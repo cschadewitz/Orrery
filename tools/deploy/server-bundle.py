@@ -2,7 +2,8 @@
 """Assemble the prebuilt headless server bundle and its manifest (#876). No third-party modules.
 
   server-bundle.py assemble [--platform linux-x64|linux-arm64|win-x64] --version X.Y.Z --sha SHA
-                            --node NODE --daemon-dir DIR [--native-dir DIR] [--rust-daemon] --out OUT
+                            --node NODE --daemon-dir DIR [--native-dir DIR] [--rust-daemon]
+                            [--xz-preset 0-9] --out OUT
 
 writes, into OUT:
 
@@ -36,7 +37,8 @@ The bundle holds one top-level directory, orrery-server-X.Y.Z-PLATFORM/, with:
 
 The archive is deterministic for its inputs: sorted entries, one fixed mtime (the source
 commit's), uid/gid 0, and only 0644/0755 modes. The Windows zip is deflated with the same
-order, time (to the zip format's two seconds) and modes, recorded as Unix modes. Only regular files and directories go in;
+order, time (to the zip format's two seconds) and modes, recorded as Unix modes. --xz-preset
+(9 unless given) trades the tarball's size for time, for local bundles only. Only regular files and directories go in;
 tools/deploy/orrery-release.py refuses anything else on the way out.
 
 Signing is not done here: release-server-bundle.yml signs the manifest keylessly
@@ -57,6 +59,8 @@ import zipfile
 
 SCHEMA = "orrery-server-bundle/1"
 ENTRY = "orrery-daemon.mjs"
+# xz's smallest output, and what every release is made with. It costs minutes on a CI runner.
+XZ_PRESET = 9
 # Each platform's archive format and where its Node runtime lies in the bundle. The two Linux
 # bundles differ only in the runtime's architecture and the name: same layout, same tarball.
 PLATFORMS = {
@@ -170,7 +174,7 @@ def collect(version, sha, node, daemon_dir, node_version, platform=PLATFORM, nat
     return sorted(files.items())
 
 
-def write_tar(archive, stem, directories, entries, mtime):
+def write_tar(archive, stem, directories, entries, mtime, preset=XZ_PRESET):
     def info(name, size=0, directory=False, executable=False):
         member = tarfile.TarInfo(f"{stem}/{name}" if name else stem)
         member.type = tarfile.DIRTYPE if directory else tarfile.REGTYPE
@@ -182,7 +186,7 @@ def write_tar(archive, stem, directories, entries, mtime):
         return member
 
     # xz through the stdlib: the host that unpacks this has Python 3 and nothing else.
-    with tarfile.open(archive, "w:xz", format=tarfile.PAX_FORMAT, preset=9) as tar:
+    with tarfile.open(archive, "w:xz", format=tarfile.PAX_FORMAT, preset=preset) as tar:
         tar.addfile(info("", directory=True))
         for directory in directories:
             tar.addfile(info(directory, directory=True))
@@ -214,7 +218,7 @@ def write_zip(archive, stem, directories, entries, mtime):
 
 
 def assemble(version, sha, node, daemon_dir, out, mtime, node_version, platform=PLATFORM, native_dir=None,
-             rust_daemon=False):
+             rust_daemon=False, xz_preset=XZ_PRESET):
     if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", version):
         raise RuntimeError("version must be semver")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
@@ -230,7 +234,10 @@ def assemble(version, sha, node, daemon_dir, out, mtime, node_version, platform=
     directories = sorted({"/".join(target.split("/")[:i]) for target, _ in entries
                           for i in range(1, target.count("/") + 1)})
 
-    (write_zip if platform == "win-x64" else write_tar)(archive, stem, directories, entries, mtime)
+    if platform == "win-x64":
+        write_zip(archive, stem, directories, entries, mtime)
+    else:
+        write_tar(archive, stem, directories, entries, mtime, xz_preset)
     compatibility = json.loads((REPO / "release-compatibility.json").read_text())
     manifest = {
         "schema": SCHEMA,
@@ -260,12 +267,14 @@ def main():
     build.add_argument("--daemon-dir", required=True, type=Path)
     build.add_argument("--native-dir", type=Path)
     build.add_argument("--rust-daemon", action="store_true")
+    # Only a throwaway local bundle should lower this: a release is assembled at the default.
+    build.add_argument("--xz-preset", type=int, choices=range(10), default=XZ_PRESET)
     build.add_argument("--out", required=True, type=Path)
     build.add_argument("--mtime", type=int, default=int(os.environ.get("SOURCE_DATE_EPOCH", "0")))
     options = parser.parse_args()
     manifest = assemble(options.version, options.sha, options.node, options.daemon_dir,
                         options.out, options.mtime, options.node_version, options.platform,
-                        options.native_dir, options.rust_daemon)
+                        options.native_dir, options.rust_daemon, options.xz_preset)
     print(json.dumps(manifest["archive"]))
 
 
