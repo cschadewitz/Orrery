@@ -10,25 +10,27 @@ use std::fs;
 use std::process::Command;
 use std::rc::Rc;
 
+use async_trait::async_trait;
 use orrery_auth::audit::{AuditTransport, MemoryAuditSink};
 use orrery_auth::credentials::{
     CredentialError, CredentialInfo, CredentialRecord, CredentialStore, Expiry, IssueOptions, Issued,
     granted_permissions, write_private_file,
 };
 use orrery_auth::guard::{Authorizer, AuthorizerOptions, RequestMeta, bind_principal};
-use orrery_auth::method::{Method, MethodContext, MethodTable};
+use orrery_auth::method::{Method, MethodContext, MethodTable, WorkspaceRead, WorkspaceReadOutcome};
 use orrery_auth::operations::{MOBILE_OPERATIONS, operation};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{
     Permission, PresetName, Principal, PrincipalKind, ResourceScope, RunScope, holds, local_principal,
     owner_preset_permissions, preset_permissions, unrestricted,
 };
-use orrery_base::{Json, json};
+use orrery_auth::resources::{ResourceResolver, RunFacts};
+use orrery_base::{Json, Result, json};
 use orrery_core::features::{FeatureStage, OnlyFeatures, features_at, only_features};
 use orrery_js::json::{from_value, parse, stringify, to_value};
 use orrery_protocol::files::{FILE_METHODS, FILES_STAT_PARAMS_SCHEMA};
 use orrery_protocol::operator_reads::legacy_permissions;
-use orrery_protocol::{OperatorDiscovery, discovered_permissions};
+use orrery_protocol::{FILES_LIST_PARAMS_SCHEMA, OperatorDiscovery, discovered_permissions};
 use orrery_schema::Parse as _;
 use pretty_assertions::assert_eq;
 
@@ -273,6 +275,31 @@ fn everything() -> Principal {
     }
 }
 
+/// Every run is there.
+struct AnyRun;
+
+#[async_trait(?Send)]
+impl ResourceResolver for AnyRun {
+    async fn run(&self, _run_id: &str) -> Result<Option<RunFacts>> {
+        Ok(Some(RunFacts {
+            workflow_id: "w".to_owned(),
+            ..RunFacts::default()
+        }))
+    }
+    async fn input_run(&self, _request_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn artifact_run(&self, _artifact_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn claim_run(&self, _work_item_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn workflow_exists(&self, _workflow_id: &str) -> bool {
+        true
+    }
+}
+
 /// What the guard says to `files.stat` of `ref`, and why it wrote that down. Only the guard decides
 /// here: it is given the params as they are, and the method answers whatever it is asked.
 async fn asked(named: Json, transport: AuditTransport) -> (String, Option<String>) {
@@ -297,6 +324,66 @@ async fn asked(named: Json, transport: AuditTransport) -> (String, Option<String
 
 fn refused(reason: &str) -> (String, Option<String>) {
     ("AUTH_FORBIDDEN".to_owned(), Some(reason.to_owned()))
+}
+
+#[test]
+fn writes_down_a_read_and_a_listing_again_when_the_same_credential_comes_from_elsewhere() {
+    run(async {
+        let audit = Rc::new(MemoryAuditSink::default());
+        let mut options = AuthorizerOptions::new(Rc::new(AnyRun), OwnershipStore::in_memory());
+        options.audit = Some(audit.clone());
+        let mut table = MethodTable::new();
+        let stat = |_, context: MethodContext| {
+            context.record_workspace_read.unwrap()(WorkspaceRead {
+                outcome: WorkspaceReadOutcome::Served,
+                run_id: "r".to_owned(),
+                step_run_id: None,
+                path: "a".to_owned(),
+                content_hash: Some("h".to_owned()),
+                reason: None,
+            });
+            async { Ok(json!({})) }
+        };
+        table.insert("files.stat".to_owned(), Method::json(&FILES_STAT_PARAMS_SCHEMA, stat));
+        let list = |_, _| async { Ok(json!({ "entries": [] })) };
+        table.insert("files.list".to_owned(), Method::json(&FILES_LIST_PARAMS_SCHEMA, list));
+        let guarded = Authorizer::new(options).guard(&table);
+        let places = [
+            (AuditTransport::Http, "100.64.0.1"),
+            (AuditTransport::Http, "100.64.0.2"),
+            (AuditTransport::Socket, "100.64.0.2"),
+        ];
+        for (transport, remote) in places.into_iter().chain(places) {
+            let mut meta = RequestMeta::of(transport);
+            meta.remote = Some(remote.to_owned());
+            let context = bind_principal(&MethodContext::default(), everything(), meta);
+            let named = json!({ "ref": { "kind": "workspace", "runId": "r", "path": "a" } });
+            (guarded["files.stat"].handle)(named, context.clone()).await.unwrap();
+            (guarded["files.list"].handle)(json!({ "runId": "r" }), context)
+                .await
+                .unwrap();
+        }
+        let records = audit.records.borrow();
+        let told: Vec<String> = records
+            .iter()
+            .map(|record| {
+                let record = to_value(record);
+                let text = |name: &str| record[name].as_str().unwrap().to_owned();
+                [text("operation"), text("transport"), text("remote")].join(" ")
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                "files.stat http 100.64.0.1",
+                "files.list http 100.64.0.1",
+                "files.stat http 100.64.0.2",
+                "files.list http 100.64.0.2",
+                "files.stat socket 100.64.0.2",
+                "files.list socket 100.64.0.2",
+            ]
+        );
+    });
 }
 
 #[test]

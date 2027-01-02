@@ -295,6 +295,46 @@ describe("the guard on a file ref", () => {
   };
   const workspace = { kind: "workspace", runId: "r", path: "a" };
 
+  it("writes down a read and a listing again when the same credential comes from elsewhere", async () => {
+    const audit = new MemoryAuditSink();
+    const read = { outcome: "served", runId: "r", path: "a", contentHash: "h" };
+    const table = {
+      "files.stat": {
+        params: z.any(),
+        handle: async (_: unknown, context: { recordWorkspaceRead: (read: unknown) => void }) =>
+          context.recordWorkspaceRead(read),
+      },
+      "files.list": { params: z.any(), handle: async () => ({ entries: [] }) },
+    } as unknown as MethodTable;
+    const resolver = {
+      run: async () => ({ workflowId: "w" }),
+      inputRun: async () => undefined,
+      artifactRun: async () => undefined,
+      claimRun: async () => undefined,
+      workflowExists: () => true,
+    };
+    const guarded = new Authorizer({ resolver, ownership: new OwnershipStore(), audit }).guard(table);
+    const from = async (transport: string, remote: string) => {
+      const meta = { transport, remote } as never;
+      const context = bindPrincipal({ orreryVersion: "test", capabilities: [] }, everything, meta);
+      await guarded["files.stat"]!.handle({ ref: workspace }, context);
+      await guarded["files.list"]!.handle({ runId: "r" }, context);
+    };
+    for (let twice = 0; twice < 2; twice += 1) {
+      await from("http", "100.64.0.1");
+      await from("http", "100.64.0.2");
+      await from("socket", "100.64.0.2");
+    }
+    expect(audit.records.map(({ operation, transport, remote }) => `${operation} ${transport} ${remote}`)).toEqual([
+      "files.stat http 100.64.0.1",
+      "files.list http 100.64.0.1",
+      "files.stat http 100.64.0.2",
+      "files.list http 100.64.0.2",
+      "files.stat socket 100.64.0.2",
+      "files.list socket 100.64.0.2",
+    ]);
+  });
+
   it("refuses a kind that has no grants written down, whoever asks", async () => {
     for (const kind of ["host", "toString", "__proto__", undefined])
       expect(await asked({ kind, path: "/etc/passwd" }, "http")).toEqual([

@@ -66,6 +66,8 @@ async function start(host: AgentHost, more: Work = {}): Promise<void> {
       hosts: [host],
       files: {
         refuse: [p("ws", ".orrery"), p("ws", "orrery.config.yaml")],
+        // As when the configuration names a file with a key in it.
+        named: () => [p("ws", "deploy.key")],
         copies: new Snapshots(p("copies")),
         delegated: delegatedWorkspaces({
           receiptsDir: p("delegations"),
@@ -446,8 +448,9 @@ describe("the files of a run in a plain folder", () => {
     await mkdir(p("ws", ".orrery"));
     await writeFile(p("ws", ".orrery", "log"), "SECRET");
     await writeFile(p("ws", "orrery.config.yaml"), "SECRET");
+    await writeFile(p("ws", "deploy.key"), "SECRET");
     await writeFile(p("ws", "ok.txt"), "ok");
-    await tool([p("ws", ".orrery", "log"), p("ws", "orrery.config.yaml"), p("ws", "ok.txt")]);
+    await tool([".orrery/log", "orrery.config.yaml", "deploy.key", "ok.txt"].map((path) => p("ws", path)));
     const before = await list();
     expect(before.entries.map(short)).toEqual([`written ok.txt by ${STEP}`]);
     expect(before.incomplete).not.toMatch(/names/);

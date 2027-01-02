@@ -3,6 +3,7 @@
 //! through its helper. How each host contains a read is orrery-hosts'. This is what a caller is told,
 //! who is told it, and what is kept of it. From packages/daemon/test/files-workspace-2539.test.ts.
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -147,6 +148,8 @@ impl WorkspaceReads for Seamed {
 struct Folder {
     root: PathBuf,
     _dir: TempDir,
+    /// What the configuration names as holding a secret.
+    secrets: Rc<RefCell<Vec<String>>>,
     _flags: OnlyFeatures,
 }
 
@@ -170,6 +173,7 @@ impl Folder {
         let folder = Folder {
             root: fs::canonicalize(dir.path()).unwrap(),
             _dir: dir,
+            secrets: Rc::default(),
             _flags: only_features(&["remote-files"]),
         };
         for made in ["ws/src", "ws/auth", "ws/.git", "outside"] {
@@ -223,8 +227,10 @@ impl Folder {
         let watched = Watched::default();
         watch(&mut stores, &watched);
         let copies = start.copies.unwrap_or_else(|| self.copies(SnapshotOptions::default()));
+        let secrets = self.secrets.clone();
         let files = WorkspaceFileOptions {
             refuse: self.refuse(),
+            named: Some(Rc::new(move || secrets.borrow().clone())),
             copies: copies.clone(),
             delegated: None,
         };
@@ -410,6 +416,7 @@ fn is_not_served_to_a_call_that_cannot_be_written_down() {
         let f = folder.start(Rc::new(this_machine())).await;
         let options = WorkspaceFileOptions {
             refuse: Vec::new(),
+            named: None,
             copies: f.copies.clone(),
             delegated: None,
         };

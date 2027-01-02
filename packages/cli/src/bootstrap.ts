@@ -53,6 +53,7 @@ import {
 import { createHash } from "node:crypto";
 
 import { readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import {
@@ -1058,6 +1059,28 @@ export function orreryProtectedPaths(layout: OrreryFileLayout): ProtectedPaths {
     ],
     agentAreas: STORE_AGENT_AREAS.map((area) => join(storeDir, area)),
   };
+}
+
+/**
+ * The files the configuration names because they hold a secret, wherever they are. A workspace may be the
+ * config directory, so they can be in it, and no one is served one as a file of a run (#2539). A relative
+ * path is under the config directory. What is on another host is named too: the path is refused there.
+ */
+export function configuredSecretFiles(
+  { hosts, remotes, secrets, mobile }: Pick<OrreryConfig, "hosts" | "remotes" | "secrets" | "mobile">,
+  configDir: string,
+): string[] {
+  const push = mobile?.push;
+  const named = [
+    ...hosts.map((host) => (host.type === "ssh" ? host.identityFile : undefined)),
+    ...remotes.flatMap(({ credentialFile, identityFile, jump }) => [credentialFile, identityFile, jump?.identityFile]),
+    push?.provider === "relay" ? push.credentialFile : push?.provider === "apns" ? push.keyFile : undefined,
+    ...Object.values(secrets ?? {}).map((secret) => (secret.provider === "file" ? secret.path : undefined)),
+  ];
+  // `ssh` takes `~/` for the home folder, and any other relative path from where the daemon was started.
+  const places = (path: string) =>
+    path.startsWith("~/") ? [join(homedir(), path.slice(2))] : [resolve(configDir, path), resolve(path)];
+  return [...new Set(named.flatMap((path) => (path === undefined ? [] : places(path))))];
 }
 
 export function makeHumanInput(config: OrreryConfig): HumanInputPort {

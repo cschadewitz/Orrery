@@ -4,7 +4,7 @@
  * an unparseable config and a workflow that does not validate.
  */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -30,6 +30,7 @@ import {
   makeHumanInput,
   makeSessionFactory,
   makeWorkspaceProvider,
+  configuredSecretFiles,
   orreryProtectedPaths,
 } from "../src/bootstrap.js";
 
@@ -111,6 +112,50 @@ describe("orreryProtectedPaths", () => {
     expect(paths.readOnly).toContain(resolve(dir, "../state"));
     expect(paths.readOnly).not.toContain(join(dir, ".orrery"));
     expect(paths.noAccess).toContain(join(resolve(dir, "../state"), "private-execution"));
+  });
+});
+
+describe("configuredSecretFiles", () => {
+  const dir = resolve("/srv/project");
+
+  it("has every file the configuration names because it holds a secret", () => {
+    const named = configuredSecretFiles(
+      parseOrreryConfig({
+        version: 1,
+        hosts: [
+          { id: "local", type: "local" },
+          { id: "h", type: "ssh", host: "h.example", identityFile: "~/keys/host" },
+        ],
+        remotes: [
+          {
+            id: "r",
+            destination: "u@r.example",
+            credentialFile: "keys/r.token",
+            identityFile: "/keys/r",
+            jump: { destination: "u@jump.example", identityFile: "/keys/jump" },
+          },
+        ],
+        secrets: {
+          t: { provider: "file", path: "/run/t", host: "local" },
+          e: { provider: "env", name: "E", host: "local" },
+        },
+        mobile: { push: { provider: "relay", url: "https://push.example", credentialFile: "keys/push" } },
+      }),
+      dir,
+    );
+    const expected = [
+      join(homedir(), "keys", "host"),
+      join(dir, "keys", "r.token"),
+      resolve("/keys/r"),
+      resolve("/keys/jump"),
+      resolve("/run/t"),
+      join(dir, "keys", "push"),
+    ];
+    expect(expected.filter((file) => !named.includes(file))).toEqual([]);
+  });
+
+  it("is empty for a configuration that names none", () => {
+    expect(configuredSecretFiles(parseOrreryConfig({ version: 1 }), dir)).toEqual([]);
   });
 });
 

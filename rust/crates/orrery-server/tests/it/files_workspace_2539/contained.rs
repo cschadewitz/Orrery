@@ -131,6 +131,7 @@ pub(super) use on_either_host;
 on_either_host! {
     arrives_whole_in_pieces_named_and_typed_by_what_it_is
     is_refused_in_one_way_whatever_the_reason_and_whether_or_not_anything_is_there
+    is_refused_like_orrerys_own_when_the_configuration_names_it_as_a_secret_from_then_on
     is_gone_for_every_path_once_the_workspace_is_removed
     keeps_to_one_version_while_it_is_rewritten_between_the_pieces_and_shows_the_new_one_after
     is_searched_for_what_the_run_protects_text_without_it_and_anything_else_not_at_all
@@ -239,6 +240,21 @@ async fn is_refused_in_one_way_whatever_the_reason_and_whether_or_not_anything_i
     let error = json!({ "code": "FILE_NOT_FOUND", "message": "no such file in this run's workspace" });
     let only = stringify(&json!({ "status": 200, "error": error }));
     assert_eq!(answers, HashSet::from([only]));
+    f.h.close().await;
+}
+
+async fn is_refused_like_orrerys_own_when_the_configuration_names_it_as_a_secret_from_then_on(place: Place) {
+    let folder = Folder::new();
+    let f = folder.start(place.host()).await;
+    folder.write("ws/deploy.key", "SECRET");
+    symlink("deploy.key", folder.at("ws/other-name")).unwrap();
+    f.alices("deploy.key").await;
+    folder.secrets.borrow_mut().push(folder.named("ws/deploy.key"));
+    for path in ["deploy.key", "other-name"] {
+        f.forget_reads();
+        assert_eq!(code(&f.alice(path).await), "FILE_NOT_FOUND", "{path}");
+        assert_includes(&f.read(), json!({ "outcome": "denied", "reason": "protected" }));
+    }
     f.h.close().await;
 }
 

@@ -55,7 +55,7 @@ rust = ["rust/crates/orrery-reads/src/files/list/gaps.rs"]
 [[source]]
 ts = "packages/daemon/src/files/list/model.ts"
 state = "ported"
-blob = "a8b5187b5a4788f84ece2defab51333147631707"
+blob = "ce3098b0524c8d3f5a2df15b7ecae5cbfac9031c"
 rust = ["rust/crates/orrery-reads/src/files/list/mod.rs"]
 
 [[source]]
@@ -127,7 +127,7 @@ rust = ["rust/crates/orrery-reads/src/files/snapshots.rs"]
 [[source]]
 ts = "packages/daemon/src/files/workspace.ts"
 state = "ported"
-blob = "057aecf6911f793e336963f499bc76acd6fda982"
+blob = "72aacfb2d41c6468255001fa075759600154c119"
 rust = ["rust/crates/orrery-reads/src/files/workspace.rs", "rust/crates/orrery-reads/src/files/turns.rs"]
 
 [[source]]
@@ -364,7 +364,7 @@ rust = ["rust/crates/orrery-server/tests/it/files_delegated_2543.rs"]
 [[test]]
 ts = "packages/daemon/test/files-list-2544.test.ts"
 state = "ported"
-blob = "42014c8545a6ab1f9c36b5037a8c6ca10986e885"
+blob = "652a134080287c4aed97d828e8ac682ba4323e8a"
 rust = ["rust/crates/orrery-server/tests/it/files_list_2544.rs"]
 
 [[test]]
@@ -382,7 +382,7 @@ rust = ["rust/crates/orrery-reads/tests/it/files.rs"]
 [[test]]
 ts = "packages/daemon/test/files-permission-2539.test.ts"
 state = "ported"
-blob = "cadce37bac059f0dc5cfc1b51bad1ff7981b7111"
+blob = "6f3af7713fbb558f6175de899fa33758ace49f3b"
 rust = ["rust/crates/orrery-auth/tests/it/files_permission_2539.rs", "rust/crates/orrery-server/tests/it/files_permission_2539.rs"]
 
 [[test]]
@@ -400,7 +400,7 @@ rust = ["rust/crates/orrery-server/tests/it/files_workspace_2539/ssh_native.rs",
 [[test]]
 ts = "packages/daemon/test/files-workspace-2539.test.ts"
 state = "ported"
-blob = "b1e77806c83165d6d9181253e9e74eca112be050"
+blob = "1676cbbb42434d01e31bb2194f25d5f508ef4cc6"
 rust = ["rust/crates/orrery-server/tests/it/files_workspace_2539.rs", "rust/crates/orrery-server/tests/it/files_workspace_2539/contained.rs"]
 
 [[test]]

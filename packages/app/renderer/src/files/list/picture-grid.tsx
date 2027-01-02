@@ -5,7 +5,7 @@
  *   a run with a thousand pictures costs what a person looks at. There are no small versions of a
  *   picture: the whole file is fetched, and one over `TILE_MAX_BYTES` says its size instead.
  * - **Nothing moves.** A tile has its size before its picture, and a picture that may move is not drawn
- *   under reduced motion: opening it asks.
+ *   under reduced motion, nor an SVG at all: opening it asks.
  * - It is a `listbox` with one tab stop, like the list below it, and has a keyboard scope of its own,
  *   because here the arrows go sideways too.
  */
@@ -15,7 +15,7 @@ import { useKeyboard } from "../../keyboard-context.js";
 import { scopeProps } from "../../keyboard-map.js";
 import { moveIndex, useListKeys, type ListMove } from "../../list/index.js";
 import { bytesInWords, textClass } from "../../ui/index.js";
-import { fileKind, mayMove } from "../file-kind.js";
+import { drawnUnasked, mayMove } from "../file-kind.js";
 import { useFile } from "../use-file.js";
 import type { ListedFile } from "./file-lister.js";
 import { whereItIs } from "./filter.js";
@@ -129,6 +129,7 @@ function Tile({
 
 function Picture({ entry }: { entry: ListedFile["entry"] }): JSX.Element {
   const still = useMediaQuery("(prefers-reduced-motion: reduce)") && mayMove(entry.mediaType);
+  if (!drawnUnasked(entry.mediaType)) return <>SVG</>;
   if (still) return <>May move</>;
   if ((entry.size ?? 0) > TILE_MAX_BYTES) return <>{bytesInWords(entry.size!)}</>;
   return <Fetched entry={entry} />;
@@ -137,7 +138,7 @@ function Picture({ entry }: { entry: ListedFile["entry"] }): JSX.Element {
 function Fetched({ entry }: { entry: ListedFile["entry"] }): JSX.Element | null {
   const { opening, lost } = useFile(entry.ref);
   if (opening.state === "opening") return null;
-  if (opening.state !== "ready" || fileKind(opening.mediaType) !== "image") return <>Not shown</>;
+  if (opening.state !== "ready" || !drawnUnasked(opening.mediaType)) return <>Not shown</>;
   const { url } = opening;
   // The tile is named already, and it is opened, not dragged: the address means nothing elsewhere.
   return <img src={url} alt="" draggable={false} onError={() => lost(url)} />;

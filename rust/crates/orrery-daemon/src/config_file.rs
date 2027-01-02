@@ -1,17 +1,21 @@
 //! The workspace's configuration file: finding it, reading it, and what an agent may not touch
 //! beside it, from packages/cli/src/bootstrap.ts.
 
+use indexmap::IndexSet;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json, node_path as path};
 use orrery_contracts::agents::ProtectedPaths;
 use orrery_core::features::{experimental_opt_ins, set_process_opt_ins};
 use orrery_guards::permissions::permission_policy_paths;
 use orrery_js::json::to_value;
 use orrery_model::hooks::issue_path::{PathSegment, format_hook_issue_path};
-use orrery_model::{CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES, OrreryConfig};
+use orrery_model::{
+    CONFIG_FILENAMES, HostSpec, LEGACY_CONFIG_FILENAMES, MobilePushConfig, OrreryConfig, SecretDefinition,
+};
 use orrery_protocol::first_run_fence::{first_run_layout, holds_first_run_ownership};
 use orrery_schema::{Parse as _, Segment, ZodError};
 use orrery_store_format::store_dir_migration::{AdoptLegacyStoreDirOptions, adopt_legacy_store_dir};
 use orrery_sys::fs;
+use orrery_sys::os::homedir;
 use orrery_triggers::feedback_profile::FeedbackProfileConfig;
 
 use crate::typed_workspace::assert_no_unowned_typed_workspace;
@@ -248,6 +252,44 @@ pub fn orrery_protected_paths(config_dir: &str, store_dir: &str, config_file: Op
     }
 }
 
+/// The files the configuration names because they hold a secret, wherever they are. A workspace may be the
+/// config directory, so they can be in it, and no one is served one as a file of a run (#2539). A relative
+/// path is under the config directory. What is on another host is named too: the path is refused there.
+pub fn configured_secret_files(config: &OrreryConfig, config_dir: &str) -> Vec<String> {
+    let mut named: Vec<&String> = Vec::new();
+    for host in &config.hosts {
+        if let HostSpec::Ssh(host) = host {
+            named.extend(&host.identity_file);
+        }
+    }
+    for remote in &config.remotes {
+        named.extend(&remote.credential_file);
+        named.extend(&remote.identity_file);
+        named.extend(remote.jump.as_ref().and_then(|jump| jump.identity_file.as_ref()));
+    }
+    match config.mobile.as_ref().and_then(|mobile| mobile.push.as_ref()) {
+        Some(MobilePushConfig::Relay(relay)) => named.push(&relay.credential_file),
+        Some(MobilePushConfig::Apns(apns)) => named.push(&apns.key_file),
+        Some(MobilePushConfig::None(_)) | None => {}
+    }
+    for secret in config.secrets.iter().flat_map(|secrets| secrets.values()) {
+        if let SecretDefinition::File(secret) = secret {
+            named.push(&secret.path);
+        }
+    }
+    // `ssh` takes `~/` for the home folder, and any other relative path from where the daemon was started.
+    let places = |file: &String| match file.strip_prefix("~/") {
+        Some(rest) => homedir()
+            .ok()
+            .map(|home| path::join(&[&home, rest]))
+            .into_iter()
+            .collect(),
+        None => vec![path::resolve(&[config_dir, file]), path::resolve(&[file])],
+    };
+    let places: IndexSet<String> = named.into_iter().flat_map(places).collect();
+    places.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use orrery_testkit::{TempWorkspace, local};
@@ -335,5 +377,39 @@ mod tests {
         );
         let outside = orrery_protected_paths(&here("/w"), &here("/store"), None);
         assert_eq!(*outside.read_only.last().unwrap(), here("/store"));
+    }
+
+    #[test]
+    fn names_every_file_the_configuration_names_because_it_holds_a_secret() {
+        let here = |text: &str| path::resolve(&[text]);
+        let config = parse_config(&json!({
+            "version": 1,
+            "hosts": [
+                { "id": "local", "type": "local" },
+                { "id": "h", "type": "ssh", "host": "h.example", "identityFile": "~/keys/host" },
+            ],
+            "remotes": [{
+                "id": "r",
+                "destination": "u@r.example",
+                "credentialFile": "keys/r.token",
+                "identityFile": "/keys/r",
+                "jump": { "destination": "u@jump.example", "identityFile": "/keys/jump" },
+            }],
+            "secrets": {
+                "t": { "provider": "file", "path": "/run/t", "host": "local" },
+                "e": { "provider": "env", "name": "E", "host": "local" },
+            },
+            "mobile": {
+                "push": { "provider": "relay", "url": "https://push.example", "credentialFile": "keys/push" },
+            },
+        }));
+        let named = configured_secret_files(&config.unwrap(), &here("/w"));
+        let home = path::join(&[&homedir().unwrap(), "keys/host"]);
+        let expected = ["/w/keys/r.token", "/keys/r", "/keys/jump", "/run/t", "/w/keys/push"];
+        for file in expected.map(here).into_iter().chain([home]) {
+            assert!(named.contains(&file), "{file} in {named:?}");
+        }
+        let none = parse_config(&json!({ "version": 1 })).unwrap();
+        assert!(configured_secret_files(&none, &here("/w")).is_empty());
     }
 }

@@ -262,6 +262,14 @@ class GuardListScope implements RunListScope {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- params are whatever the method's schema produced.
 type Params = any;
 
+/** A caller as the audit log tells them apart: the same credential from another address is another one. */
+const callerOf = (principal: Principal, { transport, remote }: RequestMeta) => [
+  principal.id,
+  principal.credentialId,
+  transport,
+  remote,
+];
+
 export class Authorizer {
   readonly runs: RunAccess;
   private readonly audit: AuditSink | undefined;
@@ -1268,16 +1276,16 @@ export class Authorizer {
 
   /**
    * One look at a file of a run's workspace (#2539): the run, the path and the version, never what is
-   * in it. A file read in a thousand pieces is one entry: an entry is written once for a caller, a
-   * file and a version (while this daemon runs and remembers it, `MAX_READS_SEEN`), whichever of the
-   * two methods came first. So is one that failed, for each reason. A refusal is written every time,
-   * with the reason the caller is not told.
+   * in it. A file read in a thousand pieces is one entry: an entry is written once for a caller at an
+   * address, a file and a version (while this daemon runs and remembers it, `MAX_READS_SEEN`),
+   * whichever of the two methods came first. So is one that failed, for each reason. A refusal is
+   * written every time, with the reason the caller is not told.
    */
   private workspaceRead(principal: Principal, meta: RequestMeta, operation: string, read: WorkspaceRead): void {
     const { outcome, path, runId, stepRunId, contentHash, reason } = read;
     if (outcome !== "refused") {
       const file = [runId, stepRunId, path, contentHash];
-      const seen = JSON.stringify([principal.id, principal.credentialId, ...file, outcome, reason]);
+      const seen = JSON.stringify([...callerOf(principal, meta), ...file, outcome, reason]);
       if (this.readsSeen.has(seen)) return;
       this.readsSeen.add(seen);
       for (const oldest of this.readsSeen) {
@@ -1304,7 +1312,7 @@ export class Authorizer {
    * in `LISTING_AUDIT_MS`.
    */
   private listed(principal: Principal, meta: RequestMeta, operation: string, { runId }: { runId: string }): void {
-    const key = JSON.stringify([principal.id, principal.credentialId, runId]);
+    const key = JSON.stringify([...callerOf(principal, meta), runId]);
     const now = this.now().getTime();
     const last = this.listingsSeen.get(key);
     if (last !== undefined && now - last < LISTING_AUDIT_MS) return;

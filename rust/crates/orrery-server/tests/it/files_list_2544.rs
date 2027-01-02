@@ -237,8 +237,11 @@ impl Files {
         provider: Option<Rc<dyn WorkspaceProvider>>,
     ) -> Self {
         let flags = only_features(flags);
+        let key = dir.named("ws/deploy.key");
         let files = WorkspaceFileOptions {
             refuse: vec![dir.named("ws/.orrery"), dir.named("ws/orrery.config.yaml")],
+            // As when the configuration names a file with a key in it.
+            named: Some(Rc::new(move || vec![key.clone()])),
             copies: Rc::new(Snapshots::new(dir.named("copies"), SnapshotOptions::default())),
             delegated: Some(delegated_workspaces(DelegatedWorkspacesOptions {
                 reach: ReachOptions {
@@ -783,12 +786,13 @@ fn of_a_folder_leave_out_orrerys_own_files_without_a_word_and_names_that_cannot_
     run(async {
         let f = Files::new().await;
         let ws = f.dir.at("ws");
-        let refused = [ws.join(".orrery/log"), ws.join("orrery.config.yaml")];
+        let refused = [".orrery/log", "orrery.config.yaml", "deploy.key"].map(|path| ws.join(path));
         for path in &refused {
             write(path, "SECRET");
         }
         write(&ws.join("ok.txt"), "ok");
-        f.tool(&[&refused[0], &refused[1], &ws.join("ok.txt")]).await;
+        f.tool(&[&refused[0], &refused[1], &refused[2], &ws.join("ok.txt")])
+            .await;
         let before = f.list(json!({})).await;
         assert_eq!(shorts(&before), [written("ok.txt")]);
         assert!(!incomplete(&before).contains("names"), "{before}");

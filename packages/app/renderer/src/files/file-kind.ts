@@ -44,6 +44,13 @@ export function fileKind(mediaType: string): FileKind {
 /** Whether a picture of this type may move, so it starts only when asked under reduced motion. */
 export const mayMove = (mediaType: string): boolean => CAN_MOVE.has(essence(mediaType));
 
+/**
+ * Whether a small preview may be drawn that nobody asked for. Not an SVG: it is drawn by what it says to
+ * draw, and a few hundred bytes of one can keep the page busy for minutes. It waits to be opened.
+ */
+export const drawnUnasked = (mediaType: string): boolean =>
+  fileKind(mediaType) === "image" && essence(mediaType) !== "image/svg+xml";
+
 /** SVG is the one type that is both: a picture to look at and text an agent wrote. */
 export const isPictureAndText = (mediaType: string): boolean =>
   fileKind(mediaType) === "image" && isTextMediaType(mediaType);

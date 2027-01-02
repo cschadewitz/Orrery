@@ -230,7 +230,7 @@ describe("whose files they are", () => {
   it("deletes what only a removed connection held, now and at the next start", async () => {
     const first = cache();
     const [mine, shared] = [await keep(first, Buffer.from("mine")), await keep(first, Buffer.from("shared"))];
-    await contents(first, shared, 6, "two");
+    await keep(first, Buffer.from("shared"), "two");
     await first.close();
     const one = cache();
     await one.forget("one");
@@ -239,6 +239,16 @@ describe("whose files they are", () => {
     await one.close();
     await cache().keepOnly(new Set(["three"]));
     expect(files()).toEqual([]);
+  });
+
+  it("does not give a connection a file that only another one brought", async () => {
+    const one = cache();
+    const hash = await keep(one, Buffer.from("mine"));
+    expect(await one.open(hash, 4, "two")).toBeUndefined();
+    expect(await one.holds(hash, 4, "two")).toBe(false);
+    await keep(one, Buffer.from("mine"), "two");
+    expect(await contents(one, hash, 4, "two")).toEqual(Buffer.from("mine"));
+    expect(files()).toEqual([hash]);
   });
 
   it("makes no folder when there is nothing to forget", async () => {
