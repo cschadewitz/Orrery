@@ -432,7 +432,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/memory.rs"]
 [[source]]
 ts = "packages/protocol/src/peers.ts"
 state = "ported"
-blob = "061fed11297e4890b8a107c0725176e39611ef52"
+blob = "be4edce5dfa48f526dfb519989b9fc88429d4e5f"
 rust = ["rust/crates/orrery-protocol/src/generated/peers.rs", "rust/crates/orrery-protocol/src/peers.rs"]
 
 [[test]]
@@ -569,7 +569,7 @@ note = "'is listed in hello.admitFields' tests the server's method list"
 [[test]]
 ts = "packages/daemon/test/peers-bridge-wire-376.test.ts"
 state = "ported"
-blob = "6dc2fc5b5390a84748df98884146e8195740aa93"
+blob = "b09f434cfc9c795329baabe64a065e9612a34a93"
 rust = ["rust/crates/orrery-server/tests/it/peer_bridge.rs", "rust/crates/orrery-delegation/tests/it/peer_bridge_remote.rs"]
 
 [[test]]
