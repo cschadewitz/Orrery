@@ -9,7 +9,7 @@ import { DaemonClient } from "../../src/client/daemon-client.js";
 import { FileCache } from "../../src/main/files/cache.js";
 import { Lane } from "../../src/main/files/lane.js";
 import { FileTransfer, type TransferTiming } from "../../src/main/files/transfer.js";
-import { FakeDaemon } from "./fake-daemon.js";
+import { FakeDaemon, wholePieces } from "./fake-daemon.js";
 
 let dir: string;
 let daemon: FakeDaemon;
@@ -30,7 +30,15 @@ afterEach(async () => {
 
 function transfer(id: string, timing: Partial<TransferTiming> = { retryDelaysMs: [10, 20, 40, 80] }) {
   const client = new DaemonClient(daemon.url);
-  return new FileTransfer({ view: daemon.view(id), client, lane, store: cache, holder: "one", timing });
+  return new FileTransfer({
+    view: daemon.view(id),
+    client,
+    lane,
+    pace: wholePieces(),
+    store: cache,
+    holder: "one",
+    timing,
+  });
 }
 const kept = () => readdirSync(dir).filter((name) => /^[0-9a-f]{64}$/.test(name));
 

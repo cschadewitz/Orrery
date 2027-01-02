@@ -273,10 +273,18 @@ pub struct Authorizer {
 }
 
 /// Who read a file of a workspace, and what came of it.
-type ReadSeen = (String, Option<String>, WorkspaceRead);
+type ReadSeen = (Caller, WorkspaceRead);
 
 /// Who asked for the files of which run.
-type ListingSeen = (String, Option<String>, String);
+type ListingSeen = (Caller, String);
+
+/// A caller as the audit log tells them apart: the same credential from another address is another one.
+type Caller = (String, Option<String>, AuditTransport, Option<String>);
+
+fn caller_of(principal: &Principal, meta: &RequestMeta) -> Caller {
+    let credential = principal.credential_id.clone();
+    (principal.id.clone(), credential, meta.transport, meta.remote.clone())
+}
 
 /// How many workspace reads are remembered as written to the audit log.
 const MAX_READS_SEEN: usize = 4096;
@@ -695,15 +703,15 @@ impl Authorizer {
     }
 
     /// One look at a file of a run's workspace (#2539): the run, the path and the version, never what is
-    /// in it. A file read in a thousand pieces is one entry: an entry is written once for a caller, a
-    /// file and a version (while this daemon runs and remembers it, `MAX_READS_SEEN`), whichever of the
-    /// two methods came first. So is one that failed, for each reason. A refusal is written every time,
-    /// with the reason the caller is not told.
+    /// in it. A file read in a thousand pieces is one entry: an entry is written once for a caller at an
+    /// address, a file and a version (while this daemon runs and remembers it, `MAX_READS_SEEN`),
+    /// whichever of the two methods came first. So is one that failed, for each reason. A refusal is
+    /// written every time, with the reason the caller is not told.
     fn workspace_read(&self, principal: &Principal, meta: &RequestMeta, operation: &str, read: WorkspaceRead) {
         use WorkspaceReadOutcome::{Failed, Omitted, Refused, Served};
         if read.outcome != Refused {
             let mut seen = self.reads_seen.borrow_mut();
-            if !seen.insert((principal.id.clone(), principal.credential_id.clone(), read.clone())) {
+            if !seen.insert((caller_of(principal, meta), read.clone())) {
                 return;
             }
             while seen.len() > MAX_READS_SEEN {
@@ -755,8 +763,7 @@ impl Authorizer {
     fn listed(&self, principal: &Principal, meta: &RequestMeta, operation: &str, params: &Json) {
         let run_id = &params["runId"];
         let key = (
-            principal.id.clone(),
-            principal.credential_id.clone(),
+            caller_of(principal, meta),
             run_id.as_str().unwrap_or_default().to_owned(),
         );
         let now = self.clock.now();

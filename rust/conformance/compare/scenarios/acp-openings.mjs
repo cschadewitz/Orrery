@@ -20,9 +20,16 @@ export async function run(daemon) {
     const runId = await begin(id);
     await story(runId);
     // What neither daemon hears is no difference, and would prove nothing.
+    const { run } = await daemon.must("runs.get", { runId });
+    if (run.status !== "succeeded") throw new Error(`the run of ${id} is ${run.status}, not succeeded`);
     const { events } = await daemon.must("runs.events", { runId });
-    const heard = openingsIn(events).length;
+    const lists = events.filter(
+      ({ type, payload }) => type === "agent.update" && payload.update.kind === "available_commands_update",
+    );
     const sent = id === IN_TIME ? 1 : 0;
+    // One anywhere else in the log counts too, whichever session it is of.
+    if (lists.length !== sent) throw new Error(`the log of ${id} has ${lists.length} lists of commands, not ${sent}`);
+    const heard = openingsIn(events).length;
     if (heard !== sent) throw new Error(`the log of ${id} has ${heard} lists of commands where it opened, not ${sent}`);
   }
 }

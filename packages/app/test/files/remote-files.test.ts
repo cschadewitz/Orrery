@@ -15,7 +15,7 @@ import { streamTransport, type StreamTransport } from "../../src/client/stream-t
 import type { FileHandle } from "../../src/files-bridge.js";
 import { FileCache } from "../../src/main/files/cache.js";
 import { RemoteFiles, type FilesConnection } from "../../src/main/files/remote-files.js";
-import { FakeDaemon } from "./fake-daemon.js";
+import { FakeDaemon, wholePieces } from "./fake-daemon.js";
 
 const WINDOW = 7;
 let dir: string;
@@ -38,6 +38,7 @@ beforeEach(async () => {
     connection: () => connection,
     cache,
     timing: { retryDelaysMs: [10, 20, 40, 80] },
+    pace: wholePieces,
   });
 });
 afterEach(async () => {

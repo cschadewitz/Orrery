@@ -1,5 +1,5 @@
 /** What is kept of a run's log between two lists (#2683), and what makes it be read again. */
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,18 @@ const jsonl = async () => {
   const dir = await mkdtemp(join(tmpdir(), "run-memo-"));
   dirs.push(dir);
   return { dir, store: new JsonlEventStore(dir) };
+};
+/** Waits until a file written in `dir` now gets a later time than `file` has: a clock step is some ms on some kernels. */
+const nextClockStep = async (dir: string, file: string) => {
+  const last = (await stat(file, { bigint: true })).ctimeNs;
+  const probe = join(dir, "clock");
+  await vi.waitFor(
+    async () => {
+      await writeFile(probe, "now");
+      expect((await stat(probe, { bigint: true })).mtimeNs > last).toBe(true);
+    },
+    { interval: 1, timeout: 5_000 },
+  );
 };
 
 describe.each([
@@ -56,9 +68,16 @@ it("sees what another process wrote, and a log that was replaced by one of the s
   const line = await readFile(file, "utf8");
   await appendFile(file, line.replace('"seq":0', '"seq":1'));
   const second = await store.revision("run_a");
+  // Put in its place by a rename, as the store's own rewrite does: another file, whatever the clock says.
+  await writeFile(`${file}.rewrite`, line + line.replace('"seq":0', '"seq":2'));
+  await rename(`${file}.rewrite`, file);
+  const third = await store.revision("run_a");
+  // Removed and made again, which only something other than Orrery does. The new file often gets the old
+  // one's inode, so only its times tell, and those are no finer than the file system's clock.
+  await nextClockStep(dir, file);
   await rm(file);
-  await writeFile(file, line + line.replace('"seq":0', '"seq":2'));
-  expect(new Set([first, second, await store.revision("run_a")]).size).toBe(3);
+  await writeFile(file, line + line.replace('"seq":0', '"seq":3'));
+  expect(new Set([first, second, third, await store.revision("run_a")]).size).toBe(4);
 });
 
 const created = (runId: string, over = {}): OrreryEventInput => ({

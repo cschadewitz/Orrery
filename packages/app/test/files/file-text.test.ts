@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { DaemonClient } from "../../src/client/daemon-client.js";
 import { FileCache } from "../../src/main/files/cache.js";
 import { RemoteFiles } from "../../src/main/files/remote-files.js";
-import { FakeDaemon } from "./fake-daemon.js";
+import { FakeDaemon, wholePieces } from "./fake-daemon.js";
 
 const WINDOW = 7;
 let dir: string;
@@ -22,6 +22,7 @@ beforeEach(async () => {
     connection: () => ({ generation: "1:1", holder: "one", client, methods: daemon.methods }),
     cache: new FileCache({ dir }),
     timing: { retryDelaysMs: [] },
+    pace: wholePieces,
   });
 });
 afterEach(async () => {

@@ -312,9 +312,9 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     ]);
 
     // Before the proxy is started: which providers a proxy could be started for, asked of
-    // this checkout, which has to say the one this job's proxy stands in for.
+    // this checkout, which has to name the one this job's proxy stands in for.
     const could = runner(false).bash(script(COULD));
-    expect([could.status, could.stdout]).toEqual([0, `a proxy could be started for: ${STANDS_IN_FOR}\n`]);
+    expect([could.status, could.stdout]).toEqual([0, `a proxy could be started for: ${STANDS_IN_FOR},openai\n`]);
     // Where the program names another provider, or none, the step ends before a proxy is started.
     for (const [says, shown] of [
       ["openai", "openai"],

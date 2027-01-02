@@ -12,9 +12,10 @@ function jobs(lane: Lane) {
       finish.get(name)!();
       await new Promise((resolve) => setImmediate(resolve));
     },
-    add: (name: string, priority: Priority) => {
+    add: (name: string, priority: Priority, of?: object) => {
       const job = {
         priority,
+        ...(of ? { of } : {}),
         start: () => {
           started.push(name);
           return new Promise<void>((resolve) => finish.set(name, resolve));
@@ -63,6 +64,44 @@ describe("the lane", () => {
     await end("running");
     await end("seeked");
     expect(started).toEqual(["running", "seeked", "ahead"]);
+  });
+
+  /** #2781: three calls of one file fill the lane. */
+  it("lets a file's next part wait for a question and another file that are as urgent", async () => {
+    const lane = new Lane();
+    const { add, started, end } = jobs(lane);
+    const large = {};
+    const parts = ["1", "2", "3", "4", "5"].map((name) => add(name, "interactive", large));
+    add("picture", "interactive", {});
+    add("question", "interactive");
+    add("ahead", "background");
+    const next = async (piece: number) => {
+      const ended = end(String(piece));
+      lane.again(parts[piece - 1]!);
+      await ended;
+    };
+    expect(started).toEqual(["1", "2", "3"]);
+    await next(1);
+    expect(started.slice(3)).toEqual(["picture"]);
+    await next(2);
+    expect(started.slice(4)).toEqual(["question"]);
+    // Then the large file goes on with the pieces it had begun, and nothing else ran out of order.
+    await end("picture");
+    await end("question");
+    expect(started.slice(5)).toEqual(["2", "1"]);
+  });
+
+  it("gives each of several files its turn", async () => {
+    const lane = new Lane();
+    const { add, started, end } = jobs(lane);
+    const files = ["a", "b", "c", "d"].map((name) => ({ name }));
+    for (const of of files) for (const n of [1, 2]) add(`${of.name}${n}`, "interactive", of);
+    // Places that are free are taken at once.
+    expect(started).toEqual(["a1", "a2", "b1"]);
+    await end("a1");
+    await end("a2");
+    await end("b1");
+    expect(started.slice(3)).toEqual(["c1", "d1", "b2"]);
   });
 
   /** #2546: "fetching ahead never delays ... a file the person opened". */

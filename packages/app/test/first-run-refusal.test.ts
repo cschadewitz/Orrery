@@ -27,6 +27,9 @@ it("names operating system and Git failures by their code, never their text", ()
     "Git was not found",
   );
   expect(failureReason(Object.assign(new Error("/private/needle"), { code: "EACCES" }))).toContain("permissions");
+  const port = failureReason(Object.assign(new Error("listen EADDRINUSE 127.0.0.1:50001"), { code: "EADDRINUSE" }));
+  expect(port).toContain("port that setup needs for this app workspace is in use by another program. Try again");
+  expect(port).not.toMatch(/Git|permissions|50001/);
   expect(failureReason(new Error("anything"))).toBeUndefined();
   for (const error of [git, Object.assign(new Error("/private/needle"), { code: "EPERM" })])
     expect(failureReason(error)).not.toContain("needle");

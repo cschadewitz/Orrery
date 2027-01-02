@@ -40,6 +40,7 @@ impl Files {
                 hosts: vec![Rc::new(this_machine())],
                 files: Some(WorkspaceFileOptions {
                     refuse: Vec::new(),
+                    named: None,
                     copies: Rc::new(copies),
                     delegated: None,
                 }),

@@ -345,9 +345,11 @@ The words follow the same rule as automatic sign-in's, and travel through the sa
 - **For which credential:** only the one the app's record names as issued by the app, from a preset
   that holds the permission. An imported credential, a saved HTTPS connection, a read-only profile and
   a credential without a record are left alone.
-- **Nothing but `files.read` is added.** The preset, the principal and the lifetime are the ones there
-  were. If that preset has come to hold anything else on the server meanwhile, the new credential is
-  not used: bringing that is an ordinary sign-in's.
+- **No other permission, run or workflow is added.** The preset, the principal and the lifetime are the
+  ones there were. If that preset has come to hold another permission on the server meanwhile, or reach
+  other runs or workflows, the new credential is not used: bringing that is an ordinary sign-in's. The
+  daemon does not tell a client which secrets and capabilities its credential may use, so a difference in
+  those is not seen.
 - **The order:** the daemon must accept the new credential for the same principal and workspace, with
   `files.read` and otherwise exactly the permissions, runs and workflows of the old one. Only then is it
   stored and becomes the profile's, in one write. The push stream is opened again with it, and then the
@@ -580,6 +582,12 @@ the run finishes or stops to ask a person, so that they open at once and after t
 - **Behind everything else:** one call at a time, at most 1 MiB, and only while no other file is asked
   for, so it holds one of the connection's eight sockets at most. A file somebody opens starts at once
   in the places that are free. That one call still shares the line's bandwidth while it is on its way.
+- **On a slow line** every file, also one somebody opened, comes in parts of less than 1 MiB, as large as
+  keeps other calls waiting behind it for about 0.3 seconds. The app measures that on each connection
+  anew (`packages/app/src/main/files/pace.ts`). Files take turns after each part, so one that is opened
+  during a long download starts at its next answer. When an answer is lost, only that part is asked for
+  again. When the app connects anew, or to something else, a file that was not complete starts from the
+  beginning, and its parts are removed.
 - **Not on battery.** Electron tells the app that the computer runs on battery, but neither the charge
   nor a battery saver, so the app waits for as long as it is unplugged. **A metered connection is not
   noticed:** Electron offers nothing that says so. Choose **None** under **Space for files from other

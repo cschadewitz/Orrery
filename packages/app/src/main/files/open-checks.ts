@@ -1,11 +1,14 @@
 /**
- * What a file on the open list may still hold that would run (#2542): macros in an office file, and
- * formulas in a CSV. Read from the checked file, before a copy is made for another program.
+ * What a file on the open list may still hold that would run (#2542): macros in an office file,
+ * formulas in a CSV, or a list of addresses under the name of a recording. Read from the checked file,
+ * before a copy is made for another program.
  *
  * - **Office files** are ZIP archives, and the daemon passes their type on as the agent claimed it.
  *   The list of an archive's parts is read, and a file is refused when a part is where macros are
  *   kept, or when the list cannot be read. That is a check of names: what a part holds, and links
  *   and embedded objects, are left to the office program, which the mark of `marks.ts` warns.
+ * - **Recordings and pictures the daemon does not look into** are opened when they start as their type
+ *   does. A player goes by what is in a file, and plays a list of addresses called `take.flac`.
  * - **CSV.** A spreadsheet reads a field that starts with `=`, `+`, `-` or `@` as a formula, and a
  *   formula can fetch an address or, with a person's consent, start a program. There is no way to
  *   say in a CSV that a field is only text, and changing the fields would open another file than
@@ -18,6 +21,7 @@ import type { CheckedFile } from "./copies.js";
 const NOT_READ = "This file could not be checked for macros, so it can be saved but not opened from here.";
 const MACROS = "This file holds macros, so it can be saved but not opened from here.";
 const FORMULAS = "This table holds formulas a spreadsheet would run, so it can be saved but not opened from here.";
+const ANOTHER = "This file is not what its type says, so it can be saved but not opened from here.";
 const NOT_TEXT = "This table is not plain text, so it can be saved but not opened from here.";
 
 /** One sentence when the file is not opened, or `undefined`. */
@@ -28,8 +32,31 @@ export async function whyNotOpened(mediaType: string, file: CheckedFile): Promis
     if (!parts) return NOT_READ;
     return parts.some(holdsMacros) ? MACROS : undefined;
   }
+  const starts = STARTS[type];
+  if (starts !== undefined) {
+    const head = Buffer.from(await file.read(0, Math.min(HEAD_BYTES, file.size))).toString("latin1");
+    return starts.test(head) ? undefined : ANOTHER;
+  }
   return type === "text/csv" ? csvProblem(file) : undefined;
 }
+
+const HEAD_BYTES = 16;
+/**
+ * How a file of these types starts. The daemon holds the other pictures and recordings of the open
+ * list to their type, and passes these on as the agent claimed them.
+ */
+const STARTS: Readonly<Record<string, RegExp | undefined>> = {
+  "audio/flac": /^fLaC/,
+  // ADTS frames, or the older ADIF header.
+  "audio/aac": /^(?:\xff[\xf0\xf1\xf8\xf9]|ADIF)/,
+  "video/quicktime": /^[^]{4}(?:ftyp|moov|mdat|wide|free|skip|pnot)/,
+  // The EBML header, 1A 45 DF A3.
+  "video/x-matroska": /^\cZE\xdf\xa3/,
+  "image/tiff": /^(?:II[*+]\0|MM\0[*+])/,
+  "image/heic": /^[^]{4}ftyp/,
+  "image/heif": /^[^]{4}ftyp/,
+  "image/bmp": /^BM/,
+};
 
 /** Where Office and OpenDocument keep macros and the dialogs that run them. */
 const holdsMacros = (part: string): boolean =>

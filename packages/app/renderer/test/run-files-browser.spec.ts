@@ -19,7 +19,7 @@ const entry = (path: string, mediaType: string, more: Partial<FileEntry> = {}): 
   at: "2026-12-24T14:02:31.000Z",
   ...more,
 });
-const picture = (n: number): FileEntry => entry(`charts/plot-${n}.svg`, "image/svg+xml");
+const picture = (n: number): FileEntry => entry(`charts/plot-${n}.png`, "image/png");
 const text = (n: number): FileEntry => entry(`src/module-${String(n).padStart(4, "0")}.ts`, "text/plain");
 const some = <T>(count: number, make: (n: number) => T): T[] => Array.from({ length: count }, (_, n) => make(n));
 
@@ -82,10 +82,10 @@ test("a picture is fetched while its tile is on screen, and let go when it is no
   const atTop = (await asked()).out;
   expect(atTop.length).toBeGreaterThan(5);
   expect(atTop.length).toBeLessThan(24);
-  expect(atTop.join()).toContain("plot-0.svg");
+  expect(atTop.join()).toContain("plot-0.png");
   await scroller(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
-  await expect.poll(async () => (await asked()).out.join()).toContain("plot-59.svg");
-  await expect.poll(async () => (await asked()).out.join()).not.toContain("plot-0.svg");
+  await expect.poll(async () => (await asked()).out.join()).toContain("plot-59.png");
+  await expect.poll(async () => (await asked()).out.join()).not.toContain("plot-0.png");
   expect((await asked()).out.length).toBeLessThan(24);
 });
 
@@ -130,16 +130,16 @@ test("the arrows go by line and sideways in the grid, and on to the rows with Ta
   await grid.focus();
   const selected = () => page.locator('.orrery-files [aria-selected="true"]').getAttribute("title");
   await page.keyboard.press("ArrowDown");
-  expect(await selected()).toBe("charts/plot-0.svg");
+  expect(await selected()).toBe("charts/plot-0.png");
   await page.keyboard.press("ArrowRight");
-  expect(await selected()).toBe("charts/plot-1.svg");
+  expect(await selected()).toBe("charts/plot-1.png");
   await page.keyboard.press("ArrowDown");
-  expect(await selected()).toBe("charts/plot-4.svg");
+  expect(await selected()).toBe("charts/plot-4.png");
   // The last line has one tile.
   await page.keyboard.press("ArrowDown");
-  expect(await selected()).toBe("charts/plot-6.svg");
+  expect(await selected()).toBe("charts/plot-6.png");
   await page.keyboard.press("ArrowUp");
-  expect(await selected()).toBe("charts/plot-3.svg");
+  expect(await selected()).toBe("charts/plot-3.png");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("listbox", { name: "Files" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
