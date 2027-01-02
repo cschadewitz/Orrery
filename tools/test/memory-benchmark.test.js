@@ -1806,7 +1806,6 @@ describe("memory benchmark: the report", () => {
     turns: 1,
     briefBytes: 0,
     remembered: 0,
-    learned: null,
     costMicroUsd: null,
     leakProbe: "none",
     leaks: null,

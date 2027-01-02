@@ -104,7 +104,6 @@ export const requestThatCost = (costMicroUsd, index = 0) => ({
   turns: 1,
   briefBytes: 0,
   remembered: 0,
-  learned: null,
   costMicroUsd,
   leakProbe: "none",
   leaks: null,

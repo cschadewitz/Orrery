@@ -74,8 +74,6 @@ const METHODS = [
 ];
 /** The memory methods an arm with Orrery's memory needs as well (#1397). */
 const MEMORY_METHODS = ["memory.add", "memory.list"];
-/** And an arm that learns: it waits for consolidation and reviews what it proposed (#1402, #1403). */
-const LEARNING_METHODS = ["runs.list", "memory.digest", "memory.accept"];
 const GATE = "accept";
 const DEFAULT_MAX_CORRECTIONS = 2;
 /** Where a workspace holds what its workflow's steps produced (`produces` in workflows/). */
@@ -181,7 +179,6 @@ function emptyRequest(request, index) {
     briefBytes: 0,
     // How many notes the person told Orrery's memory as they made the request (#1400).
     remembered: 0,
-    learned: null,
     // Not measured yet: a price for the model's calls (#1392).
     costMicroUsd: null,
     // A request with canaries it must not see is a leak probe, and one that has not run has
@@ -655,11 +652,6 @@ export async function runOne({
     prepared = true;
     for (const id of agentIds) run.arm.agents[id] = armed.agents[id]?.record ?? {};
 
-    // The roles the arm fills as well (the consolidating agent's, arms.js), never one the configuration fills.
-    const taken = Object.keys(armed.roles ?? {}).filter((role) => Object.hasOwn(configuration.roles, role));
-    if (taken.length)
-      throw new RunFailure("setup", `the arm fills the role ${taken.join(", ")}, which the configuration fills`);
-    const roles = { ...configuration.roles, ...(armed.roles ?? {}) };
     const configFor = (site) => ({
       // What the arm sets for the whole workspace first, so that nothing below can be replaced by it.
       ...(armed.config ?? {}),
@@ -684,18 +676,15 @@ export async function runOne({
           env: { ...env, HOME: agentHome(id) },
           ...(definition.permissions ? { permissions: definition.permissions } : {}),
           ...(armed.agents[id]?.settings ?? {}),
-          roles: Object.entries(roles)
+          roles: Object.entries(configuration.roles)
             .filter(([, agentId]) => agentId === id)
             .map(([role]) => role),
         };
       }),
-      roles,
+      roles: configuration.roles,
       // Only this configuration's workflow: Orrery refuses a config with a workflow whose roles nobody fills.
-      // An arm that learns adds Orrery's own consolidation workflow and its prompt (arms.js).
-      workflows: [definitions.workflows.get(configuration.workflow), ...(armed.workflows ?? [])].map((file) =>
-        file.replaceAll("\\", "/"),
-      ),
-      templates: [...definitions.templateGlobs, ...(armed.templates ?? [])].map((glob) => glob.replaceAll("\\", "/")),
+      workflows: [definitions.workflows.get(configuration.workflow).replaceAll("\\", "/")],
+      templates: definitions.templateGlobs.map((glob) => glob.replaceAll("\\", "/")),
       program: { workflow: configuration.workflow, itemWorkflow: configuration.workflow },
       workspace: { provider: "local", root: site.workspace },
       humanInput: { mode: "pause" },
@@ -730,7 +719,7 @@ export async function runOne({
         protocol: { major: 2, minor: 0 },
       });
       // An arm with Orrery's memory needs a daemon that keeps it: one whose flag is on.
-      const needed = [...METHODS, ...(arm.phases.length ? MEMORY_METHODS : []), ...(arm.learn ? LEARNING_METHODS : [])];
+      const needed = arm.phases.length ? [...METHODS, ...MEMORY_METHODS] : METHODS;
       const absent = needed.filter((method) => !hello.methods?.includes(method));
       if (absent.length) throw new RunFailure("setup", `this Orrery daemon does not offer ${absent.join(", ")}`);
       if (site !== firstSite) continue;
@@ -789,7 +778,6 @@ export async function runOne({
       log(`request ${request.id}: submitted${sites.size > 1 ? ` in ${site.name}` : ""} by ${request.as}`);
       let outcome;
       let failure;
-      const submitted = new Date().toISOString();
       try {
         outcome = await runRequest({
           daemon: site.daemon,
@@ -805,17 +793,6 @@ export async function runOne({
       } catch (error) {
         failure = error instanceof RunFailure ? error : new RunFailure("request-error", error.message);
       }
-      // What Orrery learns from the request is the request's: its calls are marked with it and
-      // counted in its cost, and the leak probe watches them, as it watches the request's own.
-      if (!failure && arm.learn)
-        try {
-          entry.learned = await arm.learn(armContext, { call, since: submitted });
-        } catch (error) {
-          failure = Object.assign(
-            new RunFailure("request-error", `Orrery's learning from the request did not finish: ${error.message}`),
-            { ids: outcome, corrections: outcome.corrections, replayed: outcome.replayed },
-          );
-        }
       gateway.setRequest(-1);
       const runId = (failure ? failure.ids?.runId : outcome.runId) ?? null;
       await hooks.requestRan?.(dirs, index);

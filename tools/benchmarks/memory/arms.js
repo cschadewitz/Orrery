@@ -24,18 +24,9 @@
  * definitions by id and `side` the agents' side (side.js), where the homes are: an arm changes
  * and reads them through it, and through nothing else. Four arms ship here: `no-memory`, the
  * floor, and `agent-memory`, the agents' own memory as their definitions switch it on (#1390);
- * `orrery-memory`, Orrery's memory alone, and `both`, Orrery's memory with the agents' own (#1400);
- * and `orrery-learning`, Orrery's memory alone with what it learns for itself (consolidation,
- * #1402) reviewed by the scripted person, who accepts every proposed note (#1400).
- *
- * An arm that learns also has `learn(ctx, { call, since })`, which the harness calls after each
- * request with the caller of the person who made it: it waits for Orrery's consolidation of the
- * request to end and does the person's review, and says what it found
- * (`{ consolidations, failed, proposed, accepted }`). Its `workflows` and `templates` are added to
- * every workspace's configuration: the consolidation workflow and its prompt are Orrery's own.
+ * `orrery-memory`, Orrery's memory alone, and `both`, Orrery's memory with the agents' own (#1400).
  */
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { files, sameAccount } from "./side.js";
 
@@ -256,92 +247,10 @@ export const both = {
   async teardown() {},
 };
 
-/** The repository this benchmark is in: Orrery's own workflows and templates are there. */
-const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-
-/** The workflow Orrery consolidates with, and the one prompt it needs (#1402). */
-export const CONSOLIDATE_WORKFLOW = "memory-consolidate";
-export const CONSOLIDATE_FILES = {
-  workflows: [join(REPOSITORY, "workflows", "memory-consolidate.yaml")],
-  templates: [join(REPOSITORY, "templates", "memory", "*.md")],
-};
-
-/**
- * The phases of the learning arm: the Orrery arms' own, then what Orrery learns for itself after
- * a request (`consolidate`, #1402), and the scripted person's review of what it proposed
- * (`review`, #1403 with admission `ask`: the person accepts every proposed note as it is worded).
- */
-export const LEARNING_PHASES = [...ORRERY_PHASES, "consolidate", "review"];
-
-/** The longest the harness waits for a request's consolidation to end. */
-export const LEARN_TIMEOUT_MS = 15 * 60_000;
-/** The statuses a consolidation run ends in. */
-const ENDED = new Set(["succeeded", "failed", "cancelled"]);
-const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-
-/**
- * After a request: wait for every consolidation Orrery started since `since` (the request's
- * submission) to end, then accept every note waiting for the person whose `call` this is. A
- * consolidation that never starts or never ends is the request's error, not a note nobody made.
- */
-export async function learnAndReview(_ctx, { call, since, timeoutMs = LEARN_TIMEOUT_MS, every = 500, sleep = pause }) {
-  const deadline = Date.now() + timeoutMs;
-  let runs;
-  for (;;) {
-    ({ runs } = await call("runs.list", { workflowId: CONSOLIDATE_WORKFLOW, createdFrom: since, roots: true }));
-    if (runs.length > 0 && runs.every((run) => ENDED.has(run.status))) break;
-    if (Date.now() >= deadline)
-      throw new Error(
-        runs.length === 0
-          ? "Orrery did not start a consolidation of the request"
-          : "Orrery's consolidation of the request did not end in time",
-      );
-    await sleep(every);
-  }
-  const failed = runs.filter((run) => run.status !== "succeeded").length;
-  const { waiting } = await call("memory.digest", { since });
-  let accepted = 0;
-  for (const entry of waiting) {
-    await call("memory.accept", { id: entry.id });
-    accepted++;
-  }
-  return { consolidations: runs.length, failed, proposed: waiting.length, accepted };
-}
-
-export const orreryLearning = {
-  id: "orrery-learning",
-  description:
-    "Orrery's memory alone, as under `orrery-memory`, and what Orrery learns for itself: after each request it consolidates the request's record into proposed notes, and the person accepts every one of them before the next request.",
-  carries: ["orrery-memory"],
-  phases: LEARNING_PHASES,
-  async prepare(ctx) {
-    const armed = await orreryMemory.prepare(ctx);
-    // The consolidation step is an agent turn of the run's own agent: the first, in a configuration of two.
-    const [consolidator] = ctx.agents.keys();
-    for (const id of Object.keys(armed.agents))
-      armed.agents[id].record = { ...armed.agents[id].record, consolidates: id === consolidator };
-    return {
-      ...armed,
-      config: {
-        memory: { ...ORRERY_MEMORY_CONFIG, admission: "ask", consolidate: { enabled: true, agent: consolidator } },
-      },
-      // The shipped workflow's step is done by the `reviewer` role, which no configuration here fills.
-      roles: { reviewer: consolidator },
-      ...CONSOLIDATE_FILES,
-    };
-  },
-  betweenRequests: freshHomes,
-  remember: tell,
-  briefs: receipts,
-  learn: learnAndReview,
-  async teardown() {},
-};
-
 /** The arms the harness knows, by id. */
 export const ARMS = new Map([
   [noMemory.id, noMemory],
   [agentMemory.id, agentMemory],
   [orreryMemory.id, orreryMemory],
   [both.id, both],
-  [orreryLearning.id, orreryLearning],
 ]);

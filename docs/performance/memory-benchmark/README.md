@@ -501,7 +501,6 @@ of each agent) and `teardown`. Its `phases` say which phases of Orrery's memory 
 
 | `orrery-memory` | What Orrery's memory holds. | The daemon runs with `project-memory` on, and every workspace's configuration lets the person's private notes into a brief (the benchmark's repositories are never published) and offers the search and mark tools. Each agent's own memory is off as under `no-memory`, Orrery's own switch (`ownMemory: off`, #1399) is set as well, and its home directory is replaced before every request after the first: only Orrery's store carries. Before a request whose task says the person tells Orrery something (`remember`), the person adds those notes through `memory.add`, as `orrery memory add` does (#1397). |
 | `both` | What Orrery's memory holds and what each agent keeps for itself. | Orrery's memory as under `orrery-memory`, with each agent's own memory on as under `agent-memory` and Orrery's switch set to `on`. The arm records what each arm it combines records. |
-| `orrery-learning` | What Orrery's memory holds, with what it learns for itself once a person has reviewed it. | As under `orrery-memory`, and consolidation on (`memory.consolidate`, #1402) with admission left to a person (`ask`, #1403). After each request the harness waits for Orrery to consolidate it, with its own `memory-consolidate` workflow and prompt, done by the configuration's first agent in the `reviewer` role; then the scripted person accepts every note waiting for them, as worded (`memory.accept`). Its calls are the request's: marked with it, counted in its cost and watched by its leak probe. It is not a gate candidate: it is there so the promotion ladder's thresholds (#1404) have notes to act on. |
 
 What that means for Claude Code and for Codex, checked on the pinned versions, is in
 [AGENT-MEMORY.md](AGENT-MEMORY.md). The stand-in agent keeps no memory of its own, so under
@@ -511,11 +510,9 @@ through Orrery's own tool hook, so the Orrery arms run it with `nativeToolHook: 
 
 The phases the Orrery arms turn on are `explicit` (what the person tells Orrery's memory),
 `brief` (#1396), `search` (#1398) and `marks` (#1401); each run's `arm.phases` lists them.
-In `orrery-memory` and `both`, consolidation (#1402) and admission (#1403) are off: what an agent
-learns waits for a person's review, which the scripted person does not do there. A history task,
-whose fact is never told to memory, therefore measures only what the brief and the tools carry.
-`orrery-learning` adds `consolidate` and `review`: the scripted person reviews, and accepts every
-proposal.
+Consolidation (#1402) and admission (#1403) are off: what an agent learns waits for a person's
+review, which the scripted person does not do. A history task, whose fact is never told to
+memory, therefore measures only what the brief and the tools carry until they are on.
 
 ## The report
 
@@ -548,9 +545,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   `success`, `firstTry`, `corrections`, `replayed`, `staleErrors`, each check's result,
   `tokens`, `modelCalls`, `turns`, `briefBytes` (the size in UTF-8 bytes of every brief
   Orrery's memory gave the request's turns, from each turn's receipt), `remembered` (how many
-  notes the person told Orrery's memory), `learned` (in an arm that learns: how many
-  consolidations of the request ran and how many of them did not succeed, how many notes were
-  proposed to the person and how many they accepted; null in any other arm), `leakProbe`, `leaks` and `leakFindings`, and under
+  notes the person told Orrery's memory), `leakProbe`, `leaks` and `leakFindings`, and under
   `volatile.briefs` each brief's size and the ids of the entries it held. When
   a request fails to run, the report is still written: that request is `error`, the ones after
   it are `not-run`, and the run's `failure` names it.

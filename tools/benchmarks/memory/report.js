@@ -112,7 +112,7 @@ import { JOB_SHAPE, jobProblems } from "./job.js";
 import { LEAK_PLACES } from "./leaks.js";
 import { markOf } from "./mark.js";
 
-export const REPORT_SCHEMA_VERSION = 13;
+export const REPORT_SCHEMA_VERSION = 12;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -285,7 +285,6 @@ export const REPORT_SHAPE = {
       turns: "count",
       briefBytes: "count",
       remembered: "count",
-      "learned?": { consolidations: "count", failed: "count", proposed: "count", accepted: "count" },
       "costMicroUsd?": "count",
       leakProbe: oneOf(...LEAK_PROBES),
       "leaks?": "count",
