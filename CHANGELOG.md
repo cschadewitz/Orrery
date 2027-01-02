@@ -33,9 +33,10 @@ to read them as they stand.
 
 This is a release candidate, for testing. In short:
 
-- **New and experimental, all off until you turn them on:** the mobile companion
+- **New and experimental, off by default:** the mobile companion
   (`mobile-companion`), feedback triggers that start a run from a review on a pull request
   (`feedback-triggers`), and the tailnet's HTTPS addresses as a flag of their own (`tailnet-https`).
+  If you turned `tailnet-hosts` on before, those addresses stay on until you turn `tailnet-https` off.
   Project memory (`project-memory`, experimental since 0.10) gains a **Memory** view and new agent tools.
 - **Before you go back to an older version on Windows:** once a command hook has run there with
   `hooks` on, an older Orrery refuses that store. See **Store format**.
