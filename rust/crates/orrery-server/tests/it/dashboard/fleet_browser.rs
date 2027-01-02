@@ -36,10 +36,10 @@ async fn stream(on: &Started, browser: &Browser) -> EventStream {
 }
 
 #[track_caller]
-fn holds_none_of(packet: &Json, secrets: &[&str]) {
+fn holds_none_of(packet: &Json, planted: &[&str]) {
     let text = stringify(packet);
-    for secret in secrets {
-        assert!(!text.contains(secret), "{secret} in {text}");
+    for canary in planted {
+        assert!(!text.contains(canary), "{canary} in {text}");
     }
 }
 

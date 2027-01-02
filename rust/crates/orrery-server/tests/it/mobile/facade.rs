@@ -946,8 +946,8 @@ fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_o
         for id in [run_id, bob] {
             logs.push_str(&stringify(&to_value(&h.stores.events.read(id).await.unwrap())));
         }
-        for secret in CANARIES.into_iter().filter(|secret| *secret != BODY) {
-            assert!(logs.contains(secret), "{secret}");
+        for canary in CANARIES.into_iter().filter(|canary| *canary != BODY) {
+            assert!(logs.contains(canary), "{canary}");
         }
         assert!(logs.contains(&format!(r#""apiKey":"{VARIABLE}""#)));
         let desktop = stringify(&h.rpc(&h.tokens.owner, "inputs.list", json!({})).await["result"]);
@@ -1004,8 +1004,8 @@ fn sends_none_of_the_secrets_planted_in_a_run_its_steps_its_asks_its_artifacts_o
         }
         assert_eq!(detail["artifacts"].as_array().unwrap().len(), 3);
         let wire = stringify(&to_value(&replies));
-        for secret in CANARIES {
-            assert!(!wire.contains(secret), "{secret}");
+        for canary in CANARIES {
+            assert!(!wire.contains(canary), "{canary}");
         }
         // Nor anything else of the host: the store directory and the deployment the harness names.
         for other in ["/srv/store", "/opt/orrery", "/etc/orrery", "Ship it?", "ship", "hold"] {

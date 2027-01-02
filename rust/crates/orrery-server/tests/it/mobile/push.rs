@@ -431,8 +431,8 @@ async fn alerts_from_what_really_waits(register: Json, provider: MobilePushProvi
             assert_eq!(MOBILE_PUSH_FCM_DATA_SCHEMA.safe_parse(&data).unwrap(), data);
         }
         let wire = wire(sent);
-        for secret in [VARIABLE, PROMPT, OPTION, PATH, HOST, ERROR] {
-            assert!(!wire.contains(secret), "{secret}: {wire}");
+        for canary in [VARIABLE, PROMPT, OPTION, PATH, HOST, ERROR] {
+            assert!(!wire.contains(canary), "{canary}: {wire}");
         }
         for id in [&started, &failed, alice, "ask-canary-open", "secret", "gated", "other"] {
             assert!(!wire.contains(id), "{id}: {wire}");
