@@ -26,6 +26,7 @@ import {
   shiftAnchor,
   shiftScrollTop,
   tickOffset,
+  tickRoom,
   type ListMetrics,
 } from "../src/list/list-window.js";
 import { parseRowHeight } from "../src/list/row-height.js";
@@ -182,6 +183,23 @@ describe("the gutter", () => {
     expect(tickOffset(25_000, 50_000)).toBe(50);
     expect(tickOffset(49_999, 50_000)).toBeCloseTo(99.998);
     expect(tickOffset(3, 0)).toBe(0);
+  });
+
+  it("gives each tick the space up to half way to the next one, and the ends all of theirs (#2774)", () => {
+    expect(tickRoom([])).toEqual([]);
+    expect(tickRoom([40])).toEqual([{ above: 100, below: 100 }]);
+    // In the order they were given, whatever that is.
+    expect(tickRoom([50, 10, 20])).toEqual([
+      { above: 15, below: 100 },
+      { above: 100, below: 5 },
+      { above: 5, below: 15 },
+    ]);
+    // Two marks for one row have the same place, and so the same space.
+    expect(tickRoom([10, 10, 20])).toEqual([
+      { above: 100, below: 5 },
+      { above: 100, below: 5 },
+      { above: 5, below: 100 },
+    ]);
   });
 
   it("reads back the row a fraction of its height names", () => {

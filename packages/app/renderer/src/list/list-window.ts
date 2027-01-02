@@ -229,6 +229,25 @@ export function moveIndex(move: ListMove, selected: number | undefined, count: n
 export const tickOffset = (index: number, count: number): number =>
   count <= 0 ? 0 : (clampIndex(index, count) / count) * 100;
 
+/**
+ * How far each tick's target may reach up and down, as a percentage of the gutter's height: half way
+ * to the next tick, so that no target lies over another and each is under its own mark. The ends of
+ * the list have no neighbour, which is a full gutter of room. In the order of `offsets`.
+ */
+export function tickRoom(offsets: readonly number[]): { above: number; below: number }[] {
+  const sorted = [...new Set(offsets)].sort((a, b) => a - b);
+  const places = new Map(sorted.map((offset, place) => [offset, place]));
+  return offsets.map((offset) => {
+    const place = places.get(offset)!;
+    const before = sorted[place - 1];
+    const after = sorted[place + 1];
+    return {
+      above: before === undefined ? 100 : (offset - before) / 2,
+      below: after === undefined ? 100 : (after - offset) / 2,
+    };
+  });
+}
+
 /** Which row a fraction of the gutter's height names — clicking a tick's twin. */
 export const indexAtOffset = (fraction: number, count: number): number =>
   clampIndex(Math.floor(clamp(fraction, 0, 1) * count), count);

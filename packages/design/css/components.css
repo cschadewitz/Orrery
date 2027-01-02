@@ -686,28 +686,38 @@
   width: var(--space-2);
   background: var(--surface-canvas);
   flex: none;
+  /* Its height is what `cqh` below is a percentage of, as `top` is. */
+  container-type: size;
 }
 
 /* A tick is a button, not a mark: the one reason to draw a failure you cannot see is to be
    able to go to it. So the mark and the target are two boxes — the button is `hit-min` tall
-   and transparent, centred on the row it names, and the visible mark is drawn by `::before`
+   and transparent, around the row it names, and the visible mark is drawn by `::before`
    at `mark-sm`. A 4×3px target was the old answer and it was not one (#240). Ticks close
-   together therefore overlap; the later one wins, which is the right loss to take. */
+   together share the space between them (#2774): `--room-above` and `--room-below`, from the
+   list, are half the way to the next one, in percent of the gutter. */
 .orrery-minimap__tick {
   position: absolute;
   left: 0;
   right: 0;
-  height: var(--hit-min);
-  margin-top: calc(var(--hit-min) / -2);
-  display: flex;
-  align-items: center;
+  --above: min(var(--hit-min) / 2, var(--room-above) * 1cqh);
+  --below: min(var(--hit-min) / 2, var(--room-below) * 1cqh);
+  height: calc(var(--above) + var(--below));
+  margin-top: calc(var(--above) * -1);
   background: none;
 }
+/* Around the button's point on the row, which is not its middle when one neighbour is closer. A
+   mark may reach past a small target, and takes no click there. */
 .orrery-minimap__tick::before {
   content: "";
-  flex: 1;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--above);
   height: var(--mark-sm);
+  transform: translateY(-50%);
   background: currentcolor;
+  pointer-events: none;
 }
 .orrery-minimap__tick--failed {
   color: var(--status-failed);
