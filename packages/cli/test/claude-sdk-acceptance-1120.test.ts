@@ -874,7 +874,7 @@ edges: [{from: s, to: work}, {from: work, to: end}]
       }
     });
 
-    it.each(Array.from({ length: 20 }, (_, i) => i))("%i lets a person allow a host for the Claude session, and restarts it once a deny names the host (#1150)", async (probe) => {
+    it("lets a person allow a host for the Claude session, and restarts it once a deny names the host (#1150)", async () => {
       const hits: string[] = [];
       const target = createServer((req, res) => {
         hits.push(req.url ?? "");
@@ -883,10 +883,10 @@ edges: [{from: s, to: work}, {from: work, to: end}]
       await new Promise<void>((r) => target.listen(0, "127.0.0.1", () => r()));
       const port = (target.address() as AddressInfo).port;
       const asked: { title: string; options: string[] }[] = [];
-      const configDir = join(root, `orrery-1150-person-${probe}`);
+      const configDir = join(root, "orrery-1150-person");
       await mkdir(configDir, { recursive: true });
       const sidecar = permissionPolicyPath(configDir);
-      const ran = join(workspace, `person-ran-${probe}.txt`);
+      const ran = join(workspace, "person-ran.txt");
       const fetchVia = (session: AgentSession, tag: string) =>
         session.prompt(
           `CALL:${JSON.stringify({
@@ -935,10 +935,7 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         expect(session.acpSessionId).toBe(acpSessionId);
         expect(asked).toHaveLength(1);
         const commands = (await readFile(ran, "utf8")).split("\n").filter(Boolean);
-        const asked_ = model.requests.slice(-8).map((r) =>
-          r.messages.slice(-4).map((m) => `${m.role}: ${JSON.stringify(m.content).slice(0, 700)}`),
-        );
-        expect(commands, `PROBE-DUMP ${JSON.stringify(asked_)}`).toEqual(["orrery-1150-granted", "orrery-1150-kept", "orrery-1150-after"]);
+        expect(commands).toEqual(["orrery-1150-granted", "orrery-1150-kept", "orrery-1150-after"]);
       } finally {
         await session.close();
         target.close();

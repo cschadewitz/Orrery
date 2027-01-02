@@ -18,7 +18,8 @@ export interface Request {
 /**
  * A Messages endpoint. A prompt holding `CALL:{...}` is answered with that tool call, and one
  * holding `LOOP:{...}` with that call every time; `TOKENS:<n>` reports n input tokens a call. Anything
- * after a tool result, or any other prompt, with "done: " and the last tool result's text. A
+ * after a tool result, or any other prompt, with "done: " and the last tool result's text. Claude Code
+ * can add `system` messages of its own after either (what the sandbox allows now). A
  * prompt holding `SLOW` is answered only after a long wait (or never, when the turn is cancelled
  * and the request goes away). Every request body is kept.
  */
@@ -46,7 +47,7 @@ export function modelStandIn(): Promise<{ server: Server; url: string; requests:
       // Claude Code's side requests (titles, summaries) carry no tools: answer them plainly.
       const main = (request.tools?.length ?? 0) > 0;
       if (main) requests.push(request);
-      const last = request.messages[request.messages.length - 1]!;
+      const last = request.messages.findLast((m) => m.role !== "system")!;
       const result = blocks(last).find((b) => b.type === "tool_result");
       const calls = [...userText.matchAll(/CALL:(\{.*\})/g)];
       // `LOOP:{...}` asks for that call again after every result, so the turn never ends by itself.
