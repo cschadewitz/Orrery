@@ -148,7 +148,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/testing/src/two-daemons.ts"
 state = "not-needed"
-blob = "4f577b1cecc41ff3b67b65cc4a2a354037e212b2"
+blob = "ef6bc232f3bc1d51bac58dab3c27ba1001424e8b"
 note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[source]]
