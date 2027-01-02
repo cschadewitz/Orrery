@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import {
   ARTIFACTS_LIST_METHOD,
   type ArtifactView,
+  FILE_PIECE_MAX_BYTES,
   FILES_READ_METHOD,
   FILES_STAT_METHOD,
   type FileRef,
@@ -21,6 +22,7 @@ import {
   type FileView,
 } from "@orrery/protocol";
 import { WebSocketServer } from "ws";
+import type { PartSize } from "../../src/main/files/pace.js";
 
 export interface FakeFile {
   name: string;
@@ -30,6 +32,12 @@ export interface FakeFile {
 }
 
 export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+/**
+ * In place of the measured pace (#2781), for tests that count calls: each one asks for a whole piece,
+ * however long this machine takes.
+ */
+export const wholePieces = (): PartSize => ({ bytes: FILE_PIECE_MAX_BYTES, answered: () => undefined });
 
 export class FakeDaemon {
   /** By artifact id, or by `<run id>/<media id>`. Replace an entry's `bytes` to change the file. */

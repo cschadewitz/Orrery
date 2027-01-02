@@ -5,7 +5,7 @@
  *
  * What something on screen waits for goes before what is only fetched ahead for it. A running call
  * is never interrupted for a more urgent one: that would throw its bytes away, and over SSH its
- * connection too.
+ * connection too. A piece of a file that comes in parts (`pace.ts`) gives its place up after each.
  *
  * What nobody has asked to see (`ahead.ts`, #2546) goes one call at a time and only into an empty
  * lane, so it holds one place and one of the transport's sockets at most, and the other places are
@@ -45,6 +45,12 @@ export class Lane {
 
   add(job: LaneJob): void {
     this.waiting.push(job);
+    this.next();
+  }
+
+  /** A job that has more to do: before the others that are as urgent, and after any more urgent one. */
+  again(job: LaneJob): void {
+    this.waiting.unshift(job);
     this.next();
   }
 

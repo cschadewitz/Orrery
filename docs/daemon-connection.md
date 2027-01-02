@@ -580,6 +580,9 @@ the run finishes or stops to ask a person, so that they open at once and after t
 - **Behind everything else:** one call at a time, at most 1 MiB, and only while no other file is asked
   for, so it holds one of the connection's eight sockets at most. A file somebody opens starts at once
   in the places that are free. That one call still shares the line's bandwidth while it is on its way.
+- **On a slow line** every file, also one somebody opened, comes in parts of less than 1 MiB, as large as
+  keeps other calls waiting behind it for about 0.3 seconds. The app measures that on each connection
+  anew (`packages/app/src/main/files/pace.ts`).
 - **Not on battery.** Electron tells the app that the computer runs on battery, but neither the charge
   nor a battery saver, so the app waits for as long as it is unplugged. **A metered connection is not
   noticed:** Electron offers nothing that says so. Choose **None** under **Space for files from other
