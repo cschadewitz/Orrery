@@ -404,6 +404,12 @@ blob = "b1e77806c83165d6d9181253e9e74eca112be050"
 rust = ["rust/crates/orrery-server/tests/it/files_workspace_2539.rs", "rust/crates/orrery-server/tests/it/files_workspace_2539/contained.rs"]
 
 [[test]]
+ts = "packages/daemon/test/incubating-flags.ts"
+state = "ported"
+blob = "618053b280266d587645f793f3e3b0d033bd4a2e"
+rust = ["rust/crates/orrery-model/src/features.rs"]
+
+[[test]]
 ts = "packages/daemon/test/mcp-operator-boundary-projection.test.ts"
 state = "ported"
 blob = "fa300aa7881ba7627f7994c0803483681e20afef"

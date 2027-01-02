@@ -383,7 +383,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crate
 [[test]]
 ts = "packages/daemon/test/dashboard-reads-2004.test.ts"
 state = "ported"
-blob = "98de7e0e0cde9fcaf1cc2b519751584ef3f333f0"
+blob = "2bc338a118a88c8e11892c8e51fd0385f9f998bc"
 rust = ["rust/crates/orrery-server/tests/it/dashboard/canaries.rs", "rust/crates/orrery-server/tests/it/dashboard/reads.rs"]
 
 [[test]]
@@ -401,7 +401,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crat
 [[test]]
 ts = "packages/daemon/test/dashboard-security-2016.test.ts"
 state = "ported"
-blob = "9b2b223a683f6c0fbf08203269c3f18a1134de65"
+blob = "c75a0e4b75ae53b9388545c4abaa1c753d7aa208"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-dashboard/src/dashboard/owner_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/security_test.rs", "rust/crates/orrery-server/tests/it/dashboard/deployed.rs", "rust/crates/orrery-server/tests/it/dashboard/lan.rs", "rust/crates/orrery-server/tests/it/dashboard/pages.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs"]
 
 [[test]]
@@ -419,7 +419,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crat
 [[test]]
 ts = "packages/daemon/test/dashboard-sessions-2006.test.ts"
 state = "ported"
-blob = "5944a2a5e27638f537e098d7eedb2d093ce46519"
+blob = "0b92e92cea347c09bba031e1abb7aae7daffbaa9"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/sessions_test.rs", "rust/crates/orrery-server/tests/it/dashboard/deployed.rs", "rust/crates/orrery-server/tests/it/dashboard/pages.rs", "rust/crates/orrery-server/tests/it/dashboard/rows.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs"]
 
 [[test]]
@@ -485,7 +485,7 @@ rust = ["rust/crates/orrery-server/tests/it/mobile/commands.rs", "rust/crates/or
 [[test]]
 ts = "packages/daemon/test/mobile-facade.test.ts"
 state = "ported"
-blob = "906a614561565970670d05ebfba4ffb353b7e06d"
+blob = "f58b453ff56d2f55c54900de33d2669ca1f3c97e"
 rust = ["rust/crates/orrery-server/tests/it/mobile/facade.rs", "rust/crates/orrery-dashboard/src/mobile_facade_test.rs"]
 
 [[test]]

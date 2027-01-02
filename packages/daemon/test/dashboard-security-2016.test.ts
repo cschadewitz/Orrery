@@ -67,6 +67,7 @@ import { DASHBOARD_SESSION_LIMITS, type DashboardListener, type DashboardMount }
 import { routeDashboard, type BodyTimers, type DashboardRuntime } from "../src/dashboard/routes.js";
 import { DashboardSessions, SignInLimiter } from "../src/dashboard/sessions.js";
 import { harness, type Harness } from "./security-harness.js";
+import { incubatingWithout } from "./incubating-flags.js";
 
 const linux = process.platform === "linux";
 const INGRESS_ORIGIN = "https://daemon.example.ts.net";
@@ -385,6 +386,7 @@ beforeAll(async () => {
       (...args: unknown[]) => void logLines.push(args.map(String).join(" ")),
     );
   vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
+  vi.stubEnv("ORRERY_INCUBATING", incubatingWithout("remote-files"));
   h = await harness({ credentials, revalidateMs: 50 }, undefined, {
     // An identity, so the read facade mounts and the allowlisted reads answer.
     identity: createDaemonIdentity("20162016-2016-4016-8016-201620162016"),
@@ -1261,6 +1263,7 @@ describe("streams, sessions and sign-in floods", () => {
 
     beforeAll(async () => {
       vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
+      vi.stubEnv("ORRERY_INCUBATING", incubatingWithout("remote-files"));
       f = await harness({}, undefined, {
         identity: createDaemonIdentity("20162016-2016-4016-8016-201620162017"),
         dashboard: {

@@ -33,6 +33,8 @@ enum Next {
     Piece(Vec<u8>),
     Fail(&'static str),
     Abort(AbortController),
+    /// Until something is in this folder.
+    WaitIn(std::path::PathBuf),
     #[cfg(unix)]
     Wait(std::path::PathBuf),
 }
@@ -48,6 +50,9 @@ impl BytePieces for Scripted {
                 Some(Next::Piece(piece)) => return Ok(Some(piece)),
                 Some(Next::Fail(message)) => return Err(OrreryError::plain(message)),
                 Some(Next::Abort(stop)) => stop.abort(OrreryError::plain("no longer wanted")),
+                Some(Next::WaitIn(folder)) => {
+                    until(|| std::fs::read_dir(&folder).unwrap().next().is_some()).await;
+                }
                 #[cfg(unix)]
                 Some(Next::Wait(file)) => until(|| file.exists()).await,
             }
@@ -87,6 +92,15 @@ fn make_folder(dir: &TempWorkspace, folder: &str) {
 /// What `ssh` does with the remote command, when nothing goes wrong.
 #[cfg(unix)]
 const SHELL: &str = r#"/bin/sh -c "$*""#;
+
+/// As over a real connection: the remote command does not end with `ssh`, only its input does. It says
+/// when it has `started` and when it is `over`. The `exit` keeps the stand-in a process of its own, which
+/// alone is killed.
+#[cfg(unix)]
+fn outlives_ssh(dir: &TempWorkspace) -> String {
+    r#"/bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" WORK <&0; exit $?"#
+        .replace("WORK", &p(dir, ""))
+}
 
 /// Run `test` on a local host and on an SSH host.
 fn on_each_kind(test: impl AsyncFn(&TempWorkspace, &dyn AgentHost)) {
@@ -187,10 +201,16 @@ fn leaves_the_old_file_and_another_writes_staging_file_when_the_pieces_fail_come
 
 #[test]
 fn stops_when_it_is_no_longer_wanted_and_leaves_nothing() {
-    on_each_kind(async |dir, host| {
+    let stopped = async |dir: &TempWorkspace, host: &dyn AgentHost| {
         let stop = AbortController::new();
         let signal = stop.signal().clone();
-        let script = [Next::Piece(every_byte()), Next::Abort(stop), Next::Piece(every_byte())];
+        let script = [
+            Next::Piece(every_byte()),
+            // Not before there is something to clear up.
+            Next::WaitIn(dir.join("out")),
+            Next::Abort(stop),
+            Next::Piece(every_byte()),
+        ];
         make_folder(dir, "out");
         let source = WriteBytesSource {
             signal: Some(signal),
@@ -198,7 +218,18 @@ fn stops_when_it_is_no_longer_wanted_and_leaves_nothing() {
         };
         let error = write(host, &p(dir, "out/a.bin"), source).await.unwrap_err();
         assert!(error.message().contains("no longer wanted"), "{error}");
-        until(|| in_folder(dir, "out").is_empty()).await;
+    };
+    local(async {
+        let dir = TempWorkspace::new();
+        stopped(&dir, &local_host()).await;
+        until(|| in_folder(&dir, "out").is_empty()).await;
+    });
+    #[cfg(unix)]
+    local(async {
+        let dir = TempWorkspace::new();
+        stopped(&dir, &ssh_host(&dir, &outlives_ssh(&dir), None)).await;
+        until(|| dir.join("over").exists()).await;
+        assert!(in_folder(&dir, "out").is_empty());
     });
 }
 
@@ -250,11 +281,7 @@ fn publishes_nothing_when_the_connection_is_cut_before_the_last_byte() {
 fn publishes_nothing_when_more_bytes_come_than_were_promised_though_the_host_goes_on_without_us() {
     local(async {
         let dir = TempWorkspace::new();
-        // As over a real connection: the remote command does not end with `ssh`, only its input does. The `exit`
-        // keeps the stand-in a process of its own, which alone is killed.
-        let body =
-            r#"/bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" WORK <&0; exit $?"#;
-        let host = ssh_host(&dir, &body.replace("WORK", &p(&dir, "")), None);
+        let host = ssh_host(&dir, &outlives_ssh(&dir), None);
         make_folder(&dir, "out");
         std::fs::write(dir.join("out/a.bin"), "old").unwrap();
         let too_many = [

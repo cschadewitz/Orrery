@@ -51,6 +51,22 @@ ${body}
   );
 }
 
+/**
+ * As over a real connection: the remote command does not end with `ssh`, only its input does. It says
+ * when it has `started` and when it is `over`. The `exit` keeps the stand-in a process of its own, which
+ * alone is killed.
+ */
+const OUTLIVES_SSH = `/bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" "$(dirname "$0")" <&0; exit $?`;
+
+/** A host of the same kind, and what waits until nothing more is done there for a write that was stopped. */
+async function stoppable(host: AgentHost): Promise<{ host: AgentHost; over: () => Promise<void> }> {
+  if (!(host instanceof SshHost)) return { host, over: () => Promise.resolve() };
+  return {
+    host: await sshHost(OUTLIVES_SSH),
+    over: () => expect.poll(() => existsSync(p("over"))).toBe(true),
+  };
+}
+
 async function* pieces(...parts: Uint8Array[]): AsyncGenerator<Uint8Array> {
   for (const part of parts) yield Promise.resolve(part);
 }
@@ -129,10 +145,12 @@ describe.each(kinds)("writeFileBytes on %s", (_, make) => {
   });
 
   it("stops when it is no longer wanted, and leaves nothing", async () => {
-    const host = await make();
+    const { host, over } = await stoppable(await make());
     const stop = new AbortController();
     const source = async function* () {
-      yield Promise.resolve(everyByte);
+      yield everyByte;
+      // Not before there is something to clear up.
+      await expect.poll(async () => (await inFolder("out")).length).toBe(1);
       stop.abort(new Error("no longer wanted"));
       yield everyByte;
     };
@@ -140,7 +158,8 @@ describe.each(kinds)("writeFileBytes on %s", (_, make) => {
     await expect(
       host.fs.writeFileBytes(p("out", "a.bin"), { size: 512, pieces: source(), signal: stop.signal }),
     ).rejects.toThrow("no longer wanted");
-    await expect.poll(() => inFolder("out")).toEqual([]);
+    await over();
+    expect(await inFolder("out")).toEqual([]);
   });
 });
 
@@ -158,11 +177,7 @@ describe.skipIf(windows)("writeFileBytes over an SSH connection that fails", () 
   });
 
   it("publishes nothing when more bytes come than were promised, though the host goes on without us", async () => {
-    // As over a real connection: the remote command does not end with `ssh`, only its input does. The `exit`
-    // keeps the stand-in a process of its own, which alone is killed.
-    const host = await sshHost(
-      `/bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" "$(dirname "$0")" <&0; exit $?`,
-    );
+    const host = await sshHost(OUTLIVES_SSH);
     const tooMany = async function* () {
       yield everyByte;
       yield new Uint8Array(0);

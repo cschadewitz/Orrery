@@ -22,6 +22,7 @@ import {
   chromium,
   _electron as electron,
   type Download,
+  type ElectronApplication,
   type Page,
   type Request,
 } from "@playwright/test";
@@ -112,13 +113,25 @@ const MAIN = `
 const { app, BrowserWindow, session } = require("electron");
 const { join } = require("node:path");
 let downloads = 0;
-app.whenReady().then(() => {
+globalThis.openWindow = async () => {
+  await app.whenReady();
   session.defaultSession.on("will-download", (_event, item) =>
     item.setSavePath(join(__dirname, "saved", ++downloads + " " + item.getFilename())));
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
-  window.loadURL(process.argv[process.argv.length - 1]);
-});
+  void window.loadURL(process.argv[process.argv.length - 1]);
+};
 `;
+
+/**
+ * The window of `MAIN`'s program, opened once Playwright is connected. With `executablePath`, Playwright does not
+ * hold the program back while it connects, and a window that it meets on its empty first document can leave
+ * `electron.launch` waiting for good.
+ */
+async function openWindow(app: ElectronApplication): Promise<Page> {
+  const opened = app.firstWindow();
+  await app.evaluate(() => (globalThis as unknown as { openWindow: () => Promise<void> }).openWindow());
+  return opened;
+}
 
 test.describe.configure({ mode: "serial" });
 
@@ -173,7 +186,7 @@ async function openBrowser(at: string): Promise<{ page: Page; close: () => Promi
     executablePath: createRequire(repo("packages/app/package.json"))("electron") as unknown as string,
     args: [...sandboxArgs, `--user-data-dir=${join(dir, "profile")}`, join(dir, "main.cjs"), at],
   });
-  return { page: await app.firstWindow(), close: () => app.close() };
+  return { page: await openWindow(app), close: () => app.close() };
 }
 
 /** A picture and a second of video, made by the browser itself. */
