@@ -174,8 +174,12 @@ async function group({ giver, taker, ends, record, near, agents }, what) {
   const at = new Set();
   /** What each was handed: the last receipt, and the messages. */
   const got = {};
-  const enters = async (name) => {
+  /** `after` is another whose place it takes. */
+  const enters = async (name, { after } = {}) => {
     await agents.here([name]);
+    // It is of the group once it has begun. Whether the end that only hears of both is told of the one that left and
+    // of this one at once, or of each alone, is a matter of speed, and so is then which of them it writes first.
+    if (after) await settled(`the end of ${after} at both ends`);
     agents.begin(name);
     say(`${name} is told`, await agents.prompt(name, 60_000));
     at.add(name);
@@ -326,7 +330,7 @@ async function conversation({ seed, ...all }) {
     if (count === Math.floor(ACTS / 3)) await cut();
     if (count === Math.floor((2 * ACTS) / 3)) {
       while (at.has("eve")) await leaves("eve");
-      await enters("fay");
+      await enters("fay", { after: "eve" });
       await settled("fay at both ends");
       await look("with fay in the place of eve");
     }
@@ -375,7 +379,7 @@ async function takenUp(all, kill) {
   await settled("the answer");
   await use(bob, "inbox_read");
   await leaves("eve");
-  await team.enters("fay");
+  await team.enters("fay", { after: "eve" });
   await settled("fay at both ends");
   await team.over();
 }
