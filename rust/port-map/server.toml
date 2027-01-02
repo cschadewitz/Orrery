@@ -139,7 +139,7 @@ rust = ["rust/crates/orrery-auth/src/notifications.rs"]
 [[source]]
 ts = "packages/daemon/src/server.ts"
 state = "ported"
-blob = "11c0503472428a71593dc2f84c11b9797a36843a"
+blob = "0c6cdd0451ed9332d632da6aa2c52f03916a3f1b"
 rust = ["rust/crates/orrery-server/src/server.rs", "rust/crates/orrery-server/src/server/coordinator.rs", "rust/crates/orrery-server/src/server/dashboard.rs", "rust/crates/orrery-server/src/server/dispatch.rs", "rust/crates/orrery-server/src/server/host_resources.rs", "rust/crates/orrery-server/src/server/mobile.rs", "rust/crates/orrery-server/src/server/operator.rs", "rust/crates/orrery-server/src/server/operator_reads.rs", "rust/crates/orrery-server/src/server/peers.rs", "rust/crates/orrery-server/src/server/routes.rs", "rust/crates/orrery-server/src/server/runtime_idle.rs", "rust/crates/orrery-server/src/server/views.rs", "rust/crates/orrery-server/src/http.rs", "rust/crates/orrery-server/src/http/wire.rs"]
 
 [[source]]
