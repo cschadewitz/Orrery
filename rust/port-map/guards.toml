@@ -127,13 +127,13 @@ note = "the addon is part of the program, so it is always there on macOS and Win
 [[source]]
 ts = "packages/agents/src/permission-file.ts"
 state = "ported"
-blob = "2d26577ef7eae6125402cba70bd7ca23faeff61d"
+blob = "ddb47b4d8a075848bc4fc6ac97ecf46a3584ac29"
 rust = ["rust/crates/orrery-guards/src/permission_file.rs"]
 
 [[source]]
 ts = "packages/agents/src/permissions.ts"
 state = "ported"
-blob = "f7346ca69a219310b40f300077e2ec194b2ce319"
+blob = "1f495ed4b297df518e258f05097c352060e7b5f8"
 rust = ["rust/crates/orrery-guards/src/permissions.rs", "rust/crates/orrery-guards/src/permissions/protected.rs", "rust/crates/orrery-guards/src/permissions/resolve.rs", "rust/crates/orrery-guards/src/permissions/sidecar.rs"]
 
 [[source]]

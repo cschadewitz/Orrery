@@ -459,6 +459,12 @@ blob = "74cc8ae10a88a3e3e2b0a38f13eae2a1efe146ed"
 rust = ["rust/crates/orrery-reads/tests/it/run_media.rs", "rust/crates/orrery-engine/tests/engine/run_media.rs"]
 
 [[test]]
+ts = "packages/daemon/test/saved-before-power-cut.test.ts"
+state = "ported"
+blob = "72581e4c246ad3e853721b95d893b72d31a84d05"
+rust = ["rust/crates/orrery-config/tests/it/saved_before_power_cut.rs", "rust/crates/orrery-auth/tests/it/saved_before_power_cut.rs"]
+
+[[test]]
 ts = "packages/daemon/test/usage-summary-345.test.ts"
 state = "ported"
 blob = "4a8bc56f1149a3a7a0cbc35e540e6ca0c538e531"

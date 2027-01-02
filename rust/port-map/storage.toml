@@ -32,7 +32,7 @@ rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/f
 [[source]]
 ts = "packages/store/src/protected-event-store.ts"
 state = "ported"
-blob = "223f1afd1b6b94c9bdbdaaec299813bdb7f14fd8"
+blob = "d893ad6ade11b7145574dcb4afd13337ce589677"
 rust = ["rust/crates/orrery-store/src/protected_event_store.rs"]
 
 [[source]]

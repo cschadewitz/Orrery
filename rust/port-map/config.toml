@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
 state = "ported"
-blob = "96e7d615ab0c1f95cd2144b99935989abb54d080"
+blob = "9e7f73470c82a4ac4967e55c627b41e33e143176"
 rust = ["rust/crates/orrery-config/src/config_model.rs"]
 
 [[source]]
@@ -97,7 +97,7 @@ rust = ["rust/crates/orrery-config/src/secrets_model.rs"]
 [[source]]
 ts = "packages/daemon/src/template-authoring.ts"
 state = "ported"
-blob = "ab03292d73558127bdc40961cf947757c2aa537e"
+blob = "3bf8e6381f87e72701d8b7d1da564a93bcfcd063"
 rust = ["rust/crates/orrery-config/src/template_authoring.rs", "rust/crates/orrery-config/src/template_authoring/catalog.rs", "rust/crates/orrery-config/src/template_authoring/create.rs", "rust/crates/orrery-config/src/template_authoring/history.rs", "rust/crates/orrery-config/src/template_authoring/preview.rs", "rust/crates/orrery-config/src/template_authoring/rename.rs", "rust/crates/orrery-config/src/template_authoring/review.rs", "rust/crates/orrery-config/src/template_authoring/rewrite.rs", "rust/crates/orrery-config/src/template_authoring/save.rs"]
 
 [[source]]
