@@ -38,7 +38,9 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
 - **A schedule is a command left running.** `orrery trackers watch` syncs every source that is on, each
   15 minutes. It runs in the owner's own process, so the daemon is given no token and does not read
   GitHub. One that fails is reported and tried again at the next turn. After a rate limit, no source
-  with the same token is read before the time GitHub names. It can move into the daemon later.
+  with the same token is read before the time GitHub names. That is kept in the process only, so a
+  restart or a second watch does not know it. Other tokens go on, though GitHub may count them
+  against the same account. A damaged tracker file stops every sync until it is repaired. It can move into the daemon later.
 - **A person turns a source on, after a preview.** `orrery trackers preview` does a full read and
   shows every addition and change, and keeps none of it. Only a source that was previewed can be
   turned on, and only one that is on can be synced. The preview is there to decide on the source. It

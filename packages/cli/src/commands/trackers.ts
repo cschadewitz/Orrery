@@ -73,7 +73,9 @@ everything again and looks up issues that are no longer listed, because GitHub d
 deleted or transferred issue. A sync does this by itself when the last full read is a week old.
 watch syncs every tracker that is on, now and every 15 minutes, until you stop it with Ctrl-C. Leave it
 running, or have your system's service manager run it. One that fails is reported and tried again at the
-next turn, and none that uses its token is read before the time GitHub names after a rate limit. A
+next turn. After a rate limit, none that uses the same token is read before the time GitHub names.
+Only this process knows of that time: a restart, a second watch or a sync by hand does not. If a
+tracker's file is damaged, watch does not start, and one that runs syncs nothing until it is repaired. A
 tracker you turn on or off meanwhile is followed; start it again after changing a secret. With --json
 it prints one line for each sync, and failures as text on standard error.
 What is read is kept in the workspace's store. It is not put in a plan, and starts no agent.
@@ -111,24 +113,35 @@ function github(
   secret: string,
   deps: TrackersCommandDeps,
   repositoryId?: number,
+  onToken?: (value: string) => void,
 ): GitHubReadClient {
+  const read = trackerSourceToken(
+    { secrets: () => config.secrets, host: (id) => config.hosts.find((host) => host.id === id) },
+    secret,
+  );
   return new GitHubReadClient({
     baseUrl: deps.baseUrl ?? GITHUB_API_URL,
-    token: trackerSourceToken(
-      { secrets: () => config.secrets, host: (id) => config.hosts.find((host) => host.id === id) },
-      secret,
-    ),
+    token: async (handoff) => {
+      const value = await read(handoff);
+      onToken?.(value);
+      return value;
+    },
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.perPage === undefined ? {} : { perPage: deps.perPage }),
     ...(repositoryId === undefined ? {} : { scope: { repositoryId } }),
   });
 }
 
-function adapterFor(config: OrreryConfig, record: TrackerSourceRecord, deps: TrackersCommandDeps): TrackerAdapter {
+function adapterFor(
+  config: OrreryConfig,
+  record: TrackerSourceRecord,
+  deps: TrackersCommandDeps,
+  onToken?: (value: string) => void,
+): TrackerAdapter {
   const repositoryId = Number(/^repository:([1-9]\d*)$/.exec(record.source.namespace)?.[1]);
   if (record.source.provider !== "github" || !repositoryId)
     throw new OrreryError("NOT_SUPPORTED", `this version cannot read ${record.name}`);
-  return new GitHubIssueTracker({ client: github(config, record.secret, deps, repositoryId), repositoryId });
+  return new GitHubIssueTracker({ client: github(config, record.secret, deps, repositoryId, onToken), repositoryId });
 }
 
 /** When GitHub said to ask again, if that is why `error` was thrown. */
@@ -137,6 +150,9 @@ function retryTime(error: unknown): number | undefined {
     if (cause instanceof GitHubRequestError) return cause.retryAt;
   return undefined;
 }
+
+/** Thrown in place of a request whose token is left alone until a rate limit ends. */
+class TokenResting extends Error {}
 
 /**
  * Call `turn` now and every `WATCH_EVERY_MS` until stopped. A stop during a turn aborts its signal,
@@ -380,11 +396,12 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
 
   const read = async (
     record: TrackerSourceRecord,
-    options: Pick<TrackerSyncOptions, "full" | "save" | "signal">,
+    options: Pick<TrackerSyncOptions, "full" | "save" | "signal" | "onReadFailure">,
+    onToken?: (value: string) => void,
   ): Promise<TrackerSyncResult> => {
     const others = (await store.list()).filter((other) => other.id !== record.id);
     return asking(record.name, record.secret, () =>
-      syncTracker(adapterFor(config, record, deps), record, {
+      syncTracker(adapterFor(config, record, deps, onToken), record, {
         ...options,
         now,
         takenSlugs: others.flatMap((other) => other.mappings.map((mapping) => mapping.slug)),
@@ -402,22 +419,33 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
 
   if (sub === "watch") {
     if (args.length) throw usage("trackers watch takes no arguments");
-    /** When each token may be used again. A rate limit is the token's, not the repository's. */
+    /**
+     * When each token that reached a rate limit may be used again. By its value, because two secrets
+     * can hold the same one. Kept in this process only: never stored, printed or hashed.
+     */
     const resting = new Map<string, number>();
     const syncOne = async (id: string, signal: AbortSignal) => {
       const record = await store.get(id);
-      if (record?.state !== "on" || now() < (resting.get(record.secret) ?? 0)) return;
+      if (record?.state !== "on") return;
+      let token = "";
+      const onToken = (value: string) => {
+        token = value;
+        if (now() < (resting.get(value) ?? 0)) throw new TokenResting();
+        resting.delete(value);
+      };
+      const onReadFailure = (error: unknown) => {
+        const retryAt = retryTime(error);
+        if (retryAt !== undefined) resting.set(token, retryAt);
+      };
       try {
-        const result = await read(record, { save, signal });
+        const result = await read(record, { save, signal, onReadFailure }, onToken);
         if (json) ctx.out(inertJson({ at: isoNow(), ...asJson(record, result) }, 0));
         else if (result.changes.length) {
           ctx.out(`${isoNow()}  ${inertLine(record.name, 200)}`);
           printChanges(ctx, result.changes);
         }
       } catch (error) {
-        const retryAt = retryTime(error);
-        if (retryAt !== undefined) resting.set(record.secret, retryAt);
-        throw error;
+        if (!(error instanceof TokenResting)) throw error;
       }
     };
     /** Only what Orrery itself reports is waited out. Anything else is a fault and ends the watch. */
@@ -430,10 +458,8 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
         ctx.err(`${isoNow()}  ${inertLine(error.message, 500)}`);
       }
     };
-    if (!json) {
-      const on = (await store.list()).filter((record) => record.state === "on").length;
-      ctx.out(`Syncing every 15 minutes what is on (${counted(on, "tracker")} now). Ctrl-C stops it.`);
-    }
+    const on = (await store.list()).filter((record) => record.state === "on").length;
+    if (!json) ctx.out(`Syncing every 15 minutes what is on (${counted(on, "tracker")} now). Ctrl-C stops it.`);
     await untilStopped(deps, async (signal) => {
       // Each turn, so a store that a newer Orrery took over meanwhile is left alone.
       await enterStore();

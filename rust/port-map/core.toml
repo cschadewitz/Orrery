@@ -379,7 +379,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/core/src/trackers/sync.ts"
 state = "not-needed"
-blob = "890d762fcca49a39f01dc9261679f31f81390245"
+blob = "372721ac54875e0744670ac685f55ff71018d198"
 note = "Only `orrery trackers` uses it."
 
 [[source]]
