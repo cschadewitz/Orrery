@@ -104,7 +104,9 @@ impl Orchestrator {
             .request_run_finished
             .get()
             .filter(|_| carries_request && is_terminal(&state))
-            && let Err(error) = finished(state).await
+            // Under the run's lease, as the work item above: a process that lost the run leaves its
+            // Request to the one that owns it now.
+            && let Err(error) = rc.owned_write(async || finished(state).await).await
         {
             rc.logger().warn(
                 "the run's request could not be settled",

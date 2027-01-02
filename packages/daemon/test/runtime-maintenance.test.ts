@@ -273,7 +273,9 @@ it("counts request dispatch through post-execution settlement after its RPC has 
   const entered = barrier(),
     finish = barrier();
   const settle = f.app.program.settle.bind(f.app.program);
+  // The run settles its Request as it ends (#2808); the settlement held here is the one after it.
   vi.spyOn(f.app.program, "settle").mockImplementation(async (...args) => {
+    if (f.orc.attachedExecutionCount > 0) return settle(...args);
     entered.release();
     await finish.promise;
     return settle(...args);

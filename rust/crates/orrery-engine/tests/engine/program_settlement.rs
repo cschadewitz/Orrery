@@ -4,15 +4,20 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use async_trait::async_trait;
+use orrery_base::Result;
+use tokio::sync::Notify;
+
 use orrery_admission::program::{ProgramOptions, ProgramService};
 use orrery_model::generated::model_request::SubmissionCommand;
 use orrery_model::{Request, RequestStatus};
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::orchestrator::{AnswerInput, Orchestrator as _, OrchestratorControl as _};
+use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
-use crate::support::{Engine, workflow};
+use crate::support::{Engine, completed, workflow};
 
 fn program(end: &str) -> (Engine, ProgramService) {
     programmed(&format!(
@@ -87,21 +92,47 @@ fn settles_cancelled_as_cancelled() {
     });
 }
 
-#[test]
-fn settles_a_request_whose_run_a_plain_resume_finished_and_tells_its_listener_once() {
+/// Waits in its step until released, telling `entered` that it started.
+struct Hold {
+    entered: Rc<Notify>,
+    released: Rc<Notify>,
+}
+
+#[async_trait(?Send)]
+impl NodeExecutor for Hold {
+    fn node_type(&self) -> &'static str {
+        "custom:hold"
+    }
+
+    async fn execute(&self, _: Rc<dyn StepContext>) -> Result<StepOutcome> {
+        self.entered.notify_one();
+        self.released.notified().await;
+        Ok(completed())
+    }
+}
+
+/// A program that asks a question and then runs `after`, with its Request settled as `orrery serve`
+/// settles it (#2808): answer and resume it with the orchestrator itself, not with
+/// `ProgramService::resume`, and cancel it while it is driven when `cancel` says so.
+fn assert_resume_settles(after: &str, cancel: bool, expected: RequestStatus) {
     local(async {
-        let (engine, program) = programmed(
+        let (engine, program) = programmed(&format!(
             r#"id: program
 name: Program
 start: s
 nodes:
-  s: { type: start }
-  ask: { type: gate, question: "Continue?", options: [yes, no] }
-  done: { type: end, outcome: success }
-edges: [{ from: s, to: ask }, { from: ask, to: done }]"#,
-        );
+  s: {{ type: start }}
+  ask: {{ type: gate, question: "Continue?", options: [yes, no] }}
+  after: {after}
+  done: {{ type: end, outcome: success }}
+edges: [{{ from: s, to: ask }}, {{ from: ask, to: after }}, {{ from: after, to: done }}]"#
+        ));
         let orchestrator = &engine.orchestrator;
-        // As `orrery serve` wires it (#2808).
+        let (entered, released) = (Rc::new(Notify::new()), Rc::new(Notify::new()));
+        orchestrator.executors.register(Rc::new(Hold {
+            entered: entered.clone(),
+            released: released.clone(),
+        }));
         let settles = program.clone();
         orchestrator.request_run_finished.set(Some(Rc::new(move |state| {
             let settles = settles.clone();
@@ -113,7 +144,6 @@ edges: [{ from: s, to: ask }, { from: ask, to: done }]"#,
         let result = program.submit_and_run(command()).await.unwrap();
         assert_eq!(result.request.status, RequestStatus::Decomposing);
         assert!(told.borrow().is_empty());
-        // The daemon answers and resumes with the orchestrator itself, not with `ProgramService::resume`.
         let run_id = result.state.run.id.clone();
         let [pending] = orchestrator
             .pending_inputs(Some(&run_id), None)
@@ -128,13 +158,44 @@ edges: [{ from: s, to: ask }, { from: ask, to: done }]"#,
             ..AnswerInput::default()
         };
         orchestrator.answer(answer).await.unwrap();
-        orchestrator.resume(&run_id).await.unwrap();
+        let resumed = orchestrator.resume(&run_id);
+        if cancel {
+            let cancelling = async {
+                entered.notified().await;
+                let reason = Some("operator cancelled".to_owned());
+                orchestrator.cancel(&run_id, reason, None, None).await.unwrap();
+                released.notify_one();
+            };
+            let (resumed, ()) = tokio::join!(resumed, cancelling);
+            resumed.unwrap();
+        } else {
+            resumed.await.unwrap();
+        }
         let request = stored(&engine, &result.request).await.unwrap();
-        assert_eq!(request.status, RequestStatus::Completed);
-        assert_eq!(*told.borrow(), [RequestStatus::Completed]);
+        assert_eq!(request.status, expected);
+        assert_eq!(*told.borrow(), [expected]);
         // Settling it again, as a caller that drove the run itself does, tells nobody again.
         let state = orchestrator.get_state(&run_id).await.unwrap();
         program.settle(&state).await.unwrap();
-        assert_eq!(*told.borrow(), [RequestStatus::Completed]);
+        assert_eq!(*told.borrow(), [expected]);
     });
+}
+
+#[test]
+fn settles_a_request_that_a_plain_resume_completed_and_tells_its_listener_once() {
+    let end = "{ type: end, outcome: success }";
+    assert_resume_settles(end, false, RequestStatus::Completed);
+}
+
+#[test]
+fn settles_a_request_that_a_plain_resume_failed_and_tells_its_listener_once() {
+    let end = "{ type: end, outcome: failure }";
+    assert_resume_settles(end, false, RequestStatus::Failed);
+    let step = r#"{ type: agent, agent: missing, prompt: "work" }"#;
+    assert_resume_settles(step, false, RequestStatus::Failed);
+}
+
+#[test]
+fn settles_a_request_cancelled_while_a_plain_resume_drove_it_and_tells_its_listener_once() {
+    assert_resume_settles("{ type: custom:hold }", true, RequestStatus::Cancelled);
 }

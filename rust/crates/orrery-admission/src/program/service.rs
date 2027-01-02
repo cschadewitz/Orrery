@@ -3,6 +3,7 @@
 //! the SDLC workflow. From packages/engine/src/program/service.ts.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, OrreryError, Result, finish};
@@ -75,6 +76,8 @@ pub struct ProgramService {
     submissions: Option<Rc<RequestSubmissionService>>,
     authority: Option<Rc<dyn SubmissionAuthority>>,
     on_settled: Rc<RefCell<Option<OnSettled>>>,
+    /// One turn per Request being settled in this process: the next settlement waits for it (#2808).
+    settling: Rc<RefCell<HashMap<String, Rc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl ProgramService {
@@ -101,6 +104,7 @@ impl ProgramService {
             submissions,
             authority,
             on_settled: Rc::default(),
+            settling: Rc::default(),
         })
     }
 
@@ -250,10 +254,34 @@ impl ProgramService {
         .await
     }
 
-    /// Mirror a finished program run onto its Request; paused or live runs leave it untouched.
+    /// Mirror a finished program run onto its Request; paused or live runs leave it untouched. The
+    /// settlements of one Request are serialized in this process, so the one that changes its status
+    /// is the only one that stores it and tells the listener: the orchestrator's hook and a caller
+    /// that drove the run itself may both settle it.
     pub async fn settle(&self, state: &RunState) -> Result<Option<Request>> {
         let (service, state) = (self.clone(), state.clone());
-        finish(async move { service.settle_now(&state).await }).await
+        finish(async move {
+            let Some(request_id) = state.run.request_id.clone().filter(|id| !id.is_empty()) else {
+                return Ok(None);
+            };
+            let turn = service
+                .settling
+                .borrow_mut()
+                .entry(request_id.clone())
+                .or_default()
+                .clone();
+            let settled = {
+                let _held = turn.lock().await;
+                service.settle_now(&state).await
+            };
+            let mut settling = service.settling.borrow_mut();
+            // Nobody else waits for this Request's turn: forget it.
+            if settling.get(&request_id).is_some_and(|kept| Rc::ptr_eq(kept, &turn)) && Rc::strong_count(&turn) == 2 {
+                settling.remove(&request_id);
+            }
+            settled
+        })
+        .await
     }
 
     async fn settle_now(&self, state: &RunState) -> Result<Option<Request>> {

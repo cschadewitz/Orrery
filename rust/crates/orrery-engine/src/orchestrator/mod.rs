@@ -320,9 +320,11 @@ pub struct Orchestrator {
     /// offered them, and each is offered only where the source says the run may use it.
     pub memory_tools: Setting<Option<Rc<dyn MemoryToolsSource>>>,
     /// Told once a run that carries a Request has ended here, however it was driven: submitted,
-    /// resumed after an answer, or resumed by hand (#2808). `orrery serve` sets it to
-    /// `ProgramService::settle`, so the Request's status follows its run and project memory can
-    /// consolidate it. Its failure is logged and never changes how the run ended.
+    /// resumed after an answer, or resumed by hand (#2808). It runs under the run's lease; a process
+    /// that lost the lease does not call it. `orrery serve` sets it to `ProgramService::settle`, so
+    /// the Request's status follows its run and project memory can consolidate it. Its failure is
+    /// logged and never changes how the run ended. A parked run cancelled without being driven is
+    /// not told: its canceller settles it.
     pub request_run_finished: Setting<Option<RequestRunFinished>>,
     /// Asked before each agent step of a memory consolidation (#1402), or of a run below one. The step
     /// is capped at the reservation (`limits.maxBudgetUsd`, the lower cap holding), refused before it

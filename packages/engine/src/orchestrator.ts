@@ -868,10 +868,11 @@ export class Orchestrator {
   >();
   /**
    * Told when a run that carries a Request stops in a final state, on every path that drives it:
-   * a first run, a resume after an answer, a retry (#1400). `ProgramService` sets it to mirror the
-   * run onto its Request, so a request answered through the daemon settles as one answered from
-   * the command line does, and project memory consolidates it (#1402). A failure is logged, never
-   * the run's.
+   * a first run, a resume after an answer, a retry (#2808). It runs under the run's lease; a
+   * process that lost the lease does not call it. `ProgramService` sets it to mirror the run onto
+   * its Request, so a request answered through the daemon settles as one answered from the
+   * command line does, and project memory consolidates it (#1402). A failure is logged, never the
+   * run's. A parked run cancelled without being driven is not told: its canceller settles it.
    */
   requestRunFinished: ((state: RunState) => Promise<void>) | undefined;
   /**
@@ -3236,12 +3237,17 @@ export class Orchestrator {
       await this.closeRunSessions(runId);
       if (rc.state.run.workItemId && isTerminal(rc.state))
         await rc.withOwnership(() => this.plan.onRunFinished(rc.state.run));
-      if (rc.state.run.requestId && isTerminal(rc.state) && this.requestRunFinished)
-        await this.requestRunFinished(rc.state).catch((error: unknown) =>
-          log.warn("the run's request could not be settled", {
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        );
+      // Under the run's lease, as the work item above: a process that lost the run leaves its
+      // Request to the one that owns it now.
+      const finished = this.requestRunFinished;
+      if (rc.state.run.requestId && isTerminal(rc.state) && finished)
+        await rc
+          .ownedWrite(() => finished(rc.state))
+          .catch((error: unknown) =>
+            log.warn("the run's request could not be settled", {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
     }
   }
 

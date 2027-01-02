@@ -160,6 +160,47 @@ fn a_request_is_settled_and_its_listener_told_when_the_caller_is_gone() {
 }
 
 #[test]
+fn overlapping_settlements_of_one_request_tell_its_listener_once() {
+    local(async {
+        let f = Fixture::new().await;
+        let program = ProgramService::new(f.engine.clone(), ProgramOptions::default()).unwrap();
+        let settled = Rc::new(RefCell::new(Vec::new()));
+        let heard = settled.clone();
+        program.set_on_settled(Some(Rc::new(move |request| {
+            heard.borrow_mut().push(request.id.clone())
+        })));
+        let admitted = program
+            .submit(command(json!({})), RetryOptions::default())
+            .await
+            .unwrap();
+        let ended = f.engine.run(&admitted.run_id).await.unwrap();
+
+        // The first settlement's read is held while a second one starts (#2808: the daemon's hook
+        // and a caller that drove the run both settle it).
+        let (reached, answer) = (Rc::new(Notify::new()), Rc::new(Notify::new()));
+        let (reading, answered) = (reached.clone(), answer.clone());
+        f.requests.before_next_answer(move || {
+            Box::pin(async move {
+                reading.notify_one();
+                answered.notified().await;
+            })
+        });
+        let settling = |program: &ProgramService| {
+            let (program, ended) = (program.clone(), ended.clone());
+            tokio::task::spawn_local(async move { program.settle(&ended).await.unwrap().unwrap().status })
+        };
+        let first = settling(&program);
+        reached.notified().await;
+        let second = settling(&program);
+        orrery_testkit::settle().await;
+        answer.notify_one();
+        let statuses = [first.await.unwrap(), second.await.unwrap()];
+        assert_eq!(statuses, [RequestStatus::Completed, RequestStatus::Completed]);
+        assert_eq!(*settled.borrow(), [admitted.request.id]);
+    });
+}
+
+#[test]
 fn an_admitted_request_is_run_when_the_caller_is_gone() {
     local(async {
         let f = Fixture::new().await;
