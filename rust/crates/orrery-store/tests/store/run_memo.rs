@@ -1,7 +1,10 @@
 //! What is kept of a run's log between two lists (#2683), and what makes it be read again.
 
 use std::cell::Cell;
+use std::collections::HashSet;
+use std::path::Path;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use orrery_base::{ErrorCode, FakeClock, OrreryError, Result};
 use orrery_store::{EventStore, InMemoryEventStore, JsonlEventStore, RunMemo, of_each_run};
@@ -43,21 +46,45 @@ async fn reads_a_runs_log_once_until_it_changes() {
     }
 }
 
+/// Waits until a file written in `dir` now gets a later time than `file` has: a clock step is some ms on some kernels.
+fn next_clock_step(dir: &Path, file: &Path) {
+    let modified = |file: &Path| std::fs::metadata(file).unwrap().modified().unwrap();
+    let (last, probe) = (modified(file), dir.join("clock"));
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        std::fs::write(&probe, "now").unwrap();
+        if modified(&probe) > last {
+            return;
+        }
+        assert!(Instant::now() < until, "the file system's clock did not move on");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[tokio::test(flavor = "local")]
 async fn sees_what_another_process_wrote_and_a_log_that_was_replaced() {
     let dir = TempDir::new();
     let store = jsonl(&dir);
     store.append(run_started(RUN)).await.unwrap();
-    let file = std::path::Path::new(&dir.path()).join("runs").join("run_a.jsonl");
+    let root = dir.path();
+    let file = Path::new(&root).join("runs").join("run_a.jsonl");
     let first = store.revision(RUN).await.unwrap();
     let line = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{line}{}", line.replace("\"seq\":0", "\"seq\":1"))).unwrap();
     let second = store.revision(RUN).await.unwrap();
+    // Put in its place by a rename, as the store's own rewrite does: another file, whatever the clock says.
+    let scratch = file.with_extension("jsonl.rewrite");
+    std::fs::write(&scratch, format!("{line}{}", line.replace("\"seq\":0", "\"seq\":2"))).unwrap();
+    std::fs::rename(&scratch, &file).unwrap();
+    let third = store.revision(RUN).await.unwrap();
+    // Removed and made again, which only something other than Orrery does. The new file often gets the
+    // old one's inode, so only its times tell, and those are no finer than the file system's clock.
+    next_clock_step(Path::new(&root), &file);
     std::fs::remove_file(&file).unwrap();
     assert_eq!(store.revision(RUN).await.unwrap(), None);
-    std::fs::write(&file, format!("{line}{}", line.replace("\"seq\":0", "\"seq\":2"))).unwrap();
-    let third = store.revision(RUN).await.unwrap();
-    assert!(first != second && second != third && third != first);
+    std::fs::write(&file, format!("{line}{}", line.replace("\"seq\":0", "\"seq\":3"))).unwrap();
+    let fourth = store.revision(RUN).await.unwrap();
+    assert_eq!(HashSet::from([first, second, third, fourth]).len(), 4);
 }
 
 #[tokio::test(flavor = "local")]
@@ -84,7 +111,7 @@ async fn a_look_at_each_run_answers_in_order_and_fails_with_the_first_that_canno
     let ids: Vec<String> = (0..40).map(|at| format!("run-{at}")).collect();
     let slower = async |id: &str| {
         if id.ends_with('3') {
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
     let seen = of_each_run(ids.clone(), async |id: String| {
