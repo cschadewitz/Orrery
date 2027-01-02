@@ -379,9 +379,15 @@ fn a_renewed_request_runs_under_the_authority_that_renews_it_and_is_done_once_it
             );
             assert_eq!((&origin.actor, origin.request), (&actor("alice", &original), true));
         }
-        // The run has ended and its Request is not stored yet: an updater still has to wait.
+        // The run has ended and its Request is not stored yet: an updater still has to wait. The run
+        // settles its Request as it ends (#2808), so its execution is still active too.
         orrery_testkit::settle().await;
-        assert_eq!(runtime.activity().snapshot().active, [RuntimeActivityReason::Dispatch]);
+        let active = [
+            RuntimeActivityReason::Dispatch,
+            RuntimeActivityReason::Renewal,
+            RuntimeActivityReason::Execution,
+        ];
+        assert_eq!(runtime.activity().snapshot().active, active);
         assert_eq!(w.request(&admitted.request.id).await.status, RequestStatus::Decomposing);
         w.requests.release.notify_one();
         until(|| runtime.activity().snapshot().active.is_empty()).await;
