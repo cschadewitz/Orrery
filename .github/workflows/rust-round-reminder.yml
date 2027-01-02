@@ -8,9 +8,11 @@ on:
     branches: [main, "release/[0-9]*", "feature/**"]
     paths:
       # What the TypeScript daemon is built from, and the Rust one without its test helpers. All of it, so that
-      # a new crate or module is not left out. Of the CLI, what `serve` is put together from, not the commands.
+      # a new crate or module is not left out. Of the CLI, what `serve` is put together from
+      # and the plugin host, which the Rust daemon runs too, not the commands.
       - packages/agents/src/**/*.ts
       - packages/cli/src/*.ts
+      - packages/cli/src/plugin-host/**/*.ts
       - packages/core/src/**/*.ts
       - packages/daemon/src/**/*.ts
       - packages/engine/src/**/*.ts
@@ -23,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: rust-round-reminder-${{ github.ref }}
@@ -34,15 +37,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Look at the newest commit
+      # The line `Systems: all` counts only where a file is in the paths of rust-daemon.yml, which does not start
+      # otherwise.
+      - name: Look at the newest commit and the changed files
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD" --jq .commit.message)
-          if grep -qx 'Systems: all' <<< "$message"; then
-            echo "The newest commit asks for a full round. It starts if the pull request changes rust/ too."
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[].filename')
+          starts='^(rust/.*|packages/cli/src/rust-daemon\.ts|packages/cli/test/rust-daemon-2519\.test\.ts|\.github/workflows/rust-daemon\.yml)$'
+          if ! grep -qE "$starts" <<< "$files"; then
+            echo "::warning title=Not compared::This changes the source of a daemon, and only the next weekly round compares both daemons. To compare them before, start the workflow 'Rust daemon' by hand on this branch."
+          elif ! grep -qx 'Systems: all' <<< "$message"; then
+            echo "::warning title=Not compared::This changes the source of a daemon, and only the next weekly round compares both daemons. To compare them before, start the workflow 'Rust daemon' by hand on this branch, or put 'Systems: all' on a line of its own in the newest commit's message."
           else
-            echo "::warning title=Not compared::This changes the source of a daemon, and only the next weekly round compares both daemons. To compare them before, start the workflow 'Rust daemon' by hand on this branch. If the pull request changes rust/ too, 'Systems: all' on a line of its own in the newest commit's message does the same."
+            echo "The newest commit asks for a full round of the workflow 'Rust daemon'."
           fi

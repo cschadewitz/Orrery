@@ -75,15 +75,29 @@ describe.skipIf(process.platform === "win32")("which jobs a run has", () => {
   });
 
   it("has a warning on a pull request of its own that does not compare, and no failure", () => {
-    const say = (message) => {
-      writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat "${dir}/message"\n`);
-      chmodSync(join(dir, "gh"), 0o755);
+    // Answers what the step asks for: the commit's message, or the files of the pull request.
+    writeFileSync(
+      join(dir, "gh"),
+      `#!/bin/sh\ncase "$*" in */files*) cat "${dir}/files" ;; *) cat "${dir}/message" ;; esac\n`,
+    );
+    chmodSync(join(dir, "gh"), 0o755);
+    const say = (message, ...files) => {
       writeFileSync(join(dir, "message"), message);
-      const env = { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", HEAD: "abc" };
+      writeFileSync(join(dir, "files"), files.join("\n"));
+      const env = { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", HEAD: "abc", NUMBER: "5" };
       return execFileSync("bash", ["-c", reminder.jobs.remind.steps[0].run], { encoding: "utf8", env });
     };
-    expect(say("Change a thing")).toContain("::warning title=Not compared::");
-    expect(say("Change a thing\n\nSystems: all")).not.toContain("::warning");
+    const warning = "::warning title=Not compared::";
+    const typescript = "packages/core/src/strict-permission.ts";
+    expect(say("Change a thing", "rust/crates/orrery-auth/src/lib.rs")).toContain(warning);
+    expect(say("Change a thing", typescript)).toContain(warning);
+    // The line starts nothing for TypeScript alone, so it neither silences the warning nor is offered there.
+    expect(say("Change a thing\n\nSystems: all", typescript)).toContain(warning);
+    expect(say("Change a thing\n\nSystems: all", typescript)).not.toContain("Systems: all");
+    for (const path of workflow.on.pull_request.paths) {
+      const file = path.replace("**", "crates/orrery-auth/src/lib.rs");
+      expect(say("Change a thing\n\nSystems: all", typescript, file), path).not.toContain("::warning");
+    }
   });
 
   it("is what the report expects of a full round, job for job", () => {
@@ -155,6 +169,8 @@ describe("the workflow", () => {
       "packages/agents/src/permissions.ts",
       "packages/store/src/a/b.ts",
       "packages/cli/src/bootstrap.ts",
+      "packages/cli/src/plugin-host/lifecycle.ts",
+      "packages/cli/src/plugin-host/hosts.ts",
       ...["auth", "config", "core", "daemon", "memory", "model", "plan"].map(
         (n) => `rust/crates/orrery-${n}/src/lib.rs`,
       ),
