@@ -91,6 +91,9 @@ const localHost = (workspace: WorkspaceReads = localFileSystem.workspace!): Agen
 /** Orrery's own files in the workspace, as `orreryProtectedPaths` of the CLI names them. */
 const refuse = () => ["orrery.config.yaml", "orrery.permissions.json", ".orrery", "auth"].map((name) => p("ws", name));
 
+/** What the configuration names as holding a secret. */
+let named: string[] = [];
+
 async function start(
   host: AgentHost,
   more: Parameters<typeof harness>[3] = {},
@@ -104,7 +107,7 @@ async function start(
     {
       cwd: p("ws"),
       hosts: [host],
-      files: { refuse: refuse(), copies },
+      files: { refuse: refuse(), named: () => named, copies },
       ...more,
     },
   );
@@ -112,6 +115,7 @@ async function start(
 
 beforeEach(async () => {
   vi.stubEnv("ORRERY_INCUBATING", "remote-files");
+  named = [];
   dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-workspace-files-")));
   await mkdir(p("ws", "src"), { recursive: true });
   await mkdir(p("ws", "auth"));
@@ -290,6 +294,29 @@ describe.each([
       }),
     ]);
   }, 60_000);
+
+  it("is refused like Orrery's own when the configuration names it as a secret, from then on", async () => {
+    await writeFile(p("ws", "deploy.key"), "SECRET");
+    await symlink("deploy.key", p("ws", "other-name"));
+    await fileOf("deploy.key");
+    named = [p("ws", "deploy.key")];
+    for (const path of ["deploy.key", "other-name"]) {
+      h.audit.records.length = 0;
+      expect((await statOf(path)).body.error?.code).toBe("FILE_NOT_FOUND");
+      expect(reads()).toEqual([expect.objectContaining({ outcome: "denied", reason: "protected" })]);
+    }
+  });
+
+  it("is refused as the file a configured path opens, and not as what its text comes to", async () => {
+    await mkdir(p("ws", "src", "inner"));
+    await symlink("src/inner", p("ws", "at"));
+    await writeFile(p("ws", "src", "key"), "SECRET");
+    await writeFile(p("ws", "key"), "not it");
+    named = [`${p("ws")}/at/../key`];
+    expect(await readFile(named[0]!, "utf8")).toBe("SECRET");
+    expect((await statOf("src/key")).body.error?.code).toBe("FILE_NOT_FOUND");
+    await fileOf("key");
+  });
 
   it("is gone for every path once the workspace is removed", async () => {
     // The store is not in this one, so that it outlives it.

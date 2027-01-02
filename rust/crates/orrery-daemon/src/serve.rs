@@ -154,7 +154,7 @@ async fn serve_app(
     let host = flags.text("host").unwrap_or("127.0.0.1");
     let read_only = flags.on("read-only");
     let store_dir = loaded.store_dir();
-    let models = Models::new(app, loaded, read_only)?;
+    let models = Models::new(app, loaded, read_only, flags.text("dashboard-tls-key"))?;
     let hook_trust = daemon_hook_trust(app, &store_dir)?;
     let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
     let engine = EngineSource::new(orchestrator.clone());

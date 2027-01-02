@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-auth/src/feedback_secret.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/guard.ts"
 state = "ported"
-blob = "b1cea2c297364e66b02376a9e841e8c4e14a98b8"
+blob = "510a7a49bda439de459ea46d87c9a61c6bbef9ca"
 rust = ["rust/crates/orrery-auth/src/guard.rs", "rust/crates/orrery-auth/src/guard/authority.rs", "rust/crates/orrery-auth/src/guard/filter.rs", "rust/crates/orrery-auth/src/guard/notifications.rs", "rust/crates/orrery-auth/src/guard/target.rs"]
 
 [[source]]

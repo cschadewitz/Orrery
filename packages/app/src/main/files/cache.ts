@@ -115,12 +115,13 @@ export class FileCache {
 
   /**
    * The cached file with this hash, checked now and open, or `undefined`. `holder` is the
-   * connection the daemon described it on; it is remembered as one of the file's.
+   * connection the daemon described it on. A file that only other connections brought is not given:
+   * that it is not asked for would tell this daemon that the computer has it.
    */
   async open(hash: string, size: number, holder: string): Promise<OpenFile | undefined> {
     await this.ready();
     const entry = this.index.files.get(hash);
-    if (!entry || entry.size !== size) return undefined;
+    if (!entry || entry.size !== size || !entry.holders.has(holder)) return undefined;
     const since = this.forgetting(holder);
     this.pin(hash);
     let handle: FileHandle | undefined;
@@ -147,7 +148,6 @@ export class FileCache {
       await opened.close();
       return undefined;
     }
-    entry.holders.add(holder);
     this.touch(entry);
     return opened;
   }

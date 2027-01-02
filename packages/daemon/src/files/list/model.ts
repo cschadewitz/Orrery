@@ -82,7 +82,10 @@ export function fileList(source: FileListSource): FileList {
     lanes.set(hostId, lane);
     try {
       return await lane.run(() =>
-        pageOfFolder(reads, files, { ...ask, refuse: [...options.refuse, options.copies.dir] }),
+        pageOfFolder(reads, files, {
+          ...ask,
+          refuse: [...options.refuse, ...(options.named?.() ?? []), options.copies.dir],
+        }),
       );
     } catch (error) {
       // What the log recorded, and what the other folders hold, is listed all the same.

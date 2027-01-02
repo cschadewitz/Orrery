@@ -63,10 +63,22 @@ use super::{FileCall, ResolvedFile, ServedFile, protected_values, redactor_of};
 pub struct WorkspaceFileOptions {
     /// Orrery's own files and folders, absolute: never served, wherever a workspace has them.
     pub refuse: Vec<String>,
+    /// Files the configuration names because they hold a secret, absolute, as it is now: never served
+    /// either.
+    pub named: Option<Rc<dyn Fn() -> Vec<String>>>,
     /// Where whole copies are kept. Refused as well.
     pub copies: Rc<Snapshots>,
     /// Finds the files of a step that another daemon ran (#2543).
     pub delegated: Option<Rc<dyn DelegatedWorkspaces>>,
+}
+
+impl WorkspaceFileOptions {
+    /// Everything that is never served.
+    pub fn refused(&self) -> Vec<String> {
+        let named = self.named.as_ref().map(|named| named()).unwrap_or_default();
+        let copies = self.copies.dir().to_owned();
+        self.refuse.iter().cloned().chain(named).chain([copies]).collect()
+    }
 }
 
 /// Where the files of steps that other daemons ran are. orrery-delegation has it, which this crate does not use.
@@ -460,13 +472,13 @@ impl WorkspaceFiles {
         let _place = lane.acquire().await.map_err(OrreryError::foreign)?;
 
         let last = self.versions.borrow().get(key).and_then(|known| known.last().cloned());
-        let WorkspaceFileOptions { refuse, copies, .. } = options;
+        let copies = &options.copies;
         let staged = copies.stage().await?;
         let request = |last: Option<&Rc<Version>>| WorkspaceCopyRequest {
             root: folder.cwd.clone(),
             root_may_be_link: folder.chosen,
             path: named.path.clone(),
-            refuse: refuse.iter().cloned().chain([copies.dir().to_owned()]).collect(),
+            refuse: options.refused(),
             max_bytes: FILE_MAX_BYTES.unsigned_abs(),
             known: last
                 .filter(|last| copies.has(&last.raw))

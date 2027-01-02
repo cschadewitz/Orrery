@@ -377,6 +377,18 @@ describe("a tile", () => {
     expect(shownIn("moves.gif").textContent).toBe("May movemoves.gif");
   });
 
+  it("draws no SVG, whether the list or the file itself says that it is one", async () => {
+    files.answer("turned.png", ready("turned.png", "image/svg+xml"));
+    has([entry("diagram.svg", "image/svg+xml"), entry("turned.png", "image/png")]);
+    await show();
+    expect(files.opened).toEqual(["turned.png"]);
+    expect(options("Pictures").map(({ textContent }) => textContent)).toEqual([
+      "SVGdiagram.svg",
+      "Not shownturned.png",
+    ]);
+    expect(section().querySelector("img")).toBeNull();
+  });
+
   it("shows the picture again when the run wrote it again", async () => {
     vi.useFakeTimers();
     files.answer("a.png", ready("a.png", "image/png"));

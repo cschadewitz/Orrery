@@ -7,7 +7,8 @@
  *
  * The index is what lets a removed connection take its files with it, so a file it does not name
  * is nobody's and is deleted, and an index that cannot be read names nothing: the cache starts
- * empty rather than keeping files it can no longer account for.
+ * empty rather than keeping files it can no longer account for. So it does after version 1, which
+ * named a connection as a holder when it had only named the file's hash.
  */
 import { open, readFile, rename, rm } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
@@ -22,7 +23,7 @@ export interface IndexEntry {
   size: number;
   /** The index's clock when the file was last opened: larger is more recent. No wall clock. */
   used: number;
-  /** The connections a daemon described this file on (`holders.ts`). Never empty. */
+  /** The connections that brought this file (`holders.ts`). Never empty. */
   holders: Set<string>;
 }
 
@@ -40,7 +41,7 @@ export interface CacheIndex {
 }
 
 const IndexSchema = z.strictObject({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   clock: z.number().int().nonnegative(),
   runs: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(1_000),
   files: z.array(
@@ -71,7 +72,8 @@ export async function readIndex(dir: string): Promise<{ index: CacheIndex; damag
     return { index: emptyIndex(), damaged: (error as NodeJS.ErrnoException).code !== "ENOENT" };
   }
   try {
-    const { clock, runs, files, remembered } = IndexSchema.parse(JSON.parse(text));
+    const { version, clock, runs, files, remembered } = IndexSchema.parse(JSON.parse(text));
+    if (version === 1) return { index: { ...emptyIndex(), runs }, damaged: false };
     return {
       index: {
         clock,
@@ -98,7 +100,7 @@ export async function writeIndex(dir: string, run: string, index: CacheIndex): P
     try {
       await handle.writeFile(
         JSON.stringify({
-          version: 1,
+          version: 2,
           clock: index.clock,
           runs: index.runs,
           files: [...index.files].map(([hash, { size, used, holders }]) => ({

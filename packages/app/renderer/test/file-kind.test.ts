@@ -1,7 +1,7 @@
 /** What a file is shown as (#2538): from its type alone, and never optimistic about it. */
 import { describe, expect, it } from "vitest";
 import { OPAQUE_MEDIA_TYPE } from "@orrery/protocol";
-import { fileKind, isPictureAndText, mayMove } from "../src/files/file-kind.js";
+import { drawnUnasked, fileKind, isPictureAndText, mayMove } from "../src/files/file-kind.js";
 import { filesServed } from "../src/files/files-served.js";
 
 describe("fileKind", () => {
@@ -27,6 +27,14 @@ describe("fileKind", () => {
     for (const type of ["image/png", "image/jpeg", "video/mp4"]) expect(mayMove(type)).toBe(false);
     expect(isPictureAndText("image/svg+xml; charset=utf-8")).toBe(true);
     for (const type of ["image/png", "text/html", "application/xml"]) expect(isPictureAndText(type)).toBe(false);
+  });
+});
+
+describe("drawnUnasked", () => {
+  it("is every picture but an SVG, which can keep the page busy for minutes", () => {
+    for (const type of ["image/png", "image/gif", "IMAGE/JPEG"]) expect(drawnUnasked(type)).toBe(true);
+    for (const type of ["image/svg+xml", "Image/SVG+XML; charset=utf-8", "video/mp4", "text/html"])
+      expect(drawnUnasked(type)).toBe(false);
   });
 });
 

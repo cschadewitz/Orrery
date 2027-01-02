@@ -1,17 +1,21 @@
 //! The workspace's configuration file: finding it, reading it, and what an agent may not touch
 //! beside it, from packages/cli/src/bootstrap.ts.
 
+use indexmap::IndexSet;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json, node_path as path};
 use orrery_contracts::agents::ProtectedPaths;
 use orrery_core::features::{experimental_opt_ins, set_process_opt_ins};
 use orrery_guards::permissions::permission_policy_paths;
 use orrery_js::json::to_value;
 use orrery_model::hooks::issue_path::{PathSegment, format_hook_issue_path};
-use orrery_model::{CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES, OrreryConfig};
+use orrery_model::{
+    CONFIG_FILENAMES, HostSpec, LEGACY_CONFIG_FILENAMES, MobilePushConfig, OrreryConfig, SecretDefinition,
+};
 use orrery_protocol::first_run_fence::{first_run_layout, holds_first_run_ownership};
 use orrery_schema::{Parse as _, Segment, ZodError};
 use orrery_store_format::store_dir_migration::{AdoptLegacyStoreDirOptions, adopt_legacy_store_dir};
 use orrery_sys::fs;
+use orrery_sys::os::homedir;
 use orrery_triggers::feedback_profile::FeedbackProfileConfig;
 
 use crate::typed_workspace::assert_no_unowned_typed_workspace;
@@ -248,6 +252,54 @@ pub fn orrery_protected_paths(config_dir: &str, store_dir: &str, config_file: Op
     }
 }
 
+/// The files the configuration names because they hold a secret, each as what reads it asks for it. A
+/// workspace may be the config directory, so they can be in it, and no one is served one as a file of a
+/// run (#2539). Every one is refused on every host.
+///
+/// What is opened by the path as it is written is given as it is written: `..` after a linked folder leads
+/// somewhere else once the text is made shorter, and the path may be another system's.
+pub fn configured_secret_files(config: &OrreryConfig, config_dir: &str) -> Vec<String> {
+    // `ssh -i`: `~/` is the home folder, and any other relative path is from where the daemon was started.
+    let key = |file: &String| match file.strip_prefix("~/") {
+        Some(rest) => homedir().ok().map(|home| home + path::SEP + rest),
+        None if path::is_absolute(file) => Some(file.clone()),
+        None => Some(path::resolve(&[]) + path::SEP + file),
+    };
+    let hosts = config.hosts.iter().filter_map(|host| match host {
+        HostSpec::Ssh(host) => host.identity_file.as_ref(),
+        HostSpec::Local(_) => None,
+    });
+    let remotes = config.remotes.iter().flat_map(|remote| {
+        let jump = remote.jump.as_ref().and_then(|jump| jump.identity_file.as_ref());
+        remote.identity_file.iter().chain(jump)
+    });
+    let mut named: IndexSet<String> = hosts.chain(remotes).filter_map(key).collect();
+    // What reads these resolves a relative one's text, under the config directory; `~` is a name like any other.
+    let push = match config.mobile.as_ref().and_then(|mobile| mobile.push.as_ref()) {
+        Some(MobilePushConfig::Relay(relay)) => Some(&relay.credential_file),
+        Some(MobilePushConfig::Apns(apns)) => Some(&apns.key_file),
+        Some(MobilePushConfig::None(_)) | None => None,
+    };
+    let credentials = config
+        .remotes
+        .iter()
+        .filter_map(|remote| remote.credential_file.as_ref());
+    named.extend(credentials.chain(push).map(|file| {
+        if path::is_absolute(file) {
+            file.clone()
+        } else {
+            path::resolve(&[config_dir, file])
+        }
+    }));
+    // Absolute on the host the secret is bound to.
+    let secrets = config.secrets.iter().flat_map(|secrets| secrets.values());
+    named.extend(secrets.filter_map(|secret| match secret {
+        SecretDefinition::File(secret) => Some(secret.path.clone()),
+        SecretDefinition::Env(_) => None,
+    }));
+    named.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use orrery_testkit::{TempWorkspace, local};
@@ -335,5 +387,64 @@ mod tests {
         );
         let outside = orrery_protected_paths(&here("/w"), &here("/store"), None);
         assert_eq!(*outside.read_only.last().unwrap(), here("/store"));
+    }
+
+    /// The files of a configuration in `/w` with an SSH host and what else is in `more`.
+    fn named(identity: Option<&str>, more: &[(&str, Json)]) -> Vec<String> {
+        let mut far = json!({ "id": "far", "type": "ssh", "host": "far.example" });
+        if let Some(identity) = identity {
+            far["identityFile"] = json!(identity);
+        }
+        let mut config = json!({ "version": 1, "hosts": [{ "id": "local", "type": "local" }, far] });
+        for (name, value) in more {
+            config[*name] = value.clone();
+        }
+        configured_secret_files(&parse_config(&config).unwrap(), &path::resolve(&["/w"]))
+    }
+
+    fn remote(name: &str, value: Json) -> [(&'static str, Json); 1] {
+        let mut remote = json!({ "id": "r", "destination": "u@r.example" });
+        remote[name] = value;
+        [("remotes", json!([remote]))]
+    }
+
+    #[test]
+    fn names_the_key_of_an_ssh_connection_where_ssh_looks_for_it() {
+        let home = homedir().unwrap() + path::SEP + "keys/far";
+        let here = path::resolve(&[]) + path::SEP + "link/../far";
+        assert_eq!(named(Some("~/keys/far"), &[]), [home]);
+        assert_eq!(named(Some("link/../far"), &[]), [here]);
+        assert_eq!(named(Some("/keys/link/../far"), &[]), ["/keys/link/../far"]);
+        assert_eq!(named(None, &remote("identityFile", json!("/keys/r"))), ["/keys/r"]);
+        let jump = json!({ "destination": "u@jump.example", "identityFile": "/keys/jump" });
+        assert_eq!(named(None, &remote("jump", jump)), ["/keys/jump"]);
+    }
+
+    #[test]
+    fn names_a_credential_where_the_daemon_reads_it_with_no_home_folder_in_a_tilde() {
+        let push = |file: &str| {
+            let push = json!({ "provider": "relay", "url": "https://push.example", "credentialFile": file });
+            [("mobile", json!({ "push": push }))]
+        };
+        for (file, expected) in [
+            ("keys/r.token", path::resolve(&["/w/keys/r.token"])),
+            ("/keys/link/../r.token", "/keys/link/../r.token".to_owned()),
+            ("~/r.token", path::resolve(&["/w/~/r.token"])),
+        ] {
+            let expected = [expected];
+            assert_eq!(named(None, &remote("credentialFile", json!(file))), expected);
+            assert_eq!(named(None, &push(file)), expected);
+        }
+    }
+
+    /// Also where these tests run on Windows.
+    #[test]
+    fn names_a_secrets_file_as_it_is_written() {
+        let token = "/home/u/link/../token";
+        for host in ["local", "far"] {
+            let secret = json!({ "provider": "file", "path": token, "host": host });
+            assert_eq!(named(None, &[("secrets", json!({ "t": secret }))]), [token]);
+        }
+        assert!(named(None, &[]).is_empty());
     }
 }
