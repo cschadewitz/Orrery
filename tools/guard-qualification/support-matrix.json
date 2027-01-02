@@ -196,16 +196,16 @@
   "agents": [
     {
       "id": "claude",
-      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-claude-native-hook.json from guard-receipts.yml run 49951665968 at build c173031a18a1817491e8f0fe9074b114c7a6c80b",
+      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-claude-native-hook.json from guard-receipts.yml run 53231883466 at build 083f880a6f95b614c15f78e89a0abb82cbc35106",
       "pin": {
         "agentVersion": "2.1.330",
         "adapterVersion": "0.109.1",
         "host": "linux-x64",
-        "build": "c173031a18a1817491e8f0fe9074b114c7a6c80b",
+        "build": "083f880a6f95b614c15f78e89a0abb82cbc35106",
         "artifacts": {
           "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
           "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
-          "hookProgramSha256": "959efe160008d9ed04372767e36c4705c5da621704c2e6a23fe8aa7a33f7762a"
+          "hookProgramSha256": "bc7cf602331f4af084bcfdfece87ede796ac8a6c833dbfb256d11d47790abdd8"
         }
       },
       "tier": "none",
@@ -237,11 +237,11 @@
           "agentVersion": "2.1.330",
           "adapterVersion": "0.109.1",
           "host": "linux-x64",
-          "build": "c173031a18a1817491e8f0fe9074b114c7a6c80b",
+          "build": "083f880a6f95b614c15f78e89a0abb82cbc35106",
           "artifacts": {
             "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
             "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
-            "hookProgramSha256": "959efe160008d9ed04372767e36c4705c5da621704c2e6a23fe8aa7a33f7762a"
+            "hookProgramSha256": "bc7cf602331f4af084bcfdfece87ede796ac8a6c833dbfb256d11d47790abdd8"
           }
         },
         "settings": {
@@ -297,16 +297,16 @@
     {
       "id": "claude-sdk",
       "driver": "claude-agent-sdk",
-      "tuple": "Claude Code 2.1.340 driven through the Claude Agent SDK 0.3.340, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-sdk-claude-sdk-hook.json from guard-receipts.yml run 49951665968 at build c173031a18a1817491e8f0fe9074b114c7a6c80b (main)",
+      "tuple": "Claude Code 2.1.358 driven through the Claude Agent SDK 0.3.358, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-sdk-claude-sdk-hook.json from guard-receipts.yml run 53231883466 at build 083f880a6f95b614c15f78e89a0abb82cbc35106 (main)",
       "pin": {
-        "agentVersion": "2.1.340",
-        "sdkVersion": "0.3.340",
+        "agentVersion": "2.1.358",
+        "sdkVersion": "0.3.358",
         "host": "linux-x64",
-        "build": "c173031a18a1817491e8f0fe9074b114c7a6c80b",
+        "build": "083f880a6f95b614c15f78e89a0abb82cbc35106",
         "artifacts": {
-          "sdkIntegrity": "sha512-OAurm24Za35oxmE1MO8K95oEn+FwNwSLLdwALM71qMyHUg5AwdZ4pOPzvwh2XfkfTKMBOP0D/lEXrOArf8BLGA==",
-          "runtimeSha256": "cbb5466c580f0d0dbff671571eba215867736d43af8e7b894446fd4393aac5b4",
-          "bridgeSha256": "e490ab8aafdfb0e37adc5c05fe35db484adbe29f8ce5ac01bb5ee746fa971628"
+          "sdkIntegrity": "sha512-rvQrBEsWvsh0fBhu0v9gUTtub2UPiw6cJxkrclM8MZrSc9Xzh+7yd9aI1+330vPDDdxZpk65GYoGyCnWIMnKJQ==",
+          "runtimeSha256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5",
+          "bridgeSha256": "13e9f49c1660dbe256ca60cda233aa1ce79039f462c114a557191e35a8d5df09"
         }
       },
       "tier": "none",
@@ -314,7 +314,7 @@
       "notAsserted": ["A02", "A04", "B01", "F05", "P03"],
       "receipts": ["tools/guard-qualification/receipts/claude-sdk-claude-sdk-hook.json"],
       "unverified": [
-        "The signed installed receipt covers linux-x64 only, from build c173031a18a1817491e8f0fe9074b114c7a6c80b (guard-receipts.yml run 49951665968, against the scripted stand-in model); no other host or Claude Code version is covered",
+        "The signed installed receipt covers linux-x64 only, from build 083f880a6f95b614c15f78e89a0abb82cbc35106 (guard-receipts.yml run 53231883466, against the scripted stand-in model); no other host or Claude Code version is covered",
         "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orrery-daemon.mjs",
         "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before Orrery answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
         "That events and logs about its calls are redacted"
