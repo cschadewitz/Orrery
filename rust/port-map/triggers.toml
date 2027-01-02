@@ -271,19 +271,19 @@ rust = ["rust/crates/orrery-triggers/src/jev/plugin.rs"]
 [[source]]
 ts = "packages/integrations/src/jev/restoration.ts"
 state = "not-needed"
-blob = "08bda9eecb203aba3a6bfe58a4d76d3e529d8da9"
+blob = "45b5a3de995e3338a13ab884a4f579f1d8c2b9f2"
 note = "the shipped plugin never uses it; a JavaScript plugin that does runs in the plugin host with the TypeScript"
 
 [[source]]
 ts = "packages/integrations/src/jev/types.ts"
 state = "ported"
-blob = "39459792b3688211ad28719221f4a25f86b4c00f"
+blob = "199796418ab40c8cfb8f115b2db8140c46d96323"
 rust = ["rust/crates/orrery-triggers/src/jev/types.rs"]
 
 [[source]]
 ts = "packages/integrations/src/jev/validate.ts"
 state = "ported"
-blob = "162515e647c970bf906db2cff92aaabe711586b9"
+blob = "0b75278faab6f3f4a6860e2b7c239222127a4487"
 rust = ["rust/crates/orrery-triggers/src/jev/validate.rs"]
 
 [[source]]
@@ -553,7 +553,7 @@ rust = ["rust/crates/orrery-triggers/tests/jev_eval/support.rs"]
 [[test]]
 ts = "packages/integrations/test/jev-restoration.test.ts"
 state = "not-needed"
-blob = "c03c4176799076a2163023e93bf095eb670eba09"
+blob = "4d92a87ace6f5e265f76a35f67996ecb2030bf00"
 note = "tests restoration.ts, which only a JavaScript plugin can use"
 
 [[test]]
