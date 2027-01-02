@@ -6,16 +6,16 @@
  *   (cd rust && cargo build --release -p orrery-daemon)
  *   node rust/conformance/speed.mjs                    three rounds, TypeScript and Rust in turn
  *   node rust/conformance/speed.mjs --history 10,1000  on a store with 10 finished runs, then with 1,000
+ *   node rust/conformance/speed.mjs --load 1,8         agents that stream side by side instead, 1 and then 8
  *   node rust/conformance/speed.mjs --json out.json    every number of every round too
  *
  * `--bin <path>` measures another build (a debug build says nothing about speed), `--rounds <n>` and
  * `--seconds <n>` measure longer, `--dir <path>` works there and keeps the store for the next time.
- *   node rust/conformance/speed.mjs --load 1,8          agents that stream side by side instead, 1 and then 8
+ * `--summary <path>` adds the tables to a file as Markdown, for GitHub.
  *
  * With `--load` each agent has a run of its own and streams at the pace of a fast model, and `--apps` apps (4) are
  * open that watch all runs and read the list and a run every five seconds. The runs are started one after the other.
  * Once all agents stream, what the apps see is measured for `--steady` seconds (30), and then the agents stop.
- * `--summary <path>` adds the tables to a file as Markdown, for GitHub.
  *
  * Both daemons take longer for almost everything the more runs the store has (#408), so each measure ends after
  * `--patience <seconds>`, two minutes if you do not say. What was cut short says so: `>120000` ms had no answer by
