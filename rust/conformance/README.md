@@ -129,11 +129,16 @@ plays differ in nothing else (`compare/asides.mjs`), one daemon after the other 
 is compared again. An update that says something else, a wrong number, or anything else that differs as well, is a
 difference at once.
 
-One of them no repeat can settle: the list of commands that an agent sends as it opens a session. OpenCode sends it right
-after it has answered `session/new`, and a step listens from a few milliseconds after that answer. Where two plays still
-differ after the repeats, and in nothing but such lists, they are taken for the same, and the comparison says so and
-keeps a receipt. Such a list must be the first that the agent said in the step that opened the session, and all else
-must be the same, each number and each other update at its place included.
+One of them no repeat can settle: the list of commands that OpenCode sends right after it has answered `session/new`, while
+a step begins to listen. So two plays of `opencode` alone (`export const openings`) that still differ after the repeats,
+and in nothing but such lists, are neither the same nor a failure. The comparison says
+`matched with documented opening-command variance`, how many lists more each has, how many each play has heard and all
+that differs, and keeps a receipt. Such a list must be the first that was heard of the very session that was opened new, the
+two plays may have three at most between them, and all else must be the same, each number and each other update at its
+place included.
+Whether a daemon hears such a list at all, two such plays do not tell. So the comparison says that only where
+`acp-openings` is the same, and plays it first if it has not yet: there a scripted agent sends the list too early and in
+time, and both daemons must have the one that came in time.
 
 With `--receipts <path>` what each two plays that did not agree have done stays there, also where the next ones do. A play
 may hold credentials anywhere, so a receipt has only known words and numbers (`compare/receipts.mjs`): the events of each

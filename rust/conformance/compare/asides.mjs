@@ -3,8 +3,8 @@
  * when it gets to it, in one order or another, and a step hears it only from when it listens. So whether a run's log
  * has such an update, and where, is up to the agent's speed. This tells whether two plays differ in nothing else.
  *
- * Nothing here makes two plays the same: a daemon plays again then, and all is compared. This imports nothing, so that
- * its tests need no build.
+ * Nothing here makes two plays the same: a daemon plays again then, and all is compared. What no repeat can settle is
+ * told apart from a match (`onlyOpenings`). This imports nothing, so that its tests need no build.
  */
 const ASIDES = ["available_commands_update", "config_option_update", "session_info_update", "usage_update"];
 const kindOf = (event) => (event?.type === "agent.update" ? ASIDES.indexOf(event.payload?.update?.kind) : -1);
@@ -194,33 +194,49 @@ export function onlyAsides(left, right, differ) {
 }
 
 /**
- * The ids of the lists of commands in a play that an agent sent as it opened a session: each the first that the agent said
- * in the step that opened the session.
+ * The lists of commands in a run's events that an agent sent as it opened a session, each with the agent's id. Such a list
+ * is of the very session that was opened, new and not loaded, in the step that opened it, and it is the first that was
+ * heard of it: it comes right behind the start of the first turn, which comes right behind the opening. `known` are the
+ * sessions of the runs before, and gets those of this one.
  */
-function openingsOf(play) {
-  const openings = new Set();
-  for (const { events } of logsOf(play)) {
-    const opened = new Set();
-    for (const { id, type, payload } of events)
-      if (type === "agent.session.opened") opened.add(payload.stepRunId);
-      else if (type === "agent.update" && opened.delete(payload.stepRunId) && kindOf({ type, payload }) === 0)
-        openings.add(id);
-  }
-  return openings;
+export function openingsIn(events, known = new Set()) {
+  return events.flatMap(({ type, payload }, i) => {
+    if (type !== "agent.session.opened") return [];
+    const { agentId, sessionId, stepRunId, continuity } = payload;
+    const isNew = !known.has(sessionId) && continuity?.mode !== "loaded";
+    known.add(sessionId);
+    const [turn, first] = [events[i + 1], events[i + 2]];
+    const isOfIt = (event) => event?.payload?.sessionId === sessionId && event.payload.stepRunId === stepRunId;
+    const isOne = isNew && turn?.type === "agent.turn.started" && isOfIt(turn) && kindOf(first) === 0 && isOfIt(first);
+    return isOne ? [{ agentId, event: first }] : [];
+  });
 }
+/** Those of a play that one of `agents` sent, by id. */
+export function openingsOf(play, agents) {
+  const known = new Set();
+  const openings = logsOf(play).flatMap(({ events }) => openingsIn(events, known));
+  return new Set(openings.filter(({ agentId }) => agents.includes(agentId)).map(({ event }) => event.id));
+}
+
+/** No play on GitHub's machines, of eight sessions each, had more than one. Many more are no matter of chance. */
+const MOST = 3;
 
 /**
  * How many lists of commands each of two plays has beyond the other's, `[left, right]`, if that is all that differs, and
- * each came as its agent opened a session. OpenCode sends that list right after its answer to `session/new`, and a step
- * listens from a few milliseconds after that answer, with either daemon. Which of the two is first is decided by neither,
- * and playing again only draws lots again. Without these lists and their payloads all else must be the same: every
- * event at its place with its number, every other aside, and a list that both have.
+ * each came as one of `agents` opened a session. OpenCode sends that list right after its answer to `session/new`, and a
+ * step listens from a few milliseconds after that answer, with either daemon. Which of the two is first is decided by
+ * neither, and playing again only draws lots again. Without these lists and their payloads all else must be the same:
+ * every event at its place with its number, every other aside, and a list that both have.
+ *
+ * That is no match. Nor does it tell whether a daemon ever hears such a list, so whoever excuses two plays for it has to
+ * know that from elsewhere: scenarios/acp-openings.mjs.
  */
-export function onlyOpenings(left, right, differ) {
+export function onlyOpenings(left, right, differ, agents) {
   if (!isSound(left) || !isSound(right)) return undefined;
   const extra = beyond(left, right, differ);
+  if (extra[0].size + extra[1].size > MOST) return undefined;
   const plays = [left, right].map((play, i) => {
-    const openings = openingsOf(play);
+    const openings = openingsOf(play, agents);
     return [...extra[i]].every((id) => openings.has(id)) && evened(play, extra[i], ({ id }) => extra[i].has(id));
   });
   return plays.every(Boolean) && !differ(...plays) ? extra.map(({ size }) => size) : undefined;
