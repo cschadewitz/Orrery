@@ -8,11 +8,13 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_base::{AbortController, ErrorCode, OrreryError, Result, json};
+use orrery_base::{AbortController, OrreryError, Result};
 use orrery_contracts::agents::{AgentHost, BytePieces, WriteBytesSource};
 use orrery_testkit::{TempWorkspace, local, until};
 use pretty_assertions::assert_eq;
 
+#[cfg(unix)]
+use orrery_base::{ErrorCode, json};
 #[cfg(unix)]
 use orrery_contracts::agents::shell_quote;
 

@@ -151,7 +151,7 @@ const methods = {
       const piece = await ask("host.fs.writeFileBytes.piece", { write });
       if (piece === null) break;
       parts.push(Buffer.from(piece, "base64"));
-      if (path.posix.basename(file) === "lost") throw refusal({ name: "Error", message: "the disk is gone" });
+      if (path.basename(file) === "lost") throw refusal({ name: "Error", message: "the disk is gone" });
     }
     const all = Buffer.concat(parts);
     if (all.length !== size) throw refusal({ name: "Error", message: `got ${all.length} of ${size}` });
