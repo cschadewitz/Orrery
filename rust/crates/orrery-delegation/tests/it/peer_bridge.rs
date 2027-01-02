@@ -219,6 +219,13 @@ pub fn bridge(home: impl PeerBridgeEnd + 'static, remote: impl PeerBridgeEnd + '
     PeerBridge::new(Rc::new(home), Rc::new(remote), LIMITS)
 }
 
+/// Without the copies that a release before 0.12 sent, whose entry is the message's id alone.
+fn without_old(pairs: &mut Vec<(String, String)>) {
+    let old = pairs.iter().filter(|(_, copied)| !copied.contains(':'));
+    let old: Vec<String> = old.map(|(copy_id, _)| copy_id.clone()).collect();
+    pairs.retain(|(copy_id, _)| !old.contains(copy_id));
+}
+
 type OnSend = Box<dyn Fn() -> Option<OrreryError>>;
 
 /// An end with some of it changed.
@@ -1006,7 +1013,7 @@ fn a_copy_whose_reference_was_another_is_not_sent_a_second_time() {
         assert!(heard.is_empty(), "{heard:?}");
         // A remote before 0.12 does not say who has it, and a list may end before it: nobody gets it again, and
         // the sender hears of it.
-        for lists in [unnamed, |pairs: &mut Vec<_>| pairs.truncate(1)] {
+        for lists in [unnamed, without_old] {
             let (again, heard) = copied_without_its_reference(lists).await;
             assert_eq!(again, PeerBridgePass { refused: 1, ..pass() });
             assert!(heard[0].ends_with("the delegation bridge: PEER_IDEMPOTENCY_CONFLICT."));

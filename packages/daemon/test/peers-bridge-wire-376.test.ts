@@ -43,6 +43,11 @@ const limits = { maxBatchMessages: 16, maxBatchBytes: 65_536 };
 type Pairs = readonly (readonly [string, string])[];
 /** The copies as a remote before 0.12 lists them: without who has each. */
 const unnamed = (pairs: Pairs): Pairs => pairs.map(([copyId, copied]) => [copyId, copied.split(":")[0]!]);
+/** Without the copies that a release before 0.12 sent, whose entry is the message's id alone. */
+const withoutOld = (pairs: Pairs): Pairs => {
+  const old = new Set(pairs.filter(([, copied]) => !copied.includes(":")).map(([copyId]) => copyId));
+  return pairs.filter(([copyId]) => !old.has(copyId));
+};
 
 const closers: (() => Promise<void> | void)[] = [];
 beforeEach(() => {
@@ -462,8 +467,8 @@ describe("peers.bridge.* (2.102)", () => {
       [expect.stringContaining("PEER_IDEMPOTENCY_CONFLICT")],
     ],
     [
-      "the remote lists the copy of the first only",
-      (pairs: Pairs) => pairs.slice(0, 1),
+      "the remote does not list it",
+      withoutOld,
       { replayed: 0, refused: 1 },
       [expect.stringContaining("PEER_IDEMPOTENCY_CONFLICT")],
     ],
