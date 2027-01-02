@@ -120,7 +120,9 @@ then has to install the new version, which the release note must say.
   when one is idle, and GitHub-hosted `ubuntu-24.04` (2 workers) otherwise. Fork PRs always get
   hosted runners. Every Vitest step is also capped at one less than the available CPUs. See
   [CI runners](ci-runners.md).
-- **The required check** is `check (node 24)`, on every PR and main push.
+- **The main verdict** is `check (node 24)`, on every PR and main push. The rulesets of release lines
+  and `feature/**` branches require it by name. It passes only when `static checks (node 24)`
+  (typecheck, design tokens, format, lint) and `runtime tests (node 24)`, which run side by side, both do.
 - **Selection.** Audited ordinary prose gets light text and local-link checks. Package source
   and test changes run the affected package domains and their consumers. Core, store,
   protocol, testing, security, configuration, non-import dependency triggers, mixed changes and
@@ -134,9 +136,11 @@ then has to install the new version, which the release note must say.
   (`merge_group`): the full suite with coverage thresholds, always on GitHub-hosted runners.
   Pull requests still run their own tests; nothing is deferred to the queue yet.
 - **Manual runs.** A dispatched `ci.yml` run skips the test suite unless you tick `full_tests`,
-  which runs the full suite with coverage thresholds.
-- **Other workflows on pull requests.** `check (node 24)` is the only required check. Platform
-  and acceptance workflows with path filters (Windows restart and power-cut, two daemons,
+  which runs the full suite with coverage thresholds. The `bail` input stops that run after
+  that many failed tests (default `0`: run everything). A pull request's own run stops after the
+  first one (docs/ci-runners.md, "Stopping early").
+- **Other workflows on pull requests.** `main`'s ruleset requires `feedback verify inputs (linux)` by
+  name; a pull request merges with every check on its head green all the same. Platform and acceptance workflows with path filters (Windows restart and power-cut, two daemons,
   release upgrade check, feed update, the `*-acceptance.yml` family and others) also run on
   pull requests that touch their paths. Read a workflow's `on:` block to see when it runs.
 - **Manual and release-only workflows.** Desktop packaging, App smoke, type proof and native UI

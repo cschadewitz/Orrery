@@ -154,7 +154,7 @@ note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs
 [[source]]
 ts = "packages/testing/src/two-machines.ts"
 state = "not-needed"
-blob = "4023d3c71d49eaf8dfa5786bcc1db52b750b8b15"
+blob = "3706e759fed0eb6aae210bd59d3b69b0aca2a7e8"
 note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[test]]
@@ -616,7 +616,7 @@ note = "Tests only code in unreached.txt: nothing mounts the owned read or its s
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/fixture.ts"
 state = "not-needed"
-blob = "7c42b3308014d2ed9d912bc20efb3e23e5527a39"
+blob = "025a6e17bc91f3d701e66ad6c87e2e1fc4a8f076"
 note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
@@ -1661,7 +1661,7 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs", "rust/crates/
 [[test]]
 ts = "packages/cli/test/trackers-command-349.test.ts"
 state = "not-needed"
-blob = "8dd3c6f6e855056bd1e7097a38f090785167a75c"
+blob = "8306a670a228e7bd026fbb72eed7283ff5c152c4"
 note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]

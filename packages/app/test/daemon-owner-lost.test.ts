@@ -32,6 +32,8 @@ interface Said {
   pid: number;
   url?: string;
   tokenFile?: string;
+  /** Where this very process said that it listens. */
+  listening?: string;
 }
 
 const pids: number[] = [];
@@ -86,9 +88,12 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Open "the app"; `spawned` is its daemon's process, `serving` the daemon once it answers. */
-function open() {
-  const app = spawn(process.execPath, ["--import", "tsx", OWNER, entry, dir], {
+/**
+ * Open "the app"; `spawned` is its daemon's process, `serving` the daemon once it answers, with the processes of
+ * `failed` starts before it. The first `taken` starts get a port that is not free.
+ */
+function open(taken = 0) {
+  const app = spawn(process.execPath, ["--import", "tsx", OWNER, entry, dir, String(taken)], {
     env: { ...process.env, HOME: dir },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -101,8 +106,19 @@ function open() {
   };
   const spawned = said().then(({ pid }) => (pids.push(pid), pid));
   const serving = async () => {
-    await spawned;
-    const { pid, url, tokenFile } = await said();
+    const started = [await spawned];
+    let line = await said();
+    // The app tries a failed start again, up to three in all, and then ends.
+    for (; line.url === undefined; line = await said()) {
+      pids.push(line.pid);
+      started.push(line.pid);
+    }
+    const { pid, url, tokenFile, listening } = line;
+    const failed = started.slice(0, -1);
+    // The daemon is the process started last, it is what listens there, and none of the others is left.
+    expect({ pid, listening }).toEqual({ pid: started.at(-1), listening: url });
+    expect(failed.filter(alive)).toEqual([]);
+    expect(tokenFile).toBe(join(dir, "auth", "local-client.token"));
     const token = readFileSync(tokenFile!, "utf8").trim();
     const call = async (method: string, params: object = {}) => {
       const response = await fetch(`${url}/rpc`, {
@@ -114,7 +130,7 @@ function open() {
       expect(error).toBeUndefined();
       return result;
     };
-    return { pid, token, tokenFile: tokenFile!, call };
+    return { pid, failed, url, token, tokenFile: tokenFile!, call };
   };
   const quit = () => new Promise((resolve) => (app.once("exit", resolve), app.kill("SIGTERM")));
   return { crash: () => app.kill("SIGKILL"), quit, spawned, serving };
@@ -176,6 +192,35 @@ posix(
     crashed.crash();
     await vi.waitFor(() => expect(alive(pid)).toBe(false), 20_000);
     expect(existsSync(join(dir, "auth", "local-client.token"))).toBe(false);
+  },
+  60_000,
+);
+
+posix(
+  "an app whose daemon's first start fails has the second one, alone",
+  async () => {
+    const { pid, failed, url, call } = await open(1).serving();
+    expect(failed).toHaveLength(1);
+    expect(alive(pid)).toBe(true);
+    expect((await call("runs.list")).runs).toEqual([]);
+    const unsigned = await fetch(`${url}/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "request", id: 1, method: "runs.list", params: {} }),
+    });
+    expect(JSON.stringify(await unsigned.json())).toContain("AUTH_REQUIRED");
+  },
+  60_000,
+);
+
+posix(
+  "an app whose daemon never starts has none",
+  async () => {
+    await expect(open(3).serving()).rejects.toThrow("the app ended");
+    const [app, ...daemons] = pids;
+    expect(daemons).toHaveLength(3);
+    expect(daemons.filter(alive)).toEqual([]);
+    await vi.waitFor(() => expect(alive(app!)).toBe(false));
   },
   60_000,
 );

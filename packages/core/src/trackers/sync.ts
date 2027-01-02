@@ -100,6 +100,11 @@ export interface TrackerSyncOptions extends TrackerCallOptions {
    * and throws when it was changed meanwhile, which ends the sync.
    */
   save: (record: TrackerSourceRecord) => Promise<TrackerSourceRecord>;
+  /**
+   * Told why a read failed, before what was read so far is saved. That save can fail too, when the
+   * record was changed meanwhile, and its error is then the one thrown.
+   */
+  onReadFailure?: (error: unknown) => void;
   /** Save when this long has passed since the last save, and always at the end. Default 5 s. */
   saveEveryMs?: number;
   /** Default a week. */
@@ -190,6 +195,7 @@ export async function syncTracker(
       await advance([{ kind: "lookup", ref, lookup }], {});
     }
   } catch (error) {
+    options.onReadFailure?.(error);
     if (unsaved) await save();
     throw error;
   }

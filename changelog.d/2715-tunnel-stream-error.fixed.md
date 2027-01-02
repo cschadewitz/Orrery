@@ -1,1 +1,0 @@
-- **protocol:** a connection to an SSH tunnel's local address whose ssh stream ends with an error is now closed quietly. Before, the error went unhandled and could end the process that held the tunnel.
