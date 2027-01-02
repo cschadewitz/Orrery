@@ -392,12 +392,17 @@ impl Protected {
             // The shared permission API accepts free-form metadata, even though the current scoped
             // producer uses fixed text. Neither strings nor UUID-shaped caller refs are disclosure
             // authority. Keep their original values in the encrypted payload.
-            //
-            // Where hiding a secret leaves an event its schema refuses, nothing is written. TypeScript
-            // writes it, and no reader can read that run again.
             if scoped.is_some() {
                 let redactor = Redactor::new(&inputs.secrets);
-                let public = redactor.value(&js::to_value(&metadata.payload), false);
+                let original = js::to_value(&metadata.payload);
+                let mut public = redactor.value(&original, false);
+                // The step, its session and the policy's own record are this daemon's, as for any other
+                // permission.
+                let mut all = Projection {
+                    original: &original,
+                    public: &mut public,
+                };
+                all.keep(&["stepRunId", "sessionId", "rule"]);
                 metadata.payload = readable(input.event_type(), public)?;
             }
             without_credentials(metadata)
@@ -616,9 +621,75 @@ const STRUCTURE: &[&str] = &[
     "choice",
 ];
 
+/// What one kind of event holds besides free text: ids, digests, fixed words and counters. They stay as
+/// they are, like [`STRUCTURE`]. A short value would leave gaps in them that give it away: `waitingOn:
+/// "hum[REDACTED]n-input"` says that it is "a". Where a schema asks for a fixed word or a number, the event
+/// could not be recorded at all.
+fn structure_of(payload: &OrreryEventPayload) -> &'static [&'static str] {
+    match payload {
+        OrreryEventPayload::RunCreated(_) => &[
+            // What the caller selected, which the provenance shows too.
+            "overrides",
+            "collaboration",
+            "dryRun",
+            "evalTrial",
+            "turnLimit",
+        ],
+        OrreryEventPayload::RunCancelled(_) | OrreryEventPayload::HumanAnswered(_) => &["commandId"],
+        OrreryEventPayload::StepWaiting(_) => &["on"],
+        OrreryEventPayload::AgentSessionOpened(_) => &["continuity", "ownMemory", "acpSessionId", "fork"],
+        // A file checkpoint names Claude Code's own records (#1139): two UUIDs, and counters.
+        OrreryEventPayload::AgentTurnStarted(_) => {
+            &["promptHash", "forkPoint", "fileCheckpoint", "memory", "hookContext"]
+        }
+        // Restore records (#1139): enum tags, digests and counters stay structural; paths do not.
+        OrreryEventPayload::AgentFileObserved(_) => &["phase", "digest", "toolCallId"],
+        OrreryEventPayload::StepFilesRestoreStarted(_) => &["checkpoint"],
+        OrreryEventPayload::StepFilesRestored(_) => &["checkpoint", "skippedLinks"],
+        OrreryEventPayload::AgentSessionControlled(_) => &["control", "route", "guidance"],
+        OrreryEventPayload::AgentPeerDelivered(_) => &["participantId", "mode", "messageIds", "redeliveries"],
+        OrreryEventPayload::AgentPermission(_) => &["toolCallId", "decision", "rule"],
+        OrreryEventPayload::AgentFsAuthorized(_) => {
+            &["turnId", "operationId", "access", "linked", "io", "decision", "rule"]
+        }
+        OrreryEventPayload::AgentFsCompleted(_) => &["turnId", "operationId"],
+        OrreryEventPayload::AgentTurnCompleted(_) => &["stopReason", "forkPoint"],
+        // All of it: a hook's own words are in its journal.
+        OrreryEventPayload::HookRan(_) => &[
+            "hookRef",
+            "hookId",
+            "event",
+            "deliveryId",
+            "stepRunId",
+            "handler",
+            "outcome",
+            "decision",
+            "reasonCode",
+            "attempts",
+            "redelivery",
+            "completion",
+            "assurance",
+            "exitCode",
+            "durationMs",
+        ],
+        OrreryEventPayload::ArtifactRejected(_) => &["kind"],
+        OrreryEventPayload::DecisionResolved(_) => &["source"],
+        _ => &[],
+    }
+}
+
+/// A branch is a key of the workflow or a loop's count, unless it has a work item: then an agent named it.
+fn keep_branch(branch: &mut Projection<'_>) {
+    if branch.original.get("workItemId").is_none() {
+        branch.keep(&["branch"]);
+    }
+}
+
+/// Of an artifact's record, its name, its path and its data are not structure.
 const ARTIFACT_STRUCTURE: &[&str] = &[
     "id",
     "kind",
+    "mediaType",
     "version",
     "size",
     "contentHash",
@@ -638,6 +709,7 @@ fn project(payload: &OrreryEventPayload, inputs: &ExecutionInputs, chosen: bool)
         public: &mut public,
     };
     all.keep(STRUCTURE);
+    all.keep(structure_of(payload));
     for name in ["context", "raw", "item"] {
         all.redact_keys(name, &redactor);
     }
@@ -655,7 +727,15 @@ fn project(payload: &OrreryEventPayload, inputs: &ExecutionInputs, chosen: bool)
             }
         }
         OrreryEventPayload::HumanAnswered(_) if chosen => all.keep(&["answer"]),
-        OrreryEventPayload::BranchSkipped(_) => all.keep(&["reason"]),
+        OrreryEventPayload::BranchSkipped(_) => {
+            all.keep(&["reason"]);
+            keep_branch(&mut all);
+        }
+        OrreryEventPayload::ChildSpawned(_) => keep_branch(&mut all),
+        // The detail names the request or the child runs that are waited for. Other waits tell it in words.
+        OrreryEventPayload::StepWaiting(wait) if matches!(wait.on.as_str(), "human-input" | "child-run") => {
+            all.keep(&["detail"]);
+        }
         // Side-effect evidence and decisions (#357) are schema-limited enum tags; the note stays
         // redacted.
         OrreryEventPayload::StepFailed(_) => all.keep(&["effect"]),
@@ -674,7 +754,10 @@ fn project(payload: &OrreryEventPayload, inputs: &ExecutionInputs, chosen: bool)
                         body.keep(&["length"]);
                     }
                 }
-                update.keep(&["kind", "toolCallId", "status", "toolKind"]);
+                update.keep(&["kind", "toolCallId", "status", "toolKind", "cost", "tokens"]);
+                for mut entry in update.each("planEntries") {
+                    entry.keep(&["status", "priority"]);
+                }
                 // Of stored media (#2536) only the agent's name for it, and of one left out the sentence, are text.
                 for mut media in update.each("media") {
                     media.keep(&["id", "mediaType", "size", "contentHash"]);
@@ -685,8 +768,6 @@ fn project(payload: &OrreryEventPayload, inputs: &ExecutionInputs, chosen: bool)
             }
         }
         OrreryEventPayload::AgentTurnStarted(_) => {
-            // A file checkpoint names Claude Code's own records (#1139): two UUIDs, and counters.
-            all.keep(&["fileCheckpoint"]);
             // A rendered prompt can hold a sensitive value transformed (a YAML-formatted object,
             // function output) or cut by the preview bound, which literal scrubbing cannot see. The
             // digest still identifies the exact prompt; the encrypted original keeps the text.
@@ -694,13 +775,12 @@ fn project(payload: &OrreryEventPayload, inputs: &ExecutionInputs, chosen: bool)
                 all.set("promptPreview", REDACTED);
             }
         }
-        // Restore records (#1139): enum tags, digests and counters stay structural; paths do not.
-        OrreryEventPayload::AgentFileObserved(_) => all.keep(&["phase", "digest", "toolCallId"]),
-        OrreryEventPayload::StepFilesRestoreStarted(_) => all.keep(&["checkpoint"]),
         OrreryEventPayload::StepFilesRestored(_) => {
-            all.keep(&["checkpoint", "skippedLinks"]);
             for mut file in all.each("files") {
                 file.keep(&["status"]);
+            }
+            for mut call in all.each("notRestored") {
+                call.keep(&["toolCallId"]);
             }
         }
         OrreryEventPayload::StepScheduled(_) => {
@@ -748,6 +828,29 @@ fn project_vars(holder: &mut Projection<'_>, inputs: &ExecutionInputs) {
 fn project_creation(all: &mut Projection<'_>, inputs: &ExecutionInputs, redactor: &Redactor) {
     if let Some(mut workspace) = all.at("workspace") {
         workspace.keep(&["hostId", "provider"]);
+        if let Some(mut provisioning) = workspace.at("rootProvisioning") {
+            provisioning.keep(&["runId", "baseCommit", "refObject"]);
+        }
+    }
+    // A run can be handed this daemon's own id of its admission as a sensitive value. It stays hidden then.
+    for id in ["requestAdmissionId", "directAdmissionId"] {
+        if all.public.get(id).is_some_and(|shown| shown != REDACTED) {
+            all.keep(&[id]);
+        }
+    }
+    if let Some(mut coordinator) = all.at("coordinator") {
+        coordinator.keep(&["workspaceId", "threadId", "attribution"]);
+        // Which action a caller names is its own word, until this daemon has found it in its own thread.
+        if coordinator
+            .original
+            .get("attribution")
+            .is_some_and(|by| by == "verified")
+        {
+            coordinator.keep(&["actionId"]);
+        }
+    }
+    if let Some(mut one_off) = all.at("oneOff") {
+        one_off.keep(&["graphRevision"]);
     }
     // launchProvenance copies vars.itemWorkflow as the dispatch default. When that input is sensitive
     // its value is withheld; an explicit override is a selection and stays visible.
@@ -778,6 +881,7 @@ fn project_creation(all: &mut Projection<'_>, inputs: &ExecutionInputs, redactor
             project_result(&mut step, redactor);
             for mut child in step.each("children") {
                 child.keep(&["runId", "workItemId", "resumed", "status", "outcome"]);
+                keep_branch(&mut child);
             }
         }
         for mut artifact in checkpoint.each("artifacts") {

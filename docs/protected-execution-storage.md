@@ -15,6 +15,12 @@ not a retrieval capability: no RPC serves it. Opaque payload keys as well as
 values are scrubbed. Identifiers, enum tags and counters retain their schema
 meaning; coincidental short/numeric/boolean matches must not corrupt the graph.
 An unrepresentable public projection fails before any public append.
+`packages/store/src/protected-event-store.ts` lists those fields for each kind of event.
+
+Scrubbing does not keep a **short value** secret. In text whose wording a reader knows, a gap
+tells what stood there: a gate's question in the workflow file, a path with the run's id in it,
+the keys of a step's result. That gives away a value of a few characters, a yes or no, or a
+short number.
 
 Orrery's own renderings can move a value past literal scrubbing: a template formats an
 object as YAML, a function transforms it, the 400-character prompt preview cuts it.

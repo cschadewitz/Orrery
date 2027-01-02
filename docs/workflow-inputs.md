@@ -205,6 +205,10 @@ ordinary vars remain in public run history. See [protected storage](protected-ex
   omitted in full when any object property or array item declaration is sensitive;
 - the preflight result never contains values at all.
 
+A short value is not kept secret by this. Somebody who may read the run can work out a few
+characters, a yes or no, or a short number from what is blacked out around it
+([why](protected-execution-storage.md)).
+
 ### Outstanding integration gate: protected execution values
 
 This section records the independent #330 slice's handoff. The combined integration
