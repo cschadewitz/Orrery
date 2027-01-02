@@ -207,7 +207,8 @@ function LaunchInputFields({
                   to,
                 );
                 setNameError(problem);
-                if (problem === undefined) void onApply(renameInput(model, name, to));
+                if (problem !== undefined) return false;
+                void onApply(renameInput(model, name, to));
               }}
             />
             {!readOnly && (
@@ -305,7 +306,10 @@ function LaunchInputFields({
               {...(type === "number" || type === "integer" ? { inputMode: "numeric" as const } : {})}
               onCommit={(text) => {
                 const parsed = parseDefault(type, text);
-                if ("error" in parsed) return setDefaultError(parsed.error);
+                if ("error" in parsed) {
+                  setDefaultError(parsed.error);
+                  return false;
+                }
                 setDefaultError(undefined);
                 void onApply(updateInput(model, name, { default: parsed.value }));
               }}
@@ -402,7 +406,8 @@ function VariableFields({
               onCommit={(to) => {
                 const problem = nameProblem(Object.keys(vars), name, to, "variable");
                 setNameError(problem);
-                if (problem === undefined) void onApply([setVars(vars, { from: name, to })]);
+                if (problem !== undefined) return false;
+                void onApply([setVars(vars, { from: name, to })]);
               }}
             />
             {!readOnly && (
@@ -427,7 +432,10 @@ function VariableFields({
             readOnly={readOnly}
             onCommit={(text) => {
               const parsed = parseVarValue(text);
-              if ("error" in parsed) return setValueError(parsed.error);
+              if ("error" in parsed) {
+                setValueError(parsed.error);
+                return false;
+              }
               setValueError(undefined);
               void onApply([setVars(vars, { from: name, to: name, value: parsed.value })]);
             }}

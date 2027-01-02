@@ -329,6 +329,7 @@ impl Session {
         };
         // Before turn/start answers, `ended` can only fail (the cancel grace, the connection ending),
         // and then the caller settles without waiting on the answer.
+        self.may_have_run.set(true);
         let sent = c.request(method, Value::Object(params));
         let ended = turn.ended.clone();
         let ended = async move { ended.await.map(|finished| finished.turn) };

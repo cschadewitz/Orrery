@@ -1,5 +1,5 @@
 //! Feedback triggers in `serve` (#1852, #2152; experimental flag `feedback-triggers`): the reads that
-//! `triggers.list`, `triggers.get` and `intake.*` answer from, pause, resume and cancel over the same
+//! `triggers.list`, `triggers.get` and `intake.*` answer from, pause, resume, cancel and settle over the same
 //! stores (#454), and the poller with the stages after it. Off unless the flag is on, the daemon may
 //! write its store and callers sign in with a token.
 
@@ -16,7 +16,7 @@ use orrery_server::TriggerSources;
 use orrery_store::{
     FileFeedbackBindingStore, JsonlDurableInboxOptions, ProtectedIntakePayloadStore, jsonl_intake_journal,
 };
-use orrery_triggers::feedback_control::{EngineRuns, FeedbackControlWiring, feedback_control};
+use orrery_triggers::feedback_control::{EngineRuns, FeedbackControl, FeedbackControlWiring, feedback_control};
 use orrery_triggers::feedback_pipeline::{FeedbackTriggers, FeedbackTriggersWiring, start_feedback_triggers};
 use orrery_triggers::feedback_profile::{FeedbackProfileConfigReader, FeedbackProfileRequest, WorkspaceProfileCheck};
 use orrery_triggers::feedback_reads::{FeedbackReads, FeedbackReadsWiring};
@@ -44,21 +44,25 @@ pub fn reads(app: &App, loaded: &LoadedConfig, workspace_id: &str) -> Option<Fee
     }))
 }
 
-/// What the triggers' methods answer from: `reads`, and beside them pause, resume and cancel over the same
-/// stores.
-pub fn sources(app: &App, loaded: &LoadedConfig, auth_dir: &AuthDirectory, reads: &FeedbackReads) -> TriggerSources {
+/// Pause, resume, cancel and settle over the same stores as `reads`. Settling works once the pipeline runs.
+pub fn control(app: &App, loaded: &LoadedConfig, auth_dir: &AuthDirectory, reads: &FeedbackReads) -> FeedbackControl {
+    feedback_control(FeedbackControlWiring {
+        workspace_id: reads.workspace_id().to_owned(),
+        bindings: Rc::new(FileFeedbackBindingStore::for_config_dir(&loaded.config_dir)),
+        credentials: auth_dir.credentials.clone(),
+        runs: Rc::new(EngineRuns(app.orchestrator.clone())),
+        reads: reads.clone(),
+        clock: None,
+        confirm_ms: None,
+    })
+}
+
+/// What the triggers' methods answer from.
+pub fn sources(reads: &FeedbackReads, control: &FeedbackControl) -> TriggerSources {
     TriggerSources {
         reads: Some(reads.source()),
         intake: Some(reads.intake()),
-        control: Some(feedback_control(FeedbackControlWiring {
-            workspace_id: reads.workspace_id().to_owned(),
-            bindings: Rc::new(FileFeedbackBindingStore::for_config_dir(&loaded.config_dir)),
-            credentials: auth_dir.credentials.clone(),
-            runs: Rc::new(EngineRuns(app.orchestrator.clone())),
-            reads: reads.clone(),
-            clock: None,
-            confirm_ms: None,
-        })),
+        control: Some(control.source.clone()),
     }
 }
 
@@ -71,6 +75,7 @@ pub struct TriggerParts<'a> {
     /// What admits a trigger's run; without it only the intake runs.
     pub admissions: Option<Rc<AdmissionRetryModel>>,
     pub reads: Option<FeedbackReads>,
+    pub control: Option<FeedbackControl>,
     /// The configuration as it reads now, for the profile a binding was enrolled with.
     pub configuration: FeedbackProfileConfigReader,
 }
@@ -103,6 +108,7 @@ pub async fn start(app: &App, parts: TriggerParts<'_>) -> Result<Option<Feedback
             let (profile, request) = (profile.clone(), FeedbackProfileRequest::from(binding));
             Box::pin(async move { Ok(profile.profile_digest(&request).await.ok()) })
         }),
+        control: parts.control,
         reads: parts.reads,
         sealed_verify_host: None,
     })

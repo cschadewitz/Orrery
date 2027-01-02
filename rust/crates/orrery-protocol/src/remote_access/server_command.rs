@@ -1,7 +1,7 @@
 //! Orrery's own CLI on the server, across the rename.
 
-use orrery_base::Result;
-use orrery_js::regexp;
+use orrery_base::{Json, Result};
+use orrery_js::{json::parse, regexp};
 
 use crate::generated::remote_access::{DEFAULT_SERVER_COMMAND, RENAMED_SERVER_COMMAND};
 
@@ -15,6 +15,25 @@ pub struct RemoteResult {
     /// The CLI that actually ran, when [`with_legacy_server_command`] ran another than the one asked
     /// for: what a credential it issued must be revoked through.
     pub ran_as: Option<String>,
+}
+
+/// `auth list --json`'s answer as unchecked JSON, also when the server's shell printed lines before it.
+/// `None` when no list can be read from it. An empty list counts only when it is the whole output: among
+/// other text, `[]` may be anything.
+pub fn listed_json(stdout: &str) -> Option<Json> {
+    let list = |text: &str| parse(text).ok().filter(Json::is_array);
+    let begins_line = |at: usize| {
+        let before = stdout[..at].chars().next_back();
+        before.is_none_or(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+    };
+    list(stdout).or_else(|| {
+        stdout
+            .match_indices('[')
+            .filter(|(at, _)| begins_line(*at))
+            .take(64)
+            .filter_map(|(at, _)| list(&stdout[at..]))
+            .find(|list| list.as_array().is_some_and(|list| !list.is_empty()))
+    })
 }
 
 /// The shell found no such command: 127 (sh), 9009 or "is not recognized as" (cmd).

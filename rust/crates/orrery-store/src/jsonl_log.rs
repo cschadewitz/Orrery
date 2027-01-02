@@ -753,6 +753,20 @@ impl JsonlLogDir {
         Ok(fs::open(self.file(key), OpenFlags::R).await.unless("ENOENT")?)
     }
 
+    /// The identity, size and times of `key`'s file: an append grows it, a replacement is another file.
+    pub async fn revision(&self, key: &str) -> Result<Option<String>> {
+        let Some(stat) = files::stat(&self.file(key)).await? else {
+            return Ok(None);
+        };
+        let Fingerprint {
+            identity: (dev, ino),
+            size,
+            modified,
+            changed,
+        } = Fingerprint::from(&stat);
+        Ok(Some(format!("{dev}:{ino}:{size}:{modified}:{changed}")))
+    }
+
     /// Every key with a log file, sorted. Lock and scratch files are not logs. A missing directory
     /// has none.
     pub async fn keys(&self) -> Result<Vec<String>> {

@@ -7,7 +7,15 @@ import { LocalHost } from "@orrery/agents";
 import { OrreryError, type GitRefAllowance, type Workspace } from "@orrery/core";
 import { z } from "zod";
 import type { GitWorktreeProviderOptions } from "./git-worktree.js";
-import { GIT_OBJECT, GIT_REF, gitRefMoved, gitRefRefusal, type ProvisionInput, refAllowed } from "./provider.js";
+import {
+  baseBranchMissing,
+  GIT_OBJECT,
+  GIT_REF,
+  gitRefMoved,
+  gitRefRefusal,
+  type ProvisionInput,
+  refAllowed,
+} from "./provider.js";
 
 const exec = promisify(execFile);
 const Receipt = z.strictObject({
@@ -205,7 +213,18 @@ export class OwnedRootWorktree {
   /** The commit an owned root would start from now (#2471). Refuses where there is none to give. */
   async baseCommit(): Promise<string> {
     if (!this.o.isolateRoots || !(this.o.host instanceof LocalHost) || process.platform !== "linux") throw refuse();
-    return this.commit(resolve(this.o.repo), this.o.baseBranch ?? "main");
+    return this.baseBranchCommit(resolve(this.o.repo));
+  }
+
+  /** The commit of the base branch. Says so when the repository has no such branch (#2673). */
+  private async baseBranchCommit(repo: string): Promise<string> {
+    const branch = this.o.baseBranch ?? "main";
+    try {
+      return await this.commit(repo, branch);
+    } catch (error) {
+      if (await succeeds(repo, "rev-parse", "--git-dir")) throw baseBranchMissing(branch);
+      throw error;
+    }
   }
 
   private commit(repo: string, name: string): Promise<string> {
@@ -317,7 +336,9 @@ export class OwnedRootWorktree {
       ? await this.fetchRef(repo, input.runId, input.gitRef, input.gitRefObject, input.allowedGitRef)
       : undefined;
     if (input.baseCommit !== undefined && (input.gitRef || !GIT_OBJECT.test(input.baseCommit))) throw refuse();
-    const baseCommit = fetched?.commit ?? (await this.commit(repo, input.baseCommit ?? this.o.baseBranch ?? "main"));
+    const baseCommit =
+      fetched?.commit ??
+      (input.baseCommit !== undefined ? await this.commit(repo, input.baseCommit) : await this.baseBranchCommit(repo));
     const receipt = Receipt.parse({
       version: 1,
       runId: input.runId,

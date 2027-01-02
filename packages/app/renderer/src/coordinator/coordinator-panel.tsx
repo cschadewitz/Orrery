@@ -34,6 +34,8 @@
  * - **Mandates are the person's to end** (#2348, protocol 2.88): each one that still covers calls is
  *   a row at the top of the thread, ended the way a watch is cancelled, and only where the daemon
  *   lists the method.
+ * - **A turn that did not finish says so** (#2674): a row where it ended, with why, in the app's
+ *   words. The last thing a person asked can be sent again from it, as a new message of theirs.
  * - **It says where it scrolls.** The panel's content is a split layout bounded to the dock: the
  *   thread list scrolls in list view, the conversation in thread view, and the composer stays put.
  *   The header's mandates, linked daemons and watches each keep to a share of it and scroll inside that.
@@ -50,12 +52,13 @@ import {
 /** The longest message the daemon takes, read off the protocol's own schema. */
 const MESSAGE_MAX = CoordinatorSendParamsSchema.shape.text.maxLength ?? undefined;
 import { useConnection } from "../chrome/use-connection.js";
-import { Button, ObjectId, StateView, Text, Time, counted, textClass, useRowAsk } from "../ui/index.js";
+import { Button, ObjectId, StateView, StatusChip, Text, Time, counted, textClass, useRowAsk } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
 import {
   agentAndModel,
   hostName,
   mandatesLeft,
+  retryOffer,
   threadName,
   transcript,
   watchRows,
@@ -712,6 +715,8 @@ function Conversation({
   announceCards: boolean;
 }): JSX.Element {
   const entries = transcript(thread, coordinator.live);
+  // Only over the whole thread as it is now: a part of it may end before a message that came since.
+  const retry = coordinator.cannotSend === undefined && coordinator.caughtUp ? retryOffer(thread) : undefined;
   const scroller = useRef<HTMLElement>(null);
   /* The cards this thread draws, in conversation order: a decided one's focus goes to its
      neighbour, or to the conversation when none is left. */
@@ -752,6 +757,23 @@ function Conversation({
         ) : (
           <ol className="orrery-coord__entries">
             {entries.flatMap((entry) => {
+              if (entry.kind === "failed-turn")
+                return [
+                  <FailedTurn
+                    key={entry.key}
+                    entry={entry}
+                    busy={coordinator.busy}
+                    onRetry={
+                      retry?.turnId === entry.turnId
+                        ? () => {
+                            // The button goes once the message is sent: focus stays in the conversation.
+                            scroller.current?.focus();
+                            void coordinator.send(retry.text);
+                          }
+                        : undefined
+                    }
+                  />,
+                ];
               const drawn = <Entry key={entry.key} entry={entry} onOpen={onOpen} />;
               const proposed = entry.kind === "tool" ? byCall.get(entry.callId) : undefined;
               if (!proposed || !actions) return [drawn];
@@ -834,7 +856,46 @@ function InlineAction({
   );
 }
 
-function Entry({ entry, onOpen }: { entry: TranscriptEntry; onOpen: (url: string) => void }): JSX.Element {
+/** A turn that did not finish (#2674). Not a live region, as nothing in the conversation is. */
+function FailedTurn({
+  entry,
+  busy,
+  onRetry,
+}: {
+  entry: Extract<TranscriptEntry, { kind: "failed-turn" }>;
+  busy: boolean;
+  onRetry: (() => void) | undefined;
+}): JSX.Element {
+  return (
+    <li className="orrery-coord__failed" data-failed-turn={entry.turnId}>
+      <span className={`orrery-coord__who ${textClass("caption")}`}>
+        <StatusChip status="failed" />
+        <Time at={new Date(entry.at)} show="absolute" />
+      </span>
+      <Text style="body" as="p" className="orrery-coord__text">
+        {entry.text}
+      </Text>
+      {onRetry !== undefined && (
+        <>
+          <Text style="caption" as="p">
+            Send again sends your last message as a new one. Whatever the coordinator already did stays done.
+          </Text>
+          <Button size="sm" disabled={busy} {...(busy ? { disabledReason: "Sending." } : {})} onClick={onRetry}>
+            Send again
+          </Button>
+        </>
+      )}
+    </li>
+  );
+}
+
+function Entry({
+  entry,
+  onOpen,
+}: {
+  entry: Exclude<TranscriptEntry, { kind: "failed-turn" }>;
+  onOpen: (url: string) => void;
+}): JSX.Element {
   if (entry.kind === "tool") return <ToolRow entry={entry} onOpen={onOpen} />;
   if (entry.kind === "notice")
     return (

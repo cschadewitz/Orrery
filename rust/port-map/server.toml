@@ -19,7 +19,7 @@ rust = ["rust/crates/orrery-auth/src/bootstrap.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/credentials.ts"
 state = "ported"
-blob = "b4d3800b4d11738440ac45e003b7ec68c02a1382"
+blob = "81f046aade4c776eeec56aa923f94fb9dba72eef"
 rust = ["rust/crates/orrery-auth/src/credentials.rs"]
 
 [[source]]
@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-auth/src/link_proof.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/operations.ts"
 state = "ported"
-blob = "803d8c8e55e07d133bf34fe3189a000e3f6e77a8"
+blob = "7b9fb61c7f5f3779d5b5eef516540a5db89831e1"
 rust = ["rust/crates/orrery-auth/src/operations.rs"]
 
 [[source]]
@@ -127,7 +127,7 @@ rust = ["rust/crates/orrery-auth/src/daemon_identity.rs"]
 [[source]]
 ts = "packages/daemon/src/methods.ts"
 state = "ported"
-blob = "b8d93df8abb3e30b7e6779860f57981677e15ce2"
+blob = "f66c7c083207767441dfb251f62beea7682cf803"
 rust = ["rust/crates/orrery-server/src/methods.rs", "rust/crates/orrery-server/src/methods/admissions.rs", "rust/crates/orrery-server/src/methods/agents.rs", "rust/crates/orrery-server/src/methods/config.rs", "rust/crates/orrery-server/src/methods/control.rs", "rust/crates/orrery-server/src/methods/coordinator.rs", "rust/crates/orrery-server/src/methods/devices.rs", "rust/crates/orrery-server/src/methods/hooks.rs", "rust/crates/orrery-server/src/methods/inputs.rs", "rust/crates/orrery-server/src/methods/judge.rs", "rust/crates/orrery-server/src/methods/mobile.rs", "rust/crates/orrery-server/src/methods/operator.rs", "rust/crates/orrery-server/src/methods/operator_reads.rs", "rust/crates/orrery-server/src/methods/peer_bridge.rs", "rust/crates/orrery-server/src/methods/plan.rs", "rust/crates/orrery-server/src/methods/reads.rs", "rust/crates/orrery-server/src/methods/remotes.rs", "rust/crates/orrery-server/src/methods/row.rs", "rust/crates/orrery-server/src/methods/secrets.rs", "rust/crates/orrery-server/src/methods/triggers.rs", "rust/crates/orrery-server/src/methods/ui.rs", "rust/crates/orrery-server/src/methods/files.rs"]
 
 [[source]]
@@ -139,7 +139,7 @@ rust = ["rust/crates/orrery-auth/src/notifications.rs"]
 [[source]]
 ts = "packages/daemon/src/server.ts"
 state = "ported"
-blob = "4eff795dc1431e286067f72b90ef4057468505be"
+blob = "d4dd1f23c9316784eba795e54c85462f778f28ce"
 rust = ["rust/crates/orrery-server/src/server.rs", "rust/crates/orrery-server/src/server/coordinator.rs", "rust/crates/orrery-server/src/server/dashboard.rs", "rust/crates/orrery-server/src/server/dispatch.rs", "rust/crates/orrery-server/src/server/host_resources.rs", "rust/crates/orrery-server/src/server/mobile.rs", "rust/crates/orrery-server/src/server/operator.rs", "rust/crates/orrery-server/src/server/operator_reads.rs", "rust/crates/orrery-server/src/server/peers.rs", "rust/crates/orrery-server/src/server/routes.rs", "rust/crates/orrery-server/src/server/runtime_idle.rs", "rust/crates/orrery-server/src/server/views.rs", "rust/crates/orrery-server/src/http.rs", "rust/crates/orrery-server/src/http/wire.rs"]
 
 [[source]]
@@ -217,7 +217,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "61f8ba597e663b26809c9433d906df4512b300ab"
+blob = "815a2a69f0d77327afaf8a5062101481800fbf9b"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]
@@ -235,7 +235,7 @@ rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 [[test]]
 ts = "packages/daemon/test/auth-credentials.test.ts"
 state = "ported"
-blob = "826fe8f41c8545dfb334c7ade057221eadc8c1b1"
+blob = "1dce4f73421924479da1cbf9c4611e7ad91edcee"
 rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 
 [[test]]
@@ -253,7 +253,7 @@ rust = ["rust/crates/orrery-auth/tests/it/auth_device_fence.rs", "rust/crates/or
 [[test]]
 ts = "packages/daemon/test/auth-operations.test.ts"
 state = "ported"
-blob = "9b86e7f1c69ffe90b6d3fdf513bba6184abcf59a"
+blob = "001d3595d026cadb161a8d9eef19133172473f84"
 rust = ["rust/crates/orrery-auth/tests/it/auth_operations.rs", "rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]

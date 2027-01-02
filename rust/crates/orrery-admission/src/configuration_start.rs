@@ -7,6 +7,8 @@
 //! opt-ins the configuration itself has, and changes nothing. No plugin is run: with plugins, what one could
 //! register is not judged.
 //!
+//! It also names what a daemon would start with and never get done (#2688).
+//!
 //! The messages carry ids and paths only. A parser's own words can hold bytes of the file.
 
 use std::rc::Rc;
@@ -68,7 +70,9 @@ pub async fn configuration_start_problem(
         )));
     };
     let found = with_process_opt_ins(&opt_ins, || {
-        workflow_problem(config, inputs, &assets, &agents).or_else(|| remote_problem(config, inputs))
+        workflow_problem(config, inputs, &assets, &agents)
+            .or_else(|| remote_problem(config, inputs))
+            .or_else(|| learning_problem(config, &assets))
     });
     if found.is_some() {
         return Ok(found);
@@ -183,6 +187,27 @@ fn remote_problem(config: &OrreryConfig, inputs: &StartInputs) -> Option<ConfigV
         format!("the remote '{id}' is not valid.")
     };
     Some(problem("remotes", &reason))
+}
+
+/// The consolidation that the configuration turns on, when no workflow could run it.
+fn learning_problem(config: &OrreryConfig, assets: &Assets) -> Option<ConfigValidationError> {
+    let learning = &config.memory.as_ref()?.consolidate;
+    let workflow = &learning.workflow;
+    if !learning.enabled
+        || !config.plugins.is_empty()
+        || assets.workflows.has(workflow)
+        || !feature_enabled("project-memory")
+    {
+        return None;
+    }
+    Some(ConfigValidationError {
+        path: "memory.consolidate.workflow".to_owned(),
+        message: format!(
+            "Learning from finished requests runs a workflow that the configuration lists under workflows, and \
+             '{workflow}' is not one of them. Orrery's own is memory-consolidate.yaml; docs/PROJECT-MEMORY.md says how \
+             to add it."
+        ),
+    })
 }
 
 fn hooks_off(error: &OrreryError) -> bool {

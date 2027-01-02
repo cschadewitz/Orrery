@@ -17,6 +17,7 @@ import type { LaunchReview, RetainedLaunch } from "../configuration-launch-contr
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
 import { formerTunnelTarget } from "./intent-target.js";
 import { LaunchNotSent } from "./launch-not-sent.js";
+import { finalRefusal, refusalWords } from "../launch-refusal.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface IntentScope {
@@ -735,6 +736,7 @@ export interface IntentConnection {
     operationId: string;
     admissionId: string;
     runId?: string | undefined;
+    failure?: { code: string; message: string } | undefined;
   }>;
   /**
    * Whether the daemon confirms that this start admitted nothing and that its key never can (#2595).
@@ -791,6 +793,12 @@ export class AdmissionIntentController {
     connection.assertCurrent();
     if (generation !== this.generation)
       throw new Error("Run intent changed while admission was pending. Inspect the original run separately.");
+    const refusal = finalRefusal(result);
+    if (refusal) {
+      // Recorded for good, so nothing is left to recover (#2682). Kept, it would only hold the workflow.
+      await this.journal.settle(connection.scope, intent, fence).catch(() => undefined);
+      throw new Error(refusalWords(refusal));
+    }
     if (result.state !== "accepted" || !result.runId)
       throw new Error(
         "Run admission is unresolved. Retry the retained intent, or explicitly abandon it before starting new work.",

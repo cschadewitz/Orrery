@@ -1,6 +1,7 @@
 // What packages/agents/src/claude-sdk/usage.ts says about limits, usage and caps.
 import { describeError } from "@orrery/core";
 import {
+  callFailure,
   capFailure,
   limitName,
   limitType,
@@ -67,6 +68,22 @@ export default {
       };
       yield { name: "another model", input: { result: { modelUsage: { opus } }, sample: { model: "sonnet", usage } } };
       yield { name: "no models", input: { result: {}, sample: { model: "sonnet", usage } } };
+    },
+  },
+  call: {
+    run: ({ result, error }) => ({ failure: told(callFailure("claude", result, error)) }),
+    *cases() {
+      const kinds = ["authentication_failed", "cloud_credential_error", "oauth_org_not_allowed", "account_on_hold"];
+      kinds.push("verification_required", "billing_error", "model_not_found", "overloaded", "server_error");
+      kinds.push("invalid_request", "max_output_tokens", "unknown", "toString", undefined);
+      for (const error of kinds)
+        for (const api_error_status of [undefined, null, 400, 401, 402, 403, 404, 500, 529, 200, 600, 400.5, "401"])
+          yield { input: { error, result: { subtype: "success", is_error: true, api_error_status } } };
+      for (const result of [
+        { subtype: "success", is_error: false },
+        { subtype: "error_max_turns", is_error: true },
+      ])
+        yield { input: { error: "billing_error", result: { ...result, api_error_status: 400 } } };
     },
   },
   failure: {

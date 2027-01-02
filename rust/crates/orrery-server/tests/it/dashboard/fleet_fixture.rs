@@ -414,8 +414,27 @@ async fn carry(theirs: DuplexStream, member: Rc<Started>) -> std::result::Result
 
 // ---------------------------------------------------------------- a hub and its members
 
+/// The member ids that the hub's saved configuration lists.
+pub struct SavedMembers {
+    /// `None`: the file cannot be read.
+    pub list: RefCell<Option<Vec<&'static str>>>,
+    /// How often it was read.
+    pub reads: Cell<usize>,
+}
+
+impl SavedMembers {
+    async fn read(self: Rc<Self>) -> Result<Vec<String>> {
+        self.reads.set(self.reads.get() + 1);
+        let list = self.list.borrow();
+        let list = list.as_ref().ok_or_else(|| OrreryError::plain("synthetic"))?;
+        Ok(list.iter().map(|id| (*id).to_owned()).collect())
+    }
+}
+
 pub struct Fleet {
     pub hub: Rc<Started>,
+    /// The members the hub reads, until a test says otherwise.
+    pub saved: Rc<SavedMembers>,
     pub clock: Rc<ManualClock>,
     pub wires: Rc<Wires>,
     /// A caller of the hub who may read every part of its members.
@@ -465,10 +484,16 @@ impl Fleet {
             wires: wires.clone(),
         };
         let clock = Rc::new(ManualClock::default());
+        let saved = Rc::new(SavedMembers {
+            list: RefCell::new(Some(members.iter().map(|(id, _)| *id).collect())),
+            reads: Cell::default(),
+        });
+        let read = saved.clone();
         let hub = daemon_for(HUB_WORKSPACE, 0, |options| {
             options.dashboard = Some(dashboard_on(&[DashboardListenerName::Main]));
             let hub = DashboardHubOptions::new(Rc::new(move || remotes.clone()), ids, Rc::new(links));
             options.dashboard_hub = Some(DashboardHubOptions {
+                configured: Some(Rc::new(move || Box::pin(read.clone().read()))),
                 clock: clock.clone(),
                 ..hub
             });
@@ -477,6 +502,7 @@ impl Fleet {
         Fleet {
             token: hub.caller(READS).await,
             hub,
+            saved,
             clock,
             wires,
             members,

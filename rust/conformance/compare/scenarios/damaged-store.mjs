@@ -144,6 +144,9 @@ export async function session({ start, record, transcript, workspace }) {
   mkdirSync(kept);
   const copyAll = (from, to) => parts.forEach((part) => copy(join(from, part), join(to, part)));
   copyAll(workspace, kept);
+  // Every few seconds a sweep takes this lock for a moment, and the kill may have caught it there. The next daemon
+  // clears it, but the last damage of all lets none start, and then the lock would be in what this leaves.
+  rmSync(join(kept, ".orrery/admission-retries/catalog.lock"), { recursive: true, force: true });
   letGo();
 
   // Names that are made up come in no common order, so the newest file of a kind stands for it.

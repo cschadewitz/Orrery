@@ -142,7 +142,7 @@ const changes: [string, (s: Setup) => void][] = [
 describe("a prepared mcp call whose inputs changed (#1943)", () => {
   it.each(changes)("starts no server when, while it waits for a slot, %s", async (_what, change) => {
     const s = setup();
-    const release = await s.slots.acquire(AbortSignal.timeout(20_000));
+    const release = await s.slots.acquire(AbortSignal.timeout(20_000), "tool.pre");
     const attempt = s.attempt();
     // Prepared and confirmed once: the call now waits for the slot held here.
     await vi.waitUntil(() => s.slots.waiting === 1, { timeout: 10_000, interval: 5 });

@@ -841,6 +841,30 @@ async function turn(prompt) {
       if (how === "allowed") event({ status: "allowed", rateLimitType: "five_hour" });
       return result({ is_error: true, result: "API Error: SENTINEL-1127-cli-text overloaded" });
     }
+    case "apierror": {
+      // `apierror <kind|none> [status]`: a model call fails for another reason than a limit, as
+      // Claude Code 2.1.357 reports it: the kind on a synthetic message, and a "success" result.
+      const [, kind, status] = text.split(/\s+/);
+      const said = "SENTINEL-2672-cli-text";
+      if (kind !== "none")
+        out({
+          type: "assistant",
+          session_id: SESSION,
+          uuid: `a${nextRequest++}`,
+          parent_tool_use_id: null,
+          error: kind,
+          message: {
+            id: "msg",
+            type: "message",
+            role: "assistant",
+            model: "<synthetic>",
+            content: [{ type: "text", text: said }],
+            stop_reason: "stop_sequence",
+            usage: {},
+          },
+        });
+      return result({ is_error: true, ...(status ? { api_error_status: Number(status) } : {}), result: said });
+    }
     case "limit":
     case "throttle": {
       // `limit [resetsAt]`: the subscription limit is reached; `throttle`: an API key's HTTP 429.

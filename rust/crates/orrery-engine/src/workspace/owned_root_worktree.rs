@@ -13,7 +13,8 @@ use orrery_js::string::trim;
 use orrery_js::{json, number, regexp};
 use orrery_run::model::{GitRefAllowance, Workspace, WorkspaceRootProvisioning};
 use orrery_run::workspace::{
-    ProvisionInput, git_object_pattern, git_ref_moved, git_ref_pattern, git_ref_refusal, ref_allowed,
+    ProvisionInput, base_branch_missing, git_object_pattern, git_ref_moved, git_ref_pattern, git_ref_refusal,
+    ref_allowed,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -384,12 +385,19 @@ impl OwnedRootWorktree {
         if !self.available() {
             return Err(refuse());
         }
-        self.commit(&resolve(&[&self.options.repo]), None).await
+        self.base_branch_commit(&resolve(&[&self.options.repo])).await
     }
 
-    /// The commit `name` stands for: the base branch's, unless another is named.
-    async fn commit(&self, repo: &str, name: Option<&str>) -> Result<String> {
-        let name = name.or(self.options.base_branch.as_deref()).unwrap_or("main");
+    /// The commit of the base branch. Says so when the repository has no such branch (#2673).
+    async fn base_branch_commit(&self, repo: &str) -> Result<String> {
+        let branch = self.options.base_branch.as_deref().unwrap_or("main");
+        match self.commit(repo, branch).await {
+            Err(_) if succeeds(repo, ["rev-parse", "--git-dir"]).await => Err(base_branch_missing(branch)),
+            commit => commit,
+        }
+    }
+
+    async fn commit(&self, repo: &str, name: &str) -> Result<String> {
         let commit = format!("{name}^{{commit}}");
         git(repo, ["rev-parse", "--verify", "--end-of-options", &commit]).await
     }
@@ -546,7 +554,10 @@ impl OwnedRootWorktree {
         }
         let base_commit = match &fetched {
             Some(fetched) => fetched.commit.clone(),
-            None => self.commit(&repo, pinned).await?,
+            None => match pinned {
+                Some(pinned) => self.commit(&repo, pinned).await?,
+                None => self.base_branch_commit(&repo).await?,
+            },
         };
         let receipt = Receipt {
             version: 1,

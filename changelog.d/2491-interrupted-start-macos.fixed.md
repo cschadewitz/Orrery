@@ -1,1 +1,0 @@
-- **store:** On a Mac, a server ended while it takes a lock can start again (#2491). The first fix was bypassed there: macOS refuses to replace a directory that its owner may not write to, which is how Orrery marked a lock it was still taking, so it fell back to the old two steps. It now marks one in a way macOS lets it replace.

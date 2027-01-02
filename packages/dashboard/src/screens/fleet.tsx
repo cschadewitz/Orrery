@@ -39,7 +39,7 @@ export const REASON_WORDS: Readonly<Record<DashboardMemberReason, string>> = {
   "scope-changed": "Its credential now holds more than reads.",
   "workspace-changed": "Another workspace answers on its link.",
   "principal-changed": "It answers for another principal.",
-  "no-dashboard": "It does not serve the dashboard's reads.",
+  "no-dashboard": "It runs an earlier release, or its daemon-dashboard flag is off.",
   protocol: "It speaks a protocol this hub cannot read.",
   "scope-restricted": "This session's scope is restricted, so it sees no other daemon.",
 };
@@ -320,6 +320,26 @@ function Totals({ hub, fleet }: { hub: OverviewData | undefined; fleet: FleetDat
   );
 }
 
+/** That the hub's saved member list is not the one it reads, and what a restart would change (#2331). */
+function RestartPending({ fleet }: { fleet: FleetData }): JSX.Element | null {
+  const saved = fleet.configuredMembers;
+  if (!saved) return null;
+  const running = fleet.members.map((member) => member.id);
+  const only = (ids: readonly string[], others: readonly string[]) =>
+    ids.filter((id) => !others.includes(id)).map(plain);
+  const added = only(saved, running);
+  const removed = only(running, saved);
+  const changes = [
+    ...(added.length ? [`adds ${added.join(", ")}`] : []),
+    ...(removed.length ? [`removes ${removed.join(", ")}`] : []),
+  ];
+  return (
+    <p className="orrery-text-body" data-fleet-restart="">
+      {`Restart pending: this hub's saved list of members has changed, and it reads the list only when it starts. A restart ${changes.join(" and ") || "changes their order"}.`}
+    </p>
+  );
+}
+
 export function Fleet({
   hub,
   overview,
@@ -349,6 +369,7 @@ export function Fleet({
       ) : (
         <>
           <AsOf at={shown.asOf} />
+          <RestartPending fleet={shown.data} />
           <Totals hub={hubData} fleet={shown.data} />
           <ul
             className="orrery-dash-grid orrery-dash-cards"

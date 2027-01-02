@@ -924,7 +924,9 @@ impl Links {
             }
         };
         let file = enrollment_file(&self.options.config_dir, id, PURPOSE);
-        if enrollment_in_progress(&file) {
+        // The remote's one enrollment lock stands beside its delegation record, whatever the purpose.
+        let locked = enrollment_file(&self.options.config_dir, id, EnrollmentPurpose::Delegation);
+        if enrollment_in_progress(&locked) {
             return refuse(
                 Problem::NotEnrolled,
                 format!("Remote {id} is being enrolled for the coordinator now; nothing was sent."),

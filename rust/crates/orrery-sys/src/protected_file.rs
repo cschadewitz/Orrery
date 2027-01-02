@@ -8,11 +8,13 @@
 //! Each record's file calls run together on the pool, so a write goes on to its end when its caller is gone.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
+use futures_util::FutureExt as _;
+use futures_util::future::{LocalBoxFuture, Shared};
 use indexmap::IndexMap;
 use orrery_base::{AsyncLocal, ErrorCode, OrreryError, Result, json};
 use orrery_js::{buffer, json as js_json};
@@ -373,16 +375,66 @@ fn inspect_private_names(directory: &str, prefix: &str, max_names: usize) -> Res
     Ok(found)
 }
 
+/// The records' names in a directory; `None` when it cannot be listed.
+type Names = Option<Arc<[String]>>;
+
+/// A directory being listed, and the listing that comes after for who asked meanwhile.
+struct Listing {
+    running: Shared<LocalBoxFuture<'static, Names>>,
+    next: Option<Shared<LocalBoxFuture<'static, Names>>>,
+}
+
+thread_local! {
+    static LISTINGS: RefCell<HashMap<String, Listing>> = RefCell::default();
+}
+
+async fn list(dir: String) -> Names {
+    let names = blocking(move || {
+        let names = fs::readdir_where(&dir, |name| is_record_of(name, "")).unless("ENOENT")?;
+        Ok::<_, NodeError>(names.unwrap_or_default().into())
+    });
+    names.await.ok()
+}
+
+/// The names of the records in `dir`, by a listing that began after this call: a list over every run asks
+/// once a run, and the directory holds several files of each. Calls that wait for the running listing share
+/// the next.
+async fn names_in(dir: &str) -> Names {
+    let names = LISTINGS.with_borrow_mut(|listings| {
+        // A listing that is over serves nobody who asks now.
+        while let Some(listing) = listings.get_mut(dir)
+            && listing.running.peek().is_some()
+        {
+            match listing.next.take() {
+                Some(next) => listing.running = next,
+                None => drop(listings.remove(dir)),
+            }
+        }
+        let Some(listing) = listings.get_mut(dir) else {
+            let running = list(dir.to_owned()).boxed_local().shared();
+            let only = Listing {
+                running: running.clone(),
+                next: None,
+            };
+            listings.insert(dir.to_owned(), only);
+            return running;
+        };
+        let (running, dir) = (listing.running.clone(), dir.to_owned());
+        let after = async move {
+            running.await;
+            list(dir).await
+        };
+        listing.next.get_or_insert_with(|| after.boxed_local().shared()).clone()
+    });
+    names.await
+}
+
 /// The names in `dir` that start with `prefix` and end with `.json`. Filter membership, including an empty or
 /// missing directory, belongs to the observation.
 pub async fn private_json_names(dir: &str, prefix: &str) -> Result<Vec<String>> {
     let Some(scope) = observing() else {
-        let (dir, prefix) = (dir.to_owned(), prefix.to_owned());
-        return blocking(move || {
-            let names = fs::readdir_where(&dir, |name| is_record_of(name, &prefix));
-            Ok(names.unless("ENOENT").map_err(Refused::from)?.unwrap_or_default())
-        })
-        .await;
+        let names = names_in(dir).await.ok_or_else(unreadable)?;
+        return Ok(names.iter().filter(|name| name.starts_with(prefix)).cloned().collect());
     };
     let observed = async {
         scope.reserve(0)?;

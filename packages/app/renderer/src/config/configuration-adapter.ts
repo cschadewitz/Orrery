@@ -24,6 +24,7 @@ import type {
 } from "../../../src/configuration-launch-contract.js";
 import { isObject, pathLabel } from "./structured-form/collection-model.js";
 import { capabilityPreview } from "./capability-preview.js";
+import { configurationLines, configurationProblem, parentPath } from "./configuration-problem.js";
 
 export const sameEditorTarget = (a: EditorTarget | undefined, b: EditorTarget | undefined): boolean =>
   a !== undefined &&
@@ -108,41 +109,71 @@ export function configurationChanges(shape: FieldShape, before: unknown, after: 
   );
 }
 
-/** All failures survive redaction. Ambiguous dotted/numeric keys become a root diagnostic. */
+/**
+ * All failures survive redaction. One that has no place in the form becomes a root diagnostic, which
+ * names the nearest setting by the schema's own names. With the `text` that was checked, each names
+ * its line.
+ */
 export function safeConfigurationErrors(
   shape: FieldShape | undefined,
   documents: readonly unknown[],
   errors: readonly ConfigValidationError[],
+  text?: string,
 ) {
   const paths = new Map<string, DocumentPath[]>();
+  /** The places that are spelled with the schema's names alone, whether or not their values may be shown. */
+  const named = new Map<string, DocumentPath[]>();
+  const add = (to: typeof paths, path: DocumentPath) => {
+    for (const spelling of new Set([path.map(String).join("."), pathLabel(path)])) {
+      const listed = to.get(spelling) ?? [];
+      if (!listed.some((p) => pathLabel(p) === pathLabel(path))) listed.push(path);
+      to.set(spelling, listed);
+    }
+  };
   let remaining = 10_000;
-  function walk(node: FieldShape, value: unknown, path: DocumentPath, visible: boolean): void {
+  function walk(node: FieldShape, value: unknown, path: DocumentPath, visible: boolean, known: boolean): void {
     if (--remaining < 0 || path.length > 64) return;
     visible = visible && node.visibility === "non-secret" && node.kind !== "unsupported";
-    if (visible)
-      for (const spelling of new Set([path.map(String).join("."), pathLabel(path)])) {
-        const listed = paths.get(spelling) ?? [];
-        if (!listed.some((p) => pathLabel(p) === pathLabel(path))) listed.push(path);
-        paths.set(spelling, listed);
-      }
+    if (visible) add(paths, path);
+    if (known) add(named, path);
     if (node.kind === "union") {
       const selected = branch(node, value);
-      if (selected && selected !== node) walk(selected, value, path, visible);
+      if (selected && selected !== node) walk(selected, value, path, visible, known);
     } else if (node.kind === "object") {
       for (const [key, child] of Object.entries(node.fields))
-        walk(child, isObject(value) ? value[key] : undefined, [...path, key], visible);
+        walk(child, isObject(value) ? value[key] : undefined, [...path, key], visible, known);
     } else if (node.kind === "array" && Array.isArray(value))
-      value.forEach((v, i) => walk(node.item, v, [...path, i], visible));
+      value.forEach((v, i) => walk(node.item, v, [...path, i], visible, known));
     else if (node.kind === "record" && isObject(value))
-      for (const [key, child] of Object.entries(value)) walk(node.value, child, [...path, key], visible);
+      for (const [key, child] of Object.entries(value)) walk(node.value, child, [...path, key], visible, false);
   }
-  if (shape) for (const document of documents) walk(shape, document, [], true);
-  return errors.map((error) => ({
-    path: remaining < 0 || paths.get(error.path)?.length !== 1 ? [] : paths.get(error.path)![0]!,
-    message: error.message.startsWith(START_PROBLEM)
-      ? error.message
-      : "Configuration validation refused this field. Check its value and references.",
-  }));
+  if (shape) for (const document of documents) walk(shape, document, [], true, true);
+  const one = (from: typeof paths, path: string): DocumentPath => {
+    const found = from.get(path);
+    return remaining < 0 || found?.length !== 1 ? [] : found[0]!;
+  };
+  /** The nearest setting at or above `path` that has a name of the schema. */
+  const within = (path: string): string => {
+    for (let at = path; at !== "";) {
+      const found = one(named, at);
+      if (found.length) return `In ${pathLabel(found)}: `;
+      const parent = parentPath(at);
+      if (parent === at) break;
+      at = parent;
+    }
+    return "";
+  };
+  const lineOf = text === undefined || !errors.length ? undefined : configurationLines(text);
+  return errors.map((error) => {
+    const path = one(paths, error.path);
+    if (error.message.startsWith(START_PROBLEM)) return { path, message: error.message };
+    const line = lineOf?.(error.path);
+    const where = path.length ? "" : within(error.path);
+    return {
+      path,
+      message: `${line === undefined ? "" : `Line ${line}: `}${where}${configurationProblem(error.message)}`,
+    };
+  });
 }
 
 export function configurationPolicyChanged(before: unknown, after: unknown): boolean {

@@ -526,6 +526,12 @@ export interface OrreryBridge {
     subscribe(listener: (state: UpdateSnapshot) => void): () => void;
     prepare(listener: (locked: boolean) => boolean): () => void;
   };
+  /** Text that is only in a field so far (#2684): main waits for it before the window closes. */
+  typedText?: {
+    hold(held: boolean): void;
+    /** `listener` hands the text over, and resolves once its owner has an answer. */
+    onHandOver(listener: () => Promise<void>): () => void;
+  };
   /** `process.platform` of the main process: `darwin` puts shortcuts on ⌘, everything else on Ctrl. */
   readonly platform: string;
   /** The daemon handshake: protocol version, Orrery version and the daemon's capabilities. */
@@ -604,6 +610,10 @@ export interface OrreryBridge {
     list: (
       params: UiRead<import("@orrery/protocol").MemoryListParams>,
     ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryListResult>>>;
+    /** The moves one note has made (protocol 2.190). */
+    history: (
+      params: UiRead<import("@orrery/protocol").MemoryHistoryParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryHistoryResult>>>;
     add: (
       params: UiAct<import("@orrery/protocol").MemoryAddParams>,
     ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
@@ -722,6 +732,10 @@ export interface OrreryBridge {
     setEnabled: (
       params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
+    /** Stop an effect left open for a person (protocol 2.180), bound as `setEnabled` is. */
+    settleEffect: (
+      params: TriggersBound<import("@orrery/protocol").TriggersSettleEffectParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSettleEffectResult>>;
     /**
      * The feedback one binding's source saw (`intake.list`, `intake.get`, protocol 2.80), bound to
      * the list's connection as `get` is. The text `intakeGet` returns with `payload` is untrusted

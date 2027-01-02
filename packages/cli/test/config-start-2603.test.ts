@@ -2,9 +2,10 @@
  * #2603: a saved configuration that waits for a restart is refused when no daemon could start with it. Each case is
  * asked twice: of a running daemon's `config.set`, and of a start with exactly that file, which is what decides.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { featureEnabled, setProcessOptIns, silentLogger } from "@orrery/core";
 import { START_PROBLEM } from "@orrery/protocol";
@@ -154,5 +155,30 @@ describe("a change that waits for a restart", () => {
       validateOnly: true,
     });
     expect(review.validation?.errors).toEqual([]);
+  });
+
+  it("is refused when it turns consolidation on and lists no workflow for it, and saved once it does (#2688)", async () => {
+    const { directory, model } = await daemon(AGENTS, {});
+    const read = await model.get();
+    const text = `${AGENTS}templates: [templates/**/*.md]\nroles: { reviewer: fake }\nexperimental: { project-memory: true }\nmemory: { consolidate: { enabled: true } }\n`;
+    const params = { document: "config" as const, expectedRevision: read.config.revision, text };
+    const review = await model.set({ ...params, validateOnly: true });
+    expect(review.validation?.errors).toEqual([
+      {
+        path: "memory.consolidate.workflow",
+        message: expect.stringContaining("'memory-consolidate' is not one of them"),
+      },
+    ]);
+    await expect(model.set(params)).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    // With the feature off nothing would run, so nothing is missing.
+    const off = await model.set({ ...params, text: text.replace("project-memory: true", ""), validateOnly: true });
+    expect(off.validation?.errors).toEqual([]);
+
+    const shipped = fileURLToPath(new URL("../../../", import.meta.url));
+    for (const name of ["workflows/memory-consolidate.yaml", "templates/memory/consolidate.md"]) {
+      await mkdir(dirname(join(directory, name)), { recursive: true });
+      await copyFile(join(shipped, name), join(directory, name));
+    }
+    expect((await model.set(params)).written).toBe(true);
   });
 });

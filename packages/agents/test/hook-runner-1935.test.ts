@@ -684,7 +684,7 @@ describe("refusals before anything starts", () => {
 describe("the concurrency limit", () => {
   it("a run waiting for a slot spends its own timeout and starts nothing", async () => {
     const slots = hookProcessSlots(1);
-    const release = await slots.acquire(new AbortController().signal);
+    const release = await slots.acquire(new AbortController().signal, "tool.pre");
     const file = outFile();
     const result = await run(nodeHook("tool.pre", ["probe", file], { timeoutSeconds: 1 }), options({ slots }));
     if (!result) return;

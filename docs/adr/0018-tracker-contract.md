@@ -37,7 +37,26 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
 - **A sync makes its own full scan** when the adapter is `best-effort` and the last one is a week old.
 - **A person turns a source on, after a preview.** `orrery trackers preview` does a full read and
   shows every addition and change, and keeps none of it. Only a source that was previewed can be
-  turned on, and only one that is on can be synced.
+  turned on, and only one that is on can be synced. The preview is there to decide on the source. It
+  does not approve exactly what it showed: a sync reads again and takes later edits.
+- **A person picks what enters a plan.** `orrery trackers pick` adds the issues it is given and no
+  others. The plan item has the text of the last sync, and a later sync does not change it, because
+  anyone may edit a public issue and the text is handed to an agent. An open issue it waits for that
+  was not picked is an external dependency, which binds when that one is picked, also if it was not imported yet at
+  the time. One in another repository never binds: a person marks it done. An issue's
+  Request and work item have ids made from the issue's key, so picking it twice adds it once.
+- **A picked issue is never seen without what it waits for.** That is stored before the work item is,
+  and a schedule reads the items before the dependencies. A pick that stops before the work item is
+  written has added nothing, and the next one starts over. Once it is written, later syncs do not
+  change what it waits for.
+- **Only the issue itself ends a wait for it.** The external dependency is named by the tracker's own
+  identity for the issue, in a form no slug can have, so other work with a like name does not count.
+- **A parent is held until its sub-issues are linked.** It has one wait for each sub-issue that was in
+  the plan when it was picked, which names that one. A pick that stopped is completed from these, not
+  from a later sync.
+- **A slug the plan uses already is refused, within one process.** Two picks exclude each other, but a
+  plan has no lock across processes. A daemon that registers work of the same slug in the moment
+  between the check and the write is not noticed, and the plan then has two items of that name (#2748).
 - **The token is pinned for this one use.** It is a configured secret with the purpose
   `tracker-source`, read in the owner's own process and sent only to the tracker's API.
 - **A lost answer is looked into, not retried.** A write is a stored intent first, in the effect
@@ -82,8 +101,10 @@ item Orrery creates starts with Orrery's values and is then under the same matri
   repository and does not give its id.
 - A sync only keeps links. Putting an imported item in a plan is a separate step, because work in a
   plan can be handed to an agent, which costs money.
-- Not decided here: how imported items enter a plan and the schedule syncs run on (the rest of
-  #349), and which fields Orrery may write (#350).
+- What happens to a picked issue on GitHub later, a close included, does not reach the plan. A person
+  who wants that changes the plan. Taking in every issue, on hold, could be added beside picking.
+- Not decided here: the schedule syncs run on (the rest of #349), and which fields Orrery may write
+  (#350).
 
 ## Alternatives considered
 - **Two-way sync of every field.** It needs a rule for every conflict and makes a mistake visible to

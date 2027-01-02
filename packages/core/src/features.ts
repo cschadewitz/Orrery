@@ -219,6 +219,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary:
       "On Windows, reinstall the exact previous version by itself when a desktop update cannot start, only when that provably loses nothing.",
   },
+  {
+    name: "usage-ledger",
+    stage: "incubating",
+    issue: 345,
+    summary:
+      "Keep what each agent turn used in the store, with where each figure came from, and sum it by agent, model, project, step or time.",
+  },
 ];
 
 export interface FeatureContext {

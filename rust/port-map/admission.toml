@@ -164,7 +164,7 @@ note = "RetrySafeAdmissionService has no counterpart: nothing reads the field it
 [[source]]
 ts = "packages/engine/src/capabilities.ts"
 state = "ported"
-blob = "042e838458a8971264bcde1e04dd4bb522cf8361"
+blob = "7f1b5e06de5b98531aada69fb431b88a13de1f3a"
 rust = ["rust/crates/orrery-admission/src/capabilities/mod.rs", "rust/crates/orrery-admission/src/capabilities/preflight.rs", "rust/crates/orrery-admission/src/capabilities/skills.rs"]
 
 [[source]]
@@ -182,7 +182,7 @@ rust = ["rust/crates/orrery-admission/src/checkpoint_attempt.rs"]
 [[source]]
 ts = "packages/engine/src/configuration-generation.ts"
 state = "ported"
-blob = "ee376e7208d16cb9060b9135d11bee12fd589bc3"
+blob = "13cef9b2fd5e474e3fda3c16060fa593c315e08d"
 rust = ["rust/crates/orrery-admission/src/configuration_generation.rs", "rust/crates/orrery-admission/src/configuration_generation/changes.rs", "rust/crates/orrery-admission/src/configuration_generation/launch.rs", "rust/crates/orrery-admission/src/configuration_generation/runtime.rs", "rust/crates/orrery-admission/src/launch.rs", "rust/crates/orrery-run/src/generation.rs"]
 note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
 
@@ -195,7 +195,7 @@ rust = ["rust/crates/orrery-admission/src/configuration_provenance.rs"]
 [[source]]
 ts = "packages/engine/src/configuration-start.ts"
 state = "ported"
-blob = "cdc3979474d2d1a9debc0c888b8ae2d9ce712035"
+blob = "031bde962b124c1c82290db9360b4afc4c2e382f"
 rust = ["rust/crates/orrery-admission/src/configuration_start.rs"]
 
 [[source]]
@@ -207,7 +207,7 @@ rust = ["rust/crates/orrery-admission/src/continuation_admission.rs"]
 [[source]]
 ts = "packages/engine/src/direct-admission.ts"
 state = "ported"
-blob = "c6f781c40c476cb8c6246d926d6f3c9107f2538f"
+blob = "831d7be77575e8e908e86149e627a6b0f5d90d93"
 rust = ["rust/crates/orrery-admission/src/direct_admission.rs", "rust/crates/orrery-admission/src/launch.rs"]
 
 [[source]]
@@ -661,7 +661,7 @@ note = "It checks how vitest compiles a worker; the processes and their kills ar
 [[test]]
 ts = "packages/engine/test/admission-retry-direct.test.ts"
 state = "ported"
-blob = "8feb5ac4f00f3c57fce62acdc7675b42af2a3f26"
+blob = "b783b99c7bb948722bb717a47152d9d5a83447c1"
 rust = ["rust/crates/orrery-admission/tests/it/admission_retry_direct.rs"]
 
 [[test]]
@@ -739,7 +739,7 @@ rust = ["rust/crates/orrery-admission/tests/it/config_generation_integration.rs"
 [[test]]
 ts = "packages/engine/test/config-generation.test.ts"
 state = "ported"
-blob = "36f434e572ac97819f89d905acd964d491aaa578"
+blob = "fd70f00f139d0b2939aedb8d77d0171b70c335bc"
 rust = ["rust/crates/orrery-admission/tests/it/configuration_generation.rs"]
 
 [[test]]

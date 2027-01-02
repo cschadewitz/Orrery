@@ -226,6 +226,10 @@ export class JsonlEventStore extends BaseEventStore {
     return seq;
   }
 
+  revision(runId: string): Promise<string | undefined> {
+    return this.logs.revision(runId);
+  }
+
   listRuns(): Promise<string[]> {
     return this.logs.keys();
   }

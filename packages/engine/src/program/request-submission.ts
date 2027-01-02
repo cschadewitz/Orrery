@@ -55,12 +55,13 @@ import {
   type AdmissionExecutionBinding,
 } from "../admission-execution.js";
 
-import type {
-  CaptureLaunch,
-  CapturedLaunch,
-  BoundLaunchOptions,
-  LaunchSelection,
-  RestoreLaunch,
+import {
+  byOwnCoordinator,
+  type CaptureLaunch,
+  type CapturedLaunch,
+  type BoundLaunchOptions,
+  type LaunchSelection,
+  type RestoreLaunch,
 } from "../configuration-generation.js";
 export type {
   CaptureLaunch,
@@ -252,7 +253,11 @@ export class RequestSubmissionService implements SubmissionService {
         warnings: [],
       });
     const command = parsed.data;
-    const captured = await this.opts.captureLaunch({ purpose: "request", ...selection(command) });
+    const captured = await this.opts.captureLaunch({
+      purpose: "request",
+      ...selection(command),
+      acrossRestart: byOwnCoordinator(command.coordinator),
+    });
     const resolved = { ...command, workflowId: captured.workflow.id };
     await authority.authorize(resolved);
     this.requireCorrelation(captured);

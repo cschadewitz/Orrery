@@ -82,7 +82,13 @@ export async function session({ start, home, workspace }) {
       `what ${name} may ask of memory`,
       result.methods.filter((method) => method.startsWith("memory.")),
     );
-    for (const method of ["memory.list", "memory.digest", "memory.get", ...WRITES.map((write) => `memory.${write}`)])
+    for (const method of [
+      "memory.list",
+      "memory.digest",
+      "memory.get",
+      "memory.history",
+      ...WRITES.map((write) => `memory.${write}`),
+    ])
       await as(name, method, { nothing: "like it" });
   }
 
@@ -109,7 +115,10 @@ export async function session({ start, home, workspace }) {
   for (const name of ["carol", "owner", "writer", "reader"]) {
     await as(name, "memory.list");
     await as(name, "memory.digest");
-    for (const id of [own.id, shared.id, proposed[0]]) await as(name, "memory.get", { id });
+    for (const id of [own.id, shared.id, proposed[0]]) {
+      await as(name, "memory.get", { id });
+      await as(name, "memory.history", { id });
+    }
   }
 
   // Only a person answers a proposal, once.

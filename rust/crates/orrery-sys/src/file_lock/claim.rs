@@ -173,18 +173,22 @@ impl Contender {
             Err(error) if sharing(self.place.windows, &error) => return Ok(Taking::Held),
             made => made?,
         }
-        let taking = self.fill_and_publish(claim, holder, &before);
+        let taking = self.unless_tidied(self.fill_and_publish(claim, holder, &before), claim);
         if !matches!(taking, Ok(Taking::Taken | Taking::Claimed)) {
             discard(claim, &self.token);
         }
-        self.unless_tidied(taking, Taking::Held)
+        taking
     }
 
     /// Another process may tidy the claim before its token is written ([`Contender::sweep`]): then try again.
-    fn unless_tidied<T>(&self, result: SysResult<T>, held: T) -> SysResult<T> {
-        match result {
-            Err(error) if error.is("ENOENT") && is_directory(path::dirname(&self.lock)) => Ok(held),
-            result => result,
+    /// Not every system says ENOENT when the directory goes while the token is being made: macOS has answered
+    /// EINVAL. So a claim that is no longer there tells it as well.
+    fn unless_tidied(&self, taking: SysResult<Taking>, claim: &str) -> SysResult<Taking> {
+        match taking {
+            Err(error) if (error.is("ENOENT") || is_gone(claim)) && is_directory(path::dirname(&self.lock)) => {
+                Ok(Taking::Held)
+            }
+            taking => taking,
         }
     }
 
@@ -282,7 +286,7 @@ impl Contender {
         .await
     }
 
-    fn sweep_now(&self) -> SysResult<()> {
+    pub fn sweep_now(&self) -> SysResult<()> {
         let dir = path::dirname(&self.lock);
         for name in sync::readdir(dir)? {
             if !name.starts_with(self.kind()) || !is_claim(&name) {
@@ -303,6 +307,10 @@ fn is_directory(path: &str) -> bool {
     sync::stat(path).is_ok_and(|info| info.is_directory())
 }
 
+fn is_gone(path: &str) -> bool {
+    sync::lstat(path).is_err_and(|error| error.is("ENOENT"))
+}
+
 /// Removes a claim, or a released lock moved aside. Whatever stays is swept later.
 fn discard(claim: &str, token: &str) {
     // Not written, or already gone.
@@ -320,8 +328,7 @@ async fn rename_on_windows(from: &str, to: &str, deadline: i64) -> SysResult<Ren
         let renamed = fs::blocking(move || match sync::rename(from, &to) {
             Ok(()) => Ok(Renamed::Moved),
             Err(error) if ["EPERM", "EACCES", "EBUSY", "EEXIST", "ENOTEMPTY"].contains(&error.code) => {
-                let there = !sync::lstat(to).is_err_and(|error| error.is("ENOENT"));
-                Ok(if there { Renamed::Exists } else { Renamed::Busy })
+                Ok(if is_gone(&to) { Renamed::Busy } else { Renamed::Exists })
             }
             Err(error) => Err(error),
         })
@@ -370,8 +377,9 @@ impl Hold {
                 if matches!(renamed, Ok(Renamed::Moved)) {
                     return Ok(Taking::Taken);
                 }
+                let taking = contender.unless_tidied(renamed.map(|_| Taking::Held), &claim);
                 discard(&claim, &contender.token);
-                contender.unless_tidied(renamed.map(|_| Taking::Held), Taking::Held)
+                taking
             })
             .await?;
         }

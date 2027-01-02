@@ -1,5 +1,7 @@
 /** Production composition over the accepted operator aliases, independent checkout verification and encrypted journal. */
 import {
+  ADMISSIONS_GET_METHOD,
+  AdmissionRetryResultSchema,
   OperatorDiscoverySchema,
   OperatorConfigSchema,
   OperatorMutationContracts,
@@ -32,6 +34,7 @@ import { intentTarget, shownTarget, type VerifiedEndpoint } from "./intent-targe
 import { verifyFirstRunSampleAssets } from "./first-run/sample-assets.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_TASK } from "../first-run-sample.js";
 import { launchSelectionProvenance } from "../launch-provenance.js";
+import { finalRefusal, refusalWords } from "../launch-refusal.js";
 
 export interface GuidedConnectionCapture {
   client: DaemonClient;
@@ -56,21 +59,26 @@ const placeOf = (target: DaemonTargetSnapshot): string =>
 /** The daemon's own answer that this sign-in may not, as opposed to a read that failed. */
 const forbidden = (error: unknown): boolean =>
   error instanceof DaemonClientError && error.error.code === "AUTH_FORBIDDEN";
-// Operator projections intentionally omit raw failure messages. Preserve the receipt with a safe fixed explanation.
-function operatorReceipt(receipt: AdmissionRetryResult): AdmissionRetryResult {
+/**
+ * Operator projections intentionally omit raw failure messages. A refusal the daemon recorded for good is
+ * read back in its own words, which name the gate (#2682); any other failure keeps its receipt with a safe
+ * fixed explanation.
+ */
+async function operatorReceipt(
+  receipt: AdmissionRetryResult,
+  words: (operationId: string) => Promise<AdmissionRetryResult>,
+): Promise<AdmissionRetryResult> {
   if (receipt.state !== "resolved") return receipt;
   const result = receipt.result as { state?: string; failure?: { code: string; recovery: "reconcile" } };
   if (result.state !== "recoverable-failure" || !result.failure) return receipt;
-  return {
-    ...receipt,
-    result: {
-      ...result,
-      failure: {
-        ...result.failure,
-        message: "The original admission needs inspection or reconciliation before separate work is started.",
-      },
-    },
-  };
+  let message = "The original admission needs inspection or reconciliation before separate work is started.";
+  const refusal = finalRefusal(result);
+  if (refusal) {
+    const told = await words(receipt.operationId).catch(() => undefined);
+    const said = told?.state === "resolved" ? finalRefusal(told.result) : undefined;
+    message = refusalWords(said?.code === refusal.code ? said : refusal);
+  }
+  return { ...receipt, result: { ...result, failure: { ...result.failure, message } } };
 }
 export class GuidedLaunchAdapter {
   readonly controller: GuidedLaunchController;
@@ -305,6 +313,8 @@ export class GuidedLaunchAdapter {
   private async connection(): Promise<GuidedIntentConnection> {
     const current = await this.current();
     const { captured, found, scope } = current;
+    const words = (operationId: string): Promise<AdmissionRetryResult> =>
+      captured.client.call(ADMISSIONS_GET_METHOD, { operationId }, AdmissionRetryResultSchema, false);
     const send = async (record: Awaited<ReturnType<AdmissionIntents["guided"]>>) => {
       const command = record.guided!.review.command;
       const method = command.mode === "direct" ? "operator.admitRun" : "operator.submitRequest";
@@ -321,11 +331,14 @@ export class GuidedLaunchAdapter {
         contract.result,
         false,
       );
+      const told = await operatorReceipt(receipt, words);
       captured.assertCurrent();
-      return { kind: "retry" as const, receipt: operatorReceipt(receipt) };
+      return { kind: "retry" as const, receipt: told };
     };
-    /** The run a retained direct launch's own admission accepted. */
-    const launchedRun = async (launch: NonNullable<IntentRecord["guided"]>): Promise<string | undefined> => {
+    /** The run a retained direct launch's own admission accepted, or that it was refused for good. */
+    const launchedRun = async (
+      launch: NonNullable<IntentRecord["guided"]>,
+    ): Promise<string | typeof NEVER_ADMITTED | undefined> => {
       if (!discoveredOperations(found).includes("operator.admission")) return undefined;
       const receipt = await captured.client.call(
         "operator.admission",
@@ -335,6 +348,7 @@ export class GuidedLaunchAdapter {
       );
       captured.assertCurrent();
       if (receipt.state !== "resolved" || receipt.operationId !== launch.operationId) return undefined;
+      if (finalRefusal(receipt.result)) return NEVER_ADMITTED;
       const admitted = RunsAdmitResultSchema.safeParse({
         ...Object(receipt.result),
         operationId: receipt.operationId,
@@ -506,8 +520,9 @@ export class GuidedLaunchAdapter {
           contract.result,
           false,
         );
+        const told = await operatorReceipt(receipt, words);
         captured.assertCurrent();
-        return { kind: "retry", receipt: operatorReceipt(receipt) };
+        return { kind: "retry", receipt: told };
       },
     };
   }

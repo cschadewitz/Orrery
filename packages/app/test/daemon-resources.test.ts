@@ -82,6 +82,9 @@ describe("the packaged daemon directory", () => {
       "package.json",
     ])
       writeFileSync(join(built, name), "x");
+    // What `orrery demo` runs instead of a model (#2687), and a map that stays behind.
+    mkdirSync(join(built, "scripted-agent"));
+    for (const name of ["main.js", "main.js.map"]) writeFileSync(join(built, "scripted-agent", name), "x");
     for (const [target, name] of [
       ["linux-x64", "orrery-daemon"],
       ["win-x64", "orrery-daemon.exe"],
@@ -98,7 +101,15 @@ describe("the packaged daemon directory", () => {
     expect(matchers).toHaveLength(2);
     await copyFiles(matchers, undefined, false);
     expect(readdirSync(join(resources, "daemon")).sort()).toEqual(
-      ["claude-pre-tool-hook.mjs", "native-io-worker.js", ...rust, "orrery-daemon.mjs", "package.json"].sort(),
+      [
+        "claude-pre-tool-hook.mjs",
+        "native-io-worker.js",
+        ...rust,
+        "orrery-daemon.mjs",
+        "package.json",
+        "scripted-agent",
+      ].sort(),
     );
+    expect(readdirSync(join(resources, "daemon", "scripted-agent"))).toEqual(["main.js"]);
   });
 });

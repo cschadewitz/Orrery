@@ -162,6 +162,8 @@ import {
   MEMORY_UNDO_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_DECLINE_PIN_METHOD,
+  MEMORY_HISTORY_METHOD,
+  MemoryHistoryResultSchema,
   MEMORY_ADD_METHOD,
   MEMORY_FORGET_METHOD,
   MEMORY_LIST_METHOD,
@@ -170,6 +172,7 @@ import {
   MemoryListResultSchema,
   MemoryDeclinePinResultSchema,
   type MemoryAddParams,
+  type MemoryHistoryParams,
   type MemoryForgetParams,
   type MemoryListParams,
   type MemorySupersedeParams,
@@ -247,6 +250,9 @@ import {
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
+  TRIGGERS_SETTLE_EFFECT_METHOD,
+  TriggersSettleEffectResultSchema,
+  type TriggersSettleEffectParams,
   TriggersGetResultSchema,
   TriggersListResultSchema,
   TriggersSetEnabledResultSchema,
@@ -762,6 +768,10 @@ export class DaemonClient {
   memoryList(params: MemoryListParams = {}) {
     return this.call(MEMORY_LIST_METHOD, params, MemoryListResultSchema);
   }
+  /** The moves one note has made (#1407, protocol 2.190). */
+  memoryHistory(params: MemoryHistoryParams) {
+    return this.call(MEMORY_HISTORY_METHOD, params, MemoryHistoryResultSchema);
+  }
   memoryAdd(params: MemoryAddParams) {
     return this.call(MEMORY_ADD_METHOD, params, MemoryEntryResultSchema);
   }
@@ -807,6 +817,9 @@ export class DaemonClient {
   }
   triggersSetEnabled(params: TriggersSetEnabledParams) {
     return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
+  }
+  triggersSettleEffect(params: TriggersSettleEffectParams) {
+    return this.call(TRIGGERS_SETTLE_EFFECT_METHOD, params, TriggersSettleEffectResultSchema);
   }
   /** The feedback a trigger's source saw (#454): envelopes, and one observation's untrusted text on request. */
   intakeList(params: IntakeListParams) {

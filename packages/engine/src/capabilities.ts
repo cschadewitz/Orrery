@@ -33,6 +33,7 @@ import {
   type SkillDigestResult,
   type WorkflowDefinition,
   type WorkflowGraph,
+  secretDefinition,
 } from "@orrery/core";
 import type { AgentRegistry } from "@orrery/agents";
 
@@ -459,7 +460,7 @@ export function catalogSecretHostIssues(
   for (const entry of result.manifest.mcpServers) {
     if (!entry.catalog) continue;
     for (const { name, ref } of secretRefs(entry.server.env)) {
-      const bound = secrets[ref.secret]?.host;
+      const bound = secretDefinition(secrets, ref.secret)?.host;
       if (bound === undefined || bound === hostId) continue;
       issues.push({
         path: `${nodePath}.capabilities.mcpServers`,

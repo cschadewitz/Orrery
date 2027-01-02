@@ -328,13 +328,14 @@ describe("a server that runs in a container (#1866)", () => {
   });
 
   it("is shown in the connection dialog for a connection that is not an SSH profile", async () => {
-    let push: ((snapshot: ConnectionSnapshot) => void) | undefined;
+    const listeners = new Set<(snapshot: ConnectionSnapshot) => void>();
+    const push = (snapshot: ConnectionSnapshot) => listeners.forEach((listener) => listener(snapshot));
     (window as { orrery?: Partial<OrreryBridge> }).orrery = {
       connection: {
         read: () => container(),
         subscribe: (fn) => {
-          push = fn;
-          return () => undefined;
+          listeners.add(fn);
+          return () => void listeners.delete(fn);
         },
       },
     };
@@ -354,9 +355,9 @@ describe("a server that runs in a container (#1866)", () => {
     expect(await screen.findByText(SENTENCE)).toBeTruthy();
     expect(screen.queryByText(/Update now/)).toBeNull();
     // Any other daemon reached that way says nothing about its installation here.
-    act(() => push?.(live({ managedServer: undefined })));
+    act(() => push(live({ managedServer: undefined })));
     await waitFor(() => expect(screen.queryByText("Connected server")).toBeNull());
-    act(() => push?.(container(undefined, false)));
+    act(() => push(container(undefined, false)));
     expect(screen.queryByText("Connected server")).toBeNull();
     h.dispose();
   });

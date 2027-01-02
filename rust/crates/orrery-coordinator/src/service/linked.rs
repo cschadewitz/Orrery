@@ -8,7 +8,7 @@ use orrery_model::coordinator::*;
 use orrery_model::*;
 
 use super::waking::same_store;
-use super::watching::{exhausted, watch_actor};
+use super::watching::exhausted;
 use super::{CoordinatorService, by_daemon, daemon_grant};
 use crate::gateway::{LinkedEvents, LinkedWatchAsk, LinkedWatchRead};
 use crate::watches::{LINKED_WATCH_BACKOFF_MAX_MS, linked_watch_signal};
@@ -168,7 +168,7 @@ impl CoordinatorService {
             }
         };
         let ask = LinkedWatchAsk {
-            actor: watch_actor(set),
+            actor: self.watch_actor(set),
             owner: first.owner.clone(),
             daemon,
             run_id: set.run_id.clone(),
@@ -247,7 +247,7 @@ impl CoordinatorService {
         if watch.target.as_ref().is_some_and(|set| !same_store(&target, set)) {
             return end(recorded, End::LinkChanged).await;
         }
-        let (actor, daemon) = (watch_actor(watch), watch.daemon.as_deref().unwrap_or_default());
+        let (actor, daemon) = (self.watch_actor(watch), watch.daemon.as_deref().unwrap_or_default());
         let refusal = || {
             let gateway = self.gateway();
             gateway.linked_watch_refusal(&actor, daemon, &thread.owner, Some(&grant))

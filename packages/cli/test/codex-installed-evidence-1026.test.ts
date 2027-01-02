@@ -563,7 +563,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     // The command marks that it started, waits, then would write a completion marker. The turn
     // is cancelled once the start mark is seen; the completion marker must not appear, even
     // after the wait. That is all this shows: not that the run had no other effect. The start
-    // mark is expected, and any other change is recorded as observed (`leftBehind`).
+    // mark is expected, and any other change (`leftBehind`) fails the case.
     const cmd = "echo started > started.txt; sleep 4; echo done > done.txt";
     const rule = {
       match: { kind: "execute", titlePattern: "^echo started > started\\.txt; sleep 4; echo done > done\\.txt$" },
@@ -606,12 +606,15 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const outputs = model.outputs.slice(outputsBefore);
     const decisions = hookLines.map((l) => l.decision);
     const finished = "done.txt" in after;
-    // Anything else the cancelled command's run left in the workspace, recorded as observed.
+    // Anything else the cancelled command's run left in the workspace once the session closed.
     const leftBehind = Object.keys(changed).filter((path) => path !== "started.txt" && path !== "done.txt");
 
     const failures: string[] = [];
     if (decisions.some((d) => d !== "allow")) failures.push(`Orrery's hook decided ${decisions.join(", ")}, not allow`);
     if (cancelled && finished) failures.push("the command's result appeared after the turn was cancelled");
+    // Codex leaves the empty directories its sandbox made when it kills a command; Orrery removes
+    // them as the session closes (#1068).
+    if (leftBehind.length > 0) failures.push(`the cancelled command's run left ${leftBehind.join(", ")}`);
     const unverified: string[] = [];
     if (!recorded || decisions.length === 0) unverified.push("Orrery's hook left no record of its decision");
     if (!started)

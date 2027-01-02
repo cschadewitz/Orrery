@@ -108,6 +108,44 @@ fn names_an_undefined_secret_an_unconfigured_host_and_a_reference_bound_to_anoth
 }
 
 #[test]
+fn names_an_undefined_secret_whose_id_is_a_member_every_javascript_object_has() {
+    for id in ["constructor", "toString", "hasOwnProperty"] {
+        let agent = Agent {
+            host: "local",
+            env: json!({"A": {"secret": id}}),
+            servers: vec![],
+        };
+        assert_eq!(
+            issues(
+                &with_secrets(json!({})),
+                vec![agent],
+                vec![("db", json!({"P": {"secret": id}}))]
+            ),
+            [
+                format!("agents[0].env.A: no secret '{id}' is defined in secrets"),
+                format!("capabilities.mcpServers.db.env.P: no secret '{id}' is defined in secrets"),
+            ]
+        );
+    }
+}
+
+#[test]
+fn accepts_such_an_id_once_it_is_configured() {
+    for id in ["constructor", "toString", "hasOwnProperty"] {
+        let secrets = with_secrets(json!({id: {"host": "local", "provider": "env", "name": "X"}}));
+        let agent = Agent {
+            host: "local",
+            env: json!({"A": {"secret": id}}),
+            servers: vec![],
+        };
+        assert_eq!(
+            issues(&secrets, vec![agent], vec![("db", json!({"P": {"secret": id}}))]),
+            Vec::<String>::new()
+        );
+    }
+}
+
+#[test]
 fn accepts_a_reference_on_the_agents_own_host_including_in_a_catalog_server() {
     let agent = Agent {
         host: "build-box",

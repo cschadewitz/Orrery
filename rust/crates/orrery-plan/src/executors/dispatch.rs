@@ -326,11 +326,13 @@ impl PlanDispatchExecutor {
         let (service, plan) = (&dispatch.service, &dispatch.plan);
         let origin = origin_of(&*ctx);
 
-        let all_items = dispatch.items().await?;
-        let parents: HashSet<String> = all_items.into_iter().filter_map(|item| item.parent_id).collect();
+        let parents_of = |items: &[WorkItem]| -> HashSet<String> {
+            items.iter().filter_map(|item| item.parent_id.clone()).collect()
+        };
+        let parents = RefCell::new(parents_of(&dispatch.items().await?));
         let in_scope = |item: &WorkItem| {
             (node.scope == PlanDispatchNodeScope::Plan || Some(&item.request_id) == request_id.as_ref())
-                && (!node.leaves_only || !parents.contains(&item.id))
+                && (!node.leaves_only || !parents.borrow().contains(&item.id))
         };
         let resumable = dispatch.resumable();
         let mut deferred: HashMap<String, String> = HashMap::new();
@@ -376,8 +378,13 @@ impl PlanDispatchExecutor {
             // An item another dispatcher owns stays "ready" as far as *this* plan is concerned, so it has to
             // come out of the ready set: otherwise it takes a launch slot every pass and the loop below never
             // settles.
+            // So does an item that has become a parent since the last pass: its children are written first.
+            parents.replace(parents_of(&items));
             let mut ready = schedule.ready;
-            ready.retain(|item| !dispatch.claimed_elsewhere(&item.work_item_id));
+            ready.retain(|offered| {
+                let item = by_id.get(offered.work_item_id.as_str());
+                !dispatch.claimed_elsewhere(&offered.work_item_id) && item.is_none_or(|item| in_scope(item))
+            });
 
             for blocked in &schedule.unschedulable {
                 let known = by_id.contains_key(blocked.work_item_id.as_str());

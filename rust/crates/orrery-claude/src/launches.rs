@@ -29,7 +29,7 @@
 //! what it started is not signalled.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -46,8 +46,11 @@ use crate::remote::CLAUDE_SDK_LAUNCH_VARIABLE;
 /// How long a leftover Claude Code gets to exit after SIGTERM, and again after SIGKILL.
 const LEFT_STOP: Duration = Duration::from_secs(2);
 const LEFT_POLL: Duration = Duration::from_millis(25);
-/// How often the process list is read again, at most.
+/// How often a kill reads the processes of a launch again, at most.
 const PASSES: usize = 10;
+/// The most readings of the process list one look takes. Who waits for an answer looks again
+/// (`host_grants::confirm_claude_sdk_stopped`).
+const READINGS: usize = 20;
 
 /// Whether processes can be told apart by what `/proc` says of them.
 const READABLE: bool = cfg!(target_os = "linux");
@@ -83,24 +86,44 @@ fn signal(pid: i64, signal: i32) -> SysResult<()> {
 }
 
 struct Stat {
+    /// A zombie: it has exited, and only its parent has not read that yet.
+    exited: bool,
     parent: i64,
     /// In clock ticks since boot.
     start: String,
     kernel_thread: bool,
+    /// Whether it was started with an empty environment, which is not the same as having none at the moment.
+    bare: bool,
 }
 /// `PF_KTHREAD` in the kernel's `include/linux/sched.h`.
 const KERNEL_THREAD: u64 = 0x0020_0000;
 
+fn read_proc(pid: i64, file: &str) -> SysResult<Vec<u8>> {
+    #[cfg(test)]
+    if let Some(given) = tests::invented(pid, file) {
+        return given;
+    }
+    sync::read_file(format!("/proc/{pid}/{file}"))
+}
+
 /// What `/proc/<pid>/stat` says of a process.
 enum StatFound {
     Stat(Stat),
-    /// There is no such process.
+    /// There is none that runs.
     Gone,
     Unknown,
 }
 
 fn stat_of(pid: i64) -> StatFound {
-    let stat = match sync::read_file(format!("/proc/{pid}/stat")) {
+    match read_stat(pid) {
+        StatFound::Stat(stat) if stat.exited => StatFound::Gone,
+        found => found,
+    }
+}
+
+/// The same, with a zombie as the process it was. `Gone` is then only a pid that no process has.
+fn read_stat(pid: i64) -> StatFound {
+    let stat = match read_proc(pid, "stat") {
         Ok(stat) => stat,
         Err(error) if !is_gone(&error) => return StatFound::Unknown,
         // `/proc` can hide other users' processes, so the kernel is asked as well.
@@ -119,10 +142,6 @@ fn parsed_stat(stat: &[u8]) -> StatFound {
     let name_end = stat.iter().rposition(|byte| *byte == b')').map_or(1, |at| at + 2);
     let rest = String::from_utf8_lossy(stat.get(name_end..).unwrap_or_default());
     let fields: Vec<&str> = rest.split(' ').collect();
-    // A zombie has exited; only its parent has not read that yet.
-    if matches!(fields.first(), Some(&"Z" | &"X")) {
-        return StatFound::Gone;
-    }
     let number = |at: usize| fields.get(at).copied().filter(|field| is_digits(field));
     let (Some(parent), Some(flags), Some(start)) = (number(1), number(6), number(19)) else {
         return StatFound::Unknown;
@@ -131,9 +150,12 @@ fn parsed_stat(stat: &[u8]) -> StatFound {
         return StatFound::Unknown;
     };
     StatFound::Stat(Stat {
+        exited: matches!(fields.first(), Some(&"Z" | &"X")),
         parent,
         start: start.to_owned(),
         kernel_thread: flags & KERNEL_THREAD != 0,
+        // `env_start` and `env_end`, where its environment is in memory: both 0 while it has none.
+        bare: number(48).is_some_and(|end| end != "0" && number(47) == Some(end)),
     })
 }
 
@@ -158,16 +180,24 @@ fn look(p: &ProcessId) -> Looked {
 enum TokenFound {
     Token(Vec<u8>),
     None,
-    /// It exited, or has no environment left, as one that is exiting.
+    /// It exited.
     Gone,
+    /// It has no environment now: it is starting another program, whose environment can hold the token, or is
+    /// exiting.
+    Between,
     /// Orrery may not read it.
     Denied,
     Unknown,
 }
 
 fn token_of(pid: i64) -> TokenFound {
-    match sync::read_file(format!("/proc/{pid}/environ")) {
-        Ok(environment) if environment.is_empty() => TokenFound::Gone,
+    match read_proc(pid, "environ") {
+        Ok(environment) if environment.is_empty() => match stat_of(pid) {
+            StatFound::Gone => TokenFound::Gone,
+            StatFound::Unknown => TokenFound::Unknown,
+            StatFound::Stat(stat) if stat.kernel_thread || stat.bare => TokenFound::None,
+            StatFound::Stat(_) => TokenFound::Between,
+        },
         Ok(environment) => {
             let prefix = format!("{CLAUDE_SDK_LAUNCH_VARIABLE}=");
             let mut entries = environment.split(|byte| *byte == 0);
@@ -260,59 +290,102 @@ pub struct ClaudeLaunchProcesses {
     pub complete: bool,
 }
 
-/// One reading of the process list, and the listed processes that had exited when read.
-fn scan(listed: SysResult<Vec<String>>, launch: &ClaudeLaunch) -> (ClaudeLaunchProcesses, HashSet<i64>) {
-    let mut found = ClaudeLaunchProcesses::default();
-    let mut gone = HashSet::new();
-    let Ok(names) = listed else {
-        return (found, gone);
+/// What one listed process is to a launch.
+enum Listed {
+    OfLaunch,
+    Other,
+    /// It exited, or its pid changed hands, while it was read, so that this listing may lack something it
+    /// started.
+    Again,
+    Unknown,
+}
+
+/// Reads one listed process. `known` has the processes an earlier reading ruled out, and the zombies it met,
+/// whose children were all there before this listing. Each is there by pid and start time, and read again: a
+/// pid alone may be another process's by now.
+fn reading(
+    pid: i64,
+    launch: &ClaudeLaunch,
+    adopting: &mut Option<Option<HashSet<i64>>>,
+    known: &mut HashMap<i64, String>,
+) -> Listed {
+    let before = match read_stat(pid) {
+        StatFound::Gone => return Listed::Again,
+        StatFound::Unknown => return Listed::Unknown,
+        StatFound::Stat(stat) => stat,
     };
-    // Init is always there: one that is not listed means that `/proc` hides other users' processes.
-    found.complete = names.iter().any(|name| name == "1");
-    let mut adopting = None;
-    let own = i64::from(process::pid());
-    for name in names.iter().filter(|name| is_digits(name)) {
-        let Ok(pid) = name.parse::<i64>() else { continue };
-        if pid == own {
-            continue;
-        }
-        match token_of(pid) {
-            TokenFound::Token(token) if token == launch.token.as_bytes() => found.pids.push(pid),
-            TokenFound::Token(_) | TokenFound::None => {}
-            TokenFound::Gone => {
-                gone.insert(pid);
-            }
-            TokenFound::Unknown => found.complete = false,
-            TokenFound::Denied if found.complete => {
-                if matches!(stat_of(pid), StatFound::Gone) {
-                    gone.insert(pid);
-                } else {
-                    let adopting: &Option<HashSet<i64>> = adopting.get_or_insert_with(adopters);
-                    found.complete = outside(pid, launch, adopting.as_ref(), 0);
-                }
-            }
-            TokenFound::Denied => {}
-        }
+    if before.kernel_thread || known.get(&pid) == Some(&before.start) {
+        return Listed::Other;
     }
-    (found, gone)
+    if before.exited {
+        known.insert(pid, before.start);
+        return Listed::Again;
+    }
+    match token_of(pid) {
+        // No second look at whose environment that was: only finding none has to be proved, and a kill reads
+        // it again.
+        TokenFound::Token(token) if token == launch.token.as_bytes() => return Listed::OfLaunch,
+        TokenFound::Token(_) | TokenFound::None => {}
+        TokenFound::Gone | TokenFound::Between => return Listed::Again,
+        TokenFound::Denied if outside(pid, launch, adopting.get_or_insert_with(adopters).as_ref(), 0) => {}
+        TokenFound::Denied | TokenFound::Unknown => return Listed::Unknown,
+    }
+    // Still the same process, so what was read above was its own, not that of another one given its pid.
+    match read_stat(pid) {
+        StatFound::Stat(after) if after.start == before.start => {
+            known.insert(pid, before.start);
+            // One that exited meanwhile may have started something after the listing.
+            if after.exited { Listed::Again } else { Listed::Other }
+        }
+        StatFound::Stat(_) | StatFound::Gone => Listed::Again,
+        StatFound::Unknown => Listed::Unknown,
+    }
 }
 
 /// The processes running now that carry this launch's token; Orrery's own is never one of them. `complete` is
 /// false when there may be others: a read failed, or was refused for a process that nothing shows to be
-/// outside the launch. A process that exits while the list is read can leave a child that is not in that
-/// list, so finding none counts once a reading meets no newly exited one.
+/// outside the launch.
+///
+/// A process that exits between the listing and its read can leave a child that is not in that listing.
+/// Finding none therefore counts only for a listing of which every process was still there when it was read.
+/// So that a reading can succeed on a machine where processes start and exit all the time, it begins with
+/// those that the last listing did not have, which are the likeliest to exit soon.
 pub fn claude_launch_processes(launch: &ClaudeLaunch) -> ClaudeLaunchProcesses {
     listed_launch_processes(|| sync::readdir("/proc"), launch)
 }
 
 fn listed_launch_processes(list: impl Fn() -> SysResult<Vec<String>>, launch: &ClaudeLaunch) -> ClaudeLaunchProcesses {
-    let mut seen = HashSet::new();
-    for _ in 0..PASSES {
-        let (found, gone) = scan(list(), launch);
-        if !found.pids.is_empty() || !found.complete || gone.is_subset(&seen) {
+    let own = i64::from(process::pid());
+    let mut known = HashMap::new();
+    let mut last = HashSet::new();
+    for _ in 0..READINGS {
+        let Ok(names) = list() else { break };
+        let pids = names.iter().rev().filter(|name| is_digits(name));
+        let listed: Vec<i64> = pids
+            .filter_map(|name| name.parse().ok())
+            .filter(|pid| *pid != own)
+            .collect();
+        let mut found = ClaudeLaunchProcesses {
+            pids: Vec::new(),
+            // Init is always there: one that is not listed means that `/proc` hides other users' processes.
+            complete: names.iter().any(|name| name == "1"),
+        };
+        let mut again = false;
+        let mut adopting = None;
+        // Only an order: each one listed is read.
+        let (before, new): (Vec<i64>, Vec<i64>) = listed.iter().partition(|pid| last.contains(*pid));
+        for pid in new.into_iter().chain(before) {
+            match reading(pid, launch, &mut adopting, &mut known) {
+                Listed::OfLaunch => found.pids.push(pid),
+                Listed::Other => {}
+                Listed::Again => again = true,
+                Listed::Unknown => found.complete = false,
+            }
+        }
+        if !found.pids.is_empty() || !found.complete || !again {
             return found;
         }
-        seen.extend(gone);
+        last = listed.into_iter().collect();
     }
     ClaudeLaunchProcesses::default()
 }
@@ -610,6 +683,8 @@ pub async fn stop_left_claude_code(dir: &str, logger: Rc<dyn Logger>) -> LeftCla
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
 
     #[cfg(target_os = "linux")]
@@ -624,6 +699,258 @@ mod tests {
             listed_launch_processes(hiding, &launch),
             ClaudeLaunchProcesses::default()
         );
+    }
+
+    /// A launch that is as old as this test, so that init is older.
+    #[cfg(target_os = "linux")]
+    fn launch() -> ClaudeLaunch {
+        ClaudeLaunch {
+            token: "d".repeat(32),
+            start: claude_launch_start(std::process::id()),
+        }
+    }
+
+    /// Above any pid that the kernel gives out.
+    #[cfg(target_os = "linux")]
+    const NO_PROCESS: i64 = 1 << 23;
+
+    #[cfg(target_os = "linux")]
+    fn waiting(marker: &str) -> std::process::Child {
+        let mut command = std::process::Command::new("sleep");
+        command.arg("600").env(CLAUDE_SDK_LAUNCH_VARIABLE, marker);
+        let child = command.spawn().unwrap();
+        // Until its environment is in place.
+        while !carries(i64::from(child.id()), marker) {
+            std::thread::yield_now();
+        }
+        child
+    }
+
+    type Given = Rc<dyn Fn() -> Option<SysResult<Vec<u8>>>>;
+    thread_local! {
+        /// What files of `/proc` hold for pids that are no process at all. `None` is no such file.
+        static INVENTED: RefCell<HashMap<(i64, String), Given>> = RefCell::default();
+    }
+
+    pub(super) fn invented(pid: i64, file: &str) -> Option<SysResult<Vec<u8>>> {
+        let given = INVENTED.with_borrow(|all| all.get(&(pid, file.to_owned())).cloned());
+        given.and_then(|given| given())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn give(pid: i64, file: &str, given: impl Fn() -> Option<Vec<u8>> + 'static) {
+        INVENTED.with_borrow_mut(|all| all.insert((pid, file.to_owned()), Rc::new(move || given().map(Ok))));
+    }
+
+    /// Orrery may not read its environment.
+    #[cfg(target_os = "linux")]
+    fn deny(pid: i64) {
+        let given: Given = Rc::new(|| Some(Err(NodeError::of("EACCES", "open"))));
+        INVENTED.with_borrow_mut(|all| all.insert((pid, "environ".to_owned()), given));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn stat_line(pid: i64, state: &str, start: u32) -> Vec<u8> {
+        let (before, after) = (["0"; 17].join(" "), ["0"; 25].join(" "));
+        format!(
+            "{pid} (n) {state} {} {before} {start} {after} 7 9 0\n",
+            std::process::id()
+        )
+        .into_bytes()
+    }
+
+    /// A process that runs, started then, with this token or none.
+    #[cfg(target_os = "linux")]
+    fn invent(pid: i64, start: u32, token: Option<&str>) {
+        let environment = token.map_or("A=1\0".to_owned(), |token| {
+            format!("{CLAUDE_SDK_LAUNCH_VARIABLE}={token}\0")
+        });
+        give(pid, "stat", move || Some(stat_line(pid, "S", start)));
+        give(pid, "environ", move || Some(environment.clone().into_bytes()));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn listing(pids: &[i64]) -> SysResult<Vec<String>> {
+        Ok([&[1], pids].concat().iter().map(ToString::to_string).collect())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn found(pids: &[i64]) -> ClaudeLaunchProcesses {
+        ClaudeLaunchProcesses {
+            pids: pids.to_vec(),
+            complete: true,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_a_new_process_first_so_that_it_can_end_its_look_where_processes_keep_exiting() {
+        let old: Vec<i64> = (0..30).map(|at| NO_PROCESS + 100 + at).collect();
+        let others = Rc::new(Cell::new(0));
+        for &pid in &old {
+            let others = others.clone();
+            invent(pid, 5, None);
+            give(pid, "stat", move || {
+                others.set(others.get() + 1);
+                Some(stat_line(pid, "S", 5))
+            });
+        }
+        let listings = Cell::new(0);
+        // Every listing has a new process, which has exited by the time that the others were read. Its pid is
+        // the lowest, as when the kernel has begun again from the start.
+        let list = || {
+            let (pid, others) = (NO_PROCESS + listings.replace(listings.get() + 1), others.clone());
+            others.set(0);
+            invent(pid, 6, None);
+            give(pid, "stat", move || {
+                (others.get() <= 10).then(|| stat_line(pid, "S", 6))
+            });
+            listing(&[&[pid], &old[..]].concat())
+        };
+        assert_eq!(listed_launch_processes(list, &launch()), found(&[]));
+        // All were new to the first one.
+        assert_eq!(listings.get(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_a_pid_again_that_is_another_processs_by_the_next_listing() {
+        let (reused, exited) = (NO_PROCESS + 1, NO_PROCESS + 2);
+        // It was ruled out, or a zombie.
+        for state in ["S", "Z"] {
+            let (launch, first) = (launch(), Cell::new(true));
+            let list = || {
+                if first.replace(false) {
+                    invent(reused, 5, None);
+                    give(reused, "stat", move || Some(stat_line(reused, state, 5)));
+                    // Makes the look go on: whoever was listed there has exited.
+                    return listing(&[reused, exited]);
+                }
+                invent(reused, 6, Some(&launch.token));
+                listing(&[reused])
+            };
+            assert_eq!(listed_launch_processes(list, &launch), found(&[reused]), "{state}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn looks_again_when_a_process_it_may_not_read_became_a_zombie_meanwhile() {
+        let (parent, child) = (NO_PROCESS + 1, NO_PROCESS + 2);
+        for left_a_child in [true, false] {
+            let (launch, listings) = (launch(), Cell::new(0));
+            let list = || {
+                if listings.replace(listings.get() + 1) == 0 {
+                    let state = Cell::new("S");
+                    give(parent, "stat", move || Some(stat_line(parent, state.replace("Z"), 5)));
+                    deny(parent);
+                    return listing(&[parent]);
+                }
+                if !left_a_child {
+                    return listing(&[parent]);
+                }
+                invent(child, 6, Some(&launch.token));
+                listing(&[parent, child])
+            };
+            let expected = if left_a_child { found(&[child]) } else { found(&[]) };
+            assert_eq!(listed_launch_processes(list, &launch), expected);
+            // The zombie that stays is no reason to go on.
+            assert_eq!(listings.get(), 2);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn does_not_take_what_it_read_for_a_processs_own_when_its_pid_changed_hands_meanwhile() {
+        let (pid, launch, first) = (NO_PROCESS + 1, launch(), Cell::new(true));
+        let list = || {
+            if first.replace(false) {
+                let start = Cell::new(5);
+                invent(pid, 5, None);
+                give(pid, "stat", move || Some(stat_line(pid, "S", start.replace(6))));
+            } else {
+                invent(pid, 6, Some(&launch.token));
+            }
+            listing(&[pid])
+        };
+        assert_eq!(listed_launch_processes(list, &launch), found(&[pid]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn finds_what_a_process_started_that_exited_before_it_was_read() {
+        let launch = launch();
+        let mut left = waiting(&launch.token);
+        let pid = left.id();
+        let first = Cell::new(true);
+        // The first listing was made before the child was there.
+        let list = || {
+            let other = if first.replace(false) {
+                NO_PROCESS.to_string()
+            } else {
+                pid.to_string()
+            };
+            Ok(vec!["1".to_owned(), other])
+        };
+        let found = listed_launch_processes(list, &launch);
+        left.kill().unwrap();
+        left.wait().unwrap();
+        assert_eq!((found.pids, found.complete), (vec![i64::from(pid)], true));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn does_not_take_a_list_for_complete_in_which_a_new_process_had_exited_every_time() {
+        let readings = Cell::new(0_i64);
+        let list = || {
+            let exited = NO_PROCESS + readings.replace(readings.get() + 1);
+            Ok(vec!["1".to_owned(), exited.to_string()])
+        };
+        assert_eq!(
+            listed_launch_processes(list, &launch()),
+            ClaudeLaunchProcesses::default()
+        );
+        assert_eq!(usize::try_from(readings.get()), Ok(READINGS));
+    }
+
+    #[test]
+    fn an_empty_environment_is_not_one_that_is_not_there_yet() {
+        let bare = |start: &str, end: &str| {
+            let (flags, memory) = ("0 0 0 0", ["0"; 27].join(" "));
+            let line = format!(
+                "7 (n) S 5 {flags} 0 {} 8123 {memory} {start} {end} 0\n",
+                ["0"; 12].join(" ")
+            );
+            let StatFound::Stat(found) = parsed_stat(line.as_bytes()) else {
+                panic!("{line} was not read")
+            };
+            found.bare
+        };
+        assert!(bare("140733", "140733"));
+        // Starting another program, whose environment is not in place, or whose environment now is.
+        assert!(!bare("0", "0"));
+        assert!(!bare("140733", "0"));
+        assert!(!bare("140733", "140799"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rules_out_a_process_that_was_started_with_an_empty_environment() {
+        let mut command = std::process::Command::new("/bin/sleep");
+        let mut child = command.arg("600").env_clear().spawn().unwrap();
+        // Until its environment is in place.
+        while !matches!(stat_of(i64::from(child.id())), StatFound::Stat(stat) if stat.bare) {
+            std::thread::yield_now();
+        }
+        let readings = Cell::new(0);
+        let list = || {
+            readings.set(readings.get() + 1);
+            Ok(vec!["1".to_owned(), child.id().to_string()])
+        };
+        let found = listed_launch_processes(list, &launch());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!((found.pids, found.complete), (vec![], true));
     }
 
     #[test]
@@ -642,7 +969,7 @@ mod tests {
                 "{name}"
             );
         }
-        assert!(matches!(parsed_stat(stat("node", "Z").as_bytes()), StatFound::Gone));
+        assert!(matches!(parsed_stat(stat("node", "Z").as_bytes()), StatFound::Stat(found) if found.exited));
         for cut in ["", "7 (node", "7 (node) S 5 0"] {
             assert!(matches!(parsed_stat(cut.as_bytes()), StatFound::Unknown), "{cut}");
         }

@@ -231,7 +231,8 @@ export type RunCoordinatorAttribution = z.infer<typeof RunCoordinatorAttribution
 /**
  * The coordinator a run was admitted through, as the admitting daemon records it on `run.created`
  * (#1893, protocol 2.87): the statement and its `attribution`, which only the daemon sets. It is a
- * record, never authority: it grants nothing and changes no check.
+ * record, never authority: it grants nothing. A `verified` start may name the configuration from
+ * before a restart when nothing recorded changed (#2677); it changes no other check.
  */
 export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
   attribution: RunCoordinatorAttributionSchema,

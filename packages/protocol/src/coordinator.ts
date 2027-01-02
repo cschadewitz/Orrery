@@ -408,7 +408,8 @@ export type CoordinatorWatchState = z.infer<typeof CoordinatorWatchStateSchema>;
 /**
  * Where a fire stands: `waiting` for a turn of the coordinator to be told of it, `told` (a turn
  * answered it), `withheld` (kept from every prompt: `withheld` says why) or `dropped` (its watch
- * ended in a way that wakes no turn before one was told: fail closed).
+ * ended in a way that wakes no turn before one was told: fail closed; or every turn started for it
+ * failed, and it gets no other, #2676).
  */
 export const CoordinatorFireStateSchema = z.enum(["waiting", "told", "withheld", "dropped"]);
 export type CoordinatorFireState = z.infer<typeof CoordinatorFireStateSchema>;

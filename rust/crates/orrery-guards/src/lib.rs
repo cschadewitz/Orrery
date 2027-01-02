@@ -12,6 +12,7 @@ pub mod codex_exec_gate_session;
 pub mod codex_exec_isolation;
 pub mod codex_hook_list;
 pub mod codex_image;
+pub mod codex_sandbox_leftovers;
 pub mod file_stat;
 pub mod hook_telemetry;
 pub mod host_ipc_inventory;

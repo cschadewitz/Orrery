@@ -46,6 +46,13 @@ export interface RunSpend {
   tokens?: RunTokens;
 }
 
+/** What one session has spent itself so far. A figure that is not known is absent. */
+export interface SessionSpend {
+  /** By currency. */
+  cost?: ReadonlyMap<string, number>;
+  tokens?: Pick<RunTokens, "input" | "cachedInput" | "cacheWrite" | "output">;
+}
+
 /** Running totals by unit: a currency, or a kind of token. */
 type Totals = ReadonlyMap<string, number>;
 
@@ -188,6 +195,16 @@ function inheritedTogether(fork: Fork, start: ForkStart, unit: string, amount: n
 
 const TOKEN_KINDS = ["input", "cachedInput", "cacheWrite", "output"] as const satisfies readonly (keyof AgentTokens)[];
 
+function tokenKinds(totals: Totals): NonNullable<SessionSpend["tokens"]> {
+  const cacheWrite = totals.get("cacheWrite");
+  return {
+    input: totals.get("input") ?? 0,
+    cachedInput: totals.get("cachedInput") ?? 0,
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    output: totals.get("output") ?? 0,
+  };
+}
+
 export class RunUsageFold {
   /** Every session that took a turn or reported something, in the log's order. */
   private readonly sessions = new Set<string>();
@@ -222,8 +239,6 @@ export class RunUsageFold {
   spend(): RunSpend {
     const costs = this.sum(this.cost);
     const tokens = this.sum(this.tokens);
-    const kind = (name: (typeof TOKEN_KINDS)[number]) => tokens.totals.get(name);
-    const cacheWrite = kind("cacheWrite");
     return {
       costs: [...costs.totals].map(([currency, amount]) => ({ currency, amount })),
       sessions: this.sessions.size,
@@ -231,16 +246,19 @@ export class RunUsageFold {
       ...(tokens.counted.length
         ? {
             tokens: {
-              input: kind("input") ?? 0,
-              cachedInput: kind("cachedInput") ?? 0,
-              ...(cacheWrite === undefined ? {} : { cacheWrite }),
-              output: kind("output") ?? 0,
+              ...tokenKinds(tokens.totals),
               counted: tokens.counted.length,
               partial: tokens.counted.filter((id) => this.partial.has(id)).length,
             },
           }
         : {}),
     };
+  }
+
+  session(sessionId: string): SessionSpend {
+    const cost = this.cost.own(sessionId);
+    const tokens = this.tokens.own(sessionId);
+    return { ...(cost ? { cost } : {}), ...(tokens ? { tokens: tokenKinds(tokens) } : {}) };
   }
 
   private sum(fold: TotalsFold): { totals: Map<string, number>; counted: string[] } {

@@ -102,6 +102,8 @@ export interface AttentionSurfaceProps {
   /** Open an `orrery://` URL: an action's input card, or the thread it was proposed in. */
   onOpenInput?: (inputId: string) => void;
   onOpenThread?: (threadId: string) => void;
+  /** Open any other `orrery://` URL: Settings, from a waiting memory note. */
+  onOpen?: (url: string) => void;
 }
 
 export function AttentionSurface({
@@ -113,6 +115,7 @@ export function AttentionSurface({
   coordinatorNotices,
   onOpenInput,
   onOpenThread,
+  onOpen,
 }: AttentionSurfaceProps): JSX.Element {
   const { state, reload, answered } = feed;
   const controls = useControls({
@@ -343,7 +346,7 @@ export function AttentionSurface({
         <CoordinatorNoticesSection notices={coordinatorNotices} onOpenThread={onOpenThread ?? (() => {})} />
       )}
 
-      <MemorySection review={memory} />
+      <MemorySection review={memory} onOpen={onOpen} />
       <TriggersSection state={triggers.state} reload={triggers.reload} onOpenRun={onOpenRun} />
 
       <HooksAttention onOpenConfig={onOpenConfig} />

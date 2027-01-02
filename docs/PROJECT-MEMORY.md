@@ -40,6 +40,7 @@ say so and change nothing.
 | --- | --- |
 | `orrery memory list [--status proposed,active,stale,superseded] [--json]` | The entries you may see: shared ones and your own. |
 | `orrery memory show <id> [--json]` | One entry with its sources, owner, place, trust, level and status. |
+| `orrery memory history <id> [--json]` | The moves one entry has made, oldest first: written, admitted, confirmed, marked stale, pinned or unpinned, replaced; when, by whom, and any reason given. |
 | `orrery memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place everywhere\|project\|repo] [--shareable]` | Remember something. `--mine` makes it your own (owner only); the place defaults to this workspace; `repo` needs `memory.repo` in the workspace config. |
 | `orrery memory supersede <id> <text> --kind <kind> [...]` | Replace an entry with a new one in the same owner and place kind. |
 | `orrery memory pin <id> [--reason text]` / `unpin` | Move an entry into or out of the pinned core every brief starts with. |
@@ -193,6 +194,13 @@ proposes notes (#1402). It is off by default (`memory.consolidate.enabled`).
 
 ### When it runs
 
+The configuration has to list the workflow and its prompt template, like any other. Copy
+`workflows/memory-consolidate.yaml` and `templates/memory/consolidate.md` to folders that
+`workflows:` and `templates:` name. The desktop app has both under `resources/starters/` of its
+install folder (`/opt/Orrery/resources/starters` on Linux), a checkout at its root, and a managed
+server under `${ORRERY_RELEASE}`, which the configuration can name without a copy. Without the
+workflow, a save that turns consolidation on is refused and says so.
+
 With `memory.consolidate.enabled`, the daemon runs the shipped `memory-consolidate` workflow after
 each request ends, one at a time. At daemon start it catches up on requests that ended in the last
 14 days and were not consolidated (the daemon was down, or a run failed), at most five per start.
@@ -295,7 +303,9 @@ name and the consolidation run that made it.
 - **In the app.** Memory (below) shows the digest over the last 7, 30 or 90 days. Attention has a
   Memory section, below the waits and out of the count (a note
   blocks no run). Each waiting note has Accept, Edit (accept in your own words) and Reject; each
-  note the policy made active in the last seven days has Undo while it still applies. Reject and
+  note the policy made active in the last seven days has Undo while it still applies. Every learned
+  note is private, so while `memory.privateEntries` is off a waiting note says that no agent is told
+  it, and can put that change in the Settings draft for you to save. Reject and
   undo ask you to confirm first, with Keep focused and `Esc` keeping the note. The app reads the
   digest when Attention opens and again when memory changes, and says so. A daemon that serves
   the digest but not the answers shows it with the controls disabled. Notes suggested for the
@@ -392,8 +402,8 @@ replaced or was replaced by. From there you can:
 | **Accept**, **Edit**, **Reject** on a waiting note | `orrery memory accept`, `orrery memory reject` |
 | **Digest**, with **Undo**, **Pin** and **Not now** | `orrery memory digest`, `undo`, `pin`, `decline-pin` |
 
-Editing a pinned note leaves the new one unpinned. The app does not show the history of a note's
-moves yet. The design is in [design/110-memory.md](design/110-memory.md).
+Editing a pinned note leaves the new one unpinned. Each note shows the moves it has made. The
+design is in [design/110-memory.md](design/110-memory.md).
 
 ## Configuration
 
@@ -436,6 +446,12 @@ Protocol 2.20 adds `suggestions` and `suggestionsUnknown` to the digest (optiona
 older client strips) and `memory.declinePin` (a write, a person only), listed and refused the
 same way. The app offers Pin and Not now only to a daemon that lists `memory.pin` and
 `memory.declinePin`.
+
+Protocol 2.190 adds `memory.history` (a read): the moves one note has made, oldest first, read
+from the journal: written, held by a gate, admitted, confirmed, marked stale, moved on the ladder,
+replaced. Each has when, who and any reason given. It answers for exactly the notes `memory.get`
+answers for, and at most the newest 200, with a count of the older ones left out. A forgotten note
+has no history to read. `orrery memory history <id>` prints it.
 
 `memory.changed` carries only `subscriptionId` and a time. A subscriber hears of a change only
 when it touched an entry they can see: a shared entry, or one of their own person's. A change to

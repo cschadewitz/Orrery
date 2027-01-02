@@ -114,6 +114,9 @@ export const FEEDBACK_REASON_CODES = [
   // The run's verify receipts and candidate are provisional (not independently bound inputs), so
   // they are not publication authority: the push is held.
   "verify-provisional",
+  // A person stopped an open effect (`triggers.settleEffect`). It is `failed` and never sent again;
+  // whether an earlier attempt reached the provider is not known.
+  "settled-by-person",
 ] as const;
 export const FeedbackReasonCodeSchema = z.enum(FEEDBACK_REASON_CODES);
 export type FeedbackReasonCode = z.infer<typeof FeedbackReasonCodeSchema>;
@@ -552,7 +555,8 @@ export type FeedbackEffectKind = FeedbackEffectIntent["kind"];
 
 /**
  * - `success`: applied, decided by object identity (push) or by the hidden tag (comment).
- * - `failed`: not applied, and will not be retried under this intent.
+ * - `failed`: not applied, and will not be retried under this intent. With `settled-by-person`, a
+ *   person stopped it while its outcome was unknown: never retried, and not known to be unapplied.
  * - `uncertain`: unknown; reconciled by reading the provider before any retry. Never success.
  * - `held`: a gate refused it before the call; nothing was sent.
  */
