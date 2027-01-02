@@ -34,7 +34,6 @@ import {
   type MobileArtifactPacket,
   type MobileAttentionPacket,
   type MobileCapability,
-  type MobileFiles,
   type MobilePacketKind,
   type MobileRunsPacket,
   type MobileSessionPacket,
@@ -631,15 +630,20 @@ describe("what never leaves", () => {
     name: "CANARY-NAME-a7b3",
   };
 
-  /** `replies` without the names of files, which `remote-files` tells a phone in these two places. */
-  const withoutFileNames = (replies: unknown[]): string =>
-    JSON.stringify(replies, (key, value: unknown) => {
-      if (key === "files") {
-        const files = value as MobileFiles;
-        return { ...files, items: files.items.map((item) => ({ ...item, name: undefined })) };
-      }
-      return key === "file" ? { ...(value as object), name: undefined } : value;
-    });
+  /**
+   * A reply without the names of files, which `remote-files` tells a phone in two places: the files of
+   * a packet's items, and the one file `mobile.fileStat` describes.
+   */
+  const withoutFileNames = (reply: unknown): unknown => {
+    const copy = structuredClone(reply) as { result?: unknown };
+    const answer = (copy.result ?? copy) as {
+      data?: { items?: { files?: { items: { name?: string }[] } }[] };
+      file?: { name?: string };
+    };
+    for (const item of answer.data?.items ?? []) for (const file of item.files?.items ?? []) delete file.name;
+    delete answer.file?.name;
+    return copy;
+  };
 
   it.each([
     ["with remote-files off", false],
@@ -820,11 +824,10 @@ describe("what never leaves", () => {
         ? [[`${CANARY.name}.json`, `${CANARY.name}.bin`, "spec.md"], ["[REDACTED] plan.md"]]
         : [undefined, undefined],
     );
-    const whole = JSON.stringify(replies);
-    expect(whole.includes(CANARY.name)).toBe(remoteFiles);
-    expect(whole.includes(CANARY.protectedName)).toBe(false);
-    const wire = remoteFiles ? withoutFileNames(replies) : whole;
-    for (const [what, secret] of Object.entries(CANARY)) expect(wire.includes(secret), what).toBe(false);
+    const wire = JSON.stringify(replies);
+    for (const [what, secret] of Object.entries(CANARY))
+      expect(wire.includes(secret), what).toBe(remoteFiles && what === "name");
+    expect(JSON.stringify(replies.map(withoutFileNames))).not.toContain(CANARY.name);
     // Nor anything else of the host: the store directory and the deployment the harness names.
     for (const other of ["/srv/store", "/opt/orrery", "/etc/orrery", "Ship it?", "ship", "hold"])
       expect(wire.includes(other), other).toBe(false);

@@ -485,7 +485,7 @@ rust = ["rust/crates/orrery-server/tests/it/mobile/commands.rs", "rust/crates/or
 [[test]]
 ts = "packages/daemon/test/mobile-facade.test.ts"
 state = "ported"
-blob = "dad2a89ccbe67b455fe3b5b90ecd74aaad23686f"
+blob = "f58b453ff56d2f55c54900de33d2669ca1f3c97e"
 rust = ["rust/crates/orrery-server/tests/it/mobile/facade.rs", "rust/crates/orrery-dashboard/src/mobile_facade_test.rs"]
 
 [[test]]

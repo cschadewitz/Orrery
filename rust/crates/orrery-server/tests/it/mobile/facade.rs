@@ -842,23 +842,29 @@ const CANARIES: [&str; 12] = [
     NAME,
 ];
 
-/// Takes the names of files out of a reply: `remote-files` tells a phone them in these two places.
-fn without_file_names(value: &mut Json) {
-    match value {
-        Json::Array(list) => list.iter_mut().for_each(without_file_names),
-        Json::Object(members) => {
-            if let Some(files) = members.get_mut("files") {
-                for file in files["items"].as_array_mut().unwrap() {
-                    file.as_object_mut().unwrap().remove("name");
-                }
+/// Takes the names of files out of a reply. `remote-files` tells a phone them in two places: the files
+/// of a run or of what waits, and the one file `mobile.fileStat` describes.
+fn without_file_names(mut reply: Json) -> Json {
+    let forget = |file: &mut Json| {
+        file.as_object_mut().unwrap().remove("name");
+    };
+    // `one_run` answers the packet's item; every other reply is whole.
+    for item in ["", "/result/data/items"] {
+        let Some(found) = reply.pointer_mut(item) else { continue };
+        let items = match found {
+            Json::Array(items) => &mut items[..],
+            one => std::slice::from_mut(one),
+        };
+        for item in items {
+            if let Some(Json::Array(files)) = item.pointer_mut("/files/items") {
+                files.iter_mut().for_each(forget);
             }
-            if let Some(Json::Object(file)) = members.get_mut("file") {
-                file.remove("name");
-            }
-            members.values_mut().for_each(without_file_names);
         }
-        _ => {}
     }
+    if let Some(file) = reply.pointer_mut("/result/file") {
+        forget(file);
+    }
+    reply
 }
 
 /// A decision that holds a secret in every part of it.
@@ -1118,17 +1124,13 @@ fn sends_none_of_the_secrets(remote_files: bool) {
             );
             assert_eq!(names(&alices), ["[REDACTED] plan.md"]);
         }
-        let mut replies = to_value(&replies);
-        let whole = stringify(&replies);
-        assert_eq!(whole.contains(NAME), remote_files);
-        assert!(!whole.contains(PROTECTED_NAME));
-        if remote_files {
-            without_file_names(&mut replies);
-        }
-        let wire = stringify(&replies);
+        let wire = stringify(&to_value(&replies));
         for (at, canary) in CANARIES.into_iter().enumerate() {
-            assert!(!wire.contains(canary), "a reply holds canary {at}");
+            let told = remote_files && canary == NAME;
+            assert_eq!(wire.contains(canary), told, "a reply and canary {at}");
         }
+        let elsewhere: Vec<Json> = replies.into_iter().map(without_file_names).collect();
+        assert!(!stringify(&to_value(&elsewhere)).contains(NAME));
         // Nor anything else of the host: the store directory and the deployment the harness names.
         for other in ["/srv/store", "/opt/orrery", "/etc/orrery", "Ship it?", "ship", "hold"] {
             assert!(!wire.contains(other), "{other}");
