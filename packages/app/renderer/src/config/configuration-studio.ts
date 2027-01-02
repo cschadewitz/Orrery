@@ -615,6 +615,7 @@ export class ConfigurationStudio {
           this.shape,
           [this.data.config.parsed, this.adapter.candidateParsed],
           review.validation,
+          text,
         ),
         message: review.validation.length
           ? "Validation refused. Draft retained."

@@ -428,6 +428,21 @@ rust = "passing"
 rust_passed = 2
 
 [[suite]]
+file = "packages/cli/test/dashboard-member-kinds-2014.test.ts"
+how = "process"
+needs = "ORRERY_OLDER_SERVER_BUNDLE, and the stand-in at /usr/bin/tailscale"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/dashboard-restart-pending-2331.test.ts"
+how = "process"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
 how = "inside"
 node = 5
@@ -854,7 +869,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/dashboard-fleet-2012.test.ts"
 how = "inside"
-node = 53
+node = 55
 
 [[suite]]
 file = "packages/daemon/test/dashboard-lan-2015.test.ts"

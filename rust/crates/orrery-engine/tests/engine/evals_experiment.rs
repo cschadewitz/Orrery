@@ -1019,7 +1019,7 @@ fn a_cancel_refused_because_the_run_is_just_being_handed_over_is_not_lost() {
         let id = world.create(one()).await.experiment_id;
         let cancel = AbortController::new();
         let cancels = Rc::<Cell<usize>>::default();
-        // The run has its lease and is not live yet when the cancel comes, so the first ones are refused.
+        // The run has its lease and is not live yet when the cancel comes, so it is refused.
         *world.leases.after_acquire.borrow_mut() = Some(Box::new({
             let (cancel, cancels) = (cancel.clone(), cancels.clone());
             move |request| {
@@ -1036,7 +1036,8 @@ fn a_cancel_refused_because_the_run_is_just_being_handed_over_is_not_lost() {
             }
         }));
         let state = world.go_on(&id, cancelled_by(cancel.signal())).await.unwrap();
-        assert!(cancels.get() > 1, "asked once more after a refusal: {}", cancels.get());
+        // Refused once. The engine then waits for the run to be live and stops it there (#2665).
+        assert_eq!(cancels.get(), 1);
         assert_eq!(state.trials[0].status, Some(Status::Cancelled));
         let run_id = state.trials[0].run_id.as_ref().unwrap();
         assert_eq!(world.run_status(run_id).await, RunStatus::Cancelled);

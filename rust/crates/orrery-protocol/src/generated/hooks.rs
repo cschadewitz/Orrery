@@ -969,57 +969,57 @@ orrery_schema::string_enum! {
 }
 
 /// `HookTrustViewSchema`
-pub static HOOK_TRUST_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1227);
+pub static HOOK_TRUST_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1229);
 /// `HookLastOutcomeSchema`
-pub static HOOK_LAST_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1230);
+pub static HOOK_LAST_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1232);
 /// `HookMatchViewSchema`
-pub static HOOK_MATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1232);
+pub static HOOK_MATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1234);
 /// `HookViewSchema`
-pub static HOOK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1238);
+pub static HOOK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1240);
 /// `HooksListParamsSchema`
-pub static HOOKS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1241);
+pub static HOOKS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1243);
 /// `HooksListResultSchema`
-pub static HOOKS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1243);
+pub static HOOKS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1245);
 /// `HooksGetParamsSchema`
-pub static HOOKS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1244);
+pub static HOOKS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1246);
 /// `HooksGetResultSchema`
-pub static HOOKS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1246);
+pub static HOOKS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1248);
 /// `HooksChangedParamsSchema`
-pub static HOOKS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1247);
+pub static HOOKS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1249);
 /// `HookAskNoteSchema`
-pub static HOOK_ASK_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1251);
+pub static HOOK_ASK_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1253);
 /// `HookAskNotesSchema`
-pub static HOOK_ASK_NOTES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1255);
+pub static HOOK_ASK_NOTES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1257);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1256);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1258);
 /// `HookTrustReviewViewSchema`
-pub static HOOK_TRUST_REVIEW_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1258);
+pub static HOOK_TRUST_REVIEW_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1260);
 /// `HooksTrustParamsSchema`
-pub static HOOKS_TRUST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1261);
+pub static HOOKS_TRUST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1263);
 /// `HooksTrustResultSchema`
-pub static HOOKS_TRUST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1264);
+pub static HOOKS_TRUST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1266);
 /// `HooksRevokeParamsSchema`
-pub static HOOKS_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1265);
+pub static HOOKS_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1267);
 /// `HooksRevokeResultSchema`
-pub static HOOKS_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1266);
+pub static HOOKS_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1268);
 /// `HookTestFixtureSchema`
-pub static HOOK_TEST_FIXTURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1269);
+pub static HOOK_TEST_FIXTURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1271);
 /// `HookTestRecordedSchema`
-pub static HOOK_TEST_RECORDED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1270);
+pub static HOOK_TEST_RECORDED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1272);
 /// `HooksTestParamsSchema`
-pub static HOOKS_TEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1273);
+pub static HOOKS_TEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1275);
 /// `HooksTestResultSchema`
-pub static HOOKS_TEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1282);
+pub static HOOKS_TEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1284);
 /// `HookDeliveryViewSchema`
-pub static HOOK_DELIVERY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1286);
+pub static HOOK_DELIVERY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1288);
 /// `HooksDeliveriesListParamsSchema`
-pub static HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1290);
+pub static HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1292);
 /// `HooksDeliveriesListResultSchema`
-pub static HOOKS_DELIVERIES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1292);
+pub static HOOKS_DELIVERIES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1294);
 /// `HooksDeliveriesRetryParamsSchema`
-pub static HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1293);
+pub static HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1295);
 /// `HooksDeliveriesRetryResultSchema`
-pub static HOOKS_DELIVERIES_RETRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1294);
+pub static HOOKS_DELIVERIES_RETRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1296);
 orrery_schema::parsed!(HookTrustView, HOOK_TRUST_VIEW_SCHEMA);
 orrery_schema::parsed!(HookLastOutcome, HOOK_LAST_OUTCOME_SCHEMA);
 orrery_schema::parsed!(HookView, HOOK_VIEW_SCHEMA);

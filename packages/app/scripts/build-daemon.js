@@ -18,8 +18,8 @@
  *
  * Beside the bundle it also writes `native-io-worker.js` (the host-resources telemetry worker,
  * which the daemon starts from a path relative to its own module) and a `package.json` with
- * `"type": "module"`, since the worker is ESM. `--server` adds `scripted-agent/main.js` (the
- * scripted agent `orrery demo` drives) for the headless server bundle
+ * `"type": "module"`, since the worker is ESM, and `scripted-agent/main.js`, the scripted agent
+ * `orrery demo` drives. `--server` is for the headless server bundle
  * (tools/deploy/server-bundle.py, #876).
  *
  * `--rust-daemon <program>` carries the Rust daemon too (incubating flag `rust-daemon`, #2519),
@@ -207,8 +207,11 @@ if (values["rust-daemon"].length > 0)
 // `"type": "module"` goes beside it (kept if one is already there, see above); the app's
 // `extraResources` filter carries both.
 // Built from the compiled packages, the same JavaScript the unbundled daemon starts.
-const helpers = [["../../daemon/dist/host-resources/native-io-worker.js", "native-io-worker.js"]];
-if (values.server) helpers.push(["../../testing/dist/scripted-agent/main.js", "scripted-agent/main.js"]);
+// The scripted agent is what `orrery demo` runs, from the desktop app's command as from a server (#2687).
+const helpers = [
+  ["../../daemon/dist/host-resources/native-io-worker.js", "native-io-worker.js"],
+  ["../../testing/dist/scripted-agent/main.js", "scripted-agent/main.js"],
+];
 placeModuleManifest(dirname(outfile), manifest);
 for (const [entry, target] of helpers) {
   await build({

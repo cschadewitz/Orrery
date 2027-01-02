@@ -1,0 +1,1 @@
+- **memory:** The desktop app carries the `memory-consolidate` workflow, and turning consolidation on is refused with the reason while the configuration does not list it (#2688).

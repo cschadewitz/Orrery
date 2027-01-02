@@ -126,6 +126,11 @@ export function secretSource(def: SecretDefinition): SecretSource {
 export const SecretsConfigSchema = z.record(SecretIdSchema, SecretDefinitionSchema);
 export type SecretsConfig = z.infer<typeof SecretsConfigSchema>;
 
+/** The definition of `id`, or undefined: an id such as `constructor` is not one every catalog has. */
+export function secretDefinition(secrets: SecretsConfig | undefined, id: string): SecretDefinition | undefined {
+  return secrets && Object.hasOwn(secrets, id) ? secrets[id] : undefined;
+}
+
 /**
  * Which environment and filesystem a host reads from. Every local host is the daemon's own
  * machine, so all local host ids are one realm; each other host is its own. Given no host
@@ -174,7 +179,7 @@ export function sharesPinnedSource(
   realm: SecretRealm = ONE_REALM,
 ): boolean {
   const catalog = secrets ?? {};
-  const def = Object.hasOwn(catalog, id) ? catalog[id] : undefined;
+  const def = secretDefinition(catalog, id);
   if (def === undefined) return false;
   const key = secretSourceKey(def, realm);
   return Object.entries(catalog).some(
@@ -265,7 +270,7 @@ export function validateSecretReferences(config: {
       });
   const check = (env: Env, path: string, hostId: string | undefined) => {
     for (const { name, ref } of secretRefs(env)) {
-      const def = secrets[ref.secret];
+      const def = secretDefinition(secrets, ref.secret);
       if (!def) issues.push({ path: `${path}.${name}`, message: `no secret '${ref.secret}' is defined in secrets` });
       else if (def.destination !== undefined)
         issues.push({

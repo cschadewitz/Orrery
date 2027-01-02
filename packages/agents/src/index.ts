@@ -55,6 +55,7 @@ export * from "./codex-app-server-asks.js";
 export * from "./codex-app-server-mcp.js";
 export * from "./codex-app-server-questions.js";
 export * from "./codex-app-server-live-controls.js";
+export * from "./codex-sandbox-leftovers.js";
 export * from "./live-controls.js";
 export * from "./codex-app-server-remote.js";
 // Named, not `*`: the Claude SDK route's tools (#1142) use the same tool names.

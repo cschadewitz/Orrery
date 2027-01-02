@@ -245,7 +245,7 @@ fn starts_no_server_when_something_changes_while_it_waits_for_a_slot() {
         local(async move {
             let world = Rc::new(World::new());
             let held = AbortSignal::timeout(Duration::from_secs(20));
-            let held = world.slots.acquire(&held).await.unwrap();
+            let held = world.slots.acquire(&held, HookEventName::ToolPre).await.unwrap();
             let attempt = world.attempt(|_, _| {});
             // Prepared and confirmed once: the call now waits for the slot held here.
             until(|| world.slots.waiting() == 1).await;

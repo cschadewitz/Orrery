@@ -530,3 +530,30 @@ async fn an_observation_ends_with_its_work() {
         .await;
     assert!(Path::new(&fixture.path("one.json")).exists());
 }
+
+#[tokio::test]
+async fn names_are_from_a_listing_that_began_after_the_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, file) = (dir.path().to_str().unwrap(), |name: &str| dir.path().join(name));
+    for name in ["a.1.json", "a.2.json", "b.1.json"] {
+        std::fs::write(file(name), "{}").unwrap();
+    }
+    let names = async |prefix| {
+        let mut names = private_json_names(path, prefix).await.unwrap();
+        names.sort();
+        names
+    };
+    let mut first = std::pin::pin!(names("a."));
+    assert!(futures_util::poll!(first.as_mut()).is_pending());
+    // By now that listing has most likely read the directory. On a slow machine it has not, and then what
+    // it says is as new as the others: nothing below depends on it.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    std::fs::remove_file(file("a.1.json")).unwrap();
+    std::fs::write(file("a.3.json"), "{}").unwrap();
+    let (second, third) = tokio::join!(names("a."), names("b."));
+    assert_eq!(second, ["a.2.json", "a.3.json"]);
+    assert_eq!(third, ["b.1.json"]);
+    first.await;
+    std::fs::remove_file(file("a.3.json")).unwrap();
+    assert_eq!(names("a.").await, ["a.2.json"]);
+}

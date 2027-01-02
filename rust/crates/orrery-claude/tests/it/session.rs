@@ -615,6 +615,27 @@ fn fails_the_open_with_nothing_left_running_when_claude_does_not_start_a_session
     });
 }
 
+/// On a busy machine the exit of a Claude Code that the SDK ended can be seen before the SDK's own word on it.
+#[test]
+fn a_refused_open_says_why_when_claude_is_gone_before_the_sdk_says_so() {
+    // The adapter itself, which waits before it sends an answer and whatever follows.
+    const LATE_ANSWERS: &str = "data:text/javascript,const write=process.stdout.write.bind(process.stdout);\
+         let late=Promise.resolve(),held=false;process.stdout.write=(chunk,...rest)=>{\
+         if(String(chunk).includes('\"op\":\"result\"')){held=true;\
+         late=late.then(()=>new Promise((go)=>setTimeout(go,500)));}\
+         if(!held)return write(chunk,...rest);late=late.then(()=>{write(chunk,...rest);});return true;};";
+    stand(async |s| {
+        let refused = s.refused(&[("STAND_IN_STARTUP", "old")], |o| {
+            o.program
+                .args
+                .splice(0..0, ["--import".to_owned(), LATE_ANSWERS.to_owned()]);
+        });
+        let refused = refused.await;
+        assert!(refused.message().contains("refused to start a session"), "{refused:?}");
+        startup_termination(&refused).unwrap().await.unwrap();
+    });
+}
+
 #[test]
 fn turns_orrery_prompt_blocks_into_claude_content_and_refuses_what_it_cannot_carry() {
     let content = |blocks: Value| claude_content(PromptInput::Blocks(from_value(blocks).unwrap()));

@@ -90,7 +90,7 @@ note = "re-exports only; each crate's lib.rs has its own"
 [[source]]
 ts = "packages/daemon/src/operator-read-model.ts"
 state = "ported"
-blob = "ebaee8d21f260ad2b654ae9ea7de43888d42e410"
+blob = "772318e4aae4ea391265b80d61954eea4b854278"
 rust = ["rust/crates/orrery-reads/src/operator_read_model/mod.rs", "rust/crates/orrery-reads/src/operator_read_model/events.rs", "rust/crates/orrery-reads/src/operator_read_model/generation.rs", "rust/crates/orrery-reads/src/operator_read_model/documents.rs", "rust/crates/orrery-reads/src/operator_read_model/preflight.rs"]
 
 [[source]]
@@ -204,7 +204,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/operator_boundary_projection.
 [[source]]
 ts = "packages/protocol/src/operator-reads.ts"
 state = "ported"
-blob = "bfcae4bb2b206fefd20ef7f6e7680238def40851"
+blob = "f852896e2c1d3cb8103d4871d8beddf8cb8406db"
 rust = ["rust/crates/orrery-protocol/src/operator_reads.rs", "rust/crates/orrery-protocol/src/generated/operator_reads.rs"]
 
 [[source]]
@@ -311,7 +311,7 @@ note = "without its two tests of RunFollower, which only a client runs"
 [[test]]
 ts = "packages/daemon/test/operator-coordinator-reads-1882.test.ts"
 state = "ported"
-blob = "28f3bc5f4bdd03d6dcfd799344b23b80f39c04b3"
+blob = "442c00693867fcc8a04a3a4e28db41cb9fb4dc24"
 rust = ["rust/crates/orrery-reads/tests/it/operator_coordinator_reads_1882.rs", "rust/crates/orrery-reads/tests/it/operator_workspace_collections.rs"]
 
 [[test]]

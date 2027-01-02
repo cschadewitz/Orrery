@@ -95,6 +95,7 @@ impl Session {
             return Err(cancelled(options.signal.as_ref()));
         }
         self.running_command.set(true);
+        self.may_have_run.set(true);
         let outcome = self.decided_command(&c, sandbox, argv, options).await;
         self.running_command.set(false);
         outcome

@@ -96,6 +96,20 @@ export function isGitRefMoved(error: unknown): error is OrreryError {
   return error instanceof OrreryError && error.code === "NOT_SUPPORTED" && error.details?.moved === true;
 }
 
+/** The refusal where the workspace's base branch names no commit in its repository (#2673). */
+export function baseBranchMissing(branch: string): OrreryError {
+  const name = branch.slice(0, 200);
+  return new OrreryError(
+    "CONFIG_INVALID",
+    `The workspace's base branch '${name}' was not found in its repository, so no run can get a checkout. ` +
+      "Set workspace.baseBranch to a branch the repository has.",
+    { path: "workspace.baseBranch", baseBranch: name },
+  );
+}
+export function isBaseBranchMissing(error: unknown): error is OrreryError {
+  return error instanceof OrreryError && error.code === "CONFIG_INVALID" && error.details?.baseBranch !== undefined;
+}
+
 /** What a fork step's own checkout is made from (#1140). */
 export interface ForkWorkspaceInput {
   /** The run's workspace, which the fork's checkout starts from (its committed state). */
@@ -119,7 +133,8 @@ export interface WorkspaceProvider {
   checkRef?(ref: string, allowedGitRef?: GitRefAllowance): Promise<string>;
   /**
    * The commit a root run's own checkout would start from now (#2471), without changing anything.
-   * Refuses when root runs get no checkout of their own. Absent: they never do.
+   * Refuses when root runs get no checkout of their own, and with `baseBranchMissing` when the
+   * base branch is not there (#2673), which a launch is then refused with. Absent: they never do.
    */
   baseCommit?(): Promise<string>;
   /**

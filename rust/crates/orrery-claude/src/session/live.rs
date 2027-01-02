@@ -47,6 +47,8 @@ pub(super) struct ActiveTurn {
     pub(super) grace: RefCell<Option<Timeout>>,
     /// A call of this turn failed on a rate limit (#1127).
     pub(super) rate_limited_call: Cell<bool>,
+    /// What Claude Code named the error of this turn's last main-loop call, if it failed (#2672).
+    pub(super) call_error: RefCell<Option<String>>,
     /// Claude Code reported a usage limit reached during this turn.
     pub(super) rejected_in_turn: Cell<bool>,
     /// The turn's last main-loop call: what its context usage is read from.
@@ -68,6 +70,7 @@ impl ActiveTurn {
             timed_out: Cell::default(),
             grace: RefCell::default(),
             rate_limited_call: Cell::default(),
+            call_error: RefCell::default(),
             rejected_in_turn: Cell::default(),
             last_call: RefCell::default(),
             approved_fallback: RefCell::default(),

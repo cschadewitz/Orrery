@@ -8,6 +8,7 @@ import {
   type IntentScope,
 } from "./admission-intents.js";
 import { parseGuidedReview } from "./guided-intent-contract.js";
+import { finalRefusal } from "../launch-refusal.js";
 import { notSent } from "./launch-not-sent.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
@@ -49,6 +50,11 @@ function response(raw: LaunchResponse, mode: "direct" | "request"): LaunchRespon
   }
   return { kind: "retry", receipt };
 }
+/** Whether the daemon recorded for good that this launch's run is never created (#2682). */
+const refusedForGood = (raw: LaunchResponse): boolean =>
+  finalRefusal(
+    raw.kind !== "retry" ? raw.receipt : raw.receipt.state === "resolved" ? raw.receipt.result : undefined,
+  ) !== undefined;
 /** After a send, a storage refusal must not say "no run was submitted": recovery is the next step. */
 async function afterSend<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -138,10 +144,9 @@ export class GuidedLaunchController {
     connection.assertCurrent();
     return afterSend(async () => {
       await this.retainReceipt(connection, record, result);
-      return {
-        intent: (await this.journal.guidedList(connection.scope)).find((r) => r.intentId === record.id)!,
-        response: result,
-      };
+      const intent = (await this.journal.guidedList(connection.scope)).find((r) => r.intentId === record.id)!;
+      if (refusedForGood(result)) await this.releaseRefused(connection, record.id);
+      return { intent, response: result };
     });
   }
   /**
@@ -191,6 +196,18 @@ export class GuidedLaunchController {
       this.settling.delete(held.id);
     }
   }
+  /**
+   * A launch the daemon refused for good leaves nothing to recover, so it is not kept: kept, it would hold the
+   * workflow against every later launch. Best effort: one that could not be released is released by the next launch.
+   */
+  private async releaseRefused(connection: GuidedIntentConnection, id: string): Promise<void> {
+    try {
+      const record = await this.journal.guided(connection.scope, id);
+      await this.journal.settle(connection.scope, record, () => connection.assertCurrent());
+    } catch {
+      // Still retained, and still refused for good whenever it is asked about.
+    }
+  }
   async retained(): Promise<readonly RetainedLaunch[]> {
     const connection = await this.connect();
     connection.assertCurrent();
@@ -215,6 +232,7 @@ export class GuidedLaunchController {
       const result = response(await connection.recover(record, action), record.guided!.review.command.mode);
       connection.assertCurrent();
       await afterSend(() => this.retainReceipt(connection, record, result));
+      if (refusedForGood(result)) await this.releaseRefused(connection, id);
       return result;
     } finally {
       const left = (this.recovering.get(id) ?? 1) - 1;

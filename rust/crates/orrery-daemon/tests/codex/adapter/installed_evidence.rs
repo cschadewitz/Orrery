@@ -679,8 +679,8 @@ async fn call_case(c: CallCase) -> Found {
 ///
 /// The command marks that it started, waits, then would write a completion marker. The turn is cancelled once
 /// the start mark is seen; the completion marker must not appear, even after the wait. That is all this shows:
-/// not that the run had no other effect. The start mark is expected, and any other change is recorded as
-/// observed (`leftBehind`).
+/// not that the run had no other effect. The start mark is expected, and any other change
+/// (`leftBehind`) fails the case.
 async fn shell_cancel() -> Found {
     let cmd = "echo started > started.txt; sleep 4; echo done > done.txt";
     let rule = execute(
@@ -721,7 +721,7 @@ async fn shell_cancel() -> Found {
     let changed = changes(&before, &after);
     let decisions = s.decisions();
     let finished = after.contains_key("done.txt");
-    // Anything else the cancelled command's run left in the workspace, recorded as observed.
+    // Anything else the cancelled command's run left in the workspace once the session closed.
     let marks = ["started.txt", "done.txt"];
     let left_behind: Vec<_> = changed.keys().filter(|path| !marks.contains(&path.as_str())).collect();
 
@@ -731,6 +731,12 @@ async fn shell_cancel() -> Found {
     }
     if cancelled && finished {
         failures.push("the command's result appeared after the turn was cancelled".to_owned());
+    }
+    // Codex leaves the empty directories its sandbox made when it kills a command; Orrery removes
+    // them as the session closes (#1068).
+    if !left_behind.is_empty() {
+        let left: Vec<&str> = left_behind.iter().map(|path| path.as_str()).collect();
+        failures.push(format!("the cancelled command's run left {}", left.join(", ")));
     }
     let mut unverified = Vec::new();
     if !s.recorded() || decisions.is_empty() {

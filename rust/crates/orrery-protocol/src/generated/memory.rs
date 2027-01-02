@@ -6,7 +6,9 @@ use serde::Serialize;
 use serde::Serializer;
 use serde::ser::SerializeMap;
 
-use orrery_model::generated::model_memory::{MemoryEntry, MemoryKind, MemoryStatus, MemoryVisibility};
+use orrery_model::generated::model_memory::{
+    MemoryEntry, MemoryKind, MemoryLevel, MemoryOrigin, MemoryStatus, MemoryVisibility,
+};
 
 pub const MEMORY_LIST_METHOD: &str = "memory.list";
 
@@ -32,7 +34,9 @@ pub const MEMORY_UNDO_METHOD: &str = "memory.undo";
 
 pub const MEMORY_DECLINE_PIN_METHOD: &str = "memory.declinePin";
 
-pub const MEMORY_READ_METHODS: &[&str] = &["memory.list", "memory.get", "memory.digest"];
+pub const MEMORY_HISTORY_METHOD: &str = "memory.history";
+
+pub const MEMORY_READ_METHODS: &[&str] = &["memory.list", "memory.get", "memory.digest", "memory.history"];
 
 pub const MEMORY_WRITE_METHODS: &[&str] = &[
     "memory.add",
@@ -50,6 +54,7 @@ pub const MEMORY_METHODS: &[&str] = &[
     "memory.list",
     "memory.get",
     "memory.digest",
+    "memory.history",
     "memory.add",
     "memory.supersede",
     "memory.pin",
@@ -60,6 +65,9 @@ pub const MEMORY_METHODS: &[&str] = &[
     "memory.undo",
     "memory.declinePin",
 ];
+
+/// The most moves one answer carries: the newest are kept, and `earlier` counts the rest.
+pub const MEMORY_HISTORY_MAX: i64 = 200;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryListParams {
@@ -84,6 +92,73 @@ pub struct MemoryGetParams {
 #[serde(rename_all = "camelCase")]
 pub struct MemoryEntryResult {
     pub entry: MemoryEntry,
+    pub as_of: String,
+}
+
+/// One move of an entry (2.190, #1407). `kind` is what happened: `written` (with the `status` and
+/// `level` it began at), `held`, `activated`, `confirmed`, `stale`, `level`, `superseded` or
+/// `replaced`. It is open, so a client shows a kind it does not know by name rather than refuse the
+/// history. The fields after it are present only for the kinds that have them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryMoveView {
+    pub at: String,
+    pub origin: MemoryOrigin,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<MemoryStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<MemoryLevel>,
+    /// The entries it took the place of in this move.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<MemoryLevel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<MemoryLevel>,
+    /// Why, for `stale` and `level`, as the journal holds it (redacted when it was written).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The entry that took its place, for `superseded`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The gate that held it, for `held`: its id, whether it failed, and its fixed code. Never its words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gate: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
+}
+
+impl MemoryMoveView {
+    /// The fields without a default. The others have theirs.
+    pub fn new(at: String, origin: MemoryOrigin, kind: String) -> Self {
+        Self {
+            at,
+            origin,
+            kind,
+            status: None,
+            level: None,
+            replaced: None,
+            from: None,
+            to: None,
+            reason: None,
+            by: None,
+            gate: None,
+            failed: None,
+            failure: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryHistoryResult {
+    pub id: String,
+    /// Oldest first; the newest `MEMORY_HISTORY_MAX`.
+    pub moves: Vec<MemoryMoveView>,
+    /// How many older moves were left out.
+    pub earlier: i64,
     pub as_of: String,
 }
 
@@ -281,6 +356,8 @@ impl MemoryDeclinePinResult {
 /// An entry as the daemon holds it: sources, scope (owner and place), trust, level and status.
 pub type MemoryEntryView = MemoryEntry;
 
+pub type MemoryHistoryParams = MemoryGetParams;
+
 orrery_schema::string_enum! {
     pub enum MemoryAddParamsOwner {
         Shared = "shared",
@@ -360,47 +437,55 @@ pub type MemoryDeclinePinParams = MemoryGetParams;
 /// `MemoryEntryViewSchema`
 pub static MEMORY_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 2219);
 /// `EntryId`
-pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2115);
+pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2117);
 /// `MemoryListParamsSchema`
-pub static MEMORY_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2118);
+pub static MEMORY_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2120);
 /// `MemoryListResultSchema`
-pub static MEMORY_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2120);
+pub static MEMORY_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2122);
 /// `MemoryGetParamsSchema`
-pub static MEMORY_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2121);
+pub static MEMORY_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2123);
 /// `MemoryEntryResultSchema`
-pub static MEMORY_ENTRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2122);
+pub static MEMORY_ENTRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2124);
+/// `MemoryHistoryParamsSchema`
+pub static MEMORY_HISTORY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2125);
+/// `MemoryMoveViewSchema`
+pub static MEMORY_MOVE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2128);
+/// `MemoryHistoryResultSchema`
+pub static MEMORY_HISTORY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2130);
 /// `MemoryPlaceKindParamSchema`
-pub static MEMORY_PLACE_KIND_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2123);
+pub static MEMORY_PLACE_KIND_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2131);
 /// `MemoryAddParamsSchema`
-pub static MEMORY_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2132);
+pub static MEMORY_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2140);
 /// `MemorySupersedeParamsSchema`
-pub static MEMORY_SUPERSEDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2133);
+pub static MEMORY_SUPERSEDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2141);
 /// `MemoryLevelParamsSchema`
-pub static MEMORY_LEVEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2136);
+pub static MEMORY_LEVEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2144);
 /// `MemoryForgetParamsSchema`
-pub static MEMORY_FORGET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2137);
+pub static MEMORY_FORGET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2145);
 /// `MemoryForgetResultSchema`
-pub static MEMORY_FORGET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2138);
+pub static MEMORY_FORGET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2146);
 /// `IsoTime`
-pub static ISO_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2139);
+pub static ISO_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2147);
 /// `MemoryDigestParamsSchema`
-pub static MEMORY_DIGEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2141);
+pub static MEMORY_DIGEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2149);
 /// `MemoryDigestResultSchema`
-pub static MEMORY_DIGEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2151);
+pub static MEMORY_DIGEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2159);
 /// `MemoryAcceptParamsSchema`
-pub static MEMORY_ACCEPT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2153);
+pub static MEMORY_ACCEPT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2161);
 /// `MemoryRejectParamsSchema`
-pub static MEMORY_REJECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2154);
+pub static MEMORY_REJECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2162);
 /// `MemoryUndoParamsSchema`
-pub static MEMORY_UNDO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2155);
+pub static MEMORY_UNDO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2163);
 /// `MemoryDeclinePinParamsSchema`
-pub static MEMORY_DECLINE_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2156);
+pub static MEMORY_DECLINE_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2164);
 /// `MemoryDeclinePinResultSchema`
-pub static MEMORY_DECLINE_PIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2157);
+pub static MEMORY_DECLINE_PIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2165);
 orrery_schema::parsed!(MemoryListParams, MEMORY_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(MemoryListResult, MEMORY_LIST_RESULT_SCHEMA);
 orrery_schema::parsed!(MemoryGetParams, MEMORY_GET_PARAMS_SCHEMA);
 orrery_schema::parsed!(MemoryEntryResult, MEMORY_ENTRY_RESULT_SCHEMA);
+orrery_schema::parsed!(MemoryMoveView, MEMORY_MOVE_VIEW_SCHEMA);
+orrery_schema::parsed!(MemoryHistoryResult, MEMORY_HISTORY_RESULT_SCHEMA);
 orrery_schema::parsed!(MemoryAddParams, MEMORY_ADD_PARAMS_SCHEMA);
 orrery_schema::parsed!(MemorySupersedeParams, MEMORY_SUPERSEDE_PARAMS_SCHEMA);
 orrery_schema::parsed!(MemoryLevelParams, MEMORY_LEVEL_PARAMS_SCHEMA);

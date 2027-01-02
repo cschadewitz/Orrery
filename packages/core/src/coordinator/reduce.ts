@@ -44,7 +44,8 @@
  * which a person's message started, within the thread's active-watch limit and the most a watch may
  * last. `watch.fired` must meet one of the watch's conditions, for a run-log event after the last it
  * fired for, while the watch is active, unexpired and has fires left. A turn with `cause: "watch"`
- * names the fires it answers, each answered once, never one withheld, and only while its watch may
+ * names the fires it answers, each answered once (a turn that failed before it did anything answered
+ * none, #2676), never one withheld, and only while its watch may
  * still wake the thread, and at most `COORDINATOR_WAKEUPS_PER_HOUR` such turns start in an hour. In such a turn no person
  * approves an action (only a mandate does), and the daemon withdraws what no mandate covered
  * (`action.withdrawn`). `user.notified` is a `notify_user` call of the running turn, at most
@@ -62,11 +63,14 @@
  */
 import { OrreryError } from "../errors.js";
 import {
+  COORDINATOR_DAEMON_CLOSING,
   COORDINATOR_MANDATES_ACTIVE_MAX,
   COORDINATOR_NOTIFICATIONS_PER_HOUR,
   COORDINATOR_NOTIFY_TOOL,
   COORDINATOR_RATE_WINDOW_MS,
   COORDINATOR_WAKEUPS_PER_HOUR,
+  COORDINATOR_WATCH_TELLS_MAX,
+  coordinatorTellFailed,
   COORDINATOR_WATCHES_ACTIVE_MAX,
   COORDINATOR_WATCH_MINUTES_MAX,
   COORDINATOR_WATCH_TOOL,
@@ -208,6 +212,33 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     if (origin.kind !== "agent" || origin.sessionId !== sessionId)
       refuse(`turn ${turnId} belongs to session ${sessionId}`, { turnId });
   };
+  /**
+   * A watch's turn that failed, was interrupted or was cut off as the daemon closed may never have told
+   * the agent its fires (#2676): they are unanswered again, for another turn. Not once the turn notified
+   * the person or proposed an action, which another turn could do twice, and not past
+   * `COORDINATOR_WATCH_TELLS_MAX` such turns.
+   */
+  const untell = (turnId: string) => {
+    const turn = thread.turns[turnId]!;
+    const closing = turn.status === "cancelled" && turn.code === COORDINATOR_DAEMON_CLOSING;
+    if (turn.fires === undefined || !(closing || coordinatorTellFailed(turn))) return;
+    if (thread.notifications.some((n) => n.turnId === turnId)) return;
+    if (Object.values(thread.actions).some((a) => thread.toolCalls[a.callId]?.turnId === turnId)) return;
+    const turns = Object.values(thread.turns).filter(coordinatorTellFailed);
+    for (const watch of Object.values(thread.watches)) {
+      if (!watch.fires.some((f) => f.turnId === turnId)) continue;
+      thread.watches[watch.id] = {
+        ...watch,
+        fires: watch.fires.map((fire) => {
+          if (fire.turnId !== turnId || fire.withheld !== undefined) return fire;
+          if (turns.filter((t) => t.fires?.includes(fire.id)).length >= COORDINATOR_WATCH_TELLS_MAX)
+            return { ...fire, untold: true };
+          const { turnId: _answered, ...waiting } = fire;
+          return waiting;
+        }),
+      };
+    }
+  };
   const endTurn = (turnId: string, status: CoordinatorTurn["status"], code: string | undefined) => {
     inRunningTurn(turnId);
     thread.turns[turnId] = {
@@ -217,6 +248,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       ...(code !== undefined ? { code } : {}),
     };
     delete thread.runningTurn;
+    untell(turnId);
   };
   const action = (actionId: string): CoordinatorAction =>
     thread.actions[actionId] ?? refuse(`no action ${actionId}`, { actionId });

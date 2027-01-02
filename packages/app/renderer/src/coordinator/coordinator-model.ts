@@ -19,6 +19,7 @@ import {
   type CoordinatorThreadSummaryView,
   type CoordinatorHostView,
   type CoordinatorThreadView,
+  type CoordinatorTurnView,
   type CoordinatorUpdateParams,
   type CoordinatorWatchState,
   type CoordinatorWatchView,
@@ -240,7 +241,71 @@ export type TranscriptEntry =
       refs: ToolRef[];
       state: ToolRowState;
       at?: string;
+    }
+  | {
+      /** A turn that ended without finishing (#2674): the app's words, never the agent's. */
+      kind: "failed-turn";
+      key: string;
+      turnId: string;
+      text: string;
+      at: string;
     };
+
+/** Why a turn did not finish, by the code the daemon recorded for it. */
+const TURN_FAILED_WHY: Readonly<Record<string, string>> = {
+  "no-coordinator-slot":
+    "the coordinator was busy in another thread, and this daemon runs a limited number of coordinator sessions at once.",
+  "daemon-restart": "the daemon stopped before the coordinator finished.",
+  "daemon-closing": "the daemon stopped before the coordinator finished.",
+  AGENT_TRANSPORT: "the coordinator's agent stopped or could not be reached.",
+  AGENT_PROTOCOL: "the coordinator's agent answered in a way Orrery could not read.",
+  NOT_SUPPORTED: "the configured agent cannot host the coordinator. Check coordinator.agent in the daemon's settings.",
+  CONFIG_INVALID:
+    "the coordinator's agent is not configured correctly. Check coordinator.agent in the daemon's settings.",
+};
+
+/**
+ * Whether a turn ended without the coordinator finishing it (#2674): it failed, or the daemon
+ * stopped under it. A turn a person stopped, or one whose news was all withheld, is not one.
+ */
+export function turnUnfinished(turn: Pick<CoordinatorTurnView, "status" | "code">): boolean {
+  return (
+    turn.status === "failed" ||
+    turn.status === "interrupted" ||
+    (turn.status === "cancelled" && turn.code === "daemon-closing")
+  );
+}
+
+/** What the thread says of an unfinished turn: whose it was, and why. An unknown code is named. */
+export function turnFailedWords(turn: Pick<CoordinatorTurnView, "cause" | "code">): string {
+  const why =
+    (turn.code !== undefined && Object.hasOwn(TURN_FAILED_WHY, turn.code) ? TURN_FAILED_WHY[turn.code] : undefined) ??
+    (turn.code !== undefined ? `the daemon reported ${turn.code}.` : "the daemon gave no reason.");
+  return turn.cause === "message"
+    ? `The coordinator did not finish answering: ${why}`
+    : `The coordinator did not finish a turn it started by itself: ${why}`;
+}
+
+/**
+ * What "Send again" sends (#2674): the person's last message, when the turn it started is the one
+ * that did not finish and nothing is running or was asked since. Undefined when there is nothing to
+ * offer, or the message is not certain. `turnId` is the row it belongs on.
+ *
+ * Which message a turn answered is read off the journal's own order, never the clock: a thread has
+ * one turn at a time, and takes no message while it runs. So a message saved after the turn ended is
+ * not its message, and neither is one that an earlier turn had already ended after.
+ */
+export function retryOffer(
+  thread: Pick<CoordinatorThreadView, "status" | "messages" | "turns" | "runningTurn">,
+): { turnId: string; text: string } | undefined {
+  if (thread.status !== "open" || thread.runningTurn !== undefined) return undefined;
+  const turns = thread.turns.filter((t) => t.cause === "message").sort((a, b) => b.changedSeq - a.changedSeq);
+  const [turn, earlier] = turns;
+  const asked = thread.messages.filter((m) => m.role === "user").sort((a, b) => b.seq - a.seq)[0];
+  if (turn === undefined || asked === undefined || !turnUnfinished(turn)) return undefined;
+  if (asked.seq > turn.changedSeq || (earlier !== undefined && asked.seq < earlier.changedSeq)) return undefined;
+  return { turnId: turn.id, text: asked.text };
+}
 
 /**
  * The thread as one list: messages and tool calls in the order they happened, then whatever the
@@ -271,7 +336,18 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
     order: [n.at, 2, n.seq] as const,
     entry: noticeEntry(n),
   }));
-  const entries: TranscriptEntry[] = [...messages, ...tools, ...notices]
+  // Where it ended, after everything it did: what it managed to say and call stays above it.
+  const failed = thread.turns.filter(turnUnfinished).map((turn) => ({
+    order: [turn.endedAt ?? turn.startedAt, 3, turn.changedSeq] as const,
+    entry: {
+      kind: "failed-turn",
+      key: `f${turn.id}`,
+      turnId: turn.id,
+      text: turnFailedWords(turn),
+      at: turn.endedAt ?? turn.startedAt,
+    } satisfies TranscriptEntry,
+  }));
+  const entries: TranscriptEntry[] = [...messages, ...tools, ...notices, ...failed]
     .sort((a, b) => a.order[0].localeCompare(b.order[0]) || a.order[1] - b.order[1] || a.order[2] - b.order[2])
     .map((item) => item.entry);
 
@@ -354,7 +430,7 @@ const FIRE_WORDS: Record<CoordinatorWatchView["fires"][number]["state"], string>
   waiting: "the coordinator is about to be told",
   told: "the coordinator was told",
   withheld: "kept from the coordinator",
-  dropped: "not told: the watch ended first",
+  dropped: "not told: the watch ended first, or the coordinator could not be reached",
 };
 
 /** One watch as the thread view draws it: by its run and conditions, never by its id. */

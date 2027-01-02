@@ -465,6 +465,19 @@ const bridge: OrreryBridge = {
       };
     },
   },
+  typedText: {
+    hold: (held) => ipcRenderer.send("orrery:typedText.hold", held),
+    onHandOver: (listener) => {
+      const forward = () => {
+        const done = () => ipcRenderer.send("orrery:typedText.handedOver");
+        void listener().then(done, done);
+      };
+      ipcRenderer.on("orrery:typedText.handOver", forward);
+      return () => {
+        ipcRenderer.off("orrery:typedText.handOver", forward);
+      };
+    },
+  },
   hello: () => call("orrery:hello"),
   runs: {
     list: (params = {}) => call("orrery:runs.list", params),
@@ -494,6 +507,7 @@ const bridge: OrreryBridge = {
     pin: (params) => call("orrery:memory.pin", params),
     declinePin: (params) => call("orrery:memory.declinePin", params),
     list: (params) => call("orrery:memory.list", params),
+    history: (params) => call("orrery:memory.history", params),
     add: (params) => call("orrery:memory.add", params),
     supersede: (params) => call("orrery:memory.supersede", params),
     unpin: (params) => call("orrery:memory.unpin", params),
@@ -522,6 +536,7 @@ const bridge: OrreryBridge = {
     list: (params = {}) => call("orrery:triggers.list", params),
     get: (params) => call("orrery:triggers.get", params),
     setEnabled: (params) => call("orrery:triggers.setEnabled", params),
+    settleEffect: (params) => call("orrery:triggers.settleEffect", params),
     intakeList: (params) => call("orrery:triggers.intakeList", params),
     intakeGet: (params) => call("orrery:triggers.intakeGet", params),
   },

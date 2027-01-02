@@ -81,7 +81,7 @@ rust = ["rust/crates/orrery-server/tests/it/five_agents.rs"]
 [[source]]
 ts = "packages/testing/src/index.ts"
 state = "not-needed"
-blob = "478a97e8097907c0a4ec0b540ac8bde3ca14c044"
+blob = "7d8bab9d5999e529390f965f35832354aea0110a"
 note = "Only names the rest."
 
 [[source]]
@@ -428,7 +428,7 @@ rust = ["rust/crates/orrery-daemon/tests/codex/session.rs"]
 [[test]]
 ts = "packages/cli/test/codex-app-server-ssh-real-1166.test.ts"
 state = "ported"
-blob = "5570b11c5759cb1bc21ecda236b3ee0b2f72963e"
+blob = "c384b258bfdd866700d4734b1e4a52269f33edd8"
 rust = ["rust/crates/orrery-daemon/tests/codex/ssh.rs"]
 
 [[test]]
@@ -477,7 +477,7 @@ rust = ["rust/crates/orrery-daemon/tests/codex/adapter/hook.rs", "rust/crates/or
 [[test]]
 ts = "packages/cli/test/codex-installed-evidence-1026.test.ts"
 state = "ported"
-blob = "3860812903ee4bf1f595fe79eabaa2a620a766d2"
+blob = "23385bea2faf40eeabe30e9f89ce03169aee7da3"
 rust = ["rust/crates/orrery-daemon/tests/codex/adapter/installed_evidence.rs"]
 note = "The hook's program is orrery-daemon itself, as in a run."
 
@@ -494,6 +494,12 @@ blob = "61baff726e486929907b5d6faaefa41b0b91e3df"
 rust = ["rust/crates/orrery-daemon/tests/codex/adapter/own_memory.rs", "rust/crates/orrery-daemon/tests/codex/adapter/mod.rs"]
 
 [[test]]
+ts = "packages/cli/test/codex-sandbox-leftovers-real-1068.test.ts"
+state = "ported"
+blob = "84e7442d2f68d3b2a946330045e468305c53b644"
+rust = ["rust/crates/orrery-daemon/tests/codex/sandbox_leftovers.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/sandbox_leftovers.rs"]
+
+[[test]]
 ts = "packages/cli/test/commands.test.ts"
 state = "not-needed"
 blob = "238b94c7a4da39ca3899346ae11c819dff5b630e"
@@ -508,7 +514,7 @@ rust = ["rust/crates/orrery-daemon/tests/plugins/generations.rs"]
 [[test]]
 ts = "packages/cli/test/config-start-2603.test.ts"
 state = "ported"
-blob = "6d17e34fa0d2d260bacb3c365dc44f6c1be34f75"
+blob = "cc891c7be11160c55c6ee804d669e5d8a7cff648"
 rust = ["rust/crates/orrery-daemon/tests/bootstrap/config_start.rs"]
 
 [[test]]
@@ -724,6 +730,18 @@ blob = "915f9ab3fffd3bebd61dce34237720606cc3ebf6"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
+ts = "packages/cli/test/dashboard-member-kinds-2014.test.ts"
+state = "covered"
+blob = "3778a5e015ebf68a4811fb4e7e7b5b848ed8d17d"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
+ts = "packages/cli/test/dashboard-restart-pending-2331.test.ts"
+state = "covered"
+blob = "85565c2e2b8ae57e1a6d810a69c1196296634d1e"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/dashboard-serve-2010.test.ts"
 state = "covered"
 blob = "371e75a50d5d88f2a985df3e5eed6b35f6c29893"
@@ -745,7 +763,7 @@ note = "the command stays TypeScript; scenario dashboard-commands of compare.mjs
 [[test]]
 ts = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
 state = "covered"
-blob = "d70851b74f49c34c0767cdcb85c7f3a12d6442e0"
+blob = "92ec79a9f00f2fccabd1fa7ca3a45ca2226cb379"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -757,7 +775,7 @@ note = "The commands other than serve, which stay TypeScript"
 [[test]]
 ts = "packages/cli/test/delegation-883.test.ts"
 state = "covered"
-blob = "ac8a6396df090586d26baa3ecf4f17d219c6bbe2"
+blob = "5bbe45f6fb1966950c5997a37fb66f8a53f92363"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -787,7 +805,7 @@ note = "The command line stays TypeScript, and these commands run the TypeScript
 [[test]]
 ts = "packages/cli/test/demo.test.ts"
 state = "not-needed"
-blob = "cd68498a2abc8b8b96fe2e7e925a4438443b97c6"
+blob = "0a829c4f51c7686172c721cbd7a49ec05fc213f8"
 note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
@@ -855,7 +873,7 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/acceptance.rs"]
 [[test]]
 ts = "packages/cli/test/feedback-control-454.test.ts"
 state = "ported"
-blob = "7214f5819f3e72f9150225e66b2273ccc68e9e19"
+blob = "ce38f6ddc5a63e4e678c4a24a4cd0f4bae4df709"
 rust = ["rust/crates/orrery-daemon/tests/feedback/control.rs", "rust/crates/orrery-triggers/src/feedback_reads/tests.rs"]
 
 [[test]]
@@ -885,7 +903,7 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/child.rs"]
 [[test]]
 ts = "packages/cli/test/feedback-pipeline-fixture.ts"
 state = "ported"
-blob = "183ea88bee2fbca7373e002846645e4d893e1e95"
+blob = "6499b616727fc3eb92eef7b94dd7e5d674f098e0"
 rust = ["rust/crates/orrery-daemon/tests/feedback/world.rs", "rust/crates/orrery-daemon/tests/feedback/daemon.rs", "rust/crates/orrery-daemon/tests/feedback/session.rs"]
 
 [[test]]
@@ -916,7 +934,7 @@ rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify/tests.rs", "rust
 [[test]]
 ts = "packages/cli/test/feedback-serve-454.test.ts"
 state = "covered"
-blob = "7f44e53a996a77cdda04815b30b8eb7491544452"
+blob = "4a8ae5e4a99369ff18f68e5f268c4de35cbc8021"
 note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]
@@ -1038,7 +1056,7 @@ rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 [[test]]
 ts = "packages/cli/test/hooks-mcp-stale-1943.test.ts"
 state = "ported"
-blob = "a25b55492dd53105cd1b55eb47f8ceb1ed96415b"
+blob = "f97ffa887dd0d7b75dfd2a002bffdd7d88c43609"
 rust = ["rust/crates/orrery-daemon/tests/hooks/mcp_serve.rs"]
 
 [[test]]
@@ -1209,7 +1227,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/memory-command-1397.test.ts"
 state = "covered"
-blob = "680ee61f1188d376a14d6543030ae9b27a3fce32"
+blob = "64a1f776bdbd499958ea9362f1c921a2bdf7601a"
 note = "the command stays TypeScript; scenario agent-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
@@ -1245,7 +1263,7 @@ rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
 [[test]]
 ts = "packages/cli/test/one-off-graph-authoring-2441.test.ts"
 state = "not-needed"
-blob = "964193e3efe703ab054adef5e92b29b050e9fc88"
+blob = "4427b7446f2d6a88aac6cd6305505adc08ffefb3"
 note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
 
 [[test]]
@@ -1329,7 +1347,7 @@ note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 [[test]]
 ts = "packages/cli/test/peers-native-1856.test.ts"
 state = "covered"
-blob = "42202572e80e8256c681a021b4955210924061ed"
+blob = "d22cd8d707fd8c2d5945d5b87cd2b7be849d15ca"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1476,7 +1494,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 state = "covered"
-blob = "d9ae82f12d70f7f9619548c2b757d827167191b8"
+blob = "257d4238f2fbfb1bca7a7dce782b8a5b1481201b"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1500,7 +1518,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/remote-server-config-1233.test.ts"
 state = "covered"
-blob = "0bc1c72817d16e906cf8b50b535f2b6b59cccd8b"
+blob = "e1d0a2d3fb30d5beb34f2134a21f814bcab8f6be"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1625,7 +1643,7 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs", "rust/crates/
 [[test]]
 ts = "packages/cli/test/trackers-command-349.test.ts"
 state = "not-needed"
-blob = "a41160fa3f1f1440ed75cbc6a4b7815f4cb13bb6"
+blob = "8dd3c6f6e855056bd1e7097a38f090785167a75c"
 note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]

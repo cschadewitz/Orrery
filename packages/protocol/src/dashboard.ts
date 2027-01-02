@@ -113,9 +113,10 @@ export const DASHBOARD_SCHEMA_MAJOR = 1;
 /**
  * The packet schema minor this build writes. Additions raise it: 1 added the `runs`, `run`,
  * `attention` and `agents` packets (#2005); 2 added the `fleet` packet (#2012); 3 added `member`
- * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97).
+ * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97); 4 added
+ * `configuredMembers` to the `fleet` packet (#2331, protocol 2.187).
  */
-export const DASHBOARD_SCHEMA_MINOR = 3;
+export const DASHBOARD_SCHEMA_MINOR = 4;
 /** The daemon protocol major a packet must report. */
 export const DASHBOARD_PROTOCOL_MAJOR = 2;
 
@@ -719,11 +720,25 @@ export const DashboardFleetDataSchema = z
   .object({
     /** One group per configured member, in the configuration's order. */
     members: z.array(DashboardFleetMemberSchema).max(DASHBOARD_FLEET_MAX_MEMBERS),
+    /**
+     * The ids the hub's saved configuration lists now, in its order, only while they are not the
+     * ones in `members` (#2331, protocol 2.187): the hub reads the list when it starts, so a
+     * restart is pending. Absent when they match, when the saved configuration cannot be read, and
+     * for a caller whose scope is restricted.
+     */
+    configuredMembers: z.array(ProjectionIdSchema).max(DASHBOARD_FLEET_MAX_MEMBERS).optional(),
   })
   .refine((data) => new Set(data.members.map((member) => member.id)).size === data.members.length, {
     path: ["members"],
     message: "each member is listed once",
-  });
+  })
+  .refine(
+    (data) =>
+      data.configuredMembers === undefined ||
+      data.configuredMembers.length !== data.members.length ||
+      data.configuredMembers.some((id, i) => id !== data.members[i]!.id),
+    { path: ["configuredMembers"], message: "the configured members are named only when they differ" },
+  );
 export type DashboardFleetData = z.infer<typeof DashboardFleetDataSchema>;
 
 /**

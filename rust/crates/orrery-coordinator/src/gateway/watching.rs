@@ -152,6 +152,14 @@ fn withheld(daemon: &str, lost: LinkedWatchWithheld) -> LinkedWatchRead {
 }
 
 impl CoordinatorGateway {
+    /// The credential that stands for `credential_id`, one a watch or a mandate was set under, now (#2675).
+    pub fn carried_on(&self, credential_id: &str) -> String {
+        match &self.options.carried_on {
+            Some(carried_on) => carried_on(credential_id),
+            None => credential_id.to_owned(),
+        }
+    }
+
     /// Whether `actor`'s credential is in force, still theirs, with `coordinator.use` (#1895).
     pub fn owner_in_force(&self, actor: &MutationActor) -> bool {
         self.options.owner_in_force.as_ref().is_some_and(|holds| holds(actor))

@@ -423,7 +423,7 @@ impl Run {
             timeout_seconds: request.timeout_seconds,
         };
         // 2. A slot.
-        let Ok(slot) = self.options.slots.acquire(&stopping.signal).await else {
+        let Ok(slot) = self.options.slots.acquire(&stopping.signal, request.event).await else {
             return Ok(stopping.failure(stopping.reason(), "while waiting for a process slot"));
         };
         let outcome = self.run_in_slot(&*route, line, &base, &stopping).await;

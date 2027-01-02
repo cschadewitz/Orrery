@@ -25,8 +25,13 @@
  *     the batcher lifts with the next feedback, and the round is given back (#2327);
  *   - a push refused by the remote because the branch moved (`head-moved`): free as well, so the
  *     next batch seals against the new head;
+ *   - a push a person stopped (`settled-by-person`): free as well, they have looked at it;
  *   - a push held by a gate or refused for any other reason: `held` with that reason, which the
  *     batcher does not lift by itself unless it is one it checks again (the pull request reasons).
+ * - **A person can stop an open effect** (`settle`, `triggers.settleEffect`): only one the lane
+ *   already asks a person about, and only after reading it once more could not decide it. That read
+ *   never sends the effect again, whatever a sweep would be allowed to do. The caller runs it
+ *   between sweeps, never beside one.
  * - **Nothing guessed.** A run whose end cannot be read, a lane without its batch or intent, a run
  *   id that was never recorded, or a read that failed: the lane stays as it is.
  *
@@ -38,12 +43,20 @@ import {
   type Clock,
   type FeedbackDispatchIntent,
   type FeedbackLane,
+  type FeedbackLaneKey,
   type FeedbackReasonCode,
 } from "@orrery/core";
 import { feedbackLaneId, type FeedbackLaneStore, type FeedbackLaneWriter } from "@orrery/store";
 import { feedbackRoundRefunded } from "../batcher.js";
 import { FEEDBACK_RECOVERY_LIMIT } from "../recovery.js";
-import type { FeedbackPublication, FeedbackPublicationResult, FeedbackRunEnd } from "./publication.js";
+import {
+  effectMoved,
+  type FeedbackPublication,
+  type FeedbackPublicationResult,
+  type FeedbackRunEnd,
+  type FeedbackSettled,
+  type FeedbackSettleOpen,
+} from "./publication.js";
 
 /** How a run ended, as publication needs it; `unknown` when it cannot be read now. */
 export type FeedbackRunEndState = FeedbackRunEnd["status"] | "unknown";
@@ -52,7 +65,10 @@ export interface FeedbackPublishingDeps {
   lanes: FeedbackLaneStore;
   clock: Clock;
   writer: FeedbackLaneWriter;
-  publication: Pick<FeedbackPublication, "publish">;
+  publication: Pick<FeedbackPublication, "publish"> & {
+    /** Absent: `settle` is refused. */
+    settleOpen?: FeedbackPublication["settleOpen"];
+  };
   /** How the batch's run (`intent.receipt.runId`) ended. */
   runEnd(intent: FeedbackDispatchIntent): Promise<FeedbackRunEndState>;
   /** Lanes per sweep (default `FEEDBACK_RECOVERY_LIMIT`). */
@@ -82,8 +98,9 @@ const isStale = (error: unknown) => error instanceof OrreryError && error.code =
 export function feedbackPublicationHold(result: FeedbackPublicationResult) {
   const push = result.push;
   if (!push || push.state === "success") return undefined;
-  if (push.state === "failed" && push.outcome?.reason === "head-moved") return undefined;
-  return push.outcome?.reason ?? result.reason ?? "provider-refused";
+  const reason = push.outcome?.reason;
+  if (push.state === "failed" && (reason === "head-moved" || reason === "settled-by-person")) return undefined;
+  return reason ?? result.reason ?? "provider-refused";
 }
 
 /**
@@ -109,6 +126,9 @@ export function feedbackPublicationOpen(result: FeedbackPublicationResult): Feed
   if (push?.state === "uncertain" || comment?.state === "uncertain") return "effect-uncertain";
   return undefined;
 }
+
+/** The open effect of one lane a person asked to stop (`FeedbackPublication.settleOpen`). */
+export type FeedbackSettleRequest = Omit<FeedbackSettleOpen, "batch"> & { key: FeedbackLaneKey };
 
 export class FeedbackPublishingSweep {
   /** The id of the last lane a sweep handled: the next sweep starts after it. */
@@ -143,6 +163,37 @@ export class FeedbackPublishingSweep {
       this.cursor = id;
     }
     return outcomes;
+  }
+
+  /**
+   * Stop the open effect a person was asked about, so its lane can go on. Refused (`REVISION_STALE`,
+   * nothing read or written) unless the lane still publishes that effect's batch for the reason they
+   * were shown and it is the effect the batch waits for. It is then settled without being sent
+   * (`FeedbackPublication.settleOpen`). Only once its outcome is durable is the lane published as in any
+   * sweep, which ends it or goes on to the batch's summary comment, another effect; if that fails,
+   * or the caller lost the right to it by then, the next sweep does it.
+   */
+  async settle({ key, ...request }: FeedbackSettleRequest): Promise<FeedbackSettled> {
+    const { lanes, publication } = this.deps;
+    const { effectId, reason } = request;
+    if (!publication.settleOpen)
+      throw new OrreryError("NOT_SUPPORTED", "this publisher cannot stop an effect", { effectId });
+    const lane = await lanes.get(key);
+    const asked = lane?.state === "publishing" && lane.reason !== undefined && lane.reason === reason;
+    const batch = asked && lane.activeBatchId !== undefined ? await lanes.getBatch(lane.activeBatchId) : undefined;
+    if (!batch) throw effectMoved(effectId);
+
+    const settled = await publication.settleOpen({ ...request, batch });
+    const now = await lanes.get(key);
+    if (now?.state === "publishing" && now.activeBatchId === batch.batchId) {
+      try {
+        request.authorize();
+        await this.publish(now);
+      } catch {
+        // The next sweep does it.
+      }
+    }
+    return settled;
   }
 
   private async publish(lane: FeedbackLane): Promise<FeedbackPublishingOutcome> {

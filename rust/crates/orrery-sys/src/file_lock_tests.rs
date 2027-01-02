@@ -1060,8 +1060,8 @@ mod renames {
         for umask in 0..=0o777 {
             for inherited in [0, 0o2000] {
                 let mode = (0o777 & !umask) | inherited;
-                for (uid, platform) in [(0, "linux"), (1000, "linux"), (0, "darwin")] {
-                    assert!(!marked(mode, uid, platform), "{mode:o} {uid} {platform}");
+                for (owner, platform) in [(0, "linux"), (1000, "linux"), (0, "darwin")] {
+                    assert!(!marked(mode, owner, platform), "{mode:o} {owner} {platform}");
                 }
             }
         }
@@ -1224,6 +1224,155 @@ mod an_empty_lock_directory {
     }
 }
 
+/// Between a contender's look at the names in the lock and its next call on the token, the lock is given up and
+/// another contender has made its own, not filled yet. On macOS that directory lets nobody look for a token in it.
+#[cfg(unix)]
+mod a_lock_made_anew_under_a_contender {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+    use super::claim::UNFILLED_MODE;
+    use super::*;
+
+    fn held_by(pid: impl Into<i64>) -> Dir {
+        Dir::left_by(&json!({ "pid": pid.into(), "host": here().hostname, "at": date::now() }))
+    }
+
+    /// Answers EACCES to the first `syscall` on the token, and puts the new lock there first if `anew`.
+    fn refuse_first(dir: &Dir, syscall: &'static str, anew: bool) -> faults::Guard {
+        let (lock, refused) = (dir.lock.clone(), AtomicBool::new(false));
+        let token = path::join(&[&lock, &dir.tokens()[0].0]);
+        faults::on(move |call| {
+            if call.syscall != syscall || call.path != token || refused.swap(true, SeqCst) {
+                return None;
+            }
+            if anew {
+                std::fs::remove_dir_all(&lock).unwrap();
+                fs::sync::mkdir_mode(&lock, UNFILLED_MODE).unwrap();
+            }
+            Some(NodeError::of("EACCES", syscall))
+        })
+    }
+
+    #[tokio::test]
+    async fn is_waited_for_like_any_other() {
+        for (pid, syscall) in [(i64::from(process::pid()), "open"), (DEAD_PID, "unlink")] {
+            let dir = held_by(pid);
+            let _refused = refuse_first(&dir, syscall, true);
+            // Nobody fills it, so this contender takes it over in the end.
+            dir.taken(&here(), &wait(5_000)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn is_not_taken_for_the_reason_while_the_token_is_still_there() {
+        for (pid, syscall) in [(i64::from(process::pid()), "open"), (DEAD_PID, "unlink")] {
+            let dir = held_by(pid);
+            let tokens = dir.tokens();
+            let _refused = refuse_first(&dir, syscall, false);
+            let error = dir.shut_out(&here(), &wait(5_000)).await;
+            assert!(error.message().starts_with("EACCES: "), "{error:?}");
+            assert_eq!(dir.tokens(), tokens);
+        }
+    }
+
+    /// The same with nothing made up: what this system really says to contenders that never pause.
+    #[test]
+    fn is_waited_for_when_many_want_one_lock() {
+        let dir = Dir::new();
+        let contend = || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            runtime.unwrap().block_on(async {
+                for _ in 0..300 {
+                    with_file_lock(&dir.lock, &wait(20_000), async |_| Ok(())).await?;
+                }
+                Ok::<_, OrreryError>(())
+            })
+        };
+        std::thread::scope(|scope| {
+            let contenders = [0; 6].map(|_| scope.spawn(contend));
+            for contender in contenders {
+                contender.join().unwrap().unwrap();
+            }
+        });
+        assert!(dir.is_empty());
+    }
+}
+
+/// Another process tidies a claim that has no token yet: its maker starts over.
+mod a_claim_tidied_by_another_process {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+    use super::*;
+
+    /// Refuses the first token that is written beside the lock with `code`, and tidies its claim first if `gone`.
+    fn refuse_first(dir: &Dir, code: &'static str, gone: bool) -> faults::Guard {
+        let (beside, refused) = (dir.dir.path().to_owned(), AtomicBool::new(false));
+        faults::on(move |call| {
+            let claim = std::path::Path::new(call.path).parent()?;
+            if call.syscall != "open" || claim.parent()? != beside || refused.swap(true, SeqCst) {
+                return None;
+            }
+            if gone {
+                std::fs::remove_dir(claim).unwrap();
+            }
+            Some(NodeError::of(code, "open"))
+        })
+    }
+
+    /// macOS has said EINVAL of a token in a directory that went at that moment, where Linux says ENOENT.
+    #[tokio::test]
+    async fn is_made_again_whatever_the_system_says_of_it() {
+        for code in ["ENOENT", "EINVAL"] {
+            let dir = Dir::new();
+            let _refused = refuse_first(&dir, code, true);
+            dir.taken(&here(), &wait(5_000)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn is_not_taken_for_the_reason_while_the_claim_is_still_there() {
+        let dir = Dir::new();
+        let _refused = refuse_first(&dir, "EINVAL", false);
+        let error = dir.shut_out(&here(), &wait(5_000)).await;
+        assert!(error.message().starts_with("EINVAL: "), "{error:?}");
+        assert!(dir.is_empty());
+    }
+
+    /// The same with nothing made up: what this system really says.
+    #[test]
+    fn is_made_again_while_another_process_never_stops_tidying() {
+        let (dir, done) = (Dir::new(), AtomicBool::new(false));
+        let contender = Contender {
+            place: here(),
+            lock: dir.lock.clone(),
+            token: String::new(),
+            recovery: Recovery::Host,
+        };
+        let tidied = std::thread::scope(|scope| {
+            let tidying = scope.spawn(|| {
+                while !done.load(SeqCst) {
+                    let _ = contender.sweep_now();
+                }
+            });
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let result = runtime.block_on(async {
+                for _ in 0..300 {
+                    with_file_lock(&dir.lock, &wait(20_000), async |_| Ok(())).await?;
+                }
+                Ok::<_, OrreryError>(())
+            });
+            done.store(true, SeqCst);
+            tidying.join().unwrap();
+            result
+        });
+        tidied.unwrap();
+        assert!(dir.is_empty());
+    }
+}
+
 /// One lock wanted by this build, by a release from before #2491 and by processes that are being ended.
 mod contended {
     use std::process::{Child, Command, Output, Stdio};
@@ -1274,7 +1423,8 @@ mod contended {
             })();
             match cleared {
                 Ok(true) => continue,
-                Err(error) if !error.is("ENOENT") && !sharing(windows, &error) => panic!("{error}"),
+                // EACCES also on macOS: see `is_unlisted`.
+                Err(error) if !["ENOENT", "EPERM", "EACCES"].contains(&error.code) => panic!("{error}"),
                 _ => pause(4.0).await,
             }
         }

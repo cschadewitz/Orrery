@@ -5,9 +5,9 @@ use orrery_core::util::hash::sha256;
 use orrery_js::json as js;
 use orrery_js::string::locale_compare;
 use orrery_protocol::generated::templates::{TemplateDiagnosticCode as Code, TemplateSourceReviewCompatibility};
-use orrery_protocol::{TemplateSourceCandidate, TemplateSourceReview};
+use orrery_protocol::{TemplateDiagnostic, TemplateSourceCandidate, TemplateSourceReview};
 
-use super::catalog::{Loaded, Source, about, catalog_diagnostics};
+use super::catalog::{Loaded, Source, about, catalog_diagnostics, dependencies, without_standing};
 use super::{Pending, Templates};
 use crate::Check;
 use crate::refusals::stale;
@@ -20,6 +20,8 @@ pub(super) struct Candidate {
     pub revision: String,
     /// Its file is there already.
     pub saved: bool,
+    /// Everything that is wrong in the catalog, also what was there before.
+    pub errors: Vec<TemplateDiagnostic>,
     pub review: TemplateSourceReview,
 }
 
@@ -61,16 +63,27 @@ impl Templates {
         let others = loaded.sources.iter().filter(|source| source.key != candidate.key);
         let mut sources: Vec<Source> = others.cloned().collect();
         sources.push(source);
-        sources.sort_by(|a, b| locale_compare(&a.path, &b.path));
+        let by_path = |a: &Source, b: &Source| locale_compare(&a.path, &b.path);
+        sources.sort_by(by_path);
+        let display = |path: &str| self.display(path);
+        let all = catalog_diagnostics(&mut sources, &loaded.workflows, &display, Some(&candidate.key));
+        let mut before = loaded.sources.clone();
+        before.sort_by(by_path);
+        let mut standing = catalog_diagnostics(&mut before, &loaded.workflows, &display, None);
 
+        let source = sources.iter().find(|source| source.key == candidate.key);
+        let source = source.expect("the candidate is one of the sources");
+        // A workflow that is broken already may also use the ID that this edit takes away.
+        if matches!(&base, Base::Saved(existing) if existing.id().is_some() && existing.id() != source.id()) {
+            standing.retain(|error| error.key.is_some());
+        }
+        // What a workflow that does not parse uses is unknown, so it stops every edit.
         let kept = loaded.snapshot.errors.iter();
         let mut errors: Vec<_> = kept
             .filter(|error| error.key.as_ref().is_none_or(String::is_empty) && error.code != Code::Reference)
             .cloned()
             .collect();
-        errors.extend(catalog_diagnostics(&mut sources, &loaded.workflows));
-        let source = sources.iter().find(|source| source.key == candidate.key);
-        let source = source.expect("the candidate is one of the sources");
+        errors.extend(without_standing(&all, standing, &dependencies(&source.key, &sources)));
         if let Base::Held(pending) = &base
             && source.id() != Some(&pending.id)
         {
@@ -101,6 +114,7 @@ impl Templates {
             path,
             revision,
             saved: matches!(base, Base::Saved(_)),
+            errors: all,
             review,
             sources,
         })

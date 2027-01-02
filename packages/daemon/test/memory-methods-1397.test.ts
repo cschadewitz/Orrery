@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { MEMORY_PROMOTION_DEFAULTS, repoIdentity, type MemoryEntry } from "@orrery/core";
 import { MEMORY_SUGGESTIONS_UNKNOWN, MemoryService } from "@orrery/engine";
-import { MEMORY_CHANGED, MEMORY_METHODS, MEMORY_READ_METHODS, PROTOCOL_VERSION } from "@orrery/protocol";
+import {
+  MEMORY_CHANGED,
+  MEMORY_HISTORY_MAX,
+  MEMORY_METHODS,
+  MEMORY_READ_METHODS,
+  MemoryHistoryResultSchema,
+  PROTOCOL_VERSION,
+} from "@orrery/protocol";
 import { memoryStores } from "@orrery/store";
 import { ControlModel, memoryModel, memoryPeople, ReadModel, startDaemon, Subscription } from "@orrery/daemon";
 import {
@@ -126,6 +133,107 @@ async function setup(options: { readOnly?: boolean; memory?: boolean; repo?: str
   };
   return { call, tokens, entry, stores, listen, service };
 }
+
+describe("memory.history (#1407)", () => {
+  const history = async (answer: Promise<Answer>) =>
+    MemoryHistoryResultSchema.parse((await answer).result).moves.map((move) => move.kind);
+
+  it("tells a reader the moves of a note they may see, and nothing of one they may not", async () => {
+    const { call, tokens, entry } = await setup();
+    const shared = entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Lint first." }));
+    await call(tokens.owner, "memory.pin", { id: shared.id, reason: `because ${SECRET}` });
+    const mine = entry(await call(tokens.owner, "memory.add", { kind: "preference", text: "Short.", owner: "user" }));
+    for (const token of [tokens.owner, tokens.reader]) {
+      const answer = await call(token, "memory.history", { id: shared.id });
+      expect(MemoryHistoryResultSchema.parse(answer.result)).toMatchObject({
+        id: shared.id,
+        earlier: 0,
+        moves: [
+          { kind: "written", status: "active", level: "L1", origin: { kind: "person" } },
+          { kind: "level", from: "L1", to: "L3" },
+        ],
+      });
+      expect(JSON.stringify(answer)).not.toContain(SECRET);
+    }
+    expect(await history(call(tokens.owner, "memory.history", { id: mine.id }))).toEqual(["written"]);
+    // Another person's note, and a note that never was, are refused in the same words but the id.
+    const refused = await call(tokens.reader, "memory.history", { id: mine.id });
+    expect(refused).toMatchObject({ ok: false, error: { details: { reason: "not-found" } } });
+    const never = await call(tokens.reader, "memory.history", { id: "mem_never" });
+    expect(JSON.stringify(never).replaceAll("mem_never", mine.id)).toBe(JSON.stringify(refused));
+    // Without the grant the read is not theirs at all.
+    for (const token of [tokens.viewer, tokens.client])
+      expect((await call(token, "memory.history", { id: shared.id })).ok).toBe(false);
+  });
+
+  it("ends with the note: a forgotten one has none", async () => {
+    const { call, tokens, entry } = await setup();
+    const { id } = entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Lint first." }));
+    await call(tokens.owner, "memory.forget", { id });
+    expect(await call(tokens.owner, "memory.history", { id })).toMatchObject({
+      ok: false,
+      error: { details: { reason: "not-found" } },
+    });
+  });
+
+  it.each(["still runs", "failed", "is done"])(
+    "has none for a note forgotten after it was looked up, when its purge %s",
+    async (purge) => {
+      const { call, tokens, entry, stores } = await setup();
+      const { id } = entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Lint first." }));
+      const journal = stores.memory!;
+      await journal.append(WORKSPACE, {
+        type: "memory.marked-stale",
+        origin: { kind: "person", actor: "local-owner" },
+        payload: { entryId: id, reason: "words of the note" },
+      });
+      let finish = () => {};
+      const purged = vi.spyOn(journal, "purge");
+      if (purge === "still runs")
+        purged.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(0))));
+      if (purge === "failed") purged.mockRejectedValueOnce(new Error("the disk is full"));
+      // The note is looked up in the journal's state, which reads the journal too. Its moves come from
+      // the first read after both lookups.
+      const [read, state] = [journal.read.bind(journal), journal.state.bind(journal)];
+      let lookups = 0;
+      vi.spyOn(journal, "state").mockImplementation(async (journalId) => {
+        const held = await state(journalId);
+        lookups++;
+        return held;
+      });
+      let forgetting: Promise<Answer> | undefined;
+      vi.spyOn(journal, "read").mockImplementation(async (journalId) => {
+        if (lookups < 2 || forgetting) return read(journalId);
+        forgetting = call(tokens.owner, "memory.forget", { id });
+        await vi.waitFor(() => expect(purged).toHaveBeenCalled());
+        if (purge !== "still runs") await forgetting;
+        return read(journalId);
+      });
+      const answer = await call(tokens.owner, "memory.history", { id });
+      expect(forgetting).toBeDefined();
+      expect(answer).toMatchObject({ ok: false, error: { details: { reason: "not-found" } } });
+      expect(JSON.stringify(answer)).not.toContain("words of the note");
+      expect(answer).toEqual(await call(tokens.owner, "memory.get", { id }));
+      finish();
+      await forgetting;
+    },
+  );
+
+  it("carries the newest moves and counts the rest", async () => {
+    const { call, tokens, entry, stores } = await setup();
+    const { id } = entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Lint first." }));
+    for (let i = 0; i < MEMORY_HISTORY_MAX + 2; i++)
+      await stores.memory!.append(WORKSPACE, {
+        type: "memory.confirmed",
+        origin: { kind: "system" },
+        payload: { entryId: id },
+      });
+    const read = MemoryHistoryResultSchema.parse((await call(tokens.owner, "memory.history", { id })).result);
+    expect(read.moves).toHaveLength(MEMORY_HISTORY_MAX);
+    expect(read.earlier).toBe(3);
+    expect(read.moves.every((move) => move.kind === "confirmed")).toBe(true);
+  });
+});
 
 describe("memory methods", () => {
   it("the daemon owner states entries, sees them, pins, replaces and forgets them", async () => {

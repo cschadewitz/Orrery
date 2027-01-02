@@ -61,7 +61,7 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_remote.rs"]
 [[source]]
 ts = "packages/agents/src/codex-app-server-session.ts"
 state = "ported"
-blob = "519271652a11e5732f5641cdcc9000c668e67437"
+blob = "e049c3205c5025cf2163dfad041679c60f78a987"
 rust = ["rust/crates/orrery-codex/src/codex_app_server_session.rs", "rust/crates/orrery-codex/src/codex_app_server_session/account.rs", "rust/crates/orrery-codex/src/codex_app_server_session/asks.rs", "rust/crates/orrery-codex/src/codex_app_server_session/command.rs", "rust/crates/orrery-codex/src/codex_app_server_session/config_options.rs", "rust/crates/orrery-codex/src/codex_app_server_session/connect.rs", "rust/crates/orrery-codex/src/codex_app_server_session/forms.rs", "rust/crates/orrery-codex/src/codex_app_server_session/handshake.rs", "rust/crates/orrery-codex/src/codex_app_server_session/history.rs", "rust/crates/orrery-codex/src/codex_app_server_session/items.rs", "rust/crates/orrery-codex/src/codex_app_server_session/live_controls.rs", "rust/crates/orrery-codex/src/codex_app_server_session/notifications.rs", "rust/crates/orrery-codex/src/codex_app_server_session/open.rs", "rust/crates/orrery-codex/src/codex_app_server_session/options.rs", "rust/crates/orrery-codex/src/codex_app_server_session/outcomes.rs", "rust/crates/orrery-codex/src/codex_app_server_session/restart.rs", "rust/crates/orrery-codex/src/codex_app_server_session/rewind.rs", "rust/crates/orrery-codex/src/codex_app_server_session/session.rs", "rust/crates/orrery-codex/src/codex_app_server_session/state.rs", "rust/crates/orrery-codex/src/codex_app_server_session/steer.rs", "rust/crates/orrery-codex/src/codex_app_server_session/thread.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tools.rs", "rust/crates/orrery-codex/src/codex_app_server_session/turn.rs"]
 
 [[source]]
@@ -5183,6 +5183,12 @@ blob = "575a765c204a074c6978030761ac141ddf9aae1b"
 note = "generated; no Rust code names this type, tools/codex-protocol-rust.mjs adds it when one does"
 
 [[source]]
+ts = "packages/agents/src/codex-sandbox-leftovers.ts"
+state = "ported"
+blob = "923291cde793d7432a7108e2911ae8e752da8fd5"
+rust = ["rust/crates/orrery-guards/src/codex_sandbox_leftovers.rs"]
+
+[[source]]
 ts = "packages/agents/src/peer-tool-policy.ts"
 state = "ported"
 blob = "8818cb9856516b66c4a2ca7da9a1bf3a58ea34b5"
@@ -5197,7 +5203,7 @@ rust = ["rust/crates/orrery-guards/src/peer_tools.rs"]
 [[source]]
 ts = "packages/agents/src/secrets.ts"
 state = "ported"
-blob = "6902d7bb00161fa37020997c0287ee2ae9b7dc16"
+blob = "59cb0df39485d006cc9c2047b026e43ff24ccfdd"
 rust = ["rust/crates/orrery-guards/src/secrets.rs"]
 
 [[source]]
@@ -5313,6 +5319,12 @@ blob = "dace7ee74c91b6205c3dfa5550b9c898ee7b2253"
 rust = ["rust/crates/orrery-guards/tests/codex_pre_tool_hook.rs", "rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/orrery-guards/tests/pre_tool_hook_program.rs"]
 
 [[test]]
+ts = "packages/agents/test/codex-sandbox-leftovers-1068.test.ts"
+state = "ported"
+blob = "4cd5b2a733ee78f802cd5826701f57f40a3d0b25"
+rust = ["rust/crates/orrery-guards/tests/codex_sandbox_leftovers.rs"]
+
+[[test]]
 ts = "packages/agents/test/peer-tool-permissions-376.test.ts"
 state = "ported"
 blob = "0b1a9fe4f37356d3b35455026dd61c87519c9725"
@@ -5327,7 +5339,7 @@ rust = ["rust/crates/orrery-guards/tests/peer_tools.rs"]
 [[test]]
 ts = "packages/agents/test/secrets-336.test.ts"
 state = "ported"
-blob = "9227179721efa5de3ca5771d5184148095ab5ef6"
+blob = "f4010396157a78c9941738986853dae0fea1d98b"
 rust = ["rust/crates/orrery-guards/tests/secrets.rs", "rust/crates/orrery-hosts/tests/it/secret_delivery.rs", "rust/crates/orrery-acp/tests/it/secrets_336.rs"]
 
 [[test]]

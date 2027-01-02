@@ -152,6 +152,7 @@ turning on `tailnet-hosts` also turns on `tailnet-https`, unless you set `tailne
 | [Hooks](docs/hooks.md): your own handlers at Orrery's lifecycle points | `hooks` |
 | [Daemon dashboard](docs/daemon-dashboard.md): a read-only web page of a daemon's work | `daemon-dashboard` |
 | [Agent-designed views](docs/AGENT-UI.md): screens an agent builds from a fixed catalog | `agent-ui` |
+| [Phone companion](apps/ios/README.md): read runs, get alerts and, where you allow it, cancel runs and answer some gates from an iPhone | `mobile-companion` |
 | [Tailnet hosts](docs/MULTI-MACHINE.md): set up and pool machines over your own Tailscale network | `tailnet-hosts`, `tailnet-https` |
 | [Claude Agent SDK](docs/agents/claude-agent-sdk.md) and [Codex app-server](docs/agents/codex-app-server.md) drivers | `claude-agent-sdk`, `codex-app-server` |
 
@@ -187,6 +188,7 @@ See [PLANNING](docs/PLANNING.md).
 | `packages/maintenance-mcp` | A read-only maintenance contract. Not an active host-management service. |
 | `apps/ios` | The iPhone companion app and its view-only Apple Watch app (experimental). |
 | `docker/server` | The server image: Dockerfile, compose files and sandbox profiles. |
+| `rust/` | The daemon ported to Rust (incubating). |
 | `workflows/` | Shipped workflows: `ai-sdlc.yaml`, `program.yaml` and `plan-resume.yaml`, plus `memory-consolidate.yaml` for project memory and `address-feedback.yaml` for feedback triggers (both experimental). |
 | `templates/` | Prompt templates per SDLC stage and program step, for memory and feedback, plus the `strict` pack. |
 | `docs/` | All documentation. Start at the [index](docs/README.md). |

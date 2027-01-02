@@ -47,7 +47,7 @@ import type { HookCommandLine } from "./command-line.js";
 import { hookEndCompletion, type HookCompletion } from "./completion.js";
 import type { HookContainment, HookContainmentProbe, HookLaunch, HookLaunchSettled } from "./containment.js";
 import { within } from "./cgroup.js";
-import { HOOK_HOLDER, hookHolderChannel } from "./holder.js";
+import { HOOK_HOLDER, HOOK_HOLDER_ENV, hookHolderChannel } from "./holder.js";
 import { HOOK_STOP_GRACE_MS } from "./process-tree.js";
 
 /** How long the probe's namespace has to be made and end. */
@@ -81,7 +81,7 @@ export function probeHookPidNamespace(
   if (bubblewrap === undefined)
     return { unavailable: "the system has no bubblewrap (bwrap) that only root can change" };
   const tried = spawnSync(bubblewrap, [...BWRAP_ARGS, "--", process.execPath, "-e", "0"], {
-    env: {},
+    env: HOOK_HOLDER_ENV,
     stdio: ["ignore", "ignore", "pipe"],
     timeout: PROBE_WAIT_MS,
     encoding: "utf8",
@@ -185,7 +185,7 @@ function launchInPidNamespace(
   );
   const child = spawn(bubblewrap, [...BWRAP_ARGS, "--info-fd", "4", "--", process.execPath, "-e", HOOK_HOLDER], {
     cwd: "/",
-    env: {},
+    env: HOOK_HOLDER_ENV,
     stdio: ["pipe", "pipe", "pipe", "pipe", "pipe"],
     shell: false,
     detached: true,

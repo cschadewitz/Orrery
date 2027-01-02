@@ -39,7 +39,7 @@ import { within } from "./cgroup.js";
 import type { HookCommandLine } from "./command-line.js";
 import { HOOK_JOB_OBSERVED_REASON, hookEndCompletion, type HookCompletion } from "./completion.js";
 import type { HookContainment, HookContainmentProbe, HookLaunch, HookLaunchSettled } from "./containment.js";
-import { HOOK_HOLDER_WINDOWS, hookHolderChannel } from "./holder.js";
+import { HOOK_HOLDER_ENV, HOOK_HOLDER_WINDOWS, hookHolderChannel } from "./holder.js";
 import { HOOK_STOP_GRACE_MS } from "./process-tree.js";
 
 declare const __ORRERY_FIRST_RUN_BUNDLED__: boolean | undefined;
@@ -139,7 +139,7 @@ function launchInJob(
     // Settled below as not started.
   }
   const child = spawn(process.execPath, ["-e", HOOK_HOLDER_WINDOWS, path], {
-    env: process.versions.electron === undefined ? {} : { ELECTRON_RUN_AS_NODE: "1" },
+    env: HOOK_HOLDER_ENV,
     // Overlapped, so that the holder's reads and writes on its channel never wait for each other.
     stdio: ["pipe", "pipe", "pipe", "overlapped"],
     shell: false,

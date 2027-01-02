@@ -5,7 +5,7 @@
  * a local host, where the daemon reads it. A secret pinned to a destination is only for Orrery's
  * own connection to that destination and is refused here. Issues name secret ids, never values.
  */
-import { hostRealms, isSecretRef, type SecretsConfig } from "../model/secrets.js";
+import { hostRealms, isSecretRef, secretDefinition, type SecretsConfig } from "../model/secrets.js";
 import type { HookDefinition } from "./definition.js";
 
 export interface HookSecretIssue {
@@ -32,7 +32,7 @@ export function hookSecretIssues(
 ): HookSecretIssue[] {
   const realm = hostRealms(config.hosts);
   return hookSecretRefs(hook).flatMap(({ path, secret }) => {
-    const def = config.secrets?.[secret];
+    const def = secretDefinition(config.secrets, secret);
     const message = !def
       ? `no secret '${secret}' is defined in secrets`
       : def.destination !== undefined

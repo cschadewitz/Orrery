@@ -201,6 +201,37 @@ describe("the Fleet screen", () => {
     expect(words(line)).toContain("On member-z, read through this hub.");
   });
 
+  it("says a restart is pending, and what it adds or removes, while the saved members differ (#2331)", () => {
+    const packet = (configuredMembers?: string[]) => {
+      const base = structuredClone(PACKETS.fleet) as {
+        data: { members: { id: string }[]; configuredMembers?: string[] };
+      };
+      if (configuredMembers) base.data.configuredMembers = configuredMembers;
+      return base;
+    };
+    const ids = packet().data.members.map((m) => m.id);
+    showFleet(packet());
+    expect(text()).not.toContain("Restart pending");
+    cleanup();
+    showFleet(packet([...ids.slice(1), "new-box\u202e"]));
+    expect(text()).toContain(`it reads the list only when it starts. A restart adds new-box and removes ${ids[0]}.`);
+    cleanup();
+    showFleet(packet([...ids].reverse()));
+    expect(text()).toContain("A restart changes their order.");
+    cleanup();
+    showFleet(packet([]));
+    expect(text()).toContain(`A restart removes ${ids.join(", ")}.`);
+    // The same list is not a difference: the contract refuses it, and so does the page.
+    expect(readPacket(packet(ids), "fleet")).toMatchObject({ ok: false, path: "data.configuredMembers" });
+  });
+
+  it("says why a member that gave no release serves no dashboard (#2252)", () => {
+    const packet = structuredClone(PACKETS.fleet) as { data: { members: object[] } };
+    packet.data.members = [{ id: "old-box", link: "ssh", state: "unsupported", reason: "no-dashboard" }];
+    showFleet(packet);
+    expect(words(card("old-box"))).toContain("It runs an earlier release, or its daemon-dashboard flag is off.");
+  });
+
   it("says there is no fleet on a daemon that is not a hub", () => {
     render(<Fleet hub={false} overview={OVERVIEW} fleet={{}} link="live" />);
     expect(text()).toContain("reads no other daemons");

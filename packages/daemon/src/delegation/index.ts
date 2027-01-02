@@ -544,7 +544,7 @@ function openRemote(receipts: DelegationReceipts, options: DelegationOptions): S
         throw delegationRefusal(
           id,
           "enrollment-in-progress",
-          `Remote ${id} is being enrolled (${files.enrollmentFile}.lock) and that has not finished. Nothing was sent.`,
+          `Remote ${id} is being enrolled and that has not finished. Nothing was sent. If none is running, remove ${files.enrollmentFile}.lock.`,
         );
       await new Promise((r) => setTimeout(r, 250));
     }

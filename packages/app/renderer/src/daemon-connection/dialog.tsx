@@ -13,6 +13,20 @@ import { HttpsConnections } from "./https-connections.js";
 import type { ConnectionIntent } from "./intent.js";
 import { ConnectedServer } from "./server-update.js";
 
+/** Whether the connection the app is set to is gone, rather than only interrupted. */
+function useConnectionLost(): boolean {
+  const connection = window.orrery?.connection;
+  const [lost, setLost] = useState(() => connection?.read().state === "disconnected");
+  useEffect(() => {
+    if (!connection) return;
+    const update = () => setLost(connection.read().state === "disconnected");
+    const off = connection.subscribe(update);
+    update();
+    return off;
+  }, [connection]);
+  return lost;
+}
+
 export function ConnectionDialog({
   bridge,
   target,
@@ -62,6 +76,7 @@ export function ConnectionDialog({
     if (result.ok) close();
     else setError(result.message);
   };
+  const lost = useConnectionLost();
   const reason = target.environmentOverride
     ? "ORRERY_DAEMON_URL controls this launch. Unset it and restart to change the daemon."
     : undefined;
@@ -88,6 +103,7 @@ export function ConnectionDialog({
           <ConnectionProfiles
             profiles={bridge.profiles}
             current={target.profile?.id}
+            lost={lost}
             busy={busy}
             {...(intent === "add-machine" ? { startAddingMachine: true } : {})}
             connect={(id) => void connect({ profile: id })}

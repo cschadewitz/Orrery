@@ -102,6 +102,24 @@ pub fn is_git_ref_moved(error: &OrreryError) -> bool {
     error.is(ErrorCode::NotSupported) && error.detail("moved") == Some(&Json::Bool(true))
 }
 
+/// `baseBranchMissing`: the refusal where the workspace's base branch names no commit in its
+/// repository (#2673).
+pub fn base_branch_missing(branch: &str) -> OrreryError {
+    let name = slice(branch, 0, Some(200));
+    OrreryError::new(
+        ErrorCode::ConfigInvalid,
+        format!(
+            "The workspace's base branch '{name}' was not found in its repository, so no run can get a checkout. \
+             Set workspace.baseBranch to a branch the repository has."
+        ),
+    )
+    .with_details(json!({ "path": "workspace.baseBranch", "baseBranch": name }))
+}
+
+pub fn is_base_branch_missing(error: &OrreryError) -> bool {
+    error.is(ErrorCode::ConfigInvalid) && error.detail("baseBranch").is_some()
+}
+
 /// What a fork step's own checkout is made from (#1140).
 #[derive(Clone, Debug)]
 pub struct ForkWorkspaceInput {
@@ -128,7 +146,8 @@ pub trait WorkspaceProvider {
         None
     }
     /// The commit a root run's own checkout would start from now (#2471), without changing anything.
-    /// Refuses when root runs get no checkout of their own. `None`: they never do.
+    /// Refuses when root runs get no checkout of their own, and with `base_branch_missing` when the
+    /// base branch is not there (#2673), which a launch is then refused with. `None`: they never do.
     async fn base_commit(&self) -> Option<Result<String>> {
         None
     }

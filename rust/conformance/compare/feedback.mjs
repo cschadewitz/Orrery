@@ -6,7 +6,8 @@
  *   node rust/conformance/compare/feedback.mjs runs <workspace> <json>     lanes for runs a daemon started
  *   node rust/conformance/compare/feedback.mjs last <workspace> <number>   the last lane a sweep comes to
  *   node rust/conformance/compare/feedback.mjs due <workspace>             every lane's events are due
- *   node rust/conformance/compare/feedback.mjs admits <workspace>          bindings whose principals can sign in
+ *   node rust/conformance/compare/feedback.mjs admits <workspace>          bindings whose principals can sign in,
+ *                                                                          and a lane that asks for a person
  *   node rust/conformance/compare/feedback.mjs held <workspace> <json>     lanes for runs those started
  *   node rust/conformance/compare/feedback.mjs pages <workspace>           more than one answer holds
  *
@@ -454,6 +455,15 @@ async function admits(workspace) {
     await all.bind(bindingId, repositoryId, { workflowId, principal: issued });
   }
   writeFileSync(file, JSON.stringify(tokens));
+
+  // A push that an earlier sweep left open for a person. No sweep here can read it.
+  const [, runId] = demoRuns(workspace);
+  await all.lane("fb-disabled", 7003, 19, "publishing", {
+    reason: "effect-uncertain",
+    receipt: { operationId: "operation-19", admissionId: "admission-19", runId },
+    effects: [["push", [{ outcome: "uncertain", reason: "effect-uncertain" }]], ["comment"]],
+    pending: 1,
+  });
 }
 
 /** Lanes for runs that a binding is said to hold: `[[<bindingId>, <repositoryId>, <prNumber>, <runId>, <revision>]]`. */

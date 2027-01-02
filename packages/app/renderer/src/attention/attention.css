@@ -124,6 +124,9 @@
 .orrery-attn__report {
   color: var(--ink-secondary);
 }
+.orrery-attn__report--failed {
+  color: var(--status-failed);
+}
 
 /* A run whose answer is saved and which waits to be resumed (#2598): what it is, and its button. */
 .orrery-attn__answered {

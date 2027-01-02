@@ -24,13 +24,26 @@
  *   principal, and never anything read later: a resume that lands while the cancel is in flight
  *   cannot have its new runs cancelled. A cancel that fails leaves the pause in place.
  *
+ * `triggers.settleEffect` (#454, protocol 2.180) stops one push or comment left open for a person, for
+ * the reason they were shown. The source runs it as the lanes' only writer: it reads that effect from
+ * the provider once more first, never sending it, and an effect that read decides keeps that outcome.
+ * It may wait for a cycle in progress, so the caller's `triggers.manage` is asked again, on the
+ * credential as it stands then, when its turn comes, after the read and as the stop is written (`authorize`). What the read proved
+ * stays recorded even if the caller is then refused. Works
+ * on a paused or suspended binding too.
+ *
  * Experimental, not a certified guard: an admission in flight when the pause lands (a lane still
  * `dispatched`) holds no run yet, so it is not in the snapshot; its run is admitted only if the
  * dispatcher re-checks the binding, which is the dispatch workstream's rule, not this method's.
  */
-import { OrreryError, type FeedbackBinding } from "@orrery/core";
+import { OrreryError, type FeedbackBinding, type FeedbackEffectOutcome } from "@orrery/core";
 import type { FeedbackBindingStore } from "@orrery/store";
-import type { TriggersSetEnabledParams, TriggersSetEnabledResult } from "@orrery/protocol";
+import type {
+  TriggersSetEnabledParams,
+  TriggersSetEnabledResult,
+  TriggersSettleEffectParams,
+  TriggersSettleEffectResult,
+} from "@orrery/protocol";
 
 /** The outcome of cancelling a binding's running work. */
 export interface TriggerCancelOutcome {
@@ -60,10 +73,22 @@ export interface TriggersControlSource {
    * is refused.
    */
   cancelRuns?: (binding: FeedbackBinding, runIds: readonly string[]) => Promise<TriggerCancelOutcome>;
+  /**
+   * Stop the open effect `effectId` of the binding, or say what a last read decided. Refuses with
+   * `REVISION_STALE` when it is not open for `reason` any more, and with what `authorize` throws when
+   * the caller may not do this any more, by the time the stop is written. Absent: the method is not
+   * offered.
+   */
+  settleEffect?: (
+    binding: FeedbackBinding,
+    request: { effectId: string; reason: string; authorize: () => void },
+  ) => Promise<{ by: "person" | "read"; outcome: FeedbackEffectOutcome }>;
 }
 
 export interface TriggersControl {
   setEnabled(params: TriggersSetEnabledParams): Promise<TriggersSetEnabledResult>;
+  /** Present when the source can settle an effect. */
+  settleEffect?: (params: TriggersSettleEffectParams, authorize: () => void) => Promise<TriggersSettleEffectResult>;
 }
 
 const notFound = (bindingId: string) =>
@@ -102,7 +127,29 @@ function transition(current: FeedbackBinding, enabled: boolean): FeedbackBinding
 }
 
 export function triggersControl(source: TriggersControlSource): TriggersControl {
+  const settle = source.settleEffect;
   return {
+    ...(settle
+      ? {
+          async settleEffect({ bindingId, effectId, reason }, authorize) {
+            const binding = await source.bindings.get(bindingId);
+            if (!binding) throw notFound(bindingId);
+            const { by, outcome } = await settle(binding, { effectId, reason, authorize });
+            if (outcome.outcome === "uncertain")
+              throw new OrreryError("REVISION_STALE", `effect ${effectId} is still open; read the trigger again`, {
+                bindingId,
+              });
+            return {
+              bindingId,
+              effectId,
+              settledBy: by,
+              kind: outcome.kind,
+              outcome: outcome.outcome,
+              ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+            };
+          },
+        }
+      : {}),
     async setEnabled(params) {
       const { bindingId } = params;
       if (params.cancel && !(source.heldRuns && source.cancelRuns))

@@ -12,7 +12,14 @@ import { CLIENT_PROTOCOL } from "@orrery/protocol";
 import { FileFeedbackBindingStore, workspaceIdentity } from "@orrery/store";
 import { startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
 
-const METHODS = ["triggers.list", "triggers.get", "triggers.setEnabled", "intake.list", "intake.get"];
+const METHODS = [
+  "triggers.list",
+  "triggers.get",
+  "triggers.setEnabled",
+  "triggers.settleEffect",
+  "intake.list",
+  "intake.get",
+];
 const daemons: TestDaemon[] = [];
 afterAll(async () => {
   for (const daemon of daemons) await daemon.close();
@@ -59,6 +66,14 @@ describe("feedback triggers under orrery serve", () => {
       ok: true,
       result: { state: "disabled", revision: 1, cancelled: [], notCancelled: [] },
     });
+    // The running pipeline answers it: there is no such effect, rather than nobody to ask.
+    expect(
+      await daemon.call("triggers.settleEffect", {
+        bindingId: "fb-serve",
+        effectId: "push-none",
+        reason: "effect-uncertain",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "REVISION_STALE" } });
     expect(await daemon.call("intake.list", { bindingId: "fb-serve" })).toMatchObject({
       ok: true,
       result: { events: [] },

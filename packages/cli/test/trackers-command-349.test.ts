@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileTrackerSourceStore } from "@orrery/store";
 import { startFakeGitHub, type FakeGitHub } from "@orrery/testing/fake-github";
+import { bootstrap } from "../src/bootstrap.js";
 import { trackersCommand } from "../src/commands/trackers.js";
 
 let dir: string;
@@ -75,6 +76,52 @@ describe("orrery trackers", () => {
     expect(await run(["sync", id])).toContain("nothing changed");
     expect(await run(["sync", id], { full: true })).toContain("1 deleted");
     expect((await json(["list"])).trackers).toMatchObject([{ issues: 3 }]);
+  });
+
+  it("puts only the issues it is given in a plan, once, and as they were last synced", async () => {
+    const [epic, one, two, three, done] = ["Epic", "One", "Two", "Three", "Done"].map((title) =>
+      gh.openIssue(repo, { title, body: `${title} text` }),
+    );
+    gh.setBlockedBy(repo, two!.number, [one!.id, three!.id, done!.id]);
+    gh.editIssue(repo, done!.number, { state: "closed", stateReason: "completed" });
+    const id = await add();
+    await run(["preview", id]);
+    await expect(run(["pick", id, "2"])).rejects.toMatchObject({ message: expect.stringMatching(/is off/) });
+    await run(["on", id]);
+    await run(["sync", id]);
+    await expect(run(["pick", id])).rejects.toMatchObject({ message: expect.stringMatching(/issues to add/) });
+    await expect(run(["pick", id, "99"])).rejects.toMatchObject({ message: expect.stringMatching(/no issue '99'/) });
+    await expect(run(["pick", id, "2"], { plan: "typo" } as never)).rejects.toMatchObject({ code: "PLAN_NOT_FOUND" });
+    // One that cannot be added: none is.
+    await expect(run(["pick", id, "3", String(done!.number)])).rejects.toMatchObject({
+      message: expect.stringMatching(/closed/),
+    });
+
+    const slug = (issue: typeof one) => `${issue!.number}-${issue!.title.toLowerCase()}`;
+    const first = await json(["pick", id, `#${two!.number}`, String(one!.number)]);
+    expect(first).toMatchObject({
+      plan: "default",
+      items: [
+        { slug: slug(two), status: "pending", added: true, waitsOutside: [slug(three)] },
+        { slug: slug(one), added: true, waitsOutside: [] },
+      ],
+    });
+    gh.advanceClock(5_000);
+    gh.editIssue(repo, two!.number, { title: "Changed", body: "do something else" });
+    await run(["sync", id]);
+    const again = await json(["pick", id, String(two!.number), String(three!.number)]);
+    expect(again.items).toMatchObject([
+      { workItemId: first.items[0].workItemId, added: false, waitsOutside: [] },
+      { slug: slug(three), added: true },
+    ]);
+
+    const { plan } = await bootstrap({ cwd: dir, logLevel: "error" });
+    const { items } = await plan.snapshot((await plan.requirePlan("default")).id);
+    expect(items.map((item) => item.slug).sort()).toEqual([slug(one), slug(two), slug(three)].sort());
+    expect(items.some((item) => item.slug === slug(epic) || item.runId)).toBe(false);
+    expect(items.find((item) => item.slug === slug(two))).toMatchObject({ title: "Two", description: "Two text" });
+    expect(await run(["pick", id, String(one!.number)])).toMatch(/already there[\s\S]*orrery plan dispatch default/);
+    expect(new Set(gh.requests.map((request) => request.method))).toEqual(new Set(["GET"]));
   });
 
   it("goes on after a failure where it was, and says what failed", async () => {

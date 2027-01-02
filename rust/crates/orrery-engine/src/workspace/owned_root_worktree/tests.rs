@@ -471,6 +471,26 @@ fn refuses_a_workspace_that_changed_on_reuse() {
 }
 
 #[test]
+fn says_when_the_base_branch_is_not_in_the_repository_and_not_when_there_is_no_repository() {
+    local(async {
+        let f = Fixture::new();
+        let provider = GitWorktreeProvider::new(GitWorktreeProviderOptions {
+            base_branch: Some("mian".to_owned()),
+            ..f.options.clone()
+        });
+        let missing = |error: OrreryError| {
+            assert!(error.is(ErrorCode::ConfigInvalid), "{error:?}");
+            assert_eq!(error.detail("baseBranch"), Some(&json!("mian")));
+        };
+        missing(provider.base_commit().await.unwrap().unwrap_err());
+        missing(provider.provision(f.input.clone()).await.unwrap_err());
+        fs::remove_dir_all(Path::new(&f.repo).join(".git")).unwrap();
+        let error = provider.base_commit().await.unwrap().unwrap_err();
+        assert!(!error.is(ErrorCode::ConfigInvalid), "{error:?}");
+    });
+}
+
+#[test]
 fn refuses_traversal_identities_and_symlinked_configured_parents_before_effects() {
     local(async {
         let f = Fixture::new();

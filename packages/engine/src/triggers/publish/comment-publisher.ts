@@ -162,7 +162,10 @@ export function renderFeedbackComment(report: FeedbackCommentReport): string {
   head.push(
     report.publication.pushed
       ? `Pushed \`${report.publication.commit}\` to \`${report.publication.branch.replace(/`/g, "")}\`.`
-      : `No commit was pushed (\`${report.publication.reason}\`).`,
+      : report.publication.reason === "settled-by-person"
+        ? // Stopped while its outcome was unknown: neither pushed nor not pushed can be claimed.
+          `A push was stopped before Orrery could confirm it (\`${report.publication.reason}\`).`
+        : `No commit was pushed (\`${report.publication.reason}\`).`,
   );
   if (report.verify.length > 0)
     head.push(

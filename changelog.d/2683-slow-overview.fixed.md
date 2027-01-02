@@ -1,0 +1,1 @@
+- **daemon:** The dashboard overview and the lists of runs and questions no longer read every finished run again on each request, so they stay fast with hundreds of runs (#2683).

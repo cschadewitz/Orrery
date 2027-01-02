@@ -155,7 +155,10 @@
 //! fire is asked once more, synchronously, with no await before the prompt: the credential in force
 //! with the very grant its run was read under at wake (`watch_grant_holds`). A fire that fails either
 //! check is recorded withheld (`watch.withheld`), its watch ends (`authority`, `unreadable`), and no
-//! prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). That turn may only read, call
+//! prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). No turn starts for a fire
+//! while every coordinator session is answering in another thread: it waits for one to be free. A turn that
+//! failed, or that a restart or the daemon's close cut off, before it notified or proposed anything told
+//! nothing, and its fires get another turn, `COORDINATOR_WATCH_TELLS_MAX` at most (#2676). That turn may only read, call
 //! `notify_user` and turn a watch off: anything else is refused before the gateway, and a change a
 //! mandate can cover is decided by an active mandate under the action lock or refused, with nothing
 //! left waiting as a card (`action.withdrawn` if the mandate stopped covering it while it was
@@ -226,7 +229,7 @@ use crate::coordinator_model::{
     revoke_coordinator_mandate,
 };
 use crate::gateway::{CoordinatorMandateLimits, CoordinatorTools};
-use crate::host::{CoordinatorHost, CoordinatorHostConfig, HostedSession};
+use crate::host::{CoordinatorHost, CoordinatorHostConfig, HostedSession, ReservedSession};
 use crate::memory::CoordinatorMemory;
 use crate::watches::{CoordinatorWatchSource, LINKED_WATCH_POLL_MS};
 
@@ -420,6 +423,10 @@ struct Live {
     idle: RefCell<Option<Timeout>>,
     last_used: Cell<i64>,
     turn: RefCell<Option<Rc<RunningTurn>>>,
+    /// A watch's turn is being started (#2676): its session is not idle, though no turn runs yet.
+    waking: Cell<bool>,
+    /// The slot a watch's turn took before it started, for the session that turn opens (#2676).
+    reserved: RefCell<Option<ReservedSession>>,
     /// Serializes send, cancel and close on the thread.
     lock: Mutex<()>,
 }
@@ -527,6 +534,8 @@ struct Service {
     linked_polls: RefCell<HashMap<String, Rc<LinkedPoll>>>,
     /// A thread's next wake-up, once its wake-up rate allows one.
     wake_timers: RefCell<HashMap<String, Timeout>>,
+    /// The threads whose fires wait for a coordinator slot (#2676), the longest waiting first.
+    slot_waiters: RefCell<IndexSet<String>>,
     watching: RefCell<Option<Subscription>>,
 }
 
@@ -582,6 +591,7 @@ impl CoordinatorService {
             watch_queued: RefCell::default(),
             linked_polls: RefCell::default(),
             wake_timers: RefCell::default(),
+            slot_waiters: RefCell::default(),
             watching: RefCell::default(),
         }));
         let me = service.clone();
@@ -755,7 +765,7 @@ impl CoordinatorService {
             service.linked_polls.take();
             service.wake_timers.take();
             me.ready().await;
-            me.close_all("daemon-closing", None).await;
+            me.close_all(COORDINATOR_DAEMON_CLOSING, None).await;
             // A call in flight records how it came out before the daemon goes.
             service.action_locks.idle().await;
         })

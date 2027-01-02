@@ -90,6 +90,11 @@ export interface Coordinator {
   host: HostFacts;
   threads: ThreadsState;
   thread: ThreadState;
+  /**
+   * Whether the thread on screen is all the daemon has of it: its last read was answered to the end,
+   * and nothing has asked for another since. Until then what is shown may be missing what came last.
+   */
+  caughtUp: boolean;
   /** The running turn's streamed output for the thread on screen, until the journal has it. */
   live: LiveTurn | undefined;
   /** A message or an open is in flight. */
@@ -205,6 +210,10 @@ export function useCoordinator(
   const [reportOf, setReportOf] = useState<{ scope: string; report: SendReport } | undefined>(undefined);
   const [listAttempt, setListAttempt] = useState(0);
   const [threadAttempt, setThreadAttempt] = useState(0);
+  /** The read the thread on screen is due: another one each time it is chosen or changes, or the connection does. */
+  const due = useMemo(() => ({ access, bridge, selected, threadAttempt }), [access, bridge, selected, threadAttempt]);
+  /** The read that was answered to the thread's end. Choosing a thread again is a new read, so an old answer never counts. */
+  const [complete, setComplete] = useState<typeof due | undefined>(undefined);
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -299,6 +308,7 @@ export function useCoordinator(
      into what is held. A read that runs past `THREAD_PAGES_PER_READ` pages shows what it has and
      the next change reads on from there. */
   useEffect(() => {
+    const { access, bridge, selected } = due;
     if (access === undefined || !bridge || selected === undefined) return;
     let live = true;
     const at = ticket(access);
@@ -307,6 +317,7 @@ export function useCoordinator(
       const prior = held.current?.scope === access && held.current.id === selected ? held.current : undefined;
       let thread = prior?.thread;
       let cursor = prior?.cursor;
+      let ended = false;
       for (let pages = 0; pages < THREAD_PAGES_PER_READ; pages++) {
         const answer = await bridge.get({
           threadId: selected,
@@ -333,7 +344,8 @@ export function useCoordinator(
         }
         thread = mergeThreadPage(thread, answer.result.thread);
         cursor = answer.result.nextCursor;
-        if (answer.result.complete) break;
+        ended = answer.result.complete;
+        if (ended) break;
       }
       if (thread === undefined || cursor === undefined) return;
       readmit(at);
@@ -341,6 +353,7 @@ export function useCoordinator(
       held.current = { scope: access, id: selected, thread, cursor };
       const shown = thread;
       setThreadOf({ scope: access, id: selected, state: { phase: "ready", thread: shown } });
+      setComplete(ended ? due : undefined);
       // The journal has what was streamed: the stream goes.
       setLiveOf((was) =>
         was !== undefined && was.scope === access && !streamSettled(shown, was.live) ? was : undefined,
@@ -349,7 +362,7 @@ export function useCoordinator(
     return () => {
       live = false;
     };
-  }, [access, bridge, selected, threadAttempt, refused, ticket, admits, readmit]);
+  }, [due, refused, ticket, admits, readmit]);
 
   /* Listeners per scope: each folds only under the scope it was attached for, and only while the
      bridge is still on it. A frame from before a move, delivered after it, lands nowhere. */
@@ -544,6 +557,8 @@ export function useCoordinator(
       ? "This build of the app has no coordinator."
       : unavailableReason(connection.orreryVersion, support);
 
+  const caughtUp = access !== undefined && selected !== undefined && complete === due;
+
   return {
     support,
     unavailable,
@@ -551,6 +566,7 @@ export function useCoordinator(
     host,
     threads,
     thread,
+    caughtUp,
     live,
     busy,
     report,

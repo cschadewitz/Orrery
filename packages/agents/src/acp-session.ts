@@ -74,6 +74,7 @@ import {
   type McpRelayCall,
   type McpRelayDispatch,
 } from "./mcp-relay.js";
+import { clearCodexSandboxLeftovers } from "./codex-sandbox-leftovers.js";
 import { CODEX_ADAPTER_NAMES, nativeToolHookRefused, nativeToolHookRequested } from "./native-tool-hook-session.js";
 import { isOrreryPeerTool, ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import { offeredOrreryPeerTools } from "./peer-tools-mcp.js";
@@ -1725,6 +1726,8 @@ async function openPlanned(
   // observed at all, which is not evidence it is gone, so it stays a rejection for callers.
   const terminated: Promise<void> = proc.exited.then(() => undefined);
   void terminated.catch(() => undefined);
+  /** Whether the agent said it is Codex's adapter, once it has. */
+  let codexAdapter = false;
   /** Startup failure, close and cancellation all share one bounded cleanup. */
   let terminating: Promise<void> | undefined;
   const terminate = (reason?: unknown): Promise<void> => {
@@ -1740,6 +1743,8 @@ async function openPlanned(
         /* Still retain responsibility for the child if transport close fails. */
       }
       await Promise.all([cleanupProcess(), relay?.close()]);
+      // With the adapter gone: what a killed command's sandbox left in the workspace (#1068).
+      if (codexAdapter) await clearCodexSandboxLeftovers(opts.host, opts.cwd, logger);
     })();
     // Cancellation can initiate shutdown without an awaiting caller.
     void terminating.catch((error: unknown) =>
@@ -1907,7 +1912,8 @@ async function openPlanned(
       configOptions = normalizeSessionConfig(created);
     }
     // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
-    if (agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name)) {
+    codexAdapter = agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name);
+    if (codexAdapter) {
       try {
         await withTimeout(
           conn.agent.request<unknown>(SESSION_SET_TITLE, {

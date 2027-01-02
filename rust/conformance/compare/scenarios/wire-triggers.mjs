@@ -216,6 +216,7 @@ export async function session({ start, cli, workspace }) {
       ["triggers.list", { limit: 2 }],
       ["triggers.get", { bindingId, laneLimit: 1 }],
       ["triggers.setEnabled", { nothing: "like it" }],
+      ["triggers.settleEffect", { nothing: "like it" }],
       ["intake.list", { bindingId, limit: 1 }],
       ["intake.get", { bindingId, eventId: "none" }],
     ])

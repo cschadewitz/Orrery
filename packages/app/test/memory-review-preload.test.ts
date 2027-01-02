@@ -63,6 +63,7 @@ it("sends the digest and each answer on its own channel, with the params unchang
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:memory.list", { expected: "on" }]);
   for (const [method, params] of [
     ["list", { status: ["active"], expected: "on" }],
+    ["history", { id: "mem_6", expected: "on" }],
     ["add", { kind: "convention", text: "Run lint first.", binding: "on" }],
     ["supersede", { id: "mem_6", kind: "convention", text: "Run lint and types first.", binding: "on" }],
     ["unpin", { id: "mem_7", binding: "on" }],

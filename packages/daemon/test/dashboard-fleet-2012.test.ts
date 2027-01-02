@@ -82,6 +82,7 @@ import {
   classifyMemberFailure,
   DashboardHub,
   HUB_BACKOFF_MIN_MS,
+  HUB_CONFIGURED_FOR_MS,
   HUB_IDLE_POLL_MS,
   HUB_LATE_AFTER_MS,
   HUB_READ_DEADLINE_MS,
@@ -344,6 +345,7 @@ async function fleet(
     enrolled?: boolean;
     targetOf?: () => Started | undefined;
   }[],
+  configured?: () => Promise<readonly string[]>,
 ) {
   flag(true);
   const configDir = tempDir();
@@ -362,7 +364,14 @@ async function fleet(
     targets[member.id] = () => (member.targetOf ? member.targetOf() : started.get(member.id))?.daemon.port;
   const link = loopback(targets);
   const hub = await daemonFor(HUB_WORKSPACE, {
-    hub: { configDir, remotes: () => specs, members: members.map((m) => m.id), dial: link.dial, clock },
+    hub: {
+      configDir,
+      remotes: () => specs,
+      members: members.map((m) => m.id),
+      dial: link.dial,
+      clock,
+      ...(configured ? { configured } : {}),
+    },
   });
   const token = await viewer(hub.credentials, READS);
   /**
@@ -470,6 +479,34 @@ describe("dashboard.fleet on a hub with real members", () => {
     const members = await f.tick(0, (m) => m.get("old-box")!.state === "unsupported");
     expect(members.get("old-box")).toMatchObject({ state: "unsupported", reason: "no-dashboard" });
     expect(members.get("old-box")!.overview).toBeUndefined();
+  });
+
+  it("names the saved members only while a restart would change the list (#2331)", async () => {
+    let saved: () => Promise<readonly string[]> = async () => ["build-box", "gpu-box"];
+    let reads = 0;
+    const f = await fleet([{ id: "build-box" }, { id: "gpu-box" }], () => {
+      reads++;
+      return saved();
+    });
+    const said = async (token = f.token) => (await fleetOf(f.hub.daemon, token)).data.configuredMembers;
+    const matching = await fleetOf(f.hub.daemon, f.token);
+    expect(matching.data).not.toHaveProperty("configuredMembers");
+    // Held for a while, so an open page does not read the file each time it asks.
+    saved = async () => ["build-box", "new-box", "new-box"];
+    expect(await said()).toBeUndefined();
+    expect(reads).toBe(1);
+    f.clock.advance(HUB_CONFIGURED_FOR_MS);
+    const changed = await fleetOf(f.hub.daemon, f.token);
+    expect(changed.data.configuredMembers).toEqual(["build-box", "new-box"]);
+    expect(changed.revision).not.toBe(matching.revision);
+    // What is read is still the list it started with.
+    expect(changed.data.members.map((member) => member.id)).toEqual(["build-box", "gpu-box"]);
+    // A caller that sees no member is not told what a restart would add.
+    expect(await said(await viewer(f.hub.credentials, ["runs.read"], ["gated"]))).toBeUndefined();
+    // A file that cannot be read now says nothing, and does not fail the fleet.
+    saved = () => Promise.reject(new Error("synthetic"));
+    f.clock.advance(HUB_CONFIGURED_FOR_MS);
+    expect(await said()).toBeUndefined();
   });
 
   it("gives a scope-restricted caller its own data and forbidden for every member", async () => {

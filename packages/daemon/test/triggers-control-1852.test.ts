@@ -12,9 +12,17 @@ import {
   RunsGetResultSchema,
   RunsListResultSchema,
   TriggersSetEnabledResultSchema,
+  TriggersSettleEffectResultSchema,
 } from "@orrery/protocol";
 import { InMemoryFeedbackBindingStore } from "@orrery/store";
-import { ControlModel, ReadModel, startDaemon, type TriggerCancelOutcome, type TriggerHeldRun } from "@orrery/daemon";
+import {
+  ControlModel,
+  ReadModel,
+  startDaemon,
+  type TriggerCancelOutcome,
+  type TriggerHeldRun,
+  type TriggersControlSource,
+} from "@orrery/daemon";
 import type { FeedbackBinding } from "@orrery/core";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { fixture } from "./fixture.js";
@@ -32,6 +40,7 @@ afterEach(async () => {
 interface ControlOptions {
   held?: (b: FeedbackBinding) => Promise<readonly TriggerHeldRun[]>;
   cancel?: (b: FeedbackBinding, runIds: readonly string[]) => Promise<TriggerCancelOutcome>;
+  settle?: NonNullable<TriggersControlSource["settleEffect"]>;
   readOnly?: boolean;
 }
 
@@ -63,7 +72,13 @@ async function setup(options: ControlOptions = {}) {
     dispatches: [dispatch(sealed, { operationId: "op-1", admissionId: "adm-1", runId: "run-gate" })],
   });
   const unrestricted = { workflows: "*" as const, runs: "all" as const };
+  const managing = await credentials.issue({
+    principal: "manager",
+    permissions: ["triggers.read", "triggers.manage"],
+    scope: unrestricted,
+  });
   const tokens = {
+    manager: managing.token,
     owner: (await credentials.issue({ principal: "laptop", preset: "owner" })).token,
     viewer: (await credentials.issue({ principal: "viewer", preset: "viewer" })).token,
     reader: (await credentials.issue({ principal: "reader", permissions: ["triggers.read"], scope: unrestricted }))
@@ -80,6 +95,7 @@ async function setup(options: ControlOptions = {}) {
       bindings: store,
       ...(options.held ? { heldRuns: options.held } : {}),
       ...(options.cancel ? { cancelRuns: options.cancel } : {}),
+      ...(options.settle ? { settleEffect: options.settle } : {}),
     },
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc), audit },
   });
@@ -93,7 +109,7 @@ async function setup(options: ControlOptions = {}) {
     return (await response.json()) as Answer;
   };
   const set = (params: Record<string, unknown>) => call(tokens.owner, "triggers.setEnabled", params);
-  return { call, set, tokens, store, audit, sealed };
+  return { call, set, tokens, manager: managing.credential.id, credentials, store, audit, sealed };
 }
 
 /** A promise a test settles by hand, and one that says it has been reached. */
@@ -110,6 +126,90 @@ const run = (runId: string, bindingRevision: number, bindingId = "fb_widgets"): 
   bindingId,
   batchId: `sha256:${"1".repeat(64)}`,
   bindingRevision,
+});
+
+describe("triggers.settleEffect", () => {
+  const request = { bindingId: "fb_widgets", effectId: "push-1", reason: "effect-uncertain" };
+
+  it("asks the source for the binding's effect, answers its outcome and audits the binding", async () => {
+    const asked: unknown[] = [];
+    const { call, tokens, audit } = await setup({
+      settle: async (binding, params) => {
+        const { authorize, ...shown } = params;
+        authorize();
+        asked.push([binding.bindingId, shown]);
+        return {
+          by: "person",
+          outcome: {
+            v: 1,
+            kind: "push",
+            effectId: params.effectId,
+            outcome: "failed",
+            reason: "settled-by-person",
+            at: "2026-12-10T12:00:00.000Z",
+          },
+        };
+      },
+    });
+    const answer = await call(tokens.owner, "triggers.settleEffect", request);
+    expect(answer.ok, JSON.stringify(answer.error)).toBe(true);
+    expect(TriggersSettleEffectResultSchema.parse(answer.result)).toEqual({
+      bindingId: "fb_widgets",
+      effectId: "push-1",
+      settledBy: "person",
+      kind: "push",
+      outcome: "failed",
+      reason: "settled-by-person",
+    });
+    expect(asked).toEqual([["fb_widgets", { effectId: "push-1", reason: "effect-uncertain" }]]);
+    expect(audit.records.filter((r) => r.operation === "triggers.settleEffect")).toEqual(
+      expect.arrayContaining([expect.objectContaining({ target: { bindingId: "fb_widgets" } })]),
+    );
+    expect((await call(tokens.owner, "triggers.settleEffect", { ...request, bindingId: "fb_none" })).error?.code).toBe(
+      "TRIGGER_NOT_FOUND",
+    );
+    // `triggers.read` is not enough, and the reason shown is required.
+    expect((await call(tokens.reader, "triggers.settleEffect", request)).ok).toBe(false);
+    expect((await call(tokens.owner, "triggers.settleEffect", { ...request, reason: undefined })).ok).toBe(false);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("asks for triggers.manage again when the source does, on the credential as it stands then", async () => {
+    for (const revoke of ["revoked", "narrowed"]) {
+      const turn = gate();
+      const written: string[] = [];
+      const { call, tokens, manager, credentials, audit } = await setup({
+        settle: async (_binding, { effectId, authorize }) => {
+          authorize();
+          // Behind a cycle in progress: the caller's credential changes while it waits.
+          await turn.pass();
+          authorize();
+          written.push(effectId);
+          throw new Error("unreachable");
+        },
+      });
+      const answer = call(tokens.manager, "triggers.settleEffect", request);
+      await turn.at;
+      if (revoke === "revoked") await credentials.revoke(manager);
+      else {
+        const now = credentials.current(manager);
+        if (!now.ok) throw new Error("no manager");
+        vi.spyOn(credentials, "current").mockReturnValue({
+          ok: true,
+          principal: { ...now.principal, permissions: new Set(["triggers.read"]) },
+        });
+      }
+      turn.open();
+      expect((await answer).error?.code).toBe("AUTH_FORBIDDEN");
+      expect(written).toEqual([]);
+      expect(audit.records.filter((r) => r.operation === "triggers.settleEffect")).not.toEqual([]);
+    }
+  });
+
+  it("is not offered by a source that cannot settle", async () => {
+    const { call, tokens } = await setup();
+    expect((await call(tokens.owner, "triggers.settleEffect", request)).ok).toBe(false);
+  });
 });
 
 describe("triggers.setEnabled", () => {

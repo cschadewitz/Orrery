@@ -6,6 +6,7 @@ use std::rc::Rc;
 use orrery_base::{ErrorCode, OrreryError, Result, json, node_path};
 use orrery_core::release_assets::{has_release_placeholder, release_assets, without_release_placeholders};
 use orrery_core::template::{PromptTemplate, parse_prompt_template, template_references};
+use orrery_core::util::frontmatter::parse_front_matter;
 use orrery_core::util::glob::expand_patterns;
 use orrery_core::util::hash::sha256;
 use orrery_core::workflow::{ValidationContext, parse_workflow, validate_workflow};
@@ -38,6 +39,9 @@ pub(super) struct Source {
     pub template: Option<PromptTemplate>,
     /// The ids that the template's body includes.
     pub partials: Vec<String>,
+    /// It declares nothing in front matter, as a README does not: it is no template, and nothing is
+    /// wrong with it.
+    pub plain: bool,
 }
 
 impl Source {
@@ -49,6 +53,7 @@ impl Source {
             text,
             template: None,
             partials: Vec::new(),
+            plain: false,
         }
     }
 
@@ -187,36 +192,49 @@ pub(super) fn about(source: &Source, code: Code, message: impl Into<String>) -> 
     diagnostic(Some(&source.key), code, message)
 }
 
-/// Diagnostics are fixed prose. Parser errors may contain arbitrary rejected source.
-fn parse_source(source: &mut Source) -> Option<TemplateDiagnostic> {
+/// Reads the source's template. Diagnostics are fixed prose: parser errors may contain arbitrary
+/// rejected source.
+fn parse_source(source: &mut Source, edited: bool) -> Option<(Code, &'static str)> {
+    const UNREADABLE: (Code, &str) = (
+        Code::FrontMatter,
+        "Declare a valid ID and front matter; check template directives and expressions.",
+    );
     source.template = None;
     source.partials = Vec::new();
+    source.plain = !edited && parse_front_matter(&source.text).is_ok_and(|document| document.data.is_empty());
+    if source.plain {
+        return None;
+    }
     let Ok(template) = parse_prompt_template(&source.text, None) else {
-        return Some(unreadable(source));
+        return Some(UNREADABLE);
     };
     if trim(&template.id).is_empty() {
-        let message = "Declare a non-empty template ID in front matter.";
-        return Some(about(source, Code::MissingId, message));
+        return Some((Code::MissingId, "Declare a non-empty template ID in front matter."));
     }
     let Ok(partials) = template_references(&template.body) else {
-        return Some(unreadable(source));
+        return Some(UNREADABLE);
     };
     source.partials = partials;
     source.template = Some(template);
     None
 }
 
-fn unreadable(source: &Source) -> TemplateDiagnostic {
-    about(
-        source,
-        Code::FrontMatter,
-        "Declare a valid ID and front matter; check template directives and expressions.",
-    )
-}
-
-/// Reads each source's template, and says what is wrong with them and with the workflows' use of them.
-pub(super) fn catalog_diagnostics(sources: &mut [Source], workflows: &[WorkflowSource]) -> Vec<TemplateDiagnostic> {
-    let mut errors: Vec<_> = sources.iter_mut().filter_map(parse_source).collect();
+/// What is wrong with the templates and the workflows' use of them. Each message names its file. The
+/// source at `edited` must be a template; any other without front matter is left alone (#2685).
+pub(super) fn catalog_diagnostics(
+    sources: &mut [Source],
+    workflows: &[WorkflowSource],
+    display: &dyn Fn(&str) -> String,
+    edited: Option<&str>,
+) -> Vec<TemplateDiagnostic> {
+    let about =
+        |source: &Source, code, message: &str| about(source, code, format!("{}: {message}", display(&source.path)));
+    let mut errors = Vec::new();
+    for source in &mut *sources {
+        if let Some((code, message)) = parse_source(source, edited == Some(&*source.key)) {
+            errors.push(about(source, code, message));
+        }
+    }
     let sources = &*sources;
     let mut by_id: HashMap<&str, &Source> = HashMap::new();
     for source in sources {
@@ -234,6 +252,7 @@ pub(super) fn catalog_diagnostics(sources: &mut [Source], workflows: &[WorkflowS
         visiting: HashSet::new(),
         visited: HashSet::new(),
         errors: &mut errors,
+        about: &about,
     };
     for source in sources {
         includes.visit(source);
@@ -264,11 +283,60 @@ pub(super) fn catalog_diagnostics(sources: &mut [Source], workflows: &[WorkflowS
             errors.push(diagnostic(
                 None,
                 Code::Reference,
-                "A configured workflow is invalid or references a missing template. Repair its instruction selection.",
+                format!(
+                    "{}: A configured workflow is invalid or references a missing template. Repair its instruction \
+                     selection.",
+                    display(&source.path)
+                ),
             ));
         }
     }
     errors
+}
+
+/// The keys of every source that the one at `key` depends on: itself, the templates it includes,
+/// theirs in turn, and any that declares the same ID as one of them.
+pub(super) fn dependencies<'a>(key: &str, sources: &'a [Source]) -> HashSet<&'a str> {
+    let mut found = HashSet::new();
+    let mut next: Vec<&Source> = sources.iter().filter(|source| source.key == key).collect();
+    while let Some(source) = next.pop() {
+        if !found.insert(&*source.key) {
+            continue;
+        }
+        let Some(own) = source.id() else { continue };
+        let uses = |id: &str| id == own || source.partials.iter().any(|partial| partial == id);
+        next.extend(sources.iter().filter(|other| other.id().is_some_and(uses)));
+    }
+    found
+}
+
+/// The first of `errors` about a source that is one of `own`.
+pub(super) fn about_one_of<'a>(
+    errors: &'a [TemplateDiagnostic],
+    own: &HashSet<&str>,
+) -> Option<&'a TemplateDiagnostic> {
+    errors
+        .iter()
+        .find(|error| error.key.as_deref().is_some_and(|key| own.contains(key)))
+}
+
+/// `errors` without those that were there `before` (#2685): another file that was already broken does
+/// not stop an edit. Those of `own`, which the edited template depends on, always stay.
+pub(super) fn without_standing(
+    errors: &[TemplateDiagnostic],
+    mut before: Vec<TemplateDiagnostic>,
+    own: &HashSet<&str>,
+) -> Vec<TemplateDiagnostic> {
+    let new = errors.iter().filter(|error| {
+        if error.key.as_deref().is_some_and(|key| own.contains(key)) {
+            return true;
+        }
+        let stood = before
+            .iter()
+            .position(|stood| (&stood.key, &stood.code, &stood.message) == (&error.key, &error.code, &error.message));
+        stood.map(|at| before.swap_remove(at)).is_none()
+    });
+    new.cloned().collect()
 }
 
 /// Follows the templates' includes, for one that is missing or that comes back to itself.
@@ -277,6 +345,7 @@ struct Includes<'a> {
     visiting: HashSet<&'a str>,
     visited: HashSet<&'a str>,
     errors: &'a mut Vec<TemplateDiagnostic>,
+    about: &'a dyn Fn(&Source, Code, &str) -> TemplateDiagnostic,
 }
 
 impl<'a> Includes<'a> {
@@ -286,7 +355,7 @@ impl<'a> Includes<'a> {
             return;
         }
         if !self.visiting.insert(id) {
-            self.errors.push(about(
+            self.errors.push((self.about)(
                 source,
                 Code::Reference,
                 "Partial references form a cycle. Remove the recursive exact-ID reference.",
@@ -296,7 +365,7 @@ impl<'a> Includes<'a> {
         for partial in &source.partials {
             match self.by_id.get(&**partial).copied() {
                 Some(partial) => self.visit(partial),
-                None => self.errors.push(about(
+                None => self.errors.push((self.about)(
                     source,
                     Code::Reference,
                     "An exact-ID partial is missing. Register that ID; partials do not use pack fallback.",
@@ -364,16 +433,23 @@ impl Templates {
                     workflow,
                 }),
                 Err(_) => {
-                    unparsed_workflows.push(path);
+                    let message =
+                        "A configured workflow cannot be parsed. Repair its source before template publication.";
                     errors.push(diagnostic(
                         None,
                         Code::Invalid,
-                        "A configured workflow cannot be parsed. Repair its source before template publication.",
+                        format!("{}: {message}", self.display(&path)),
                     ));
+                    unparsed_workflows.push(path);
                 }
             }
         }
-        errors.extend(catalog_diagnostics(&mut sources, &read));
+        errors.extend(catalog_diagnostics(
+            &mut sources,
+            &read,
+            &|path| self.display(path),
+            None,
+        ));
         let config_revision = view.config.revision.clone();
         let revisions: Vec<_> = sources.iter().map(|source| [&source.key, &source.revision]).collect();
         let (assignments, assets) = catalog(&sources, &read);
@@ -425,7 +501,7 @@ impl Templates {
         let asset = loaded.snapshot.assets.iter().find(|asset| asset.key == key);
         let others = loaded.sources.iter().filter(|source| source.key != key);
         let unread = others
-            .filter(|source| source.template.is_none())
+            .filter(|source| source.template.is_none() && !source.plain)
             .map(|source| &source.path);
         Uses {
             used_by: asset.map(|asset| asset.used_by.clone()).unwrap_or_default(),
@@ -474,7 +550,8 @@ fn catalog(
             included.entry(partial).or_default().push(format!("template:{id}"));
         }
     }
-    let assets = sources.iter().map(|source| {
+    // A file that is no template is not offered as one.
+    let assets = sources.iter().filter(|source| !source.plain).map(|source| {
         let id = source.id();
         let steps = assignments
             .iter()

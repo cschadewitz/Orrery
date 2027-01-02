@@ -831,7 +831,8 @@ edges:
     const before = ((await call(remote, "runs.list", {})).runs as { workflowId: string }[]).filter(
       (r) => r.workflowId === "remote-auto",
     ).length;
-    writeFileSync(lock, JSON.stringify({ pid: process.pid, host: hostname(), since: new Date().toISOString() }));
+    // Another process that runs.
+    writeFileSync(lock, JSON.stringify({ pid: process.ppid, host: hostname(), since: new Date().toISOString() }));
     let runId: string;
     try {
       runId = await admit(parent, "delegate-auto", { city: "Hammerfest" });
@@ -851,7 +852,8 @@ edges:
   it("refuses a second enrollment of the same remote while one is running", async (ctx) => {
     if (!sshd) return ctx.skip();
     const lock = `${autoRecord()}.lock`;
-    writeFileSync(lock, JSON.stringify({ pid: process.pid, host: hostname(), since: new Date().toISOString() }));
+    // Another process that runs.
+    writeFileSync(lock, JSON.stringify({ pid: process.ppid, host: hostname(), since: new Date().toISOString() }));
     try {
       const out = cli(parent, ["remote", "enroll", "auto-box", "--json"]);
       expect(out.status).not.toBe(0);

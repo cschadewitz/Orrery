@@ -178,6 +178,12 @@ pub trait EventStore {
     async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
         Ok(self.read(run_id).await?.last().map(|event| event.seq))
     }
+    /// A stamp that changes whenever the run's log does, whoever wrote to it, found without reading
+    /// the log: what `RunMemo` keeps its answers by. `None` when the store has no such run or cannot
+    /// tell.
+    async fn revision(&self, _run_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// All run ids known to the store, oldest first.
     async fn list_runs(&self) -> Result<Vec<String>>;
     /// Dropping the subscription ends it.
@@ -383,6 +389,12 @@ impl EventStore for InMemoryEventStore {
 
     async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
         Ok(self.0.runs.borrow().get(run_id).cloned().unwrap_or_default())
+    }
+
+    async fn revision(&self, run_id: &str) -> Result<Option<String>> {
+        let runs = self.0.runs.borrow();
+        let last = runs.get(run_id).and_then(|events| events.last());
+        Ok(last.map(|last| format!("{}:{}", last.seq, last.id)))
     }
 
     async fn list_runs(&self) -> Result<Vec<String>> {

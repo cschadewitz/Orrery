@@ -104,7 +104,8 @@ then has to install the new version, which the release note must say.
    test there holds these pins to the workflows'.
 5. Compare the two versions' sources (the `rust-v<version>` tags of `openai/codex`) where Orrery
    depends on what no type shows: `exec-server-protocol` (the exec gate refuses a field or a
-   method it does not know, and Codex may carry on without what it asked for), `hooks`,
+   method it does not know, and Codex may carry on without what it asked for), `linux-sandbox`
+   (its registry of the directories it makes, read by `codex-sandbox-leftovers.ts`), `hooks`,
    `apply-patch`, and the approval requests.
 6. Run every suite that starts the real Codex. On Linux x64, with `bubblewrap` installed, set
    `ORRERY_CODEX_BIN` to the native binary, `ORRERY_CODEX_ADAPTER` to codex-acp's

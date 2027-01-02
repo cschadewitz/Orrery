@@ -99,6 +99,8 @@ pub struct FeedbackDaemonOptions {
     pub profile_digest: Option<Rc<dyn Fn() -> String>>,
     /// Added to the real time for the batcher's debounce, so a test seals without sleeping.
     pub skew_ms: i64,
+    /// Whether the next comment's post gets no answer, with nothing posted: its outcome is never known.
+    pub lose_comment: Option<Rc<dyn Fn() -> bool>>,
     pub at: Option<At>,
     /// The catalog value reader behind the secret-value gate (`read_secret` of the pipeline), in place of
     /// the one the token reads use; every call is counted (`catalog_reads`).
@@ -387,7 +389,7 @@ impl FeedbackDaemon {
                 lanes: Some(lanes.clone()),
                 outbox: Some(outbox.clone()),
                 fence: options.fence,
-                comments: Some(observed_comments(&at)),
+                comments: Some(observed_comments(&at, options.lose_comment.clone())),
                 git: Some(observed_git(&at)),
                 ..FeedbackPipelineOptions::default()
             },
@@ -642,19 +644,32 @@ fn observed_git(at: &At) -> GitRunner {
     })
 }
 
-fn observed_comments(at: &At) -> orrery_triggers::feedback_pipeline::FeedbackCommentObserver {
+fn observed_comments(
+    at: &At,
+    lose: Option<Rc<dyn Fn() -> bool>>,
+) -> orrery_triggers::feedback_pipeline::FeedbackCommentObserver {
     let at = at.clone();
-    Rc::new(move |port| Rc::new(ObservedComments { port, at: at.clone() }))
+    Rc::new(move |port| {
+        Rc::new(ObservedComments {
+            port,
+            lose: lose.clone(),
+            at: at.clone(),
+        })
+    })
 }
 
 struct ObservedComments {
     port: Rc<dyn FeedbackCommentPort>,
+    lose: Option<Rc<dyn Fn() -> bool>>,
     at: At,
 }
 
 #[async_trait(?Send)]
 impl FeedbackCommentPort for ObservedComments {
     async fn create(&self, target: CommentTarget, body: &str) -> Result<CommentCreateResult> {
+        if self.lose.as_ref().is_some_and(|lose| lose()) {
+            return Ok(CommentCreateResult::Unknown);
+        }
         let created = self.port.create(target, body).await?;
         (self.at)("after-comment");
         Ok(created)

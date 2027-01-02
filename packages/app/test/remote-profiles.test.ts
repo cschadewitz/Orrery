@@ -11,6 +11,7 @@ import {
   RENAMED_SERVER_COMMAND,
   tunnelKeyIdentity,
   TunnelRefusal,
+  type TunnelRefusalCode,
   CredentialStorageUnavailable,
   ConnectionProfileSchema,
   type SecretCipher,
@@ -34,7 +35,7 @@ import { createServer } from "node:http";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { CredentialTransportUnavailable, type DaemonTokenSource } from "../src/client/auth.js";
 import { DaemonSubscription } from "../src/client/subscription.js";
-import { ConnectionTarget, connectionFailure } from "../src/main/connection-target.js";
+import { ConnectionRefusal, ConnectionTarget, connectionFailure } from "../src/main/connection-target.js";
 import { installationId, principalFor, revokeCommand, type CredentialRecord } from "../src/main/remote-credentials.js";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -855,7 +856,7 @@ function workspaceRig(
   const deps: WorkspaceDeps = {
     savedProfile: options.savedProfile,
     openProfile: async (id) => {
-      if (id === "missing") throw new Error("That profile no longer exists.");
+      if (id === "missing") throw new ConnectionRefusal("That profile no longer exists.");
       opened.push(id);
       return lease(id, `http://127.0.0.1:${41000 + opened.length}`, released, options.refused, options.keys);
     },
@@ -923,6 +924,149 @@ describe("profile connections", () => {
     expect(r.deps.onDaemonGone).toHaveBeenCalledWith(expect.stringContaining("no longer exists"));
     expect(r.workspace.connectionTarget).toMatchObject({ source: "saved", url: "" });
     expect(r.stop).not.toHaveBeenCalled();
+    await r.workspace.close();
+  });
+
+  describe("a saved profile the app cannot reach at start (#2679)", () => {
+    const view = { name: "LAB", destination: "casey@lab", hostKeyPinned: true };
+    /** `answers`: what each open gives, a refusal or the lease; the last one repeats. */
+    function unreachedRig(answers: (TunnelRefusalCode | "up")[], extra: Partial<WorkspaceDeps> = {}) {
+      const r = workspaceRig({ savedProfile: "lab" });
+      const open = r.deps.openProfile!;
+      const tries = vi.fn();
+      r.deps.openProfile = async (id) => {
+        const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+        tries(answer);
+        if (answer !== "up") throw new TunnelRefusal(answer);
+        return open(id);
+      };
+      Object.assign(r.deps, { savedProfileView: () => view, profileRetryMs: [1], ...extra });
+      return { ...r, tries };
+    }
+
+    it("names the machine and the problem, keeps trying, and connects when it answers", async () => {
+      const r = unreachedRig(["timeout", "unreachable", "up"]);
+      await r.workspace.connect();
+      const first = r.workspace.connectionTarget;
+      expect(first).toMatchObject({
+        source: "saved",
+        url: "",
+        unreached: { id: "lab", name: "LAB", destination: "casey@lab", retrying: true },
+      });
+      expect(first.unreached?.reason).toMatch(/did not finish opening in time/);
+      await vi.waitFor(() => expect(r.workspace.connectionTarget.profile?.id).toBe("lab"));
+      expect(r.workspace.connectionTarget.unreached).toBeUndefined();
+      // The same target, reached: what a person typed meanwhile still belongs to it.
+      expect(r.workspace.connectionTarget.epoch).toBe(first.epoch);
+      expect(r.workspace.subscription).toBeDefined();
+      expect(r.deps.onSwitch).toHaveBeenLastCalledWith(false);
+      const reasons = vi.mocked(r.deps.onTarget!).mock.calls.map(([target]) => target.unreached?.reason);
+      expect(reasons).toContainEqual(expect.stringMatching(/could not be reached/));
+      await r.workspace.close();
+      expect(r.released).toEqual(["lab"]);
+    });
+
+    it.each(["host-key-changed", "auth-failed", "approval-timeout"] as const)(
+      "leaves %s to the person, at start and after a try",
+      async (refusal) => {
+        const atStart = unreachedRig([refusal]);
+        await atStart.workspace.connect();
+        const later = unreachedRig(["unreachable", refusal]);
+        await later.workspace.connect();
+        await vi.waitFor(() => expect(later.workspace.connectionTarget.unreached?.retrying).toBeUndefined());
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(atStart.tries).toHaveBeenCalledTimes(1);
+        expect(later.tries).toHaveBeenCalledTimes(2);
+        expect(atStart.workspace.connectionTarget.unreached?.reason).toBe(
+          later.workspace.connectionTarget.unreached?.reason,
+        );
+        await atStart.workspace.close();
+        await later.workspace.close();
+      },
+    );
+
+    it("never trusts a key on first use by itself", async () => {
+      const r = unreachedRig(["unreachable", "up"], { savedProfileView: () => ({ ...view, hostKeyPinned: false }) });
+      await r.workspace.connect();
+      await vi.waitFor(() => expect(r.workspace.connectionTarget.unreached?.retrying).toBeUndefined());
+      expect(r.tries).toHaveBeenCalledTimes(1);
+      await r.workspace.close();
+    });
+
+    it("lets go of a tunnel that opened after the person connected elsewhere", async () => {
+      const r = unreachedRig(["unreachable"]);
+      let opened!: (value: ProfileLease) => void;
+      await r.workspace.connect();
+      r.deps.openProfile = () => new Promise<ProfileLease>((resolve) => (opened = resolve));
+      await vi.waitFor(() => expect(opened).toBeDefined());
+      await new ConnectionTarget({
+        prepare: (request, source) => r.workspace.prepareConnection(request, source),
+        save: () => {},
+        guard: async () => true,
+        release: () => {},
+      }).connect("http://localhost:7000");
+      const released: string[] = [];
+      opened(lease("lab", "http://127.0.0.1:41009", released));
+      await vi.waitFor(() => expect(released).toEqual(["lab"]));
+      expect(r.workspace.connectionTarget).toMatchObject({ url: "http://localhost:7000", source: "saved" });
+      expect(r.workspace.connectionTarget.unreached).toBeUndefined();
+      await r.workspace.close();
+    });
+
+    it("stops a try while the profile is changed, then goes on with what it says then", async () => {
+      const r = unreachedRig(["unreachable"]);
+      await r.workspace.connect();
+      let refuse!: (error: Error) => void;
+      r.deps.openProfile = () => new Promise<ProfileLease>((_resolve, reject) => (refuse = reject));
+      r.deps.abandonProfile = vi.fn(async () => refuse(new TunnelRefusal("closed")));
+      await vi.waitFor(() => expect(refuse).toBeDefined());
+      const change = vi.fn(() => {
+        r.deps.savedProfileView = () => ({ ...view, destination: "casey@lab-2" });
+        r.deps.openProfile = async (id) => lease(id, "http://127.0.0.1:41009", r.released);
+        return "saved";
+      });
+      await expect(r.workspace.whileProfileIdle("lab", change)).resolves.toBe("saved");
+      expect(r.deps.abandonProfile).toHaveBeenCalledOnce();
+      expect(r.workspace.connectionTarget.unreached).toMatchObject({ destination: "casey@lab-2", retrying: true });
+      await vi.waitFor(() => expect(r.workspace.connectionTarget.profile?.id).toBe("lab"));
+      await r.workspace.close();
+    });
+
+    it("stops being set to a profile that is removed", async () => {
+      const r = unreachedRig(["unreachable"]);
+      await r.workspace.connect();
+      await r.workspace.whileProfileIdle("lab", () => (r.deps.savedProfileView = () => undefined));
+      const tried = r.tries.mock.calls.length;
+      expect(r.workspace.connectionTarget.unreached).toBeUndefined();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(r.tries).toHaveBeenCalledTimes(tried);
+      await r.workspace.close();
+    });
+  });
+
+  it("lets go of a lost profile, so its host key can be forgotten, and waits for the person (#2680)", async () => {
+    const r = workspaceRig({ savedProfile: "lab" });
+    Object.assign(r.deps, {
+      savedProfileView: () => ({ name: "LAB", destination: "casey@lab", hostKeyPinned: true }),
+      profileRetryMs: [1],
+    });
+    await r.workspace.connect();
+    await r.workspace.releaseLostProfile("other", "x");
+    expect(r.released).toEqual([]);
+    await r.workspace.releaseLostProfile("lab", "Its host key was forgotten.");
+    expect(r.released).toEqual(["lab"]);
+    expect(r.workspace.subscription).toBeUndefined();
+    const target = r.workspace.connectionTarget;
+    expect(target.profile).toBeUndefined();
+    expect(target.unreached).toEqual({
+      id: "lab",
+      name: "LAB",
+      destination: "casey@lab",
+      reason: "Its host key was forgotten.",
+    });
+    expect(r.deps.onDaemonGone).toHaveBeenCalledOnce();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(r.opened).toEqual(["lab"]);
     await r.workspace.close();
   });
 

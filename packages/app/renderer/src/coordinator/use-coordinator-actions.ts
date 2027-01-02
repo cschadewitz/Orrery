@@ -46,6 +46,7 @@ import {
 import { useAuthority, useConnection, useSubscriptionGeneration, useWritability } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import {
+  approvalReport,
   coordinatorActionsSupport,
   expectedActionsBinding,
   sameActionsBinding,
@@ -314,8 +315,7 @@ export function useCoordinatorActions(): CoordinatorActions {
           scope: started,
           report: {
             actionId: action.id,
-            failed: false,
-            message: decision === "approve" ? "Approved. The coordinator carries it out as you." : "Denied.",
+            ...(decision === "approve" ? approvalReport(after) : { failed: false, message: "Denied." }),
           },
         });
         reload();

@@ -514,7 +514,8 @@ orrery_schema::string_enum! {
 orrery_schema::string_enum! {
     /// Where a fire stands: `waiting` for a turn of the coordinator to be told of it, `told` (a turn
     /// answered it), `withheld` (kept from every prompt: `withheld` says why) or `dropped` (its watch
-    /// ended in a way that wakes no turn before one was told: fail closed).
+    /// ended in a way that wakes no turn before one was told: fail closed; or every turn started for it
+    /// failed, and it gets no other, #2676).
     pub enum CoordinatorFireState {
         Waiting = "waiting",
         Told = "told",

@@ -9,7 +9,7 @@
  * they say otherwise, so its words may go only to the connection they were written for. The fence
  * is the one Views use (`./bound-calls.ts`, `boundCalls`):
  *
- * - **A read** (`list`, `digest`) names the connection its screen is drawn for (`expected`). It is
+ * - **A read** (`list`, `history`, `digest`) names the connection its screen is drawn for (`expected`). It is
  *   refused before a client is selected unless that is the connection of the moment, and refused
  *   on its reply when the connection moved meanwhile.
  * - **A change** (`add`, `supersede`, `pin`, `unpin`, `forget`, and the answers `accept`, `reject`,
@@ -36,6 +36,8 @@ import type {
   MemoryEntryResult,
   MemoryForgetParams,
   MemoryForgetResult,
+  MemoryHistoryParams,
+  MemoryHistoryResult,
   MemoryListParams,
   MemoryListResult,
   MemoryPinParams,
@@ -58,6 +60,7 @@ export type MemoryClient = Pick<
   | "memoryPin"
   | "memoryDeclinePin"
   | "memoryList"
+  | "memoryHistory"
   | "memoryAdd"
   | "memorySupersede"
   | "memoryUnpin"
@@ -100,6 +103,7 @@ export function memoryBindingHandlers(deps: MemoryBindingDeps) {
       client.memoryDeclinePin(params),
     ),
     list: read<MemoryListParams, MemoryListResult>((client, params) => client.memoryList(params)),
+    history: read<MemoryHistoryParams, MemoryHistoryResult>((client, params) => client.memoryHistory(params)),
     add: change<MemoryAddParams, MemoryEntryResult>((client, params) => client.memoryAdd(params)),
     supersede: change<MemorySupersedeParams, MemoryEntryResult>((client, params) => client.memorySupersede(params)),
     unpin: change<MemoryUnpinParams, MemoryEntryResult>((client, params) => client.memoryUnpin(params)),

@@ -10,7 +10,6 @@ use orrery_js::{buffer, json, string};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::elicitation::is_reserved;
 use crate::{
     Env, EnvValue, HostSpec, SecretDefinition, SecretDefinitionEnvPurpose, SecretRef, SecretSource, SecretSourceEnv,
     SecretSourceFile, SecretsConfig,
@@ -272,16 +271,7 @@ pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIs
         for (name, SecretRef { secret }) in secret_refs(env) {
             let path = format!("{path}.{name}");
             let Some(def) = secrets.get(secret) else {
-                // The TypeScript looks the id up in a plain object, so one that every object has, like
-                // `constructor`, is found there, bound to no host. For an agent that is another host's
-                // secret, and in a catalog server, whose host is not known here, nothing is said. What it
-                // accepts is kept, so that both read the same files: a session is refused before any read
-                // (`plan_session_secrets`), as it is there.
-                if !is_reserved(secret) {
-                    issue(path, format!("no secret '{secret}' is defined in secrets"));
-                } else if let Some(host_id) = host_id {
-                    issue(path, bound_elsewhere(secret, "undefined", host_id));
-                }
+                issue(path, format!("no secret '{secret}' is defined in secrets"));
                 continue;
             };
             if let Some(destination) = def.destination() {

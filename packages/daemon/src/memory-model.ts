@@ -18,6 +18,7 @@ import {
 } from "@orrery/core";
 import type { MemoryService, MemoryWrite } from "@orrery/engine";
 import type { MemoryChangeSource } from "./subscriptions.js";
+import { MEMORY_HISTORY_MAX } from "@orrery/protocol";
 import type {
   MemoryAcceptParams,
   MemoryAddParams,
@@ -29,6 +30,8 @@ import type {
   MemoryForgetParams,
   MemoryForgetResult,
   MemoryGetParams,
+  MemoryHistoryParams,
+  MemoryHistoryResult,
   MemoryLevelParams,
   MemoryListParams,
   MemoryListResult,
@@ -60,6 +63,8 @@ export interface MemoryModelOptions {
 export interface MemoryModel {
   list(params: MemoryListParams, actor: MutationActor | undefined): Promise<MemoryListResult>;
   get(params: MemoryGetParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
+  /** The moves one entry has made (#1407, protocol 2.190). */
+  history(params: MemoryHistoryParams, actor: MutationActor | undefined): Promise<MemoryHistoryResult>;
   add(params: MemoryAddParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
   supersede(params: MemorySupersedeParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
   pin(params: MemoryLevelParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
@@ -128,6 +133,16 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
     },
     async get(params, actor) {
       return result(await service.get(required(actor), params.id));
+    },
+    async history(params, actor) {
+      const moves = await service.history(required(actor), params.id);
+      const kept = moves.slice(-MEMORY_HISTORY_MAX);
+      return {
+        id: params.id,
+        moves: kept.map((move) => ("replaced" in move ? { ...move, replaced: [...move.replaced] } : { ...move })),
+        earlier: moves.length - kept.length,
+        asOf: now(),
+      };
     },
     async add(params, actor) {
       return result(await service.add(required(actor), write(params), secrets()));

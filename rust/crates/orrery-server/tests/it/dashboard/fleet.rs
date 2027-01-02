@@ -4,7 +4,7 @@
 
 use orrery_auth::principal::Permission;
 use orrery_base::{Json, json};
-use orrery_dashboard::dashboard::hub::{HUB_IDLE_POLL_MS, HUB_WATCHED_POLL_MS};
+use orrery_dashboard::dashboard::hub::{HUB_CONFIGURED_FOR_MS, HUB_IDLE_POLL_MS, HUB_WATCHED_POLL_MS};
 use orrery_js::json::stringify;
 use orrery_model::features::only_features;
 use orrery_protocol::{
@@ -147,6 +147,51 @@ fn says_that_a_member_whose_dashboard_is_off_is_unsupported() {
 }
 
 #[test]
+fn names_the_saved_members_only_while_a_restart_would_change_the_list() {
+    run(async {
+        let _flag = flag_on();
+        let f = Fleet::of(&[("build-box", 0), ("gpu-box", 0)]).await;
+        let fleet = async |token: &str| f.hub.read(token, DashboardPacketKind::Fleet, json!({})).await;
+        let matching = fleet(&f.token).await;
+        assert_eq!(matching["data"].get("configuredMembers"), None);
+        // Held for a while, so an open page does not read the file each time it asks.
+        let save = |list| *f.saved.list.borrow_mut() = list;
+        save(Some(vec!["build-box", "new-box", "new-box"]));
+        assert_eq!(fleet(&f.token).await["data"].get("configuredMembers"), None);
+        assert_eq!(f.saved.reads.get(), 1);
+        f.clock.advance(HUB_CONFIGURED_FOR_MS);
+        let changed = fleet(&f.token).await;
+        assert_eq!(changed["data"]["configuredMembers"], json!(["build-box", "new-box"]));
+        assert_ne!(changed["revision"], matching["revision"]);
+        // What is read is still the list it started with.
+        assert_eq!(
+            changed["data"]["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|member| &member["id"])
+                .collect::<Vec<_>>(),
+            ["build-box", "gpu-box"]
+        );
+        // A caller that sees no member is not told what a restart would add.
+        let scoped = fleet(&f.hub.restricted().await).await;
+        assert_eq!(scoped["data"].get("configuredMembers"), None);
+        // A file that cannot be read now says nothing, and does not fail the fleet.
+        save(None);
+        f.clock.advance(HUB_CONFIGURED_FOR_MS);
+        assert_eq!(fleet(&f.token).await["data"].get("configuredMembers"), None);
+        assert_eq!(f.saved.reads.get(), 3);
+        // The same members in another order are another list, and so is none.
+        for list in [vec!["gpu-box", "build-box"], vec![]] {
+            save(Some(list.clone()));
+            f.clock.advance(HUB_CONFIGURED_FOR_MS);
+            assert_eq!(fleet(&f.token).await["data"]["configuredMembers"], json!(list));
+        }
+        f.close().await;
+    });
+}
+
+#[test]
 fn a_caller_restricted_by_scope_has_its_own_data_and_forbidden_for_every_member() {
     run(async {
         let _flag = flag_on();
@@ -196,9 +241,12 @@ fn never_sends_the_members_credential_workspace_principal_or_address_to_a_caller
             let of_member = json!({ "daemon": "build-box" });
             answers.push(f.hub.read(&f.token, kind, of_member).await);
         }
-        for answer in answers {
-            for secret in f.secrets("build-box") {
-                assert!(!stringify(&answer).contains(&secret), "{secret} in {answer}");
+        for (packet, answer) in answers.iter().enumerate() {
+            for (what, secret) in f.secrets("build-box").iter().enumerate() {
+                assert!(
+                    !stringify(answer).contains(secret),
+                    "secret {what} is in packet {packet}"
+                );
             }
         }
         f.close().await;

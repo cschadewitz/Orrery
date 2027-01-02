@@ -183,6 +183,8 @@ async function reads({ call }) {
 async function absent({ call }, as) {
   for (const params of [{}, { bindingId: "fb-enabled", revision: 1, enabled: false }])
     await call("triggers.setEnabled", params, as);
+  for (const params of [{}, { bindingId: "fb-enabled", effectId: "push-none", reason: "effect-uncertain" }])
+    await call("triggers.settleEffect", params, as);
   await call("intake.list", { bindingId: "fb-disabled" }, as);
   await call("intake.get", { bindingId: "fb-disabled", eventId: "none" }, as);
   await call("triggers.enroll", {}, as);
