@@ -15,10 +15,9 @@ const names = readdirSync(SCENARIOS)
   .map((name) => name.slice(0, -4));
 
 const choose = jobs.systems.steps.find(({ id }) => id === "choose").run;
-const plans = [...choose.match(/scenarios: shares\((.*)\),/)[1].matchAll(/os: "([^"]+)", n: (\d+)/g)].map((plan) => [
-  plan[1],
-  Number(plan[2]),
-]);
+const plans = [
+  ...choose.match(/scenarios: \(if \$all then shares\((.*?\])\) else/)[1].matchAll(/os: "([^"]+)", n: (\d+)/g),
+].map((plan) => [plan[1], Number(plan[2])]);
 
 it("plans all three systems", () => {
   expect(plans.map(([os]) => os).toSorted()).toEqual(["macos-15", "ubuntu-24.04", "windows-2025"]);

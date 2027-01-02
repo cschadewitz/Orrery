@@ -1,0 +1,58 @@
+# A warning on a pull request that changes the source of either daemon and does not ask for a full round of
+# rust-daemon.yml, which compares the two. That round is weekly while `rust-daemon` is incubating
+# (rust/README.md). It never fails for the author.
+name: Rust round reminder
+
+on:
+  pull_request:
+    branches: [main, "release/[0-9]*", "feature/**"]
+    paths:
+      # What the TypeScript daemon is built from, and the Rust one without its test helpers. All of it, so that
+      # a new crate or module is not left out. Of the CLI, what `serve` is put together from
+      # and the plugin host, which the Rust daemon runs too, not the commands.
+      - packages/agents/src/**/*.ts
+      - packages/cli/src/*.ts
+      - packages/cli/src/plugin-host/**/*.ts
+      - packages/core/src/**/*.ts
+      - packages/daemon/src/**/*.ts
+      - packages/engine/src/**/*.ts
+      - packages/integrations/src/**/*.ts
+      - packages/protocol/src/**/*.ts
+      - packages/store/src/**/*.ts
+      - rust/crates/*/src/**
+      - "!rust/crates/orrery-testkit/**"
+      - "!rust/crates/orrery-vectors/**"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: rust-round-reminder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  remind:
+    name: say whether both daemons are compared
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The line `Systems: all` counts only where a file is in the paths of rust-daemon.yml, which does not start
+      # otherwise.
+      - name: Look at the newest commit and the changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD" --jq .commit.message)
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[].filename')
+          starts='^(rust/.*|packages/cli/src/rust-daemon\.ts|packages/cli/test/rust-daemon-2519\.test\.ts|\.github/workflows/rust-daemon\.yml)$'
+          if ! grep -qE "$starts" <<< "$files"; then
+            echo "::warning title=Not compared::This changes the source of a daemon, and only the next weekly round compares both daemons. To compare them before, start the workflow 'Rust daemon' by hand on this branch."
+          elif ! grep -qx 'Systems: all' <<< "$message"; then
+            echo "::warning title=Not compared::This changes the source of a daemon, and only the next weekly round compares both daemons. To compare them before, start the workflow 'Rust daemon' by hand on this branch, or put 'Systems: all' on a line of its own in the newest commit's message."
+          else
+            echo "The newest commit asks for a full round of the workflow 'Rust daemon'."
+          fi
