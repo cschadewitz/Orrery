@@ -11,8 +11,14 @@
  * (rule 12).
  * It scrolls at its own root, in the tree's place (AGENTS.md, "Say where your screen scrolls").
  */
-import { useCallback, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import type { TriggerBatchView, TriggerDetailView, TriggerLaneView, TriggerSummaryView } from "@orrery/protocol";
+import { useRef, type JSX, type ReactNode } from "react";
+import type {
+  TriggerBatchView,
+  TriggerDetailView,
+  TriggerEffectView,
+  TriggerLaneView,
+  TriggerSummaryView,
+} from "@orrery/protocol";
 import { useWritability } from "../../chrome/use-connection.js";
 import { Button, Chip, ObjectId, StateView, Text, Time, counted, textClass } from "../../ui/index.js";
 import {
@@ -24,11 +30,13 @@ import {
   eventCountsText,
   laneCountsText,
   laneText,
+  openEffectReason,
   pauseAction,
   sourceCountsText,
   sourceText,
+  stopOffer,
 } from "./trigger-model.js";
-import { CancelRunsAsk } from "./cancel-runs.js";
+import { ConfirmAsk, useConfirm } from "./confirm-ask.js";
 import { FeedbackLog } from "./feedback-panel.js";
 import type { Triggers } from "./use-triggers.js";
 import "./triggers.css";
@@ -123,26 +131,9 @@ function BindingCard({ view, binding, triggers, open, onToggle, onOpenRun }: Bin
         ? "Waiting for the daemon to answer"
         : undefined;
   const cancel = cancelOffer(view);
-  const [asking, setAsking] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
-  // The control leaves when its runs do: focus on it moves to its neighbour, never to the page (rule 10).
-  const cancelRef = useCallback((element: HTMLButtonElement) => {
-    cancelButton.current = element;
-    return () => {
-      if (element === document.activeElement) toggle.current?.focus();
-      cancelButton.current = null;
-    };
-  }, []);
-  const returnFocus = useRef(false);
-  const armed = asking && cancel !== undefined && cannot === undefined;
-  // The question goes when what it asked about does, so a later run does not bring it back armed.
-  useLayoutEffect(() => {
-    if (asking && !armed) setAsking(false);
-    if (armed || !returnFocus.current) return;
-    returnFocus.current = false;
-    cancelButton.current?.focus();
-  }, [asking, armed]);
+  const focusCard = () => toggle.current?.focus();
+  const confirm = useConfirm(cancel && cannot === undefined ? view.bindingId : undefined, focusCard);
   return (
     <article className="orrery-triggers__card" aria-label={`${view.repositoryName}, ${bindingStateText(view)}`}>
       <div className="orrery-triggers__head">
@@ -185,31 +176,28 @@ function BindingCard({ view, binding, triggers, open, onToggle, onOpenRun }: Bin
             {action === "pause" ? "Pause" : "Resume"}
           </Button>
         )}
-        {cancel && !armed && (
+        {cancel && !confirm.armed && (
           <Button
-            ref={cancelRef}
+            ref={confirm.buttonRef}
             size="sm"
-            onClick={() => setAsking(true)}
+            onClick={confirm.ask}
             {...(cannot ? { disabled: true, disabledReason: cannot } : {})}
           >
             {cancel.label}
           </Button>
         )}
       </div>
-      {armed && (
-        <CancelRunsAsk
+      {confirm.armed && cancel && (
+        <ConfirmAsk
           label={`Confirm cancelling the runs of ${view.repositoryName}`}
           consequence={cancel.consequence}
           confirm={cancel.confirm}
-          onKeep={(focus) => {
-            returnFocus.current = focus;
-            setAsking(false);
-          }}
+          onKeep={confirm.onKeep}
           onConfirm={() => {
-            setAsking(false);
+            confirm.close();
             triggers.setEnabled(view, "cancel");
           }}
-          onLeaveHoldingFocus={() => toggle.current?.focus()}
+          onLeaveHoldingFocus={confirm.onLeaveHoldingFocus}
         />
       )}
       {report && (
@@ -217,18 +205,43 @@ function BindingCard({ view, binding, triggers, open, onToggle, onOpenRun }: Bin
           {report.message}
         </Text>
       )}
-      {open && <BindingDetail triggers={triggers} onOpenRun={onOpenRun} />}
+      {open && (
+        <BindingDetail
+          triggers={triggers}
+          onOpenRun={onOpenRun}
+          stop={
+            triggers.canSettle
+              ? {
+                  cannot,
+                  focusCard,
+                  onStop: (effect, reason) => triggers.settleEffect(view.bindingId, effect, reason),
+                }
+              : undefined
+          }
+        />
+      )}
       {open && triggers.canInspect && <FeedbackLog bindingId={view.bindingId} binding={binding} />}
     </article>
   );
 }
 
+/** Stopping an effect left open, where the daemon takes it. */
+interface StopEffects {
+  /** Why it cannot be done now. */
+  cannot: string | undefined;
+  /** Where focus goes when an effect's control leaves. */
+  focusCard: () => void;
+  onStop: (effect: TriggerEffectView, reason: string) => void;
+}
+
 function BindingDetail({
   triggers,
   onOpenRun,
+  stop,
 }: {
   triggers: Triggers;
   onOpenRun: (runId: string) => void;
+  stop: StopEffects | undefined;
 }): JSX.Element {
   const { detail } = triggers;
   if (detail.phase === "off" || detail.phase === "loading")
@@ -258,7 +271,7 @@ function BindingDetail({
   return (
     <section className="orrery-triggers__lanes" aria-label="Pull requests">
       {view.laneViews.map((lane) => (
-        <Lane key={lane.prNumber} lane={lane} view={view} onOpenRun={onOpenRun} />
+        <Lane key={lane.prNumber} lane={lane} view={view} onOpenRun={onOpenRun} stop={stop} />
       ))}
       {view.nextLaneCursor !== undefined && (
         <Text style="caption" as="p">
@@ -273,10 +286,12 @@ function Lane({
   lane,
   view,
   onOpenRun,
+  stop,
 }: {
   lane: TriggerLaneView;
   view: TriggerDetailView;
   onOpenRun: (runId: string) => void;
+  stop: StopEffects | undefined;
 }): JSX.Element {
   return (
     <div className="orrery-triggers__lane">
@@ -294,7 +309,7 @@ function Lane({
         ].join(" · ")}
       </Text>
       {lane.batches.map((batch) => (
-        <Batch key={batch.batchId} batch={batch} onOpenRun={onOpenRun} />
+        <Batch key={batch.batchId} batch={batch} lane={lane} onOpenRun={onOpenRun} stop={stop} />
       ))}
       {lane.olderBatches && (
         <Text style="caption" as="p">
@@ -305,7 +320,17 @@ function Lane({
   );
 }
 
-function Batch({ batch, onOpenRun }: { batch: TriggerBatchView; onOpenRun: (runId: string) => void }): JSX.Element {
+function Batch({
+  batch,
+  lane,
+  onOpenRun,
+  stop,
+}: {
+  batch: TriggerBatchView;
+  lane: TriggerLaneView;
+  onOpenRun: (runId: string) => void;
+  stop: StopEffects | undefined;
+}): JSX.Element {
   const runId = batch.dispatch?.runId;
   return (
     <div className="orrery-triggers__batch">
@@ -331,7 +356,7 @@ function Batch({ batch, onOpenRun }: { batch: TriggerBatchView; onOpenRun: (runI
         <ul className="orrery-triggers__effects" aria-label="Effects">
           {batch.effects.map((effect) => (
             <li key={effect.effectId}>
-              <Text style="caption">{effectText(effect)}</Text>
+              <Effect effect={effect} reason={openEffectReason(lane, batch, effect)} stop={stop} />
             </li>
           ))}
         </ul>
@@ -342,6 +367,55 @@ function Batch({ batch, onOpenRun }: { batch: TriggerBatchView; onOpenRun: (runI
         </Text>
       )}
     </div>
+  );
+}
+
+/** One effect's outcome, and for one left open for a person, the way to stop it. */
+function Effect({
+  effect,
+  reason,
+  stop,
+}: {
+  effect: TriggerEffectView;
+  /** Why it is left open, when it is. */
+  reason: string | undefined;
+  stop: StopEffects | undefined;
+}): JSX.Element {
+  const offered = reason !== undefined && stop !== undefined;
+  // For the reason shown: one that changes while the question stands takes the question with it.
+  const subject = offered && stop.cannot === undefined ? `${effect.effectId} ${reason}` : undefined;
+  const confirm = useConfirm(subject, () => stop?.focusCard());
+  const offer = stopOffer(effect);
+  return (
+    <>
+      <div className="orrery-triggers__head">
+        <Text style="caption">{effectText(effect)}</Text>
+        {offered && !confirm.armed && (
+          <Button
+            ref={confirm.buttonRef}
+            size="sm"
+            aria-label={offer.label}
+            onClick={confirm.ask}
+            {...(stop.cannot ? { disabled: true, disabledReason: stop.cannot } : {})}
+          >
+            Stop trying
+          </Button>
+        )}
+      </div>
+      {offered && confirm.armed && (
+        <ConfirmAsk
+          label={offer.label}
+          consequence={offer.consequence}
+          confirm="Confirm stop"
+          onKeep={confirm.onKeep}
+          onConfirm={() => {
+            confirm.close();
+            stop.onStop(effect, reason);
+          }}
+          onLeaveHoldingFocus={confirm.onLeaveHoldingFocus}
+        />
+      )}
+    </>
   );
 }
 

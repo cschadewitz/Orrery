@@ -9,7 +9,8 @@
  *
  * - its id was recorded from a successful comment effect of this pull request in the outbox; or
  * - it is the comment of a comment effect the outbox holds for this exact repository and pull
- *   request, and not known to have failed (pending, uncertain or succeeded): its author is the
+ *   request, and not known to have failed (pending, uncertain, succeeded, or stopped by a person
+ *   while its outcome was unknown): its author is the
  *   publisher's own verified account, its exact body has the intent's stored digest, and its
  *   tag verifies under the daemon's key for that effect on this pull request. This covers a
  *   comment whose creation answer was lost and is not reconciled yet; it is the same match the
@@ -74,7 +75,10 @@ export async function feedbackOwnEffects(input: FeedbackOwnEffectsInput): Promis
     }
     if (
       intent.kind === "comment" &&
-      (view.state === "pending" || view.state === "uncertain" || view.state === "success")
+      (view.state === "pending" ||
+        view.state === "uncertain" ||
+        view.state === "success" ||
+        outcome?.reason === "settled-by-person")
     )
       open.set(intent.effectId, intent.bodyDigest);
   }

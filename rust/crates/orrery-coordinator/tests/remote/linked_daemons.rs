@@ -270,6 +270,37 @@ fn refuses_a_daemon_only_delegation_enrolled_the_coordinator_never_uses_delegati
 
 #[cfg(unix)]
 #[test]
+fn sends_nothing_while_an_enrollment_of_that_remote_runs_whose_one_lock_stands_beside_delegations_record() {
+    local(async {
+        let _on = remote_on();
+        let (linked, here, _) = enrolled().await;
+        let record = enrollment_file(&here.config_dir(), "box", EnrollmentPurpose::Delegation);
+        let lock = format!("{record}.lock");
+        let (pid, host) = (orrery_sys::process::parent(), orrery_sys::os::hostname());
+        let links = here.links(&linked);
+        // Also when the lock cannot be read: only one that is not there is no lock.
+        for unreadable in [false, true] {
+            if unreadable {
+                std::fs::create_dir(&lock).unwrap();
+            } else {
+                std::fs::write(&lock, json!({ "pid": pid, "host": host }).to_string()).unwrap();
+            }
+            let row = links.one().await;
+            assert_eq!(problem(&row), LinkedDaemonProblem::NotEnrolled);
+            assert!(told(&row).contains("being enrolled"), "{}", told(&row));
+            assert_eq!(linked.opened.get(), 0);
+            if unreadable {
+                std::fs::remove_dir(&lock).unwrap();
+            } else {
+                std::fs::remove_file(&lock).unwrap();
+            }
+        }
+        assert!(links.one().await.problem.is_none());
+    });
+}
+
+#[cfg(unix)]
+#[test]
 fn refuses_a_changed_route_a_changed_workspace_an_expired_or_missing_credential_all_before_ssh() {
     local(async {
         let _on = remote_on();

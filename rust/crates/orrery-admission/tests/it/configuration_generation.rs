@@ -421,6 +421,96 @@ fn a_launch_keeps_its_generation_across_an_apply() {
     });
 }
 
+/// The generation a start that names `before` is captured from.
+async fn started(generations: &ConfigurationGenerations, before: &str) -> Result<String> {
+    started_by(generations, before, true).await
+}
+
+async fn started_by(generations: &ConfigurationGenerations, before: &str, across_restart: bool) -> Result<String> {
+    let selection = LaunchSelection {
+        expected_config_generation: Some(before.to_owned()),
+        across_restart,
+        ..LaunchSelection::workflow("flow")
+    };
+    let launch = generations.capture_launch(selection).await?;
+    Ok(launch.generation_id().to_owned())
+}
+
+#[test]
+fn a_start_proposed_before_a_restart_is_captured_from_the_same_configuration_in_use_now() {
+    local(async {
+        let (world, generations) = fixture().await;
+        let before = generations.current().snapshot.id.clone();
+        let next = world.boot(&config(), "one").await.unwrap();
+        let now = next.current().snapshot.id.clone();
+        assert_ne!(now, before);
+        assert_eq!(started(&next, &before).await.unwrap(), now);
+        // Only for a start that says it may be from before a restart: anyone else reads the one in use first.
+        let refused = started_by(&next, &before, false).await;
+        assert_eq!(error(refused), ErrorCode::ConfigStale);
+    });
+}
+
+#[test]
+fn a_start_proposed_before_a_restart_is_refused_once_anything_recorded_changed() {
+    local(async {
+        let (world, generations) = fixture().await;
+        let before = generations.current().snapshot.id.clone();
+        let refused = async |next: ConfigurationGenerations| {
+            assert_eq!(error(started(&next, &before).await), ErrorCode::ConfigStale);
+        };
+        let again = async || world.boot(&config(), "one").await.unwrap();
+        refused(world.restart().await).await;
+        world.set_assets(assets([definition("2", "initial")]));
+        refused(again().await).await;
+        let added = parse_prompt_template("---\nid: added\n---\nhello", None).unwrap();
+        world.set_assets(GenerationAssets {
+            templates: vec![added],
+            ..assets([first()])
+        });
+        refused(again().await).await;
+        world.set_assets(assets([first()]));
+        world.records.borrow_mut().get_mut(&before).unwrap()["savedRevision"] = json!("edited");
+        refused(again().await).await;
+        world.records.borrow_mut().remove(&before);
+        refused(again().await).await;
+    });
+}
+
+#[test]
+fn a_start_proposed_before_a_restart_needs_the_same_runtime_as_its_loader_reports_it() {
+    local(async {
+        for (first_told, second_told, same) in [
+            (Some("sha-a"), Some("sha-a"), true),
+            (Some("sha-a"), Some("sha-b"), false),
+            (None, None, false),
+        ] {
+            let agents = registry(&typed(&config()));
+            let loaded = |told: Option<&str>| GenerationAssets {
+                agents: Some(agents.clone()),
+                runtime_fingerprint: told.map(str::to_owned),
+                ..assets([first()])
+            };
+            let world = World::new(loaded(first_told));
+            let before = world
+                .boot(&config(), "one")
+                .await
+                .unwrap()
+                .current()
+                .snapshot
+                .id
+                .clone();
+            world.set_assets(loaded(second_told));
+            let next = world.boot(&config(), "one").await.unwrap();
+            let answer = started(&next, &before).await;
+            match same {
+                true => assert_eq!(answer.unwrap(), next.current().snapshot.id),
+                false => assert_eq!(error(answer), ErrorCode::ConfigStale),
+            }
+        }
+    });
+}
+
 #[test]
 fn stale_guards_are_refused_and_no_other_workflow_gets_in() {
     local(async {

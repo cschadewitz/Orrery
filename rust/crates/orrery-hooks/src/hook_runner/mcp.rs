@@ -107,7 +107,7 @@ type Answered = Result<HookMcpAnswer, HookMcpFailure>;
 /// Call the tool once. Fails with [`HookMcpFailure::NotSent`] when it was not called.
 pub async fn call_hook_mcp_tool(request: HookMcpToolRequest, options: HookMcpToolOptions) -> Answered {
     const NOT_STARTED: HookMcpFailure = HookMcpFailure::NotSent("the server could not be started");
-    let Ok(slot) = options.slots.acquire(&options.signal).await else {
+    let Ok(slot) = options.slots.acquire(&options.signal, request.event).await else {
         return Err(HookMcpFailure::NotSent("stopped while waiting for a process slot"));
     };
     let root = options.scratch_root.unwrap_or_else(orrery_sys::os::tmpdir);

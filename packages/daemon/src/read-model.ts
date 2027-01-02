@@ -15,7 +15,8 @@
  *
  * Every method builds a `Pass`: a per-call cache of run summaries, work items, requests and
  * leases. One `runs.list` over a hundred runs sharing one work item reads that work item
- * once, and no cache outlives the call, so nothing here serves a name it cached earlier.
+ * once, and the cache ends with the call, so nothing here serves a name it cached earlier. What
+ * a run's log says is kept between calls, for as long as that log is unchanged (`RunMemo`, #2683).
  *
  * The store underneath re-reads too, as of #196: `JsonFileDocumentStore` trusts its cached
  * collection only while the file's `{ino, size, mtimeMs}` is unchanged, so a long-lived
@@ -86,7 +87,7 @@ import {
   type Orchestrator,
   type PlanService,
 } from "@orrery/engine";
-import { redactExecutionValue, type WorkItemClaim } from "@orrery/store";
+import { RunMemo, redactExecutionValue, type WorkItemClaim } from "@orrery/store";
 import {
   INLINE_WORKFLOW_SEPARATOR,
   compareRunsListOrder,
@@ -470,6 +471,9 @@ function traversalView(state: RunState, def: WorkflowDefinition | undefined): Ru
   return out;
 }
 
+/** How many runs' logs one list reads at once. */
+const READERS = 8;
+
 /**
  * One call's caches. Names come from documents that several runs share, and liveness from a
  * lease listing that costs one directory read however many runs are in it.
@@ -485,6 +489,7 @@ class Pass {
     private readonly orc: Orchestrator,
     readonly asOf: string,
     private readonly usage: RunUsageReader,
+    private readonly listed: RunMemo<RunFacts | undefined>,
   ) {}
 
   get now(): number {
@@ -518,11 +523,27 @@ class Pass {
 
   /** `undefined` when the run has no log - a child a parent still points at, a rolled-back store. */
   async runFacts(runId: string): Promise<RunFacts | undefined> {
-    if (!this.facts.has(runId)) {
-      const events = await this.orc.stores.events.readTypes(runId, LIST_EVENT_TYPES);
-      this.facts.set(runId, events.length ? runFacts(events) : undefined);
-    }
+    if (!this.facts.has(runId))
+      this.facts.set(
+        runId,
+        await this.listed.get(runId, async () => {
+          const events = await this.orc.stores.events.readTypes(runId, LIST_EVENT_TYPES);
+          return events.length ? runFacts(events) : undefined;
+        }),
+      );
     return this.facts.get(runId);
+  }
+
+  /**
+   * The facts of every run a list goes through, a few at a time: most of the wait is for files. A log
+   * that cannot be read is left to the list, which asks again and answers for it.
+   */
+  async readAhead(runIds: readonly string[]): Promise<void> {
+    let next = 0;
+    const reader = async () => {
+      while (next < runIds.length) await this.runFacts(runIds[next++]!).catch(() => undefined);
+    };
+    await Promise.all(Array.from({ length: READERS }, reader));
   }
 
   /**
@@ -694,6 +715,8 @@ export class ReadModel {
   private readonly usage: RunUsageReader;
   /** Which runs belong to an eval trial (#2465): fixed at creation, so it outlives a call too. */
   private readonly trials: EvalTrials;
+  /** What a list row needs of each run's log, while that log is unchanged. */
+  private readonly listed = new RunMemo<RunFacts | undefined>(() => this.orc.stores.events);
   /** The plan projection, or `undefined` when this daemon was given no plan service. */
   readonly plans: PlanModel | undefined;
   /** The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on. */
@@ -730,7 +753,7 @@ export class ReadModel {
   }
 
   private pass(): Pass {
-    return new Pass(this.orc, this.clock.isoNow(), this.usage);
+    return new Pass(this.orc, this.clock.isoNow(), this.usage, this.listed);
   }
 
   /** Newest first, filtered, paged. A run whose log has gone missing is skipped, not faked. */
@@ -748,6 +771,7 @@ export class ReadModel {
     const dryRuns = params.dryRuns ?? (only || params.parentRunId ? "include" : "exclude");
     // Nor is an eval trial (#2465): the same defaults.
     const evalTrials = params.evalTrials ?? (only || params.parentRunId ? "include" : "exclude");
+    await pass.readAhead(ids);
     for (const id of ids) {
       const facts = await pass.runFacts(id);
       if (!facts) continue;

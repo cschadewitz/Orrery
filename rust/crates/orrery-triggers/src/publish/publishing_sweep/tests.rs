@@ -5,16 +5,21 @@
 use std::cell::Cell;
 
 use async_trait::async_trait;
-use orrery_model::{FeedbackBatch, FeedbackDispatchIntentReceipt, FeedbackEffectOutcome, FeedbackEffectOutcomePush};
+use orrery_base::ErrorCode;
+use orrery_model::{
+    FeedbackBatch, FeedbackDispatchIntentReceipt, FeedbackEffectOutcome, FeedbackEffectOutcomeKind,
+    FeedbackEffectOutcomePush,
+};
 use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::publish::git_publisher::PublishResult;
+use crate::publish::publication::{FeedbackSettledBy, feedback_effect_ids};
 use crate::testing::lanes::{AT, batch_for, clock_at, intent_for, key_of, lane_with, memory_lanes, rewrite, unguarded};
 
 use FeedbackLaneState::{Accumulating, Held, Idle, Publishing, Running};
 use FeedbackReasonCode::{
-    EffectUncertain, HeadMoved, ProtectedPath, ProviderRefused, RunInterrupted, VerifyProvisional,
+    EffectUncertain, HeadMoved, ProtectedPath, ProviderRefused, RunInterrupted, SettledByPerson, VerifyProvisional,
 };
 use FeedbackRunEndStatus::{Cancelled, Completed, Failed};
 
@@ -79,6 +84,8 @@ struct Publisher {
     published: RefCell<Vec<FeedbackRunEnd>>,
     /// Another writer moves the lane while its batch is published.
     overtaken: Cell<bool>,
+    /// The stops asked for, each with how often the batch had been published by then.
+    stops: RefCell<Vec<(String, FeedbackOpenEffect, usize)>>,
 }
 
 #[async_trait(?Send)]
@@ -94,6 +101,19 @@ impl FeedbackPublisher for Publisher {
             Some((pr_number, result)) if *pr_number == key.pr_number => result.clone(),
             _ => Ok(self.result.borrow().clone()),
         }
+    }
+
+    async fn settle_open(
+        &self,
+        batch: &FeedbackBatch,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        authorize()?;
+        let published = self.published.borrow().len();
+        let stop = (batch.batch_id.clone(), effect.clone(), published);
+        self.stops.borrow_mut().push(stop);
+        Ok(by_person(&effect.effect_id))
     }
 }
 
@@ -117,6 +137,7 @@ impl World {
             of: RefCell::default(),
             published: RefCell::default(),
             overtaken: Cell::default(),
+            stops: RefCell::default(),
         });
         let run = Rc::new(Cell::new(Some(Completed)));
         let ended = run.clone();
@@ -418,4 +439,77 @@ async fn handles_at_most_limit_lanes_and_rotates_past_those_that_stay_uncertain_
     let published = t.publisher.published.borrow();
     let order: Vec<_> = published.iter().map(|end| end.batch.lane.pr_number).collect();
     assert_eq!(order, [1, 2, 3, 1, 2, 1]);
+}
+
+// ------------------------------------------------------------------ a person's stop (#454)
+// What the stop itself reads and writes is in publication/tests.rs.
+
+fn by_person(effect_id: &str) -> FeedbackSettled {
+    let stopped = FeedbackEffectOutcomePush {
+        reason: Some(SettledByPerson),
+        ..FeedbackEffectOutcomePush::new(effect_id.to_owned(), FeedbackEffectOutcomeKind::Failed, AT.to_owned())
+    };
+    FeedbackSettled {
+        by: FeedbackSettledBy::Person,
+        outcome: stopped.into(),
+    }
+}
+
+impl World {
+    async fn settle(&self, key: &FeedbackLaneKey, effect: &FeedbackOpenEffect) -> Result<FeedbackSettled> {
+        let authorize: FeedbackAuthorize = Rc::new(|| Ok(()));
+        self.sweep.settle(key, effect, &authorize).await
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn settles_the_lanes_own_effect_first_publishes_after_it_and_keeps_the_stop_if_that_fails() {
+    for (fails, state) in [(false, Accumulating), (true, Publishing)] {
+        let t = World::new();
+        let waiting = |lane: &mut FeedbackLane| {
+            lane.reason = Some(EffectUncertain);
+            lane.pending = vec!["fev_9".to_owned()];
+            lane.pending_first_at = Some(AT.to_owned());
+            lane.pending_last_at = Some(AT.to_owned());
+        };
+        let key = t.lane_with(1, Some("run_1"), waiting).await;
+        t.publishes(refused(EffectState::Failed, SettledByPerson));
+        if fails {
+            let down = Err(OrreryError::plain("GitHub is down"));
+            t.publisher.of.replace(Some((1, down)));
+        }
+        let batch_id = batch_for(&key).batch_id;
+        let shown = FeedbackOpenEffect {
+            effect_id: feedback_effect_ids(&batch_id).push,
+            reason: "effect-uncertain".to_owned(),
+        };
+        let other = FeedbackOpenEffect {
+            reason: "verify-provisional".to_owned(),
+            ..shown.clone()
+        };
+        for (key, effect) in [(&key, &other), (&key_of(2), &shown)] {
+            let refused = t.settle(key, effect).await.unwrap_err();
+            assert!(refused.is(ErrorCode::RevisionStale), "{refused}");
+        }
+        assert_eq!(t.publisher.stops.borrow().len(), 0);
+        assert_eq!(t.settle(&key, &shown).await.unwrap(), by_person(&shown.effect_id));
+        assert_eq!(*t.publisher.stops.borrow(), [(batch_id, shown, 0)]);
+        assert_eq!(t.publisher.published.borrow().len(), 1);
+        let lane = t.get(&key).await;
+        assert_eq!((lane.state, lane.pending), (state, vec!["fev_9".to_owned()]));
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn stops_nothing_on_a_lane_that_asks_for_nobody() {
+    let t = World::new();
+    let key = t.lane(1).await;
+    let effect = FeedbackOpenEffect {
+        effect_id: feedback_effect_ids(&batch_for(&key).batch_id).push,
+        reason: "effect-uncertain".to_owned(),
+    };
+    let refused = t.settle(&key, &effect).await.unwrap_err();
+    assert!(refused.is(ErrorCode::RevisionStale), "{refused}");
+    assert_eq!(t.publisher.published.borrow().len(), 0);
+    assert_eq!(t.publisher.stops.borrow().len(), 0);
 }

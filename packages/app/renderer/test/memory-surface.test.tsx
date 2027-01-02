@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { MEMORY_METHODS, MEMORY_READ_METHODS, type MemoryEntryView } from "@orrery/protocol";
+import { MEMORY_METHODS, MEMORY_READ_METHODS, type MemoryEntryView, type MemoryMoveView } from "@orrery/protocol";
 import { memoryUrl } from "../src/route-table.js";
 import { hasUpdateDrafts } from "../src/update-drafts.js";
 import type { FakeBridge } from "./fake-bridge.js";
@@ -142,6 +142,103 @@ describe("the notes", () => {
     const old = await detail("Use npm.");
     expect(fact(old, "Status")).toContain("another note replaced it");
     expect(within(old).queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
+  it("shows the moves a note has made, with who, why and the notes they name", async () => {
+    mount();
+    await openMemory();
+    const agent = { kind: "agent", actor: "keeper" } as const;
+    const person = { kind: "person", actor: "person-1" } as const;
+    const at = "2026-12-10T09:00:00.000Z";
+    let moves: MemoryMoveView[] = [
+      { at, origin: agent, kind: "written", status: "proposed", level: "L1", replaced: [] },
+      { at, origin: person, kind: "activated", replaced: [REPLACED] },
+      {
+        at,
+        origin: { kind: "policy", policy: "promotion-v1" },
+        kind: "level",
+        from: "L1",
+        to: "L3",
+        reason: "Often read.",
+      },
+      { at, origin: person, kind: "newer-kind" },
+    ];
+    fake.script({
+      "memory.history": ({ id }) => ({ ok: true, result: { id, moves, earlier: 2, asOf: MEMORY_AS_OF } }),
+    });
+    choose("Use pnpm, not npm.");
+    const article = await detail("Use pnpm, not npm.");
+    await waitFor(() => expect(fact(article, "Moves")).toMatch(/2\searlier moves not shown\./));
+    const items = within(within(article).getByRole("list", { name: "Moves" })).getAllByRole("listitem");
+    const said = items.map((item) => item.textContent ?? "");
+    expect(said[0]).toMatch(/Proposed by an agent$/);
+    expect(said[1]).toMatch(/Accepted, replacing .+ by a person$/);
+    expect(said[2]).toMatch(/Pinned by the policy promotion-v1Often read\.$/);
+    expect(said[3]).toMatch(/newer-kind by a person$/);
+    // Read again when memory changes, wherever the change was made.
+    moves = [...moves, { at, origin: person, kind: "confirmed" }];
+    act(() =>
+      fake.notify({ jsonrpc: "2.0", method: "memory.changed", params: { subscriptionId: "sub_1", at } } as never),
+    );
+    await waitFor(() => expect(fact(article, "Moves")).toContain("Confirmed by a person"));
+    // The note a move names opens.
+    fireEvent.click(within(items[1]!).getByRole("button"));
+    expect(await detail("Use npm.")).toBeTruthy();
+  });
+
+  it("keeps the moves, marked as an earlier read, only when a later read got no answer", async () => {
+    mount();
+    await openMemory();
+    const at = "2026-12-10T09:00:00.000Z";
+    const reason = "said before it was forgotten";
+    const stale: MemoryMoveView = { at, origin: { kind: "system" }, kind: "stale", reason };
+    const reads = () => params("memory.history").length;
+    const again = async () => {
+      const before = reads();
+      act(() =>
+        fake.notify({ jsonrpc: "2.0", method: "memory.changed", params: { subscriptionId: "sub_1", at } } as never),
+      );
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    };
+    for (const [code, message] of [
+      ["MEMORY_INVALID", "no memory entry"],
+      ["AUTH_FORBIDDEN", "not permitted"],
+    ] as const) {
+      fake.script({
+        "memory.history": ({ id }) => ({
+          ok: true,
+          result: { id, moves: [stale], earlier: 0, asOf: MEMORY_AS_OF },
+        }),
+      });
+      choose("Use pnpm, not npm.");
+      const article = await detail("Use pnpm, not npm.");
+      await again();
+      await waitFor(() => expect(fact(article, "Moves")).toContain(reason));
+      expect(fact(article, "Moves")).not.toContain("As it was at");
+      fake.fail("memory.history", { code: "AGENT_TRANSPORT", message: "the daemon went away" });
+      await again();
+      await waitFor(() => expect(fact(article, "Moves")).toMatch(/^As it was at .*the daemon went away/));
+      expect(fact(article, "Moves")).toContain(reason);
+      // The daemon answered, and would not tell: what it told before goes.
+      fake.fail("memory.history", { code, message });
+      await again();
+      await waitFor(() => expect(fact(article, "Moves")).toBe(`The moves could not be read: ${message}`));
+    }
+  });
+
+  it("says when the moves cannot be read, and has no such part on a daemon without them", async () => {
+    mount();
+    fake.fail("memory.history", { code: "MEMORY_INVALID", message: "the journal is busy" });
+    await openMemory();
+    const article = await detail("Run lint before pushing.");
+    await waitFor(() => expect(fact(article, "Moves")).toBe("The moves could not be read: the journal is busy"));
+    cleanup();
+    while (teardown.length) teardown.pop()?.();
+    mount({ methods: MEMORY_METHODS.filter((method) => method !== "memory.history") });
+    await openMemory();
+    const older = await detail("Run lint before pushing.");
+    expect(within(older).queryByText("Moves", { selector: "dt" })).toBeNull();
+    expect(params("memory.history")).toEqual([]);
   });
 
   it("opens the run a note came from", async () => {

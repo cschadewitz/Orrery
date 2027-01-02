@@ -11,11 +11,16 @@
  * nonsecret target snapshot. Electron-free so the transitions can be tested directly.
  */
 import { UpdatePreflightRefusal } from "./updates.js";
-import { daemonEndpoint, type DaemonConnectionRequest, type DaemonTargetSnapshot } from "../daemon-connection.js";
+import {
+  daemonEndpoint,
+  type DaemonConnectionRequest,
+  type DaemonTargetSnapshot,
+  type UnreachedProfile,
+} from "../daemon-connection.js";
 import type { ProfileLease } from "./remote-profiles.js";
 import { serverKey } from "./remote-credentials.js";
-import type { RemoteCommand } from "@orrery/protocol/remote-access";
-import { ConnectionRefusal, type ConnectionCandidate } from "./connection-target.js";
+import { TunnelRefusal, type RemoteCommand, type TunnelRefusalCode } from "@orrery/protocol/remote-access";
+import { connectionFailure, ConnectionRefusal, type ConnectionCandidate } from "./connection-target.js";
 import { FirstRunRefusal } from "./first-run/refusal.js";
 import { handOffStoreForUpdate, type StoppedReservation } from "./first-run/update-handoff.js";
 import type { UpdateHandoff } from "@orrery/protocol/update-handoff";
@@ -148,6 +153,14 @@ export interface WorkspaceDeps {
   savedProfile?: string | undefined;
   /** Open a profile's tunnel and credential. Absent: profiles are refused. */
   openProfile?: (id: string, options?: { signInAgain?: boolean }) => Promise<ProfileLease>;
+  /** A saved profile's name, and whether its host key is pinned, without connecting (#2679). */
+  savedProfileView?: (id: string) => { name: string; destination: string; hostKeyPinned: boolean } | undefined;
+  /** Stop a tunnel of the profile that only a retry is opening, so the profile can be changed. */
+  abandonProfile?: (id: string) => Promise<void>;
+  /** Run a retry of a saved profile under the app's writer fence; a refusal waits for the next one. */
+  background?: (run: () => Promise<void>) => Promise<void>;
+  /** Test seam: the waits between tries of a saved profile that could not be reached. */
+  profileRetryMs?: readonly number[];
   /**
    * The credential a saved HTTPS connection (#1646) holds for exactly this URL, read before the
    * client exists. `undefined`: none, and the URL keeps its usual credential sources.
@@ -196,6 +209,26 @@ export function storeRoot(chosen: string): string {
 }
 
 /** Nothing bundled means nothing to start; the message says what to do instead. */
+/** The waits between tries of a saved profile that could not be reached at start (#2679); the last repeats. */
+export const PROFILE_RETRY_MS = [2_000, 5_000, 15_000, 30_000] as const;
+/**
+ * The refusals another try can get past by itself. Every other one (a changed host key, a refused
+ * key, a login nobody approved, a credential problem) needs the person, so it is never repeated.
+ */
+const PASSING = new Set<TunnelRefusalCode>([
+  "unreachable",
+  "timeout",
+  "ssh-failed",
+  "tailnet-unavailable",
+  "tailnet-offline",
+]);
+const passing = (error: unknown): boolean => error instanceof TunnelRefusal && PASSING.has(error.code);
+
+/** A saved profile that is the app's connection and was not reached. Current only at its `epoch`. */
+interface Unreached extends UnreachedProfile {
+  epoch: number;
+}
+
 export class NoBundledDaemonError extends Error {
   override readonly name = "NoBundledDaemonError";
   constructor(path: string) {
@@ -226,6 +259,11 @@ export class Workspace {
   private savedProfile: string | undefined;
   /** The profile tunnel the current client goes through, if any. Released when it stops being current. */
   private lease: ProfileLease | undefined;
+  private lastUnreached: Unreached | undefined;
+  private profileRetry: ReturnType<typeof setTimeout> | undefined;
+  private profileRetrying: Promise<void> | undefined;
+  /** Changes to the unreached profile under way: no retry starts, and one that ends adopts nothing. */
+  private profileRetryHolds = 0;
   /** Keep a live bundled daemon running when the UI leaves it; switching is not cancellation. */
   private parked: BundledDaemon | undefined;
   private get parkedDefault(): BundledDaemon | undefined {
@@ -604,7 +642,13 @@ export class Workspace {
             },
           }
         : {}),
+      ...(this.unreached ? { unreached: unreachedView(this.unreached) } : {}),
     };
+  }
+
+  /** Any later target has another epoch, so this one never outlives the connection it is about. */
+  private get unreached(): Unreached | undefined {
+    return this.lastUnreached?.epoch === this.epoch ? this.lastUnreached : undefined;
   }
 
   /** A saved target (URL or profile) replaces the bundled default. */
@@ -1585,6 +1629,7 @@ export class Workspace {
   /** Ordinary quit cleanup. Never escalates or certifies a reserved updater stop. */
   async close(): Promise<void> {
     this.closed = true;
+    clearTimeout(this.profileRetry);
     await this.pending;
     this.stream?.close();
     this.stream = undefined;
@@ -1664,20 +1709,11 @@ export class Workspace {
         lease = await this.deps.openProfile(profileId);
         url = lease.url;
       } catch (e) {
-        const reason = `the saved SSH profile could not connect: ${e instanceof Error ? e.message : "unknown failure"}`;
-        this.deps.onError?.(reason, e);
+        const reason = e instanceof Error ? e.message : "unknown failure";
+        this.deps.onError?.(`the saved SSH profile could not connect: ${reason}`, e);
         if (this.closed) return;
-        // Nothing to fall back to: the person chose that remote daemon. Inert client, new
-        // epoch, disconnected with the reason; the connection dialog retries it.
-        this.adoptLease(undefined);
-        this.clientNow = this.deps.client("", { workspace: target.path, bundled: false });
-        this.source = "saved";
-        this.identity = undefined;
-        this.observedHello = false;
-        this.epoch += 1;
-        this.deps.onTarget?.(this.connectionTarget);
-        this.deps.onDaemonGone(reason);
-        this.deps.onSnapshot(this.snapshot);
+        // Nothing to fall back to: the person chose that remote daemon.
+        this.withoutProfile(profileId, connectionFailure(e), passing(e));
         return;
       }
       if (this.closed) {
@@ -1761,6 +1797,170 @@ export class Workspace {
   }
 
   /**
+   * The saved profile is still the connection, and there is none: inert client, new epoch,
+   * disconnected with the reason. The app tries again by itself when that can help (#2679), like
+   * a stream that dropped; otherwise the connection dialog does.
+   */
+  private withoutProfile(id: string, reason: string, retry: boolean): void {
+    const view = this.deps.savedProfileView?.(id);
+    this.adoptLease(undefined);
+    this.clientNow = this.deps.client("", { workspace: this.target.path, bundled: false });
+    this.source = "saved";
+    this.identity = undefined;
+    this.observedHello = false;
+    this.epoch += 1;
+    const unreached: Unreached = {
+      epoch: this.epoch,
+      id,
+      name: view?.name ?? id,
+      destination: view?.destination ?? "",
+      reason,
+      ...(retry ? { retrying: true as const } : {}),
+    };
+    this.lastUnreached = unreached;
+    this.deps.onTarget?.(this.connectionTarget);
+    this.deps.onDaemonGone(`the saved SSH profile could not connect: ${reason}`);
+    this.deps.onSnapshot(this.snapshot);
+    this.scheduleProfileRetry(unreached, 0);
+  }
+
+  private scheduleProfileRetry(unreached: Unreached, tries: number): void {
+    clearTimeout(this.profileRetry);
+    if (this.closed || this.unreached !== unreached || !unreached.retrying) return;
+    const waits = this.deps.profileRetryMs ?? PROFILE_RETRY_MS;
+    this.profileRetry = setTimeout(
+      () => {
+        const run = this.retryProfile(unreached, tries).finally(() => {
+          if (this.profileRetrying === run) this.profileRetrying = undefined;
+        });
+        this.profileRetrying = run;
+      },
+      waits[Math.min(tries, waits.length - 1)],
+    );
+    this.profileRetry.unref?.();
+  }
+
+  /** Something else is changing the connection, or an update holds it: a retry waits its turn. */
+  private get connectionHeld(): boolean {
+    return Boolean(
+      this.profileRetryHolds ||
+      this.pending ||
+      this.connectionPreparations.size ||
+      this.updating ||
+      this.macUpdateHold ||
+      this.macUpdateStopping ||
+      this.macUpdateFrozen ||
+      this.firstRunHold ||
+      this.deps.updateBootstrap?.ordinaryAllowed === false,
+    );
+  }
+
+  /**
+   * Change a saved profile the app is still trying to reach (#2679). A profile is not changed while
+   * its tunnel opens, so a try under way is stopped first; the tries go on afterwards, with what
+   * the profile says then. Any other profile is changed as it is.
+   */
+  async whileProfileIdle<T>(id: string, change: () => T | Promise<T>): Promise<T> {
+    const unreached = this.unreached;
+    if (unreached?.id !== id || !unreached.retrying) return change();
+    this.profileRetryHolds += 1;
+    clearTimeout(this.profileRetry);
+    try {
+      if (this.profileRetrying) {
+        await this.deps.abandonProfile?.(id);
+        await this.profileRetrying;
+        clearTimeout(this.profileRetry);
+      }
+      return await change();
+    } finally {
+      this.profileRetryHolds -= 1;
+      if (!this.profileRetryHolds && this.unreached === unreached && !this.closed) {
+        const view = this.deps.savedProfileView?.(id);
+        if (view) {
+          unreached.name = view.name;
+          unreached.destination = view.destination;
+        } else {
+          this.lastUnreached = undefined;
+          this.savedProfile = undefined;
+        }
+        this.deps.onTarget?.(this.connectionTarget);
+        this.scheduleProfileRetry(unreached, 0);
+      }
+    }
+  }
+
+  /**
+   * Let go of the current profile's tunnel once its connection is lost, so its host key can be
+   * forgotten without another daemon to connect to (#2680). The caller has checked that it is lost.
+   * Nothing is tried again by itself: only the person's own connect trusts the next key.
+   */
+  async releaseLostProfile(id: string, reason: string): Promise<void> {
+    const lease = this.lease;
+    if (lease?.profile.id !== id) return;
+    if (this.closed || this.connectionHeld)
+      throw new ConnectionRefusal("A connection change is in progress. Try again.");
+    this.stream?.close();
+    this.stream = undefined;
+    this.lease = undefined;
+    this.deps.onSwitch(false);
+    this.withoutProfile(id, reason, false);
+    await lease.release();
+  }
+
+  private async retryProfile(unreached: Unreached, tries: number): Promise<void> {
+    const wanted = () => !this.closed && this.unreached === unreached;
+    let next = tries;
+    const attempt = async () => {
+      if (!wanted() || this.connectionHeld || !this.deps.openProfile) return;
+      const view = this.deps.savedProfileView?.(unreached.id);
+      // Only the person's own connect trusts a key on first use, so an unpinned profile waits for it.
+      if (!view?.hostKeyPinned) {
+        delete unreached.retrying;
+        this.deps.onTarget?.(this.connectionTarget);
+        return;
+      }
+      let lease: ProfileLease;
+      try {
+        lease = await this.deps.openProfile(unreached.id);
+      } catch (error) {
+        next = tries + 1;
+        if (!wanted() || this.profileRetryHolds) return;
+        const reason = connectionFailure(error);
+        const again = passing(error);
+        if (reason === unreached.reason && again) return;
+        unreached.reason = reason;
+        if (!again) delete unreached.retrying;
+        this.deps.onTarget?.(this.connectionTarget);
+        return;
+      }
+      // The person connected somewhere, or started to, while the tunnel was opening.
+      if (!wanted() || this.connectionHeld) {
+        await lease.release();
+        return;
+      }
+      this.clientNow = this.deps.client(lease.url, {
+        workspace: this.target.path,
+        bundled: false,
+        auth: lease.auth,
+        transport: lease.transport,
+      });
+      this.adoptLease(lease);
+      // The same target, reached at last: no new epoch, so nothing a person typed meanwhile is dropped.
+      this.lastUnreached = undefined;
+      this.deps.onSwitch(false);
+      this.deps.onTarget?.(this.connectionTarget);
+      this.stream = this.deps.subscribe(this.clientNow);
+      this.deps.onSnapshot(this.snapshot);
+    };
+    try {
+      await (this.deps.background ? this.deps.background(attempt) : attempt());
+    } catch (error) {
+      this.deps.onError?.("The saved SSH profile could not be tried again", error);
+    }
+    this.scheduleProfileRetry(unreached, next);
+  }
+
+  /**
    * A daemon this process started went away by itself. Recorded on the machine by
    * `index.ts`; here it only means there is nothing left to stop, so quitting does not wait
    * on a process that is already gone.
@@ -1773,6 +1973,10 @@ export class Workspace {
     this.daemon = undefined;
     this.deps.onDaemonGone("The bundled daemon exited");
   }
+}
+
+function unreachedView({ epoch: _epoch, ...view }: Unreached): UnreachedProfile {
+  return view;
 }
 
 /** A failed probe through a working tunnel: ssh is fine, the daemon is not there. */

@@ -7,3 +7,4 @@ export * from "./search.js";
 export * from "./consolidate.js";
 export * from "./admission.js";
 export * from "./promotion.js";
+export * from "./history.js";

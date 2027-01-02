@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState, type JSX } from "react";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { useHoldsTypedText } from "../../typed-text.js";
 import { textClass, type ConfigFieldControl } from "../../ui/index.js";
 
 /** A value the form has no control for, as YAML. Parsed before it is sent; a parse error stays here. */
@@ -19,7 +20,7 @@ export function YamlInput({
   value: unknown;
   readOnly: boolean;
   onError: (message: string | undefined) => void;
-  onCommit: (value: unknown) => void;
+  onCommit: (value: unknown) => unknown;
 }): JSX.Element {
   const text = useMemo(() => (value === undefined ? "" : stringifyYaml(value).trimEnd()), [value]);
   return (
@@ -33,9 +34,10 @@ export function YamlInput({
         if (next.trim() === "") return onCommit(undefined);
         try {
           onError(undefined);
-          onCommit(parseYaml(next) as unknown);
+          return onCommit(parseYaml(next) as unknown);
         } catch (error) {
           onError(`This is not valid YAML: ${(error as Error).message.split("\n")[0]}`);
+          return false;
         }
       }}
     />
@@ -44,7 +46,9 @@ export function YamlInput({
 
 /**
  * A text control that keeps its own text while it is being typed in and commits once - on
- * Enter (for one line) or when it is left. Escape puts the committed value back.
+ * Enter (for one line) or when it is left. Escape puts the committed value back. `onCommit`
+ * answers `false` when it sent nothing: the text is then still only in the field, and is said to
+ * be (`typed-text.ts`).
  */
 export function CommitInput({
   control,
@@ -59,7 +63,7 @@ export function CommitInput({
 }: {
   control: ConfigFieldControl;
   value: string;
-  onCommit: (value: string) => void;
+  onCommit: (value: string) => unknown;
   multiline?: boolean;
   mono?: boolean;
   readOnly: boolean;
@@ -68,14 +72,20 @@ export function CommitInput({
   inputRef?: React.RefObject<HTMLInputElement | null>;
 }): JSX.Element {
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  /** The text last handed over. It can differ from `value`, which its owner may spell its own way. */
+  const [handed, setHanded] = useState<string>();
+  useEffect(() => {
+    setText(value);
+    setHanded(undefined);
+  }, [value]);
+  useHoldsTypedText(!readOnly && text !== value && text !== handed);
   const commit = () => {
     if (text === value) return;
     if (pattern !== undefined && !new RegExp(pattern).test(text)) {
       setText(value);
       return;
     }
-    onCommit(text);
+    if (onCommit(text) !== false) setHanded(text);
   };
   const className = `orrery-input ${textClass(mono ? "mono-body" : "body")}${multiline ? " orrery-wfedit__textarea" : ""}`;
   if (multiline)

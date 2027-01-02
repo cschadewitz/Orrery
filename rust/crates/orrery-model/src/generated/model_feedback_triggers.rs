@@ -59,6 +59,7 @@ pub const FEEDBACK_REASON_CODES: &[&str] = &[
     "effect-uncertain",
     "provider-refused",
     "verify-provisional",
+    "settled-by-person",
 ];
 
 /// The type of [`FEEDBACK_LIMIT_DEFAULTS`].
@@ -151,6 +152,7 @@ orrery_schema::string_enum! {
         EffectUncertain = "effect-uncertain",
         ProviderRefused = "provider-refused",
         VerifyProvisional = "verify-provisional",
+        SettledByPerson = "settled-by-person",
     }
 }
 
@@ -808,7 +810,8 @@ impl From<FeedbackEffectIntentComment> for FeedbackEffectIntent {
 
 orrery_schema::string_enum! {
     /// - `success`: applied, decided by object identity (push) or by the hidden tag (comment).
-    /// - `failed`: not applied, and will not be retried under this intent.
+    /// - `failed`: not applied, and will not be retried under this intent. With `settled-by-person`, a
+    /// person stopped it while its outcome was unknown: never retried, and not known to be unapplied.
     /// - `uncertain`: unknown; reconciled by reading the provider before any retry. Never success.
     /// - `held`: a gate refused it before the call; nothing was sent.
     pub enum FeedbackEffectOutcomeKind {

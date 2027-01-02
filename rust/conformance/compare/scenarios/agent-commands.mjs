@@ -103,6 +103,7 @@ export async function session({ workspace, start, clis }) {
   await memory.does("add", "Of no kind.", "--kind", "nothing");
   await memory.does("pin", spaces, "--reason", "It matters.");
   await memory.reads(["show", spaces], ["show", tabs], ["show", "none"]);
+  await memory.reads(["history", spaces], ["history", tabs], ["history", "none"]);
   await memory.does("unpin", spaces);
   const proposes = at(daemon, "memory", scribe);
   const first = idIn("mem", await proposes.does("add", "Run the tests twice.", "--kind", "lesson"));

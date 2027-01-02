@@ -214,6 +214,19 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "76f9b9d6dd08e2de",
         is_absolute_path,
     ),
+    Function::issues(
+        "core/src/model/usage-ledger.ts#UsageEntrySchema",
+        "083c0a402c1dc935",
+        |entry, ctx| {
+            if let Some(cost) = field(entry, "cost")
+                && text(cost, "state") == "estimated"
+                && text(cost, "method") == "price-list"
+                && !has(cost, "pricing")
+            {
+                ctx.add_issue(path!["cost", "pricing"], "a price-list estimate names its price list");
+            }
+        },
+    ),
     Function::is(
         "core/src/model/workflow.ts#StepLimitsSchema",
         "f313c8c3716890af",

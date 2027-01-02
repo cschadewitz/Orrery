@@ -337,6 +337,11 @@ impl EventStore for SqliteEventStore {
         Ok((next > 0).then(|| next - 1))
     }
 
+    async fn revision(&self, run_id: &str) -> Result<Option<String>> {
+        let sql = "SELECT seq || ':' || id FROM events WHERE run_id = ? ORDER BY seq DESC LIMIT 1";
+        Ok(self.0.db.read(|db| column(db, sql, [run_id])).await?.pop())
+    }
+
     async fn list_runs(&self) -> Result<Vec<String>> {
         let sql = "SELECT run_id FROM runs ORDER BY rowid";
         self.0.db.read(|db| column(db, sql, [])).await

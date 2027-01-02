@@ -969,7 +969,10 @@ mod the_concurrency_limit {
         local(async {
             let bench = Bench::new().await;
             let slots = slots(1);
-            let held = slots.acquire(&AbortController::new().signal()).await.unwrap();
+            let held = slots
+                .acquire(&AbortController::new().signal(), Event::ToolPre)
+                .await
+                .unwrap();
             let request = HookCommandRequest {
                 timeout_seconds: 1,
                 ..node_hook(Event::ToolPre, &["probe", &bench.file("probe")]).await

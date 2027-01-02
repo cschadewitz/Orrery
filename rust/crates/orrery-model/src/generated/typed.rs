@@ -2576,4 +2576,26 @@ pub static TYPES: &[(&str, u32, Again)] = &[
         2478,
         again::<super::trackers_sync::TrackerSourceRecord>,
     ),
+    ("Count", 2479, again::<i64>),
+    ("Id", 2480, again::<String>),
+    ("Costs", 2482, again::<Vec<super::model_usage_ledger::CostsItem>>),
+    (
+        "UsageUnknownReasonSchema",
+        2483,
+        again::<super::model_usage_ledger::UsageUnknownReason>,
+    ),
+    ("Unknown", 2485, again::<super::model_usage_ledger::Unknown>),
+    ("Carried", 2487, again::<super::model_usage_ledger::Carried>),
+    (
+        "UsageTokensSchema",
+        2491,
+        again::<super::model_usage_ledger::UsageTokens>,
+    ),
+    ("UsageCostSchema", 2497, again::<super::model_usage_ledger::UsageCost>),
+    ("UsageEntrySchema", 2501, again::<super::model_usage_ledger::UsageEntry>),
+    (
+        "UsageRecordSchema",
+        2502,
+        again::<super::model_usage_ledger::UsageRecord>,
+    ),
 ];

@@ -93,6 +93,8 @@ struct Client {
     /// Set once the adapter has gone.
     over: Cell<bool>,
     closing: Cell<bool>,
+    /// Set once the SDK ended a Claude Code that still ran: see [`Query::ended_claude_code`].
+    ended_claude_code: Cell<bool>,
     abort_listener: RefCell<Option<AbortListener>>,
 }
 
@@ -195,6 +197,7 @@ fn connect(program: &ClaudeAdapterProgram, options: SdkOptions) -> (Rc<Client>, 
         claimed: Promise::with_resolver().1,
         over: Cell::new(false),
         closing: Cell::new(false),
+        ended_claude_code: Cell::new(false),
         abort_listener: RefCell::new(None),
     });
     let out = client.out.clone();
@@ -292,6 +295,7 @@ impl Client {
                 });
             }
             "stdinEnd" => {
+                self.sdk_ends_claude_code();
                 if let Some(relay) = &*self.relay.borrow() {
                     relay.end_input();
                 }
@@ -301,10 +305,15 @@ impl Client {
                     relay.taken(usize::try_from(take("bytes")?.as_u64()?).ok()?);
                 }
             }
-            "kill" => self
-                .process
-                .kill(Signal::parse(take("signal")?.as_str()?).unwrap_or(Signal::TERM)),
-            "sdkAbort" => self.process.sdk_aborted(),
+            "kill" => {
+                self.sdk_ends_claude_code();
+                self.process
+                    .kill(Signal::parse(take("signal")?.as_str()?).unwrap_or(Signal::TERM));
+            }
+            "sdkAbort" => {
+                self.sdk_ends_claude_code();
+                self.process.sdk_aborted();
+            }
             "message" => self.emit(QueryEvent::Message(take("message")?)),
             "end" => self.emit(QueryEvent::End),
             "failed" => self.emit(QueryEvent::Failed(SdkError::from_json(&take("error")?))),
@@ -336,6 +345,13 @@ impl Client {
             _ => return None,
         }
         Some(())
+    }
+
+    fn sdk_ends_claude_code(&self) {
+        // One that exited by itself the SDK also tidies up after.
+        if !self.process.exit_observed() {
+            self.ended_claude_code.set(true);
+        }
     }
 
     fn spawn(&self, options: SpawnOptions) {
@@ -522,6 +538,12 @@ impl Query {
 
     pub async fn initialization_result(&self) -> Result<Value, SdkError> {
         self.0.clone().call("initializationResult", json!([])).await
+    }
+
+    /// Whether the SDK ended Claude Code before it exited by itself. Then the SDK also says why, in a message of its
+    /// own, which may come after the exit was seen. TypeScript has the SDK in its own process, and hears it first.
+    pub fn ended_claude_code(&self) -> bool {
+        self.0.ended_claude_code.get()
     }
 
     pub async fn interrupt(&self) -> Result<Value, SdkError> {

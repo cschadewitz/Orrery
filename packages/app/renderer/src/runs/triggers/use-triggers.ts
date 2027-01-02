@@ -26,17 +26,19 @@
  *   grant has changed since (`main/triggers-binding.ts`).
  * - **A pause can cancel too.** With `cancel`, the daemon also cancels the runs the binding's lanes
  *   held when it was paused, and the answer names each it did and did not cancel; that act has no way
- *   back, so its control asks first (`cancel-runs.tsx`).
+ *   back, so its control asks first (`confirm-ask.tsx`).
+ * - **Stopping an open effect** (`triggers.settleEffect`) goes the same way, with the reason the lane
+ *   showed in place of a revision: the daemon refuses it for an effect that has moved on.
  * - **A pause is a plain button.** It is taken back by resume (rule 17), and the daemon keeps the
  *   binding store's rules: an enrolling or suspended binding is refused and the refusal is said
  *   beside the control.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { TriggerSummaryView, TriggersGetResult } from "@orrery/protocol";
+import type { TriggerEffectView, TriggerSummaryView, TriggersGetResult } from "@orrery/protocol";
 import type { BridgeResult, OrreryBridge, TriggersListBoundResult } from "../../../../src/bridge.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useNotifications } from "../../notifications-context.js";
-import { cancelReport, triggersSupport } from "./trigger-model.js";
+import { cancelReport, stopReport, triggersSupport } from "./trigger-model.js";
 
 export type TriggersRead<T> =
   { phase: "off" } | { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; value: T };
@@ -62,13 +64,17 @@ export interface Triggers {
   canManage: boolean;
   /** Whether this daemon offers the feedback a trigger's source saw. */
   canInspect: boolean;
-  /** The bindings with a pause or resume in flight. */
+  /** Whether this daemon takes a stop of a push or comment left open. */
+  canSettle: boolean;
+  /** The bindings with an act in flight. */
   pending: ReadonlySet<string>;
   /** Each binding's last pause or resume outcome, said once beside it. */
   reports: Readonly<Record<string, TriggerReport>>;
   reload: () => void;
   /** Pause, resume, or (`cancel`) pause and cancel the runs the binding holds. */
   setEnabled: (view: Pick<TriggerSummaryView, "bindingId" | "revision">, act: TriggerAct) => void;
+  /** Stop an effect left open for `reason`, as its lane showed it. */
+  settleEffect: (bindingId: string, effect: Pick<TriggerEffectView, "effectId">, reason: string) => void;
 }
 
 /** Pages of `triggers.list` one read follows: 20 of up to 50 bindings, far past a workspace's worth. */
@@ -182,9 +188,17 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
 
   useEffect(() => (readable ? stream.on("triggers.changed", () => reload()) : undefined), [readable, stream, reload]);
 
-  const setEnabled = useCallback(
-    ({ bindingId, revision }: Pick<TriggerSummaryView, "bindingId" | "revision">, act: TriggerAct) => {
-      if (!bridge || !support.manage) return;
+  /** One act on a binding, under the connection it was shown on: sent once, its outcome said beside it. */
+  const act = useCallback(
+    (
+      bindingId: string,
+      name: string,
+      send: (
+        bridge: NonNullable<OrreryBridge["triggers"]>,
+        binding: string,
+      ) => Promise<{ ok: true; report: TriggerReport } | { ok: false; error: { message: string } }>,
+    ) => {
+      if (!bridge) return;
       const binding = shownBinding.current;
       // Nothing shown under this connection: there is no row the person reviewed here.
       if (binding === undefined) return;
@@ -202,24 +216,47 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
         setReportsOf((reports) => ({ ...reports, [bindingId]: { scope: started, report } }));
         reload();
       };
-      const params = { bindingId, revision, enabled: act === "resume", binding };
-      bridge.setEnabled(act === "cancel" ? { ...params, cancel: true } : params).then(
-        (result) =>
-          settle(
-            result.ok
-              ? act === "cancel"
-                ? cancelReport(result.result)
-                : { message: act === "resume" ? "Resumed." : "Paused. Running work is left alone.", failed: false }
-              : { message: `Nothing changed: ${result.error.message}`, failed: true },
-          ),
+      send(bridge, binding).then(
+        (answer) =>
+          settle(answer.ok ? answer.report : { message: `Nothing changed: ${answer.error.message}`, failed: true }),
         (error: unknown) =>
           settle({
-            message: `Could not confirm whether the ${act} took effect. ${unreachable(error)}. What is shown is read again; check it before trying again.`,
+            message: `Could not confirm whether the ${name} took effect. ${unreachable(error)}. What is shown is read again; check it before trying again.`,
             failed: true,
           }),
       );
     },
-    [bridge, support.manage, reload],
+    [bridge, reload],
+  );
+
+  const setEnabled = useCallback(
+    ({ bindingId, revision }: Pick<TriggerSummaryView, "bindingId" | "revision">, name: TriggerAct) => {
+      if (!support.manage) return;
+      act(bindingId, name, async (bridge, binding) => {
+        const params = { bindingId, revision, enabled: name === "resume", binding };
+        const result = await bridge.setEnabled(name === "cancel" ? { ...params, cancel: true } : params);
+        if (!result.ok) return result;
+        return {
+          ok: true,
+          report:
+            name === "cancel"
+              ? cancelReport(result.result)
+              : { message: name === "resume" ? "Resumed." : "Paused. Running work is left alone.", failed: false },
+        };
+      });
+    },
+    [act, support.manage],
+  );
+
+  const settleEffect = useCallback(
+    (bindingId: string, { effectId }: Pick<TriggerEffectView, "effectId">, reason: string) => {
+      if (!support.settle) return;
+      act(bindingId, "stop", async (bridge, binding) => {
+        const result = await bridge.settleEffect({ bindingId, effectId, reason, binding });
+        return result.ok ? { ok: true, report: { message: stopReport(result.result), failed: false } } : result;
+      });
+    },
+    [act, support.settle],
   );
 
   const listRead = !readable ? OFF : list?.scope === scope ? list.read : LOADING;
@@ -242,8 +279,20 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
   );
   const canManage = support.manage && bridge !== undefined;
   const canInspect = support.inspect && bridge !== undefined;
+  const canSettle = support.settle && bridge !== undefined;
   return useMemo(
-    () => ({ list: listRead, detail: detailRead, canManage, canInspect, pending, reports, reload, setEnabled }),
-    [listRead, detailRead, canManage, canInspect, pending, reports, reload, setEnabled],
+    () => ({
+      list: listRead,
+      detail: detailRead,
+      canManage,
+      canInspect,
+      canSettle,
+      pending,
+      reports,
+      reload,
+      setEnabled,
+      settleEffect,
+    }),
+    [listRead, detailRead, canManage, canInspect, canSettle, pending, reports, reload, setEnabled, settleEffect],
   );
 }

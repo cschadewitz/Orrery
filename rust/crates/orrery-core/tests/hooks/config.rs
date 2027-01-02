@@ -368,6 +368,10 @@ mod validation_names_every_invalid_hook_by_its_path_and_no_value {
                     "http": at(json!({ "headers": { "Authorization": { "secret": "remote-secret" } } })),
                 })
             ),
+            with(
+                &page(),
+                json!({ "id": "inherited", "env": { "A": { "secret": "constructor" } } })
+            ),
         ]);
         let mut raw = hooks_config(list, json!({}));
         raw["hosts"] = json!([
@@ -389,6 +393,7 @@ mod validation_names_every_invalid_hook_by_its_path_and_no_value {
                 "hooks.list[1].env.A",
                 "hooks.list[2].http.signingKey",
                 "hooks.list[3].http.headers.Authorization",
+                "hooks.list[4].env.A",
             ]
         );
         assert!(issues[1].1.contains("daemon's own host"), "{}", issues[1].1);

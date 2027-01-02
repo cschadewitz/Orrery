@@ -125,6 +125,29 @@ describe("runs and inputs (2.84)", () => {
     expect((await m.page(page("inputs", { limit: 1, cursor: first.nextCursor }))).restartRequired).toBe(true);
   });
 
+  it("finds a request that came while another page was being read (#2683)", async () => {
+    const events = new InMemoryEventStore();
+    const created = { workflowId: "wf", workflowVersion: "1", vars: {}, workspace: { hostId: "local", cwd: "/w" } };
+    await events.append({ type: "run.created", runId: "run-a", payload: created });
+    const m = model(owner, operatorEventCollections({ events, allowsRun }));
+    // It comes after the page took the run's last event, and before it asks whether the run waits.
+    const lastSeq = events.lastSeq.bind(events);
+    let late = true;
+    events.lastSeq = async (runId) => {
+      const seq = await lastSeq(runId);
+      if (late) {
+        late = false;
+        const gate = { requestId: "late", stepRunId: "s", kind: "decision" as const, question: "?" };
+        await events.append({ type: "human.requested", runId, payload: { ...gate, options: [], context: {} } });
+      }
+      return seq;
+    };
+    await m.page(page("inputs"));
+    expect(late).toBe(false);
+    // Nothing else is written to the run: it waits for the answer.
+    expect((await m.page(page("inputs"))).items.map((r) => r.id)).toEqual(["late"]);
+  });
+
   it("refuses all of it with the flag off, as a 2.83 daemon does", async () => {
     const events = await runsWithInputs();
     const m = model(owner, operatorEventCollections({ events, allowsRun }), false);

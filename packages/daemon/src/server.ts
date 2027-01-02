@@ -1438,6 +1438,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           execute: (approver, method, params, via, due, draftInstance, writeCheck) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance, writeCheck),
           ownerInForce: (actor) => coordinatorOwnerInForce(actor),
+          carriedOn: (credentialId) =>
+            auth.mode === "token" ? auth.credentials.carriedOn(credentialId) : credentialId,
           grantKey: (actor) => coordinatorGrantKey(actor),
           watches: () => svc.watches !== false && opts.source !== undefined,
           ...(linked
@@ -1502,8 +1504,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.triggersSource && featureEnabled("feedback-triggers"))
     ctx.triggers = triggersModel({ source: opts.triggersSource });
-  if (opts.triggersControlSource && featureEnabled("feedback-triggers"))
+  /** Whether the caller holds every one of `permissions` now, on its credential as it stands at this call. */
+  const holdsNow = (invocation: MethodContext, ...permissions: Permission[]): boolean => {
+    const bound = principalOf(invocation);
+    if (!bound) return false;
+    const all = (p: Principal) => permissions.every((permission) => holds(p, permission));
+    if (auth.mode !== "token") return all(bound.principal);
+    const latest = bound.principal.credentialId ? auth.credentials.current(bound.principal.credentialId) : undefined;
+    return !!latest?.ok && latest.principal.id === bound.principal.id && all(latest.principal);
+  };
+  if (opts.triggersControlSource && featureEnabled("feedback-triggers")) {
     ctx.triggersControl = triggersControl(opts.triggersControlSource);
+    ctx.mayManageTriggers = (invocation) => holdsNow(invocation, "triggers.manage");
+  }
   if (opts.evalsSource && featureEnabled(EVALS_FLAG)) {
     const current = (actor: MutationActor): Principal | undefined => {
       if (auth.mode !== "token") return actor.principalId === LOCAL_PRINCIPAL.id ? LOCAL_PRINCIPAL : undefined;
@@ -1531,16 +1544,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       source: opts.intakeSource,
       // Feedback text needs `triggers.read` and `artifacts.read`, as the caller's credential stands
       // now: asked before anything is read and again just before the text is answered.
-      mayReadPayload: (invocation) => {
-        const bound = principalOf(invocation);
-        if (!bound) return false;
-        const both = (p: Principal) => holds(p, "triggers.read") && holds(p, "artifacts.read");
-        if (auth.mode !== "token") return both(bound.principal);
-        const latest = bound.principal.credentialId
-          ? auth.credentials.current(bound.principal.credentialId)
-          : undefined;
-        return !!latest?.ok && latest.principal.id === bound.principal.id && both(latest.principal);
-      },
+      mayReadPayload: (invocation) => holdsNow(invocation, "triggers.read", "artifacts.read"),
     });
   // A person's own views (#1967): only with the flag on, and only where a caller is a principal,
   // since a view belongs to the credential's principal. Constructing the journal and the service
@@ -1930,6 +1934,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         ? {
             fleet: {
               fleet: () => hub.fleet(),
+              configured: () => hub.configured(),
               has: (id) => hub.has(id),
               relay: (id, kind, params) => hub.relay(id, kind, params),
               // A bearer caller on `/rpc` or `/socket`, or a browser session through the

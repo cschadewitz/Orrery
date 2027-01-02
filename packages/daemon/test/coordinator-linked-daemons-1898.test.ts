@@ -15,7 +15,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isOrreryError, RemoteDaemonSpecSchema, type MutationActor, type RemoteDaemonSpec } from "@orrery/core";
@@ -355,6 +355,24 @@ describe("linked daemons (#1898)", () => {
     writeFileSync(enrollmentFile(l.configDir, "box"), "{}");
     expect((await one(links(l, r))).problem?.reason).toBe("not-enrolled");
     expect(r.state.opened).toBe(0);
+  });
+
+  it("sends nothing while an enrollment of that remote runs, whose one lock stands beside delegation's record", async () => {
+    const r = await linked();
+    const l = await local();
+    await enroll(l, r);
+    r.state.opened = 0;
+    const lock = `${enrollmentFile(l.configDir, "box")}.lock`;
+    const held = { pid: process.ppid, host: hostname(), since: new Date().toISOString() };
+    // Also when the lock cannot be read: only one that is not there is no lock.
+    for (const hold of [() => writeFileSync(lock, JSON.stringify(held)), () => mkdirSync(lock)]) {
+      hold();
+      const { problem } = await one(links(l, r));
+      expect(problem).toMatchObject({ reason: "not-enrolled", message: expect.stringContaining("being enrolled") });
+      expect(r.state.opened).toBe(0);
+      rmSync(lock, { recursive: true });
+    }
+    expect((await one(links(l, r))).problem).toBeUndefined();
   });
 
   it("refuses a changed route, a changed workspace here, an expired or missing credential, all before ssh", async () => {

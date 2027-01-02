@@ -6,6 +6,8 @@
  * checks a start makes (`bootstrap`, then `ConfigurationGenerations.initialize`), with the opt-ins the configuration
  * itself has, and changes nothing. No plugin is run: with plugins, what one could register is not judged.
  *
+ * It also names what a daemon would start with and never get done (#2688).
+ *
  * The messages carry ids and paths only. A parser's own words can hold bytes of the file.
  */
 import { readFile } from "node:fs/promises";
@@ -49,6 +51,9 @@ export interface StartInputs {
   validateCustomNode?: (node: NodeDef) => NodeValidation | undefined;
 }
 
+/** How the message starts when nothing could run the consolidation that the configuration turns on. */
+const NO_LEARNING_WORKFLOW =
+  "Learning from finished requests runs a workflow that the configuration lists under workflows, and";
 const problem = (path: string, reason: string): StartProblem => ({ path, message: `${START_PROBLEM}${reason}` });
 
 /** The first reason a daemon could not start with `config`; undefined when the checks find none. */
@@ -135,6 +140,17 @@ export async function configurationStartProblem(
           : `the remote '${remote.id}' is not valid.`,
       );
   }
+  const learning = config.memory?.consolidate;
+  if (
+    !plugins &&
+    learning?.enabled &&
+    !workflows.has(learning.workflow) &&
+    withProcessOptIns(optIns, () => featureEnabled("project-memory"))
+  )
+    return {
+      path: "memory.consolidate.workflow",
+      message: `${NO_LEARNING_WORKFLOW} '${learning.workflow}' is not one of them. Orrery's own is memory-consolidate.yaml; docs/PROJECT-MEMORY.md says how to add it.`,
+    };
   if (daemonHooks(config).length || workflows.list().some((definition) => workflowHooks(definition).length)) {
     const [issue] = await hookLoadIssues({
       config,

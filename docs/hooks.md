@@ -1138,7 +1138,7 @@ an end that counts**, and no result from it authorizes a dispatch.
 In every route, a small program of Orrery's (the holder, `holder.ts`) is started first, put inside the
 containment and checked there from outside before it is told to start the hook's program, so nothing
 of the hook's runs outside and everything it starts is born inside. The holder is run as `node -e`
-in an empty environment; the program gets the hook's argument vector, environment, working directory
+in an empty environment (in the desktop app, whose Node is Electron, with `ELECTRON_RUN_AS_NODE` alone); the program gets the hook's argument vector, environment, working directory
 and stdin, stdout and stderr, and never the holder's channel to Orrery. The two routes on Linux:
 
 | Route | Where it is available | How the end is shown | What it does not hold |
@@ -1858,7 +1858,9 @@ caller with that authority on this daemon, never to another daemon.
   An `http` hook's attempts also go through the effect outbox, so a crash after its answer was
   recorded redelivers nothing ([The `http` handler](#the-http-handler-1942)).
 - **Limits:** `hooks.limits.maxConcurrent` processes per daemon (default 16); at most 8 hooks per
-  gate; a gate waiting for a slot spends its own timeout; `queuePerHook` (default 1,000) pending
+  gate; a gate waiting for a slot spends its own timeout. Hooks that only observe never take the last
+  quarter of the processes (at least one, when `maxConcurrent` is above 1), and a free one goes to a
+  waiting gate first, so slow notification hooks do not hold up a hook that decides; `queuePerHook` (default 1,000) pending
   deliveries, after which new ones are recorded `skipped: backlog` and an attention item is
   raised. No delivery is dropped without a record.
 

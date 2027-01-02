@@ -61,7 +61,7 @@ import {
 } from "../local-submission-authority.js";
 import { claudeLaunchesDir, releaseAssets } from "../bootstrap.js";
 
-import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
+import { access, mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { hostname, tmpdir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
@@ -188,7 +188,14 @@ import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
 import { memoryStores } from "@orrery/store";
 import { scriptedAgentSpec } from "@orrery/testing";
 import type { InstalledPluginRelease } from "../plugin-release.js";
-import { bootstrap, loadConfig, loadPlugins, workspaceOptIns, type OrreryApp } from "../bootstrap.js";
+import {
+  bootstrap,
+  loadConfig,
+  loadPlugins,
+  savedDashboardMembers,
+  workspaceOptIns,
+  type OrreryApp,
+} from "../bootstrap.js";
 import { formatEvent, formatPaused, formatPendingInput, formatRunState, stepAgents } from "../format.js";
 import { daemonCall, DaemonRedirectError, isAuthenticationFailure } from "../daemon-client.js";
 import { parseVars, workflowGuards } from "./launch-options.js";
@@ -361,6 +368,34 @@ interface Command {
   usage?: string;
   run: (ctx: CommandContext) => Promise<number>;
 }
+/**
+ * The folder with the `workflows/` and `templates/` that `orrery demo` runs. A managed release names
+ * its own in ORRERY_RELEASE: the prebuilt server bundle is one file at the release root, so no path
+ * relative to the module of the source reaches them (#876). The desktop app has them under
+ * `starters/`, beside the folder its bundle is in (#2687).
+ */
+export async function demoAssets(
+  here = fileURLToPath(new URL(".", import.meta.url)),
+  release = process.env.ORRERY_RELEASE,
+): Promise<string> {
+  const places = release
+    ? [resolvePath(release)]
+    : // commands/ -> (src|dist) -> cli -> packages -> repo root.
+      [join(here, "..", "..", "..", ".."), join(here, "..", "starters"), here];
+  for (const place of places)
+    if (
+      await access(join(place, "workflows", "program.yaml")).then(
+        () => true,
+        () => false,
+      )
+    )
+      return place;
+  throw new OrreryError(
+    "NOT_SUPPORTED",
+    "orrery demo needs Orrery's own workflows, and this install does not have them.",
+  );
+}
+
 export const commands: Record<string, Command> = {
   mcp: {
     help:
@@ -1044,13 +1079,7 @@ export const commands: Record<string, Command> = {
       const keep = Boolean(ctx.flags.dir) || Boolean(ctx.flags.keep);
       assertNoUnownedFirstRunMutation(resolvePath(dir));
       await mkdir(dir, { recursive: true });
-      // commands/ -> (src|dist) -> cli -> packages -> repo root. A managed release names its
-      // own directory in ORRERY_RELEASE instead: the prebuilt server bundle is one file at the
-      // release root, so no path relative to the module reaches its shipped workflows (#876).
-      const here = fileURLToPath(new URL(".", import.meta.url));
-      const repoRoot = process.env.ORRERY_RELEASE
-        ? resolvePath(process.env.ORRERY_RELEASE)
-        : join(here, "..", "..", "..", "..");
+      const assets = await demoAssets();
       const playbook = {
         greeting: "Scripted demo agent reporting for duty.",
         kinds: {
@@ -1181,8 +1210,8 @@ export const commands: Record<string, Command> = {
         remotes: [],
         pools: [],
         roles: {},
-        workflows: [join(repoRoot, "workflows", "*.yaml").replaceAll("\\", "/")],
-        templates: [join(repoRoot, "templates", "**", "*.md").replaceAll("\\", "/")],
+        workflows: [join(assets, "workflows", "*.yaml").replaceAll("\\", "/")],
+        templates: [join(assets, "templates", "**", "*.md").replaceAll("\\", "/")],
         program: { workflow: "program", itemWorkflow: "ai-sdlc" },
         planning: { plan: "demo", planName: "Demo plan", policy: {}, riskMatrix: {} },
         workspace: { provider: "local", root: dir, hostId: "local" },
@@ -1859,6 +1888,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             configDir: app.configDir,
             remotes: () => app.generations.current.snapshot.config.remotes,
             members: app.generations.current.snapshot.config.dashboard.members,
+            // The file as it is now, only to say that a restart is pending (#2331).
+            ...(app.configFile ? { configured: () => savedDashboardMembers(app.configFile!) } : {}),
           },
         }
       : {}),
@@ -2159,6 +2190,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           orchestrator: app.orchestrator,
           admissions: admissionRetries,
           ...(feedbackTriggerReads ? { reads: feedbackTriggerReads } : {}),
+          ...(feedbackTriggerControl ? { control: feedbackTriggerControl } : {}),
           authorizer: new Authorizer({
             ownership: authDir.ownership,
             resolver: orchestratorResolver(app.orchestrator),

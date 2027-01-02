@@ -724,6 +724,17 @@ export class JsonlLogDir {
     return parseJsonlLine(line, parser, this.readOptions(this.file(key)));
   }
 
+  /** The identity, size and times of `key`'s file: an append grows it, a replacement is another file. */
+  async revision(key: string): Promise<string | undefined> {
+    try {
+      const { dev, ino, size, mtimeNs, ctimeNs } = await stat(this.file(key), { bigint: true });
+      return [dev, ino, size, mtimeNs, ctimeNs].join(":");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+
   /** Every key with a log file, sorted. Lock and scratch files are not logs. A missing directory has none. */
   async keys(): Promise<string[]> {
     let names: string[];

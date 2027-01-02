@@ -23,6 +23,14 @@
 //!   principal, and never anything read later: a resume that lands while the cancel is in flight
 //!   cannot have its new runs cancelled. A cancel that fails leaves the pause in place.
 //!
+//! `triggers.settleEffect` (#454, protocol 2.180) stops one push or comment left open for a person, for
+//! the reason they were shown. The source runs it as the lanes' only writer: it reads that effect from
+//! the provider once more first, never sending it, and an effect that read decides keeps that outcome.
+//! It may wait for a cycle in progress, so the caller's `triggers.manage` is asked again, on the
+//! credential as it stands then, when its turn comes, after the read and as the stop is
+//! written (`FeedbackAuthorize`). What the read proved stays recorded even if the caller is then refused.
+//! Works on a paused or suspended binding too.
+//!
 //! Experimental, not a certified guard: an admission in flight when the pause lands (a lane still
 //! `dispatched`) holds no run yet, so it is not in the snapshot; its run is admitted only if the
 //! dispatcher re-checks the binding, which is the dispatch workstream's rule, not this method's.
@@ -32,12 +40,15 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Result, json};
-use orrery_model::{FeedbackBinding, FeedbackBindingState};
+use orrery_model::{FeedbackBinding, FeedbackBindingState, FeedbackEffectOutcome, FeedbackEffectOutcomeKind};
 use orrery_protocol::generated::triggers::{
     TriggersSetEnabledParams, TriggersSetEnabledResult, TriggersSetEnabledResultNotCancelled,
+    TriggersSettleEffectParams, TriggersSettleEffectResult, TriggersSettleEffectResultKind,
+    TriggersSettleEffectResultOutcome, TriggersSettleEffectResultSettledBy,
 };
 use orrery_store::FileFeedbackBindingStore;
 
+use crate::publish::publication::{FeedbackAuthorize, FeedbackOpenEffect, FeedbackSettled, FeedbackSettledBy};
 use crate::triggers_model::trigger_not_found;
 
 #[cfg(test)]
@@ -74,6 +85,13 @@ pub type HeldRuns = Rc<dyn Fn(FeedbackBinding) -> LocalBoxFuture<'static, Result
 /// Cancel exactly these runs, as the binding's trigger principal, and no other run.
 pub type CancelRuns = Rc<dyn Fn(FeedbackBinding, Vec<String>) -> LocalBoxFuture<'static, Result<TriggerCancelOutcome>>>;
 
+/// Stop the open effect of the binding, or say what a last read decided. Refuses with `REVISION_STALE`
+/// when it is not open for the reason any more, and with what `FeedbackAuthorize` fails with when the caller
+/// may not do this any more, by the time the stop is written.
+pub type SettleEffect = Rc<
+    dyn Fn(FeedbackBinding, FeedbackOpenEffect, FeedbackAuthorize) -> LocalBoxFuture<'static, Result<FeedbackSettled>>,
+>;
+
 /// What a binding becomes, or why it may not.
 pub type BindingChange = Box<dyn FnOnce(FeedbackBinding) -> Result<FeedbackBinding>>;
 
@@ -103,6 +121,8 @@ pub struct TriggersControlSource {
     pub held_runs: Option<HeldRuns>,
     /// Absent: `cancel` is refused.
     pub cancel_runs: Option<CancelRuns>,
+    /// Absent: `triggers.settleEffect` is not offered.
+    pub settle_effect: Option<SettleEffect>,
 }
 
 pub struct TriggersControl {
@@ -150,6 +170,55 @@ fn check_transition(current: &FeedbackBinding, enabled: bool) -> Result<()> {
 impl TriggersControl {
     pub fn new(source: TriggersControlSource) -> Self {
         TriggersControl { source }
+    }
+
+    pub fn can_settle(&self) -> bool {
+        self.source.settle_effect.is_some()
+    }
+
+    pub async fn settle_effect(
+        &self,
+        params: &TriggersSettleEffectParams,
+        authorize: FeedbackAuthorize,
+    ) -> Result<TriggersSettleEffectResult> {
+        let (binding_id, effect_id) = (&params.binding_id, &params.effect_id);
+        let Some(settle) = &self.source.settle_effect else {
+            let message = "this daemon cannot settle a trigger's effect";
+            return Err(
+                OrreryError::new(ErrorCode::NotSupported, message).with_details(json!({ "bindingId": binding_id }))
+            );
+        };
+        let Some(binding) = self.source.bindings.get(binding_id).await? else {
+            return Err(trigger_not_found(binding_id));
+        };
+        let effect = FeedbackOpenEffect {
+            effect_id: effect_id.clone(),
+            reason: params.reason.clone(),
+        };
+        let FeedbackSettled { by, outcome } = settle(binding, effect, authorize).await?;
+        let ended = match outcome.outcome() {
+            FeedbackEffectOutcomeKind::Success => TriggersSettleEffectResultOutcome::Success,
+            FeedbackEffectOutcomeKind::Failed => TriggersSettleEffectResultOutcome::Failed,
+            FeedbackEffectOutcomeKind::Held => TriggersSettleEffectResultOutcome::Held,
+            FeedbackEffectOutcomeKind::Uncertain => {
+                let message = format!("effect {effect_id} is still open; read the trigger again");
+                return Err(stale(message, None, binding_id));
+            }
+        };
+        Ok(TriggersSettleEffectResult {
+            binding_id: binding_id.clone(),
+            effect_id: effect_id.clone(),
+            settled_by: match by {
+                FeedbackSettledBy::Person => TriggersSettleEffectResultSettledBy::Person,
+                FeedbackSettledBy::Read => TriggersSettleEffectResultSettledBy::Read,
+            },
+            kind: match outcome {
+                FeedbackEffectOutcome::Push(_) => TriggersSettleEffectResultKind::Push,
+                FeedbackEffectOutcome::Comment(_) => TriggersSettleEffectResultKind::Comment,
+            },
+            outcome: ended,
+            reason: outcome.reason().map(|reason| reason.as_str().to_owned()),
+        })
     }
 
     pub async fn set_enabled(&self, params: &TriggersSetEnabledParams) -> Result<TriggersSetEnabledResult> {

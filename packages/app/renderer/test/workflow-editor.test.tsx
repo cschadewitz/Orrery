@@ -13,6 +13,8 @@ import { GRAPH_GEOMETRY } from "@orrery/design";
 import { NODE_TYPE_MIME, editorNodeDomId } from "../src/workflow/editor/editor-canvas.js";
 import { fromDirection, type GraphMetrics, type LayoutDirection } from "../src/workflow/layout.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
+import { hasUpdateDrafts } from "../src/update-drafts.js";
+import type { OrreryBridge } from "../../src/bridge.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 
@@ -38,9 +40,16 @@ afterEach(() => {
 
 /** The viewer on ai-sdlc, then Edit: the editor on its draft. */
 async function openEditor(
-  options: { owner?: string; issues?: DraftIssue[]; direction?: LayoutDirection; noAgents?: true } = {},
+  options: {
+    owner?: string;
+    issues?: DraftIssue[];
+    direction?: LayoutDirection;
+    noAgents?: true;
+    typedText?: OrreryBridge["typedText"];
+  } = {},
 ) {
   const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
+  if (options.typedText) Object.assign(fake.bridge, { typedText: options.typedText });
   teardown.push(fake.install());
   if (options.noAgents)
     fake.script({
@@ -158,6 +167,59 @@ describe("the workflow editor", () => {
     expect(drafts.ops()[0]).toEqual({ op: "place", id: "plan", x: kept.x, y: kept.y });
     // Further along the flow than its auto place, which left to right is to the right of it.
     expect(kept.x).toBeGreaterThan(EDIT_METRICS.nodeW + EDIT_METRICS.layerGap);
+  });
+
+  it("says that typed text is not in the draft yet, and hands it over before the window goes (#2684)", async () => {
+    const held: boolean[] = [];
+    let handOver: (() => Promise<void>) | undefined;
+    const { drafts } = await openEditor({
+      typedText: {
+        hold: (value) => void held.push(value),
+        onHandOver: (listener) => {
+          handOver = listener;
+          return () => (handOver = undefined);
+        },
+      },
+    });
+    const bar = () => screen.getByRole("group", { name: "Workflow draft" }).textContent;
+    expect(bar()).toContain("Saved in the draft");
+    const description = screen.getByLabelText(/^Description/);
+    act(() => description.focus());
+    fireEvent.change(description, { target: { value: "Typed just before quitting" } });
+    expect(bar()).toContain("Not in the draft yet. Leave the field to save it.");
+    expect(hasUpdateDrafts()).toBe(true);
+    expect(held).toEqual([true]);
+    expect(drafts.ops()).toEqual([]);
+    await act(async () => handOver?.());
+    // The daemon has answered by then, and nothing is left in the field alone.
+    expect(drafts.ops()).toEqual([{ op: "setWorkflow", description: "Typed just before quitting" }]);
+    expect(bar()).toContain("Saved in the draft");
+    expect(held).toEqual([true, false]);
+    expect(hasUpdateDrafts()).toBe(false);
+  });
+
+  it("keeps the window waiting for text that left its field until the daemon has answered (#2684)", async () => {
+    const held: boolean[] = [];
+    const { drafts } = await openEditor({
+      typedText: { hold: (value) => void held.push(value), onHandOver: () => () => {} },
+    });
+    const bridge = window.orrery.workflowDrafts as unknown as { call: (...args: unknown[]) => Promise<unknown> };
+    const call = bridge.call;
+    let answer = (): void => {};
+    bridge.call = async (...args) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return call(...args);
+    };
+    const description = screen.getByLabelText(/^Description/);
+    act(() => description.focus());
+    fireEvent.change(description, { target: { value: "Left the field" } });
+    await act(async () => description.blur());
+    expect(held).toEqual([true]);
+    expect(hasUpdateDrafts()).toBe(true);
+    await act(async () => answer());
+    await waitFor(() => expect(held).toEqual([true, false]));
+    expect(hasUpdateDrafts()).toBe(false);
+    expect(drafts.ops()).toEqual([{ op: "setWorkflow", description: "Left the field" }]);
   });
 
   it("deletes the selected node with Delete and leaves its edges for validation to name", async () => {

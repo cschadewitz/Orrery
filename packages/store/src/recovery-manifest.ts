@@ -82,6 +82,7 @@ const STORE_COMPONENTS_V2 = {
   "ui-views": ["ui-views"],
   evals: ["evals"],
   trackers: ["trackers"],
+  "usage-ledger": ["usage"],
   peers: ["peers"],
   "hook-trust": ["hooks"],
   "hook-journal": ["hook-journal"],
@@ -109,7 +110,7 @@ export const COMPONENTS_SINCE_V2: ReadonlySet<string> = new Set(Object.keys(STOR
  * is judged like a version 1 manifest: it lists every entry all the same, so data there fails as
  * ENTRY_UNCLASSIFIED, and without any it is complete. Add each later component here too.
  */
-export const COMPONENTS_ADDED_TO_V2: ReadonlySet<string> = new Set(["evals", "media"]);
+export const COMPONENTS_ADDED_TO_V2: ReadonlySet<string> = new Set(["evals", "trackers", "media", "usage-ledger"]);
 /** What a store root may hold that no backup needs, and why. */
 export const STORE_NOT_DURABLE: Readonly<Record<string, string>> = Object.freeze({
   "format-backups": "copies of this store",

@@ -59,6 +59,7 @@ mod protected_replay_batch;
 mod protected_replay_diagnostics;
 mod redaction;
 mod refusal;
+mod run_memo;
 mod store_conformance;
 mod store_writers;
 mod stores;

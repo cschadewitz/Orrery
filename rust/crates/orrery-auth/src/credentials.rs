@@ -165,6 +165,13 @@ pub struct CredentialRecord {
     /// Issued by the daemon for local clients at startup, and revoked at the next startup.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub bootstrap: Option<True>,
+    /// The bootstrap credential that took this one's place when the daemon started again (#2675). Written
+    /// with `revoked_at`, by `bootstrap` alone and only on a record nobody had revoked: a credential a
+    /// person revoked or rotated names none. It gives this record no authority back; what was granted
+    /// under it may carry on as its successor (`carried_on`). A reader from before it drops the key, and
+    /// nothing carries on.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub succeeded_by: Option<String>,
 }
 
 fn known_ui_permissions<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<Permission>>, D::Error> {
@@ -206,6 +213,7 @@ impl CredentialRecord {
             expires_at,
             revoked_at,
             bootstrap,
+            succeeded_by,
         } = self.clone();
         CredentialInfo {
             id,
@@ -232,6 +240,7 @@ impl CredentialRecord {
             expires_at,
             revoked_at,
             bootstrap,
+            succeeded_by,
         }
     }
 }
@@ -283,6 +292,8 @@ pub struct CredentialInfo {
     pub revoked_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bootstrap: Option<True>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub succeeded_by: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -753,6 +764,7 @@ impl CredentialStore {
             expires_at: expires_at.map(expiry).transpose()?,
             revoked_at: None,
             bootstrap: opts.bootstrap.then_some(True),
+            succeeded_by: None,
         };
         let credential = record.info();
         self.records.borrow_mut().push(record);
@@ -764,7 +776,15 @@ impl CredentialStore {
 
     /// Mark a credential revoked. False when there was no such live credential.
     pub async fn revoke(&self, id: &str) -> Result<bool> {
-        self.mutate(|| Ok(self.mark_revoked(id)), |_| Ok(())).await
+        self.mutate(|| Ok(self.mark_revoked(id) || self.end_line(id)), |_| Ok(()))
+            .await
+    }
+
+    /// Nothing granted under `id` carries on from here. False when nothing did.
+    fn end_line(&self, id: &str) -> bool {
+        let mut records = self.records.borrow_mut();
+        let record = records.iter_mut().find(|r| r.id == id);
+        record.is_some_and(|record| record.succeeded_by.take().is_some())
     }
 
     fn mark_revoked(&self, id: &str) -> bool {
@@ -856,23 +876,29 @@ impl CredentialStore {
     /// the new credential's id.
     pub async fn bootstrap(&self, opts: IssueOptions, token_file: &Path) -> Result<String> {
         let change = || {
-            let earlier: Vec<String> = self
+            let replaced: Vec<String> = self
                 .records
                 .borrow()
                 .iter()
-                .filter(|r| r.bootstrap.is_some())
+                .filter(|r| r.bootstrap.is_some() && !r.revoked())
                 .map(|r| r.id.clone())
                 .collect();
-            for id in earlier {
-                self.mark_revoked(&id);
+            for id in &replaced {
+                self.mark_revoked(id);
             }
-            self.create(
+            let issued = self.create(
                 IssueOptions {
                     bootstrap: true,
                     ..opts
                 },
                 Carried::default(),
-            )
+            )?;
+            for record in self.records.borrow_mut().iter_mut() {
+                if replaced.contains(&record.id) && record.principal == issued.credential.principal {
+                    record.succeeded_by = Some(issued.credential.id.clone());
+                }
+            }
+            Ok(issued)
         };
         let publish = |issued: &Issued| write_private_file(token_file, &format!("{}\n", issued.token));
         Ok(self.mutate(change, publish).await?.credential.id)
@@ -947,6 +973,29 @@ impl CredentialStore {
     pub fn current(&self, credential_id: &str) -> CredentialCheck {
         self.reload();
         self.held(credential_id)
+    }
+
+    /// The credential that stands for `credential_id` now (#2675): itself, or the last of the bootstrap
+    /// credentials that took its place, one at each start of the daemon, for the same principal. A
+    /// credential a person revoked ends the line, so the answer is then a revoked one. Only an id: what it
+    /// may do is `current`'s to say, and an old token is refused as before.
+    pub fn carried_on(&self, credential_id: &str) -> String {
+        self.reload();
+        let records = self.records.borrow();
+        let find = |id: &str| records.iter().find(|r| r.id == id);
+        let Some(mut record) = find(credential_id) else {
+            return credential_id.to_owned();
+        };
+        for _ in 0..records.len() {
+            let next = record.succeeded_by.as_deref().and_then(find);
+            let Some(next) = next.filter(|next| {
+                record.bootstrap.is_some() && next.bootstrap.is_some() && next.principal == record.principal
+            }) else {
+                break;
+            };
+            record = next;
+        }
+        record.id.clone()
     }
 
     /// `current` over the records as last read, without reading the file again: for a transaction's guard.

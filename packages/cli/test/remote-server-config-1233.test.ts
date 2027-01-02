@@ -104,7 +104,9 @@ describe("the server's configuration from this computer (#1233)", () => {
     expect(Date.parse(mine.expiresAt!) - Date.now()).toBeLessThanOrEqual(15 * 60_000);
     expect(commands.map((c) => c.slice(1, 3))).toEqual([
       ["auth", "issue"],
+      ["auth", "list"],
       ["auth", "revoke"],
+      ["auth", "list"],
     ]);
 
     // Again: nothing to change, and that credential is revoked too.
@@ -136,27 +138,101 @@ describe("the server's configuration from this computer (#1233)", () => {
     expect(commands).toEqual([]);
   });
 
-  it("refuses a credential for another principal, and revokes it", async () => {
+  it("revokes its credential when the server's shell prints text around the answer", async () => {
+    const noisy = async (command: readonly string[]) => {
+      const result = await exec(command);
+      // Another credential's token too, as a banner or a log may hold: never a reason to revoke it.
+      return { ...result, stdout: `Welcome\n${other.token}\n${result.stdout}` };
+    };
+    const other = JSON.parse(
+      (await exec(["orrery", "auth", "issue", "someone", "--preset", "viewer", "--label", "other", "--json"])).stdout,
+    ) as { token: string };
+    const before = credentials().length;
+    await expect(
+      applyServerConfig({ exec: noisy, url: server.url, serverCommand: "orrery", wants: { agents: [] } }),
+    ).rejects.toThrow(/Nothing was changed there\.$/);
+    const issued = credentials().slice(before);
+    expect(issued).toHaveLength(1);
+    expect(issued[0]!.revokedAt).toBeDefined();
+    expect(credentials().find((c) => c.label === "other")!.revokedAt).toBeUndefined();
+  }, 60_000);
+
+  it.each(["thrown", "255"])(
+    "revokes a credential whose answer was lost (%s), and no other",
+    async (how) => {
+      const label = `other-${how}`;
+      await exec(["orrery", "auth", "issue", "orrery-host-setup", "--preset", "viewer", "--label", label, "--json"]);
+      const before = credentials().length;
+      const lossy = async (command: readonly string[]) => {
+        const result = await exec(command);
+        if (command[2] !== "issue") return result;
+        if (how === "thrown") throw new Error("The command took too long.");
+        return { ...result, code: 255, stdout: "" };
+      };
+      await expect(
+        applyServerConfig({ exec: lossy, url: server.url, serverCommand: "orrery", wants: { agents: [] } }),
+      ).rejects.toThrow(/Nothing was changed there\.$/);
+      const issued = credentials().slice(before);
+      expect(issued).toHaveLength(1);
+      expect(issued[0]!.revokedAt).toBeDefined();
+      expect(credentials().find((c) => c.label === label)!.revokedAt).toBeUndefined();
+    },
+    60_000,
+  );
+
+  it.each([
+    ["the list cannot be read either", undefined],
+    ["the list does not have it yet, as the command may still be running", "[]"],
+  ])("says when a lost credential would expire: %s", async (_what, list) => {
     const calls: string[][] = [];
-    const token = "orca1.AAAAAAAAAAAA.secret";
     await expect(
       applyServerConfig({
         exec: async (command) => {
           calls.push([...command]);
-          return {
-            code: 0,
-            serverLines: [],
-            stdout: JSON.stringify({ token, credential: { id: "AAAAAAAAAAAA", principal: "someone" } }),
+          if (command[2] === "issue" || list === undefined) throw new Error("The connection was lost.");
+          return { code: 0, serverLines: [], stdout: list };
+        },
+        url: "http://127.0.0.1:1",
+        serverCommand: "orrery",
+        wants: { agents: [] },
+        now: () => new Date("2030-01-01T00:00:00.000Z"),
+      }),
+    ).rejects.toThrow(/connection was lost.*could not be confirmed revoked; it expires at 2030-01-01T00:15:00\.000Z/);
+    expect(calls.map((c) => c.slice(1, 3))).toEqual([
+      ["auth", "issue"],
+      ["auth", "list"],
+    ]);
+  });
+
+  it.each([
+    ["principal", { principal: "someone" }],
+    ["label", { label: "orrery-host-setup-0123456789abcdef" }],
+    ["expiry", { expiresAt: "2031-01-01T00:00:00.000Z" }],
+  ])("refuses a credential with another %s, and does not revoke it by the id it names", async (_what, change) => {
+    const calls: string[][] = [];
+    await expect(
+      applyServerConfig({
+        exec: async (command) => {
+          calls.push([...command]);
+          const flag = (name: string) => command[command.indexOf(name) + 1];
+          if (command[2] !== "issue") return { code: 1, serverLines: [], stdout: "" };
+          const credential = {
+            id: "AAAAAAAAAAAA",
+            principal: command[3],
+            label: flag("--label"),
+            expiresAt: flag("--expires-at"),
+            ...change,
           };
+          return { code: 0, serverLines: [], stdout: JSON.stringify({ token: "orca1.AAAAAAAAAAAA.x", credential }) };
         },
         url: "http://127.0.0.1:1",
         serverCommand: "orrery",
         wants: { agents: [] },
       }),
-    ).rejects.toThrow(/did not issue the credential/);
+    ).rejects.toThrow(/did not issue the credential.*could not be confirmed revoked; it expires at/);
     expect(calls.map((c) => c.slice(1, 3))).toEqual([
       ["auth", "issue"],
-      ["auth", "revoke"],
+      ["auth", "list"],
     ]);
   });
 });

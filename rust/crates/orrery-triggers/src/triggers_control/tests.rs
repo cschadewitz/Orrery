@@ -120,6 +120,7 @@ async fn a_binding_suspended_by_hand_while_the_store_is_busy_stays_so() {
         bindings: bindings.clone(),
         held_runs: None,
         cancel_runs: None,
+        settle_effect: None,
     }));
     let resume = TriggersSetEnabledParams {
         binding_id: "fb_1".to_owned(),
@@ -146,4 +147,58 @@ async fn a_binding_suspended_by_hand_while_the_store_is_busy_stays_so() {
     let refused = resumed.await.unwrap().await.unwrap().unwrap_err();
     assert!(refused.is(ErrorCode::ConfigInvalid), "{refused}");
     assert_eq!(bindings.get("fb_1").await.unwrap(), Some(suspended));
+}
+
+/// An effect that is still open after all is no answer, and a source without the act says so.
+#[tokio::test(flavor = "local")]
+async fn an_effect_that_did_not_settle_is_refused() {
+    struct One;
+    #[async_trait(?Send)]
+    impl TriggerBindings for One {
+        async fn get(&self, _: &str) -> Result<Option<FeedbackBinding>> {
+            Ok(Some(binding(FeedbackBindingState::Suspended, None)))
+        }
+        async fn update(&self, _: &str, _: i64, _: BindingChange) -> Result<FeedbackBinding> {
+            Err(OrreryError::plain("nothing is changed here"))
+        }
+    }
+    let still_open: SettleEffect = Rc::new(|_, effect, _| {
+        let outcome = orrery_model::FeedbackEffectOutcomePush::new(
+            effect.effect_id,
+            FeedbackEffectOutcomeKind::Uncertain,
+            "2026-12-10T12:00:00.000Z".to_owned(),
+        );
+        let settled = FeedbackSettled {
+            by: FeedbackSettledBy::Read,
+            outcome: outcome.into(),
+        };
+        Box::pin(async move { Ok(settled) })
+    });
+    let params = TriggersSettleEffectParams {
+        binding_id: "fb_1".to_owned(),
+        effect_id: "push-1".to_owned(),
+        reason: "effect-uncertain".to_owned(),
+    };
+    for (settle_effect, code, message) in [
+        (
+            Some(still_open),
+            ErrorCode::RevisionStale,
+            "effect push-1 is still open; read the trigger again",
+        ),
+        (
+            None,
+            ErrorCode::NotSupported,
+            "this daemon cannot settle a trigger's effect",
+        ),
+    ] {
+        let control = TriggersControl::new(TriggersControlSource {
+            bindings: Rc::new(One),
+            held_runs: None,
+            cancel_runs: None,
+            settle_effect,
+        });
+        let refused = control.settle_effect(&params, Rc::new(|| Ok(()))).await.unwrap_err();
+        assert_eq!((refused.code(), refused.message()), (&code, message));
+        assert_eq!(refused.details().unwrap()["bindingId"], json!("fb_1"));
+    }
 }

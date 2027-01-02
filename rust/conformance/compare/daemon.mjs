@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
+import { besideInOrder } from "./beside.mjs";
 import { letGo } from "./stores.mjs";
 import { homeEnv, inOrder } from "./workspace.mjs";
 
@@ -280,8 +281,7 @@ export function openSession(options) {
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter(isBeside).map(logged);
-    const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
-    beside.sort((a, b) => said(a).localeCompare(said(b)));
+    besideInOrder(beside);
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
     const rest = stoppedInOrder(stderr.filter((line) => !isBeside(line)).map(logged));
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });

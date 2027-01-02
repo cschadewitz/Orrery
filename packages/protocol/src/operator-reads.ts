@@ -83,6 +83,7 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "memory.reject",
   "memory.undo",
   "memory.declinePin",
+  "memory.history",
   "remotes.binding",
   "remotes.tailnetBinding",
   // Main's live session controls (2.70, #1144, #1181) and Claude file restore (#1139), merged
@@ -201,6 +202,7 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "triggers.list",
   "triggers.get",
   "triggers.setEnabled",
+  "triggers.settleEffect",
   "intake.list",
   "intake.get",
   // Evals (2.174, 2.175, #2474), behind the incubating flag `evals`.

@@ -25,7 +25,12 @@ import type {
 } from "../../core/src/model/admission-retry.js";
 import type { Orchestrator } from "./orchestrator.js";
 import { GIT_OBJECT, GIT_REF, gitRefMoved, isGitRefMoved } from "./workspace/provider.js";
-import type { BoundLaunchOptions, CapturedLaunch, LaunchSelection } from "./configuration-generation.js";
+import {
+  byOwnCoordinator,
+  type BoundLaunchOptions,
+  type CapturedLaunch,
+  type LaunchSelection,
+} from "./configuration-generation.js";
 import { canonicalJson, type RegisteredRetryClaims } from "./admission-retry.js";
 import {
   completeAdmissionExecutionPolicy,
@@ -232,6 +237,7 @@ export class DirectAdmissionService {
       ...(workflowVersion ? { workflowVersion } : {}),
       ...(expectedWorkflowRevision ? { expectedWorkflowRevision } : {}),
       ...(expectedConfigGeneration ? { expectedConfigGeneration } : {}),
+      acrossRestart: byOwnCoordinator(command.coordinator),
     });
     if (!launch.admissionRunIds)
       throw new OrreryError("NOT_SUPPORTED", "Direct launch provider must support reserved run identities");

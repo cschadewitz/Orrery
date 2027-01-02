@@ -159,6 +159,24 @@ fn isolated_duplicate_admissions_retain_one_workspace_and_never_repeat_execution
 
 #[cfg(target_os = "linux")]
 #[test]
+fn names_a_base_branch_the_repository_does_not_have_and_reserves_nothing_for_the_run() {
+    local(async {
+        let f = isolated(vec!["refs/heads/*"]).await;
+        let repo = f.dir.path().to_str().unwrap();
+        git(repo, &["branch", "-m", "main", "trunk"]);
+        let refused = f.admit(&command(), "base").await.unwrap_err();
+        assert!(refused.is(ErrorCode::ConfigInvalid), "{refused:?}");
+        assert!(refused.message().contains("base branch 'main' was not found"));
+        assert_eq!(f.starts(), 0);
+        assert_eq!(f.runs().await, [""; 0]);
+        // Nothing was claimed: the same key starts the run once the branch is there.
+        git(repo, &["branch", "-m", "trunk", "main"]);
+        is_accepted(&f.admit(&command(), "base").await.unwrap());
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn keeps_exact_owned_receipt_and_private_input_guard_after_provisioning_but_before_publication() {
     local(async {
         let f = isolated(vec!["refs/heads/*"]).await;

@@ -21,6 +21,7 @@ import {
   trackerRecordId,
   TRACKERS_FLAG,
   type FeatureContext,
+  type UsageEntry,
 } from "@orrery/core";
 import {
   carryStoreForward,
@@ -37,6 +38,7 @@ import {
   JsonlCoordinatorJournal,
   JsonlDurableInbox,
   JsonlExperimentJournal,
+  UsageLedger,
   JsonlMailboxJournal,
   JsonlUiViewJournal,
   openHookJournal,
@@ -86,6 +88,23 @@ const mcpEffects = (dir: string) =>
   new EffectOutbox(new JsonlDurableInbox(join(dir, HOOK_MCP_EFFECT_OUTBOX_DIR), HookMcpEffectRecordSchema));
 
 /** A file store holding a record from each of these features, written by its own store. */
+const USAGE_ON = { env: { ORRERY_INCUBATING: "usage-ledger" } };
+const USAGE: UsageEntry = {
+  id: "run_BACKUP#3",
+  at: "2026-12-01T00:00:00.000Z",
+  observedAt: "2026-12-01T00:00:00.000Z",
+  throughSeq: 3,
+  runId: "run_BACKUP",
+  workflowId: "build",
+  stepRunId: "s",
+  sessionId: "a",
+  agentId: "claude",
+  hostId: "local",
+  project: "/w",
+  tokens: { state: "reported", input: 10, cachedInput: 0, output: 1 },
+  cost: { state: "unknown", reason: "not-reported" },
+};
+
 async function storeWithEverything(): Promise<string> {
   const dir = await populated();
   dirs.push(dirname(dir));
@@ -125,6 +144,7 @@ async function storeWithEverything(): Promise<string> {
     createdAt: "2026-01-01T00:00:00.000Z",
     mappings: [],
   });
+  await new UsageLedger(dir, { features: USAGE_ON }).record([USAGE]);
   await openHookJournal(dir).open(JOURNAL, opening(1));
   const attempt = {
     v: 1 as const,
@@ -326,6 +346,7 @@ describe("the recovery inventory of a store (#2429)", () => {
       "ui-views",
       "evals",
       "trackers",
+      "usage",
       "peers",
       "hook-journal",
       "hook-effects",
@@ -345,12 +366,17 @@ describe("the recovery inventory of a store (#2429)", () => {
 
   it("judges a version 2 manifest from before a component by what it lists", async () => {
     const used = await observe(await storeWithEverything());
-    for (const id of ["evals", "media"]) {
+    for (const [id, area] of [
+      ["evals", "evals"],
+      ["trackers", "trackers"],
+      ["media", "media"],
+      ["usage-ledger", "usage"],
+    ] as const) {
       const earlier = structuredClone(used);
       const [root] = earlier.roots;
       root!.components = root!.components.filter((c) => c.id !== id);
       expect(coverage(earlier), id).toEqual({ status: "failed", reasons: ["ENTRY_UNCLASSIFIED"] });
-      expect(coverage(without(earlier, id)), id).toEqual({ status: "passed", reasons: [] });
+      expect(coverage(without(earlier, area)), id).toEqual({ status: "passed", reasons: [] });
     }
   });
 

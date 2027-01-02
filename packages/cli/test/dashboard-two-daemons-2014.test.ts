@@ -16,10 +16,10 @@
  * - after a failure it is read again on a backoff that doubles up to `HUB_BACKOFF_MAX_MS`, so a
  *   member that comes back is shown within that plus one read.
  *
- * Not here: a real tailnet or a second physical machine (the tailnet-bound link is
- * `remote-tailnet-binding-1229` with a stand-in resolver, not run between daemons yet), Windows or
- * macOS members. The Fleet screen in a browser, over a member's stop and restart, is
- * `dashboard-live/live.spec.ts` (`pnpm run dashboard:live`).
+ * Not here: a member bound to a tailnet node and one on an earlier release, which are
+ * `dashboard-member-kinds-2014.test.ts`; the Fleet screen in a browser over a member's stop and
+ * restart, which is `dashboard-live/live.spec.ts`; and a real tailnet, a second physical machine,
+ * and Windows or macOS members, which nothing here runs.
  *
  * Skipped where sshd is not installed, unless `ORRERY_REQUIRE_SSHD=1` (the two-daemons CI job
  * sets it), which makes a missing sshd fail. Needs `pnpm run build`: it runs the compiled CLI.
@@ -284,7 +284,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     sshd = await loopbackSshd({ forcedCommand: shell });
     if (!sshd) return;
     member = await memberDaemon("member");
-    // A member whose daemon serves no dashboard, as a release from before it does: its CLI still
+    // A member of this build with the dashboard's flag off, so its daemon serves none: its CLI still
     // issues the read-only credential, and the hub must say what it is, not count it as idle.
     older = await memberDaemon("older", undefined, false);
     memberSpec = {
@@ -403,7 +403,7 @@ describe("a hub and its members, end to end (#2014)", () => {
   it("says a member whose daemon serves no dashboard is unsupported, not idle", async (ctx) => {
     if (!sshd) return ctx.skip();
     enroll("older-box", "--host-key", sshd.hostKeyFingerprint);
-    const row = await shows("one release behind", "older-box", "unsupported", "no-dashboard", CHANGE_BOUND_MS);
+    const row = await shows("flag off", "older-box", "unsupported", "no-dashboard", CHANGE_BOUND_MS);
     expect(row.overview).toBeUndefined();
     // The other member is unaffected.
     expect((await memberOf("member-box")).state).toBe("current");

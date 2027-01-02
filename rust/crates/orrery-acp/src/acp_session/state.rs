@@ -13,6 +13,7 @@ use orrery_contracts::agents::{
     AgentProcessHandle, HostSpec, JudgeKinds, JudgePermission, OpenSessionOptions, PermissionInvocation,
     SessionUpdateEvent,
 };
+use orrery_guards::codex_sandbox_leftovers::{REGISTRY_PARENT, clear_codex_sandbox_leftovers};
 use orrery_guards::judged_lane::{JudgedLane, JudgedLaneOptions, Redact, ReloadPolicy, judged_lane};
 use orrery_guards::permissions::{AskPermission, PermissionEvalContext, PolicyLoad, load_effective_permission_policy};
 use orrery_guards::process_cleanup::ProcessCleanup;
@@ -154,6 +155,8 @@ pub(super) struct Running {
     pub connection: Connection,
     pub relay: Option<McpRelay>,
     pub cleanup: ProcessCleanup,
+    /// Whether the agent said it is Codex's adapter, once it has.
+    pub codex_adapter: Cell<bool>,
     /// Startup failure, close and cancellation all share one bounded cleanup.
     pub terminating: OnceCell<Promise<Result<()>>>,
 }
@@ -430,18 +433,24 @@ impl Shared {
                 closed.await;
             }
         });
-        let (logger, id) = (self.logger.clone(), self.id.clone());
+        let session = self.clone();
         orrery_base::spawn(async move {
+            let logger = &session.logger;
             // A process that will not go is told at once, whatever the relay still does.
             let ended = cleanup.await;
             if let Err(error) = &ended {
                 // Cancellation can start this with nobody waiting for it.
                 logger.warn(
                     "agent session cleanup failed",
-                    json!({ "sessionId": id, "error": describe_error(error) }),
+                    json!({ "sessionId": session.id, "error": describe_error(error) }),
                 );
             } else {
                 relay.await;
+                // With the adapter gone: what a killed command's sandbox left in the workspace (#1068).
+                if session.running.get().is_some_and(|running| running.codex_adapter.get()) {
+                    let options = &session.options;
+                    clear_codex_sandbox_leftovers(&*options.host, &options.cwd, &**logger, REGISTRY_PARENT).await;
+                }
             }
             settle.resolve(ended);
         });

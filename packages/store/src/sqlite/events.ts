@@ -169,6 +169,15 @@ export class SqliteEventStore extends BaseEventStore {
     });
   }
 
+  revision(runId: string): Promise<string | undefined> {
+    return this.db.read(() => {
+      const last = this.db
+        .prepare("SELECT seq, id FROM events WHERE run_id = ? ORDER BY seq DESC LIMIT 1")
+        .get(runId) as { seq: number; id: string } | undefined;
+      return last && `${last.seq}:${last.id}`;
+    });
+  }
+
   listRuns(): Promise<string[]> {
     return this.db.read(() =>
       (this.db.prepare("SELECT run_id FROM runs ORDER BY rowid").all() as { run_id: string }[]).map((r) => r.run_id),

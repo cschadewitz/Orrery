@@ -426,6 +426,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // see; these grants are workspace-wide and only an unrestricted scope holds them.
   "memory.list": { permission: "memory.read", resource: "none" },
   "memory.get": { permission: "memory.read", resource: "none" },
+  "memory.history": { permission: "memory.read", resource: "none" },
   "memory.add": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.supersede": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.pin": { permission: "memory.write", resource: "none", audit: "mutation" },
@@ -571,6 +572,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "intake.get": { permission: "triggers.read", resource: "none" },
   // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
   "triggers.setEnabled": { permission: "triggers.manage", resource: "none", audit: "mutation" },
+  "triggers.settleEffect": { permission: "triggers.manage", resource: "none", audit: "mutation" },
   // Evals (#2474, incubating flag `evals`): answered only with the flag on. The service holds each
   // call to the workflows an experiment runs and to who started it (evals/access.ts), and refuses
   // the writes to anyone but a person, whatever grants they hold.

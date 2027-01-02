@@ -3,10 +3,16 @@ import { systemClock, type Logger, type SignalExtractor } from "@orrery/core";
 import type { PlanDefaults, PlanService } from "@orrery/engine";
 import { notSupported, type DaemonLink } from "./rpc.js";
 
-/** The methods of `PlanService` a plugin may call: all its public ones that answer with a promise. */
-type PlanMethod = {
-  [K in keyof PlanService]: PlanService[K] extends (...args: never[]) => Promise<unknown> ? K : never;
-}[keyof PlanService];
+/** What only `orrery trackers` uses, in its own process. The Rust daemon's plan service has none of it. */
+type CommandLineOnly = "addWorkItem" | "bindWaitingFor";
+
+/** The methods of `PlanService` a plugin may call: all others that are public and answer with a promise. */
+type PlanMethod = Exclude<
+  {
+    [K in keyof PlanService]: PlanService[K] extends (...args: never[]) => Promise<unknown> ? K : never;
+  }[keyof PlanService],
+  CommandLineOnly
+>;
 
 const METHODS: Record<PlanMethod, true> = {
   ensurePlan: true,

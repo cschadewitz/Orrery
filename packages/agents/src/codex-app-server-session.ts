@@ -145,6 +145,7 @@ import {
   codexVisibleModels,
   type CodexListedModel,
 } from "./codex-app-server-live-controls.js";
+import { clearCodexSandboxLeftovers } from "./codex-sandbox-leftovers.js";
 import type {
   LiveControlScope,
   LiveSettingRestored,
@@ -1726,6 +1727,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   let checkedSandbox: SandboxPolicy | undefined;
   /** The command step running, at most one, and never beside a turn (#1180). */
   let runningCommand: { processId: string } | undefined;
+  /**
+   * Whether Codex may have run a command in this session, whose sandbox can leave directories
+   * behind (#1068). Set by a turn or a command step, not by a command Codex reports: Codex can
+   * report one only after it runs, and a cancel and close can come first.
+   */
+  let mayHaveRun = false;
   /**
    * A person's reasons for declining that are known not to have reached the turn they were
    * about (#1174): it ended first, or Codex answered the steer with an error. Each goes to the
@@ -3819,6 +3826,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
       const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failed) throw failed.reason;
+      // With every app-server gone: what a killed command's sandbox left in the workspace (#1068).
+      if (mayHaveRun) await clearCodexSandboxLeftovers(opts.host, opts.cwd, logger);
     })());
   /**
    * Stop now, waiting on no reply: every connection is closed first, so a pending unsubscribe
@@ -4225,6 +4234,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const processId = `orrery-${randomUUID()}`;
     const mine = { processId };
     runningCommand = mine;
+    mayHaveRun = true;
     const started = clock.now();
     const toolCallId = `command:${processId}`;
     try {
@@ -4984,6 +4994,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               if (restarting === r) restarting = undefined;
             }
           }
+          mayHaveRun = true;
           const start = reviewTarget
             ? // The review runs inline on the session's thread, which is read-only (#1176).
               c.client.request("review/start", { threadId, target: reviewTarget, delivery: "inline" })

@@ -1219,6 +1219,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them. An addition.
  */
 /**
+ * 2.180 (#454, #1852; experimental flag `feedback-triggers`) adds `triggers.settleEffect` under
+ * `triggers.manage`: a person stops a feedback trigger's push or comment whose outcome Orrery cannot
+ * decide, so its pull request can take new feedback. In `hello.methods` only where
+ * `triggers.setEnabled` is. Effect reasons may now be `settled-by-person`; reasons travel as strings,
+ * so an older client shows the code. Landed after 2.201, so a daemon at
+ * 2.180 or above does not by that alone have it. An addition.
+ */
+/**
  * 2.181 (#1652) adds an optional `tasksUnavailable: true` to a live session's diagnostics: the agent
  * did not list its background tasks, so an empty `tasks` says nothing. It is a field of its own
  * because a client from before refuses a value `unavailable` did not have. A Codex app-server
@@ -1262,6 +1270,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * how many sessions that counts and how many of those are a lower bound. An `agent.update` carries the
  * same totals as they are reported (`tokens`, beside `cost`). 2.172-2.178, 2.180-2.182 and 2.184 are
  * assigned to other changes, so a daemon at 2.185 does not by that alone have them. An addition.
+ */
+/**
+ * 2.187 (#2331, the daemon dashboard; experimental flag `daemon-dashboard`) adds optional
+ * `configuredMembers` to a hub's `dashboard.fleet` packet (dashboard schema minor 4): the member ids
+ * its saved configuration lists, only while they are not the ones the running daemon reads, so a
+ * page can say that a restart is pending. It landed after 2.200, so a daemon at
+ * 2.200 does not by that alone have it: look for the field. An addition.
  */
 /**
  * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
@@ -1321,6 +1336,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * parameter refuses it, so the daemon names it in the new optional `hello.hookFields` and a client
  * sends it only then, never on the strength of a minor. 2.172-2.178, 2.180-2.182 and 2.184-2.199 are
  * assigned to other work, so a daemon at 2.201 does not by that alone have them. An addition.
+ */
+/**
+ * 2.190 (#1407, project memory; experimental flag `project-memory`) adds `memory.history`
+ * (`memory.read`): the moves one note the caller may see has made, read from the memory journal.
+ * Landed after 2.201, so a daemon at 2.190 or above may not have it: a client reads
+ * `hello.methods` and never the minor. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 201 };
 

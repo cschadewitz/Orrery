@@ -21,15 +21,20 @@ use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, json}
 use orrery_core::features::only_features;
 use orrery_js::json::from_value;
 use orrery_model::{
-    FeedbackBinding, FeedbackBindingPrincipal, FeedbackBindingState, FeedbackEventKind, FeedbackEventState,
-    FeedbackLaneState, FeedbackReasonCode, MutationActor, OrreryEventPayload, RunStatus,
+    FeedbackBinding, FeedbackBindingPrincipal, FeedbackBindingState, FeedbackEffectIntent, FeedbackEventKind,
+    FeedbackEventState, FeedbackLaneState, FeedbackReasonCode, MutationActor, OrreryEventPayload, RunStatus,
 };
 use orrery_protocol::generated::TriggersChangedParamsKind;
 use orrery_protocol::generated::intake::{IntakeListParams, IntakePayloadView};
-use orrery_protocol::generated::triggers::{TriggersSetEnabledParams, TriggersSetEnabledResult};
+use orrery_protocol::generated::triggers::{
+    TriggersSetEnabledParams, TriggersSetEnabledResult, TriggersSettleEffectParams, TriggersSettleEffectResult,
+    TriggersSettleEffectResultKind, TriggersSettleEffectResultOutcome, TriggersSettleEffectResultSettledBy,
+};
 use orrery_run::orchestrator::{CancelGuard, Orchestrator as _, StartRunOptions};
+use orrery_store::EffectState;
 use orrery_triggers::feedback_control::{FeedbackControlWiring, TriggerRuns, feedback_control};
 use orrery_triggers::intake_model::IntakeModel;
+use orrery_triggers::publish::publication::{FeedbackAuthorize, FeedbackOpenEffect};
 use orrery_triggers::triggers_control::{
     BindingChange, TriggerBindings, TriggerCancelOutcome, TriggerNotCancelled, TriggersControl,
 };
@@ -128,7 +133,7 @@ async fn set(
     enabled: bool,
     cancel: bool,
 ) -> Result<TriggersSetEnabledResult> {
-    let control = TriggersControl::new(feedback_control(wiring.clone()));
+    let control = TriggersControl::new(feedback_control(wiring.clone()).source);
     let params = TriggersSetEnabledParams {
         binding_id: BINDING_ID.to_owned(),
         revision,
@@ -139,7 +144,7 @@ async fn set(
 }
 
 async fn cancel(wiring: FeedbackControlWiring, binding: &FeedbackBinding, run_id: &str) -> TriggerCancelOutcome {
-    let cancel_runs = feedback_control(wiring).cancel_runs.unwrap();
+    let cancel_runs = feedback_control(wiring).source.cancel_runs.unwrap();
     cancel_runs(binding.clone(), vec![run_id.to_owned()]).await.unwrap()
 }
 
@@ -390,6 +395,142 @@ async fn never_cancels_a_run_the_triggers_principal_did_not_start() {
     daemon.close().await;
 }
 
+/// `triggers.settleEffect` as `serve` answers it once its pipeline runs, or, without `daemon`'s, before.
+async fn settle(daemon: &FeedbackDaemon, attached: bool, effect_id: &str, reason: &str) -> Settled {
+    let control = feedback_control(daemon.control.clone());
+    if attached {
+        control.attach_settle(&daemon.pipeline);
+    }
+    let params = TriggersSettleEffectParams {
+        binding_id: BINDING_ID.to_owned(),
+        effect_id: effect_id.to_owned(),
+        reason: reason.to_owned(),
+    };
+    TriggersControl::new(control.source)
+        .settle_effect(&params, Rc::new(|| Ok(())))
+        .await
+}
+
+type Settled = Result<TriggersSettleEffectResult>;
+
+#[track_caller]
+fn refused_as(settled: Settled, code: ErrorCode) {
+    let refused = settled.unwrap_err();
+    assert!(refused.is(code), "{refused}");
+}
+
+#[tokio::test(flavor = "local")]
+async fn stops_a_comment_nobody_can_confirm_and_the_pull_request_takes_feedback_again() {
+    let _flags = only_features(&["feedback-triggers"]);
+    let world = FeedbackWorld::new().await;
+    let posts = Rc::new(Cell::new(0));
+    let posted = posts.clone();
+    let options = FeedbackDaemonOptions {
+        fence: Some(1),
+        lose_comment: Some(Rc::new(move || posted.replace(posted.get() + 1) == 0)),
+        ..FeedbackDaemonOptions::default()
+    };
+    let daemon = FeedbackDaemon::open(&world, options).await;
+    daemon.cycle().await;
+    world.review("CHANGES_REQUESTED", "Handle the empty list.", &[]);
+    daemon.cycle().await;
+    let lane = daemon.lanes.get(&daemon.key()).await.unwrap().unwrap();
+    let uncertain = Some(FeedbackReasonCode::EffectUncertain);
+    assert_eq!((lane.state, lane.reason), (FeedbackLaneState::Publishing, uncertain));
+    let views = daemon.outbox.list(&daemon.outbox_id).await.unwrap();
+    let open: Vec<_> = views.iter().filter(|view| view.state.is_open()).collect();
+    let [FeedbackEffectIntent::Comment(comment)] = open.iter().map(|view| &view.intent).collect::<Vec<_>>()[..] else {
+        panic!("{open:?}");
+    };
+    let effect_id = &comment.effect_id;
+
+    // Another reason, or another effect, is not what the person was shown: nothing is written.
+    let stale = ErrorCode::RevisionStale;
+    refused_as(
+        settle(&daemon, true, effect_id, "verify-provisional").await,
+        stale.clone(),
+    );
+    refused_as(
+        settle(&daemon, true, "comment-unknown", "effect-uncertain").await,
+        stale.clone(),
+    );
+    let view = daemon.outbox.get(&daemon.outbox_id, effect_id).await.unwrap().unwrap();
+    assert_eq!(view.state, EffectState::Uncertain);
+
+    // Behind a cycle in progress, a caller who lost the right to it by then stops nothing.
+    world.github.clear_requests();
+    let github = world.github.clone();
+    let revoked: FeedbackAuthorize = Rc::new(move || {
+        // The cycle before it has read GitHub by now.
+        let why = match github.requests().len() {
+            0 => "asked too early",
+            _ => "revoked while it waited",
+        };
+        Err(OrreryError::plain(why))
+    });
+    let shown = FeedbackOpenEffect {
+        effect_id: effect_id.clone(),
+        reason: "effect-uncertain".to_owned(),
+    };
+    let (repository_id, pipeline) = (daemon.key().repository_id, &daemon.pipeline);
+    let stop = pipeline.settle_effect(repository_id, shown, revoked);
+    let (cycle, refused) = tokio::join!(pipeline.cycle(), stop);
+    cycle.unwrap();
+    assert_eq!(refused.unwrap_err().message(), "revoked while it waited");
+    let view = daemon.outbox.get(&daemon.outbox_id, effect_id).await.unwrap().unwrap();
+    assert_eq!(view.state, EffectState::Uncertain);
+
+    daemon.changes.borrow_mut().clear();
+    assert_eq!(
+        settle(&daemon, true, effect_id, "effect-uncertain").await.unwrap(),
+        TriggersSettleEffectResult {
+            binding_id: BINDING_ID.to_owned(),
+            effect_id: effect_id.clone(),
+            settled_by: TriggersSettleEffectResultSettledBy::Person,
+            kind: TriggersSettleEffectResultKind::Comment,
+            outcome: TriggersSettleEffectResultOutcome::Failed,
+            reason: Some("settled-by-person".to_owned()),
+        }
+    );
+    {
+        let changes = daemon.changes.borrow();
+        let [change] = &changes[..] else {
+            panic!("{changes:?}");
+        };
+        assert_eq!(change.kind, TriggersChangedParamsKind::Lane);
+        assert_eq!(
+            (&*change.binding_id, change.pr_number),
+            (BINDING_ID, Some(world.pr_number))
+        );
+    }
+    let after = daemon.lanes.get(&daemon.key()).await.unwrap().unwrap();
+    assert_eq!(after.active_batch_id, None);
+    // The comment was never sent again.
+    assert_eq!(posts.get(), 1);
+    refused_as(settle(&daemon, true, effect_id, "effect-uncertain").await, stale);
+    daemon.close().await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn refuses_to_settle_while_another_process_runs_the_triggers_or_none_does_here() {
+    let _flags = only_features(&["feedback-triggers"]);
+    let (world, daemon) = open(ScriptedEdit::Edit, None).await;
+    let options = FeedbackDaemonOptions {
+        fence: Some(2),
+        holder: Some("other".to_owned()),
+        ..FeedbackDaemonOptions::default()
+    };
+    let second = FeedbackDaemon::open(&world, options).await;
+    let (push, reason) = ("push-1", "effect-uncertain");
+    refused_as(settle(&second, true, push, reason).await, ErrorCode::NotSupported);
+    refused_as(settle(&daemon, true, push, reason).await, ErrorCode::RevisionStale);
+    refused_as(settle(&daemon, false, push, reason).await, ErrorCode::NotSupported);
+    second.close().await;
+    daemon.close().await;
+    // Nor by a pipeline that is closed.
+    refused_as(settle(&daemon, true, push, reason).await, ErrorCode::NotSupported);
+}
+
 #[tokio::test(flavor = "local")]
 async fn does_not_find_a_binding_of_another_workspace_and_changes_nothing_in_it() {
     let _flags = only_features(&["feedback-triggers"]);
@@ -401,7 +542,7 @@ async fn does_not_find_a_binding_of_another_workspace_and_changes_nothing_in_it(
     let before = daemon.binding().await;
     let refused = set(&elsewhere, before.revision, false, false).await.unwrap_err();
     assert!(refused.is(ErrorCode::TriggerNotFound), "{refused}");
-    let bindings = feedback_control(elsewhere).bindings;
+    let bindings = feedback_control(elsewhere).source.bindings;
     let disabled = Box::new(|binding| {
         Ok(FeedbackBinding {
             state: FeedbackBindingState::Disabled,
