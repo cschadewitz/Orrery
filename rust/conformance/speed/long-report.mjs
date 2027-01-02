@@ -34,7 +34,9 @@ export function longMarkdown(results, { minutes }) {
   const verdicts = Object.entries(results).map(([name, { kept: held, perHour, again }]) => {
     if (!again) return `${name} did not get to the end.`;
     const memory = `Its memory changed by ${perHour.toFixed(1)} MB an hour.`;
-    return held.length > 0 ? `**${name} keeps ${held.join(", ")}.** ${memory}` : `${name} keeps nothing. ${memory}`;
+    return held.length > 0
+      ? `**${name} keeps ${held.join(", ")}.** ${memory}`
+      : `No leak was found in ${name}. ${memory}`;
   });
   return [
     `### ${minutes} minutes of steady work`,
