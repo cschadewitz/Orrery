@@ -137,6 +137,9 @@ pub struct LiveSessionDiagnosticsView {
     pub context: Option<LiveSessionDiagnosticsViewContext>,
     pub mcp_servers: Vec<LiveSessionDiagnosticsViewMcpServers>,
     pub tasks: Vec<LiveSessionDiagnosticsViewTasks>,
+    /// 2.181: the agent did not list its tasks. Not a value of `unavailable`, which an older client refuses.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tasks_unavailable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub efforts: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,6 +171,7 @@ impl LiveSessionDiagnosticsView {
             context: None,
             mcp_servers,
             tasks,
+            tasks_unavailable: false,
             efforts: None,
             hooks: None,
             settings_apply: None,
@@ -692,35 +696,35 @@ impl SessionDeliveryUnknown {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1853);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1893);
 /// `Label`
-pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1854);
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1894);
 /// `LivePermissionModeSchema`
-pub static LIVE_PERMISSION_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
+pub static LIVE_PERMISSION_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1895);
 /// `LiveSessionControlSchema`
-pub static LIVE_SESSION_CONTROL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1872);
+pub static LIVE_SESSION_CONTROL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1912);
 /// `LiveSessionControlKindSchema`
-pub static LIVE_SESSION_CONTROL_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1873);
+pub static LIVE_SESSION_CONTROL_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1913);
 /// `LiveSessionDiagnosticsSchema`
-pub static LIVE_SESSION_DIAGNOSTICS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1898);
+pub static LIVE_SESSION_DIAGNOSTICS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1938);
 /// `LiveSessionViewSchema`
-pub static LIVE_SESSION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1900);
+pub static LIVE_SESSION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1940);
 /// `RunsLiveSessionParamsSchema`
-pub static RUNS_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1901);
+pub static RUNS_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1941);
 /// `RunsLiveSessionResultSchema`
-pub static RUNS_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1903);
+pub static RUNS_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1943);
 /// `RunsControlSessionParamsSchema`
-pub static RUNS_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1904);
+pub static RUNS_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1944);
 /// `SessionNotDeliverableReasonSchema`
-pub static SESSION_NOT_DELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1905);
+pub static SESSION_NOT_DELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1945);
 /// `SessionAlternativeSchema`
-pub static SESSION_ALTERNATIVE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1906);
+pub static SESSION_ALTERNATIVE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1946);
 /// `SessionNotDeliverableSchema`
-pub static SESSION_NOT_DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1910);
+pub static SESSION_NOT_DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1950);
 /// `SessionDeliverySchema`
-pub static SESSION_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1916);
+pub static SESSION_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1956);
 /// `RunsControlSessionResultSchema`
-pub static RUNS_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1918);
+pub static RUNS_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1958);
 orrery_schema::parsed!(LiveSessionControlParam, LIVE_SESSION_CONTROL_SCHEMA);
 orrery_schema::parsed!(LiveSessionDiagnosticsView, LIVE_SESSION_DIAGNOSTICS_SCHEMA);
 orrery_schema::parsed!(LiveSessionView, LIVE_SESSION_VIEW_SCHEMA);

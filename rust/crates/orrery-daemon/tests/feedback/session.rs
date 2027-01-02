@@ -37,13 +37,15 @@ use orrery_triggers::address_feedback_candidate::{FEEDBACK_CANDIDATE_TYPE, Feedb
 
 use crate::daemon::At;
 
-/// What the scripted agent does in the run's checkout: edit `src.txt`, or a protected path too.
+/// What the scripted agent does in the run's checkout: edit `src.txt`, or a protected path too. `Wait`
+/// edits nothing and stays in its turn until the turn is cancelled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScriptedEdit {
     #[default]
     Edit,
     ProtectedPath,
     Nothing,
+    Wait,
 }
 
 /// The scripted agent, as a session in process: the stand-in for the Codex app-server driver's
@@ -66,7 +68,14 @@ impl SessionFactory for ScriptedSessions {
             Box::pin(run_granted(checkout.clone(), argv, options))
         }));
         let (edit, at) = (self.edit, self.at.clone());
-        session.on_prompt = Some(Box::new(move |input, _| {
+        session.on_prompt = Some(Box::new(move |input, turn| {
+            if edit == ScriptedEdit::Wait {
+                at("agent-waiting");
+                return Box::pin(async move {
+                    turn.signal.expect("a signal").wait().await;
+                    Ok(TurnResult::new(StopReason::Cancelled, 1))
+                });
+            }
             let turn = address(edit, Path::new(&options.cwd), &text_of(input)).map(|()| {
                 at("after-agent");
                 TurnResult::new(StopReason::EndTurn, 1)

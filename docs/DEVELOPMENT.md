@@ -104,7 +104,8 @@ then has to install the new version, which the release note must say.
    test there holds these pins to the workflows'.
 5. Compare the two versions' sources (the `rust-v<version>` tags of `openai/codex`) where Orrery
    depends on what no type shows: `exec-server-protocol` (the exec gate refuses a field or a
-   method it does not know, and Codex may carry on without what it asked for), `hooks`,
+   method it does not know, and Codex may carry on without what it asked for), `linux-sandbox`
+   (its registry of the directories it makes, read by `codex-sandbox-leftovers.ts`), `hooks`,
    `apply-patch`, and the approval requests.
 6. Run every suite that starts the real Codex. On Linux x64, with `bubblewrap` installed, set
    `ORRERY_CODEX_BIN` to the native binary, `ORRERY_CODEX_ADAPTER` to codex-acp's
@@ -130,7 +131,9 @@ then has to install the new version, which the release note must say.
   (`merge_group`): the full suite with coverage thresholds, always on GitHub-hosted runners.
   Pull requests still run their own tests; nothing is deferred to the queue yet.
 - **Manual runs.** A dispatched `ci.yml` run skips the test suite unless you tick `full_tests`,
-  which runs the full suite with coverage thresholds.
+  which runs the full suite with coverage thresholds. The `bail` input stops that run after
+  that many failed tests (default `0`: run everything). A pull request's own run stops after the
+  first one (docs/ci-runners.md, "Stopping early").
 - **Other workflows on pull requests.** `main`'s ruleset requires `feedback verify inputs (linux)` by
   name; a pull request merges with every check on its head green all the same. Platform and acceptance workflows with path filters (Windows restart and power-cut, two daemons,
   release upgrade check, feed update, the `*-acceptance.yml` family and others) also run on
@@ -526,6 +529,10 @@ size later specs expect.
 host. `test/smoke/daemon.ts` adds a second host, a failed run and a parked gate through the
 daemon's own RPC and config file. **Do not change `orrery demo` for this**; it is a first look
 at Orrery and has its own users.
+
+`remote-files.spec.ts` runs with it (#2537): the built app with the `remote-files` flag on, showing
+a picture and a video from a small daemon over a direct URL and over an SSH profile. The `ssh`
+program and the OS keychain are stood in for; its header says exactly what is real.
 
 Run it:
 

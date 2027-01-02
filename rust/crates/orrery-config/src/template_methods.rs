@@ -6,7 +6,7 @@ use orrery_auth::method::{ConfigurationAccess, Method, MethodContext, MethodTabl
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_protocol::generated::templates::{Identity, TEMPLATE_METHOD_CONTRACTS};
 use orrery_protocol::{
-    TemplateAssignmentParams, TemplateCreateParams, TemplateDeleteParams, TemplateHistoryParams, TemplatePreviewParams,
+    TemplateCreateParams, TemplateDeleteParams, TemplateHistoryParams, TemplatePreviewParams,
     TemplatePublicationParams, TemplateReadParams, TemplateRenameParams, TemplateSaveParams, TemplateSourceCandidate,
     TemplateVariantParams,
 };
@@ -118,13 +118,6 @@ pub fn template_methods(config: Option<Rc<ConfigModel>>, identity: Option<Identi
                 check_target(&params.candidate.target, &s.target)?;
                 s.model.save(params.candidate, params.candidate_revision, s.write).await
             });
-            add.method(
-                "templates.assign",
-                |s: Service, params: TemplateAssignmentParams| async move {
-                    check_target(&params.target, &s.target)?;
-                    s.model.assign(params, s.write).await
-                },
-            );
             add.method(
                 "templates.delete",
                 |s: Service, params: TemplateDeleteParams| async move {

@@ -23,6 +23,7 @@ use crate::json::{text, to_json};
 use crate::start::start;
 
 use super::asks::advised;
+use super::items::codex_usage_update;
 use super::outcomes::{codex_review_target, codex_stop_reason};
 use super::restart::is_restart_cancelled;
 use super::state::{ActiveTurn, Connection, HeldWords, Protection, Session, item_of, reason_of};
@@ -212,7 +213,7 @@ impl Session {
         let deadline = options.timeout_ms.filter(|ms| *ms != 0).map(|ms| {
             let session = self.clone();
             Timeout::new(u64::try_from(ms).unwrap_or(0), move || {
-                session.request_cancel(&format!("turn timed out after {ms}ms"));
+                session.cancel_turn(&format!("turn timed out after {ms}ms"), true);
             })
         });
         let outcome = self.run_turn(&turn, &asked, started, limits_at_start).await;
@@ -222,7 +223,15 @@ impl Session {
         turn.asks.abort_default();
         turn.know_turn_id();
         self.active.take();
+        // However the turn ended: what it used is spent. Once a turn, not at each model call.
+        self.report_token_usage();
         outcome
+    }
+
+    fn report_token_usage(&self) {
+        let Some(usage) = self.token_usage.take() else { return };
+        let partial = !self.subagents.borrow().is_empty();
+        self.emit(codex_usage_update(&usage, partial));
     }
 
     /// The connection the turn starts on, or `None` once the prompt was cancelled first. The account
@@ -320,8 +329,11 @@ impl Session {
         };
         // Before turn/start answers, `ended` can only fail (the cancel grace, the connection ending),
         // and then the caller settles without waiting on the answer.
+        self.may_have_run.set(true);
         let sent = c.request(method, Value::Object(params));
-        let answer = first_settled(sent, turn.ended.clone()).await;
+        let ended = turn.ended.clone();
+        let ended = async move { ended.await.map(|finished| finished.turn) };
+        let answer = first_settled(sent, ended).await;
         // What failed the turn says more than the closed connection's own error, and an answer that
         // came with it starts nothing.
         if turn.failed.get()
@@ -404,19 +416,30 @@ impl Session {
         limits_at_start: u64,
     ) -> Result<TurnResult> {
         let Some(c) = self.turn_connection(turn).await? else {
-            return Ok(TurnResult::new(StopReason::Cancelled, self.now() - started));
+            return Ok(TurnResult {
+                timed_out: turn.timed_out.get(),
+                ..TurnResult::new(StopReason::Cancelled, self.now() - started)
+            });
         };
         let turn_id = self.start_turn(&c, turn, asked).await?;
         self.turn_started(&c, turn, &turn_id, &asked.held);
         let finished = turn.ended.clone().await?;
         // No subagent works on past the step it worked for (#1183).
         self.settle_subagents(&turn_id).await;
-        let stop_reason = codex_stop_reason(self.agent_id(), &finished, &self.limits_since(limits_at_start))?;
+        let limits = self.limits_since(limits_at_start);
+        let reported = codex_stop_reason(self.agent_id(), &finished.turn, &limits)?;
+        // A turn that ended after its time limit is a stopped one, also when Codex says it completed.
+        let stop_reason = if finished.timed_out {
+            StopReason::Cancelled
+        } else {
+            reported
+        };
         if stop_reason == StopReason::Cancelled {
             // The turn ended: its cancel grace is over, and what remains is whether its commands did.
             turn.grace.take();
             let cancelled = TurnResult::new(stop_reason, self.now() - started);
             return Ok(TurnResult {
+                timed_out: finished.timed_out,
                 fork_point: Some(turn_id),
                 cancel: Some(self.cancel_outcome(turn).await),
                 ..cancelled
@@ -438,10 +461,16 @@ impl Session {
     }
 
     pub fn request_cancel(self: &Rc<Self>, reason: &str) {
+        self.cancel_turn(reason, false);
+    }
+
+    /// [`request_cancel`](Self::request_cancel), and whether the turn's own time limit is why.
+    pub fn cancel_turn(self: &Rc<Self>, reason: &str, timed_out: bool) {
         let Some(turn) = self.active().filter(|turn| !turn.cancelled()) else {
             return;
         };
         *turn.cancel_reason.borrow_mut() = Some(reason.to_owned());
+        turn.timed_out.set(timed_out);
         // The commands this cancel has to be shown to have ended (#1299).
         turn.cancel_owned
             .borrow_mut()

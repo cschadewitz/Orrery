@@ -108,6 +108,44 @@ fn names_an_undefined_secret_an_unconfigured_host_and_a_reference_bound_to_anoth
 }
 
 #[test]
+fn names_an_undefined_secret_whose_id_is_a_member_every_javascript_object_has() {
+    for id in ["constructor", "toString", "hasOwnProperty"] {
+        let agent = Agent {
+            host: "local",
+            env: json!({"A": {"secret": id}}),
+            servers: vec![],
+        };
+        assert_eq!(
+            issues(
+                &with_secrets(json!({})),
+                vec![agent],
+                vec![("db", json!({"P": {"secret": id}}))]
+            ),
+            [
+                format!("agents[0].env.A: no secret '{id}' is defined in secrets"),
+                format!("capabilities.mcpServers.db.env.P: no secret '{id}' is defined in secrets"),
+            ]
+        );
+    }
+}
+
+#[test]
+fn accepts_such_an_id_once_it_is_configured() {
+    for id in ["constructor", "toString", "hasOwnProperty"] {
+        let secrets = with_secrets(json!({id: {"host": "local", "provider": "env", "name": "X"}}));
+        let agent = Agent {
+            host: "local",
+            env: json!({"A": {"secret": id}}),
+            servers: vec![],
+        };
+        assert_eq!(
+            issues(&secrets, vec![agent], vec![("db", json!({"P": {"secret": id}}))]),
+            Vec::<String>::new()
+        );
+    }
+}
+
+#[test]
 fn accepts_a_reference_on_the_agents_own_host_including_in_a_catalog_server() {
     let agent = Agent {
         host: "build-box",
@@ -129,6 +167,8 @@ fn checks_what_a_pinned_secret_may_be() {
         "loose": {"host": "local", "provider": "env", "name": "B", "purpose": "review-judge"},
         "feed": {"host": "local", "provider": "env", "name": "C", "purpose": "feedback-source",
                  "destination": "https://api.example/"},
+        "issues": {"host": "local", "provider": "env", "name": "D", "purpose": "tracker-source",
+                   "destination": "https://api.example/"},
         "stored": {"host": "local", "provider": "file", "path": "/k", "destination": api},
         "twice": {"host": "local", "provider": "env", "name": "github_token", "destination": api},
     }));
@@ -152,6 +192,10 @@ fn checks_what_a_pinned_secret_may_be() {
              endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or \
              credentials)"
                 .to_owned(),
+            "secrets.issues.destination: secret 'issues' is a tracker token, so its destination must be an API \
+             endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or \
+             credentials)"
+                .to_owned(),
             "secrets.stored.provider: secret 'stored' is pinned to a destination, which needs provider 'env': a file \
              path cannot yet be bound to the file a read opens"
                 .to_owned(),
@@ -162,7 +206,7 @@ fn checks_what_a_pinned_secret_may_be() {
                 .to_owned(),
         ]
     );
-    assert_eq!(pinned_env_names(Some(&secrets)), ["A", "C", "github_token"]);
+    assert_eq!(pinned_env_names(Some(&secrets)), ["A", "C", "D", "github_token"]);
     assert_eq!(pinned_env_names(None), Vec::<String>::new());
 }
 

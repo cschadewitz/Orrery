@@ -83,6 +83,15 @@ pub fn workflow_not_found(workflow_id: &str) -> OrreryError {
     )
 }
 
+/// What `files.*` say for a picture or recording that run's log does not name (#2536), or no such run.
+pub fn media_not_found(run_id: &str, media_id: &str) -> OrreryError {
+    OrreryError::new(
+        ErrorCode::ArtifactMissing,
+        format!("media {media_id} in run {run_id} not found"),
+    )
+    .with_details(json!({ "runId": run_id, "mediaId": media_id }))
+}
+
 /// What `artifacts.get` says for an address that names nothing - the same address, the same details.
 /// `params` is the call's own: an `artifactId`, or a `runId` and `name` and perhaps a `version`.
 pub fn artifact_not_found(params: &Json) -> OrreryError {

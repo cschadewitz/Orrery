@@ -16,7 +16,6 @@ use orrery_contracts::acp::{SessionUpdate, StopReason};
 use orrery_contracts::agents::model::SessionConfigOption;
 use orrery_contracts::agents::{
     AgentSession, ConfigOptionValue, PromptInput, PromptOptions, SessionUpdateEvent, TurnResult, UpdateListener,
-    summarize_update,
 };
 use orrery_testkit::until;
 
@@ -92,12 +91,7 @@ impl AgentSession for Scripted {
         until(|| self.script.opened.get() > self.n + 1).await;
         sleep(20).await;
         let raw = SessionUpdate::agent_message("yes");
-        self.updates.emit(&SessionUpdateEvent {
-            session_id: "scripted".to_owned(),
-            summary: summarize_update(&raw),
-            raw,
-            at: 0,
-        });
+        self.updates.emit(&SessionUpdateEvent::new("scripted", raw, 0));
         Ok(TurnResult::new(StopReason::EndTurn, 0))
     }
 

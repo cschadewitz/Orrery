@@ -65,9 +65,10 @@ async function fixture(agents?: AgentRegistry, runtimeFingerprint?: string) {
   await generations.initialize(config(), "one");
   return {
     generations,
-    restart: async () => {
+    restart: async (same = false) => {
       const next = new ConfigurationGenerations(options);
-      await next.initialize({ ...config(), roles: { builder: "b" } }, "two");
+      if (same) await next.initialize(config(), "one");
+      else await next.initialize({ ...config(), roles: { builder: "b" } }, "two");
       return next;
     },
     records,
@@ -328,6 +329,59 @@ it.each(["workflow", "itemWorkflow"] as const)("rejects removal of unchanged pro
     expect(generations.current).toBe(initial);
     expect(writes).toHaveBeenCalledTimes(1);
   }
+});
+
+describe("a start that names the generation before a restart (#2677)", () => {
+  const start = (generations: ConfigurationGenerations, expectedConfigGeneration: string, acrossRestart = true) =>
+    generations.captureLaunch({ purpose: "workflow", workflowId: "flow", expectedConfigGeneration, acrossRestart });
+  const stale = { code: "CONFIG_STALE" };
+
+  it("is captured from the generation in use when nothing changed", async () => {
+    const { generations, restart } = await fixture();
+    const before = generations.current.snapshot.id;
+    const next = await restart(true);
+    expect(next.current.snapshot.id).not.toBe(before);
+    expect((await start(next, before)).generationId).toBe(next.current.snapshot.id);
+    // Only for a start that says it may be from before a restart: anyone else reads the one in use first.
+    await expect(start(next, before, false)).rejects.toMatchObject(stale);
+  });
+
+  it("is refused when the configuration, a workflow, a template or the saved file changed", async () => {
+    const { generations, restart, setAssets, records } = await fixture();
+    const before = generations.current.snapshot.id;
+    await expect(start(await restart(), before)).rejects.toMatchObject(stale);
+    setAssets({ workflows: [{ ...definition(), version: "2" }], templates: [] });
+    await expect(start(await restart(true), before)).rejects.toMatchObject(stale);
+    setAssets({ workflows: [definition()], templates: [parsePromptTemplate("---\nid: added\n---\nhello")] });
+    await expect(start(await restart(true), before)).rejects.toMatchObject(stale);
+    setAssets({ workflows: [definition()], templates: [] });
+    records.set(before, { ...records.get(before)!, savedRevision: "edited" });
+    await expect(start(await restart(true), before)).rejects.toMatchObject(stale);
+    records.delete(before);
+    await expect(start(await restart(true), before)).rejects.toMatchObject(stale);
+  });
+
+  it("needs the same runtime, as its loader reports it", async () => {
+    for (const [first, second, same] of [
+      ["sha-a", "sha-a", true],
+      ["sha-a", "sha-b", false],
+      [undefined, undefined, false],
+    ] as const) {
+      const agents = AgentRegistry.fromConfig(config());
+      const { generations, restart, setAssets } = await fixture(agents, first);
+      await generations.apply(config(), "one", generations.current.snapshot.id, false, recheck);
+      const before = (await start(generations, generations.current.snapshot.id)).generationId;
+      setAssets({
+        workflows: [definition()],
+        templates: [],
+        agents,
+        ...(second ? { runtimeFingerprint: second } : {}),
+      });
+      const next = await restart(true);
+      if (same) expect((await start(next, before)).generationId).toBe(next.current.snapshot.id);
+      else await expect(start(next, before)).rejects.toMatchObject(stale);
+    }
+  });
 });
 
 it("recovers an original Request admission after restart without weakening fresh capture", async () => {

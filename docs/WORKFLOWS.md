@@ -61,7 +61,7 @@ See [typed workflow inputs](workflow-inputs.md).
 | `start` / `end` | Entry and exit. `end.outcome` is `success` (default), `failure` or `cancelled`. | `end.message`; `start` has none |
 | `agent` | Run an agent turn and collect artifacts | `agent`, `template`/`prompt`, `inputs`, `produces`, `completion`, `vars` |
 | `decision` | Choose a branch | `source` (`expression`, `artifact`, `agent`, `human`, `matrix`), `options`, `defaultOption` |
-| `gate` | Human approval; can auto-approve | `question`, `options`, `autoApproveWhen`, `autoOption` |
+| `gate` | Human approval; can auto-approve | `question`, `options`, `autoApproveWhen`, `autoOption`, `phone` ([phone gates](#phone-gates-phone-continue-or-stop)) |
 | `set` | Assign run vars | `vars` |
 | `loop` | Repeat a nested graph or workflow as child runs | `mode` (`while`, `until`, `forEach`), `condition`/`items`, `itemVar`, `indexVar`, `maxIterations`, `body`, `breakOnFailure` |
 | `parallel` | Fan out child runs | `branches{}` or `forEach{items, body, key, dependsOn, workflow, workItemId}`, `concurrency`, `join` (`all`, `any`), `failFast` (default `true`) |
@@ -229,6 +229,51 @@ An option is a bare word or a record. You can mix both in one list.
 | ACP host (`orrery acp`) | Gates are forwarded as `session/request_permission`. |
 
 Agent `ask` permissions cannot be parked; see [Unanswerable asks](#unanswerable-asks).
+
+### Phone gates (`phone: continue-or-stop`)
+
+Experimental, behind the `mobile-companion` flag (#476). A paired phone whose owner allowed
+commands can answer a gate only when the workflow marks it, and only when the graph shows what
+each answer does. Nothing is guessed from option ids, labels or the question.
+
+```yaml
+nodes:
+  deploy:
+    type: gate
+    phone: continue-or-stop
+    question: "Ship {{ vars.release }} to production?"
+    options:
+      - { id: ship, label: "Ship it" }
+      - { id: halt, label: "Stop the release", destructive: true }
+  publish: { type: agent, agent: deployer, prompt: "..." }
+  stopped: { type: end, outcome: cancelled }
+edges:
+  - { from: deploy, to: publish, when: "choice == 'ship'" }
+  - { from: deploy, to: stopped, when: "choice == 'halt'" }
+```
+
+Loading the workflow (and `orrery validate`) refuses a marked gate, at `nodes.<id>.phone`, unless
+all of these hold:
+
+- `phone` is `continue-or-stop`, the only shape there is.
+- The gate offers exactly two options and declares no `revision`.
+- It has exactly two outgoing edges. Each picks one option with exactly
+  `when: "choice == '<id>'"` (single or double quotes), or has no `when` and takes the option the
+  other edge does not name. Any other condition is refused, because it could send an answer
+  somewhere the check cannot see.
+- **Stop:** one option's edge goes to an `end` with `outcome: cancelled` or `outcome: failure`.
+  The run ends there without success.
+- **Continue:** the other option's edge goes anywhere else. An `end` with `outcome: success`
+  counts: the run finishes past the gate.
+- The gate's id is at most 80 characters. The phone shows it as the step name.
+
+The phone never sees the question, the labels, the consequences or any prompt. It shows Orrery's
+sentence, built from the workflow id, the gate's id and how long it has waited: "Let release
+continue past deploy?", with **Continue** and **Stop the run**. The desktop shows the gate as
+usual, with its own words, and marks it "Can be answered from your phone". An answer from the
+phone is recorded as a desktop answer is: it does not resume the run. The run takes the chosen
+edge when it is resumed on the desktop. An unmarked gate, including every gate of a release that
+does not know `phone`, is answered on the desktop only.
 
 ## Permissions
 
@@ -771,7 +816,7 @@ agents:
 | `mode: artifact-present` | Poll while the turn runs and cancel it once all **required** files exist. Optional files are not watched, so all-optional deliverables behave like `turn-end` (`orrery validate` warns). One host round trip per poll, about every 1.5 s, never overlapping; a slow host is polled less often, up to 30 s apart. |
 | `maxFollowUps` | "Your deliverable is missing or invalid" follow-ups in the same session before the attempt fails. |
 | `maxAttempts` | Whole-step retries with a fresh session. Any node can set it; on an agent node the node-level value wins over `completion.maxAttempts`. A step is retried only for a retryable failure that cannot have acted outside Orrery. An agent step that already sent a prompt is not retried; it waits for a [side-effect review](recovery.md#side-effect-review). So for agent nodes, `maxAttempts` covers failures before the first prompt. |
-| `timeoutMs` | Per-turn wall clock (default: the agent's `turnTimeoutMs`). Orrery then sends `session/cancel`. An agent that does not end the turn within `cancelGraceMs` (default 10 s) is killed and the step fails with `AGENT_TRANSPORT`. |
+| `timeoutMs` | Per-turn wall clock (default: the agent's `turnTimeoutMs`). Orrery then sends `session/cancel`. An agent that does not end the turn within `cancelGraceMs` (default 10 s) is killed and the step fails with `AGENT_TRANSPORT`. If it does end the turn, what it answered then does not count as finishing. A step with a typed result (`output`), or with no required deliverable, fails with `STEP_TIMEOUT`. Any other step is judged by its required deliverables: it completes if they are all there and valid, and otherwise gets its follow-ups and then fails with `ARTIFACT_MISSING`. |
 
 An agent node can also set caps on the node, not under `completion`:
 `limits: { maxTurns: 2, maxBudgetUsd: 0.5 }` (#1138). Claude Code enforces them itself, so only
@@ -897,6 +942,38 @@ test:
   Codex's `command/exec` in the sandbox Orrery checked when the thread started. On any other agent,
   and on the exec gate route (`codexExecGate`, #1171), where `command/exec` would bypass Orrery's
   gate, the step fails with `NOT_SUPPORTED` before anything runs.
+
+## Dry runs of agent steps
+
+A [dry run](design/70-workflow-editing.md#validation-and-dry-run) of a draft calls no agent, runs no
+command and reviews nothing. Each agent step still records its artifacts, so the steps after it can
+read them (#1809). A caller of `workflowDrafts.dryRun` can give their text in
+`fixtures.agents.<node id>.artifacts`, by artifact name; the rest are placeholders.
+
+| Step | Name in the fixture | Fixture text | Placeholder |
+| --- | --- | --- | --- |
+| `produces` | the entry's `name`, else its `kind` | the file's content | a document that passes the entry's `validate` |
+| `output` | `output.name`, else the node id | JSON that matches `output.schema` | JSON shaped by `output.schema` |
+| `review` | `review.name`, else the node id | the findings | one sentence that says nothing was reviewed |
+| `command` | `command.name`, else the node id | JSON `{ exitCode, stdout, stderr }`, each optional | exit code 0 and one sentence that says no command ran |
+
+```yaml
+agents:
+  verdict: { artifacts: { verdict: '{ "approve": false, "reason": "No tests." }' } }
+  test: { artifacts: { test: '{ "exitCode": 1, "stderr": "2 tests failed" }' } }
+```
+
+- A fixture that breaks the step's rules fails the step with `DRY_RUN_FIXTURE_INVALID`. A command
+  fixture with an exit code other than 0 fails it with `COMMAND_FAILED` after its output is
+  recorded, as a live command does.
+- The placeholder for a typed result takes each property's `default`, `const` or first `enum`
+  value, else `true`, the number nearest zero that fits, or the text `dry-run`. When it cannot find
+  a value that matches (a string with a `pattern`, for example), or only one over 65,536 characters
+  as recorded or nested more than 64 levels deep, the step records no result and the
+  report's assumptions say so. Give a fixture, or set a `default` in the schema.
+- When a step's `output` has the same name as one of its `produces` entries, the fixture is for the
+  `produces` entry.
+- The editor's **Dry run** panel sets choices only, so there every one of these is a placeholder.
 
 ## Usage holds (`usageLimits`)
 
@@ -1028,8 +1105,13 @@ the same lock, checks and files ([#1206](https://github.com/cschadewitz/Orrery/i
 
 Rules around enrollment:
 
-- One enrollment per remote at a time (`auth/remotes/<id>.json.lock`; a lock from a dead process
-  is taken over). None runs while delegations to that remote are in progress.
+- One enrollment per remote at a time (`auth/remotes/<id>.json.lock`). A lock whose process on this
+  host is gone is taken over. Any other counts as in use: also one that cannot be read, that
+  names nobody, or that has the process id of the daemon itself, which a restarted container can
+  leave. If no enrollment is running, remove that file. Two containers that share both a host name
+  and this folder cannot judge each other's locks, so enrolling from both at once is not
+  supported. None runs while delegations to that remote are in progress; one whose run here has
+  ended does not count.
 - A delegated step that starts during an enrollment waits for it. If the record it was about to
   use was replaced, the step is refused with nothing sent and can be retried.
 - Each file is flushed with its directory, so the order survives a power loss. Windows cannot
@@ -1095,7 +1177,14 @@ the enrolled workspace and principal.
   key is fenced (`admissions.fence`) so no late admission can start a run. A cancel is done only
   once the remote run is seen ended.
 - **Dropped connections reattach** using the stored run id and log position, until the turn's
-  deadline.
+  deadline. An answer given to a remote gate while the connection is down is sent when it returns.
+- **Work an ended run left behind is stopped later.** If this daemon's run ended while the remote
+  could not be reached (cancelled, timed out, or its credential was refused), the daemon keeps
+  trying to cancel the remote run, first every few seconds and then at most every 5 minutes, also
+  after a restart. It uses the enrollment on file, so after a revoked credential it goes on once
+  you enroll again for the same workspace under the same credential name. A `client` credential
+  with another name cannot see that run: cancel it on the remote, and check there before you
+  assume that the work and its cost have stopped.
 - **Artifacts come back** when the remote run succeeds. Each `produces` entry is matched to an
   artifact of the remote run's succeeded steps by `name` (or `kind`), checked against the
   remote's size and sha256, and written where the step collects it.

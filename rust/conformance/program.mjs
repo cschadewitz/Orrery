@@ -12,9 +12,10 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDaemonStart, WITNESS_ENV } from "./starts.mjs";
 
@@ -138,6 +139,8 @@ const HANDOVER_MS = 10_000;
  * the suite whose test process it descends from. Returns a function that stops watching.
  */
 export function watchTypeScriptDaemons(log) {
+  // The published server that a suite sets beside this build is a TypeScript daemon, and is meant to be.
+  const published = process.env.ORRERY_OLDER_SERVER_BUNDLE && realpathSync(process.env.ORRERY_OLDER_SERVER_BUNDLE);
   const seen = new Map();
   const look = () => {
     const all = new Map(processes().map((entry) => [entry.pid, entry]));
@@ -145,6 +148,7 @@ export function watchTypeScriptDaemons(log) {
       const [command, ...rest] = args;
       // The Rust daemon goes by the name of the CLI it came from; what it runs is another program.
       if (basename(exe).startsWith("orrery-daemon")) continue;
+      if (published && exe.startsWith(published + sep)) continue;
       // `tsx main.ts serve` stays as the parent of the Node process that is the daemon.
       if (!command || !isDaemonStart(command, rest) || rest.some((arg) => /\/tsx\/dist\/cli\.mjs$/.test(arg))) continue;
       const key = `${pid} ${started}`;

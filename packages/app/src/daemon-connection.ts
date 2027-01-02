@@ -15,6 +15,17 @@ export interface DaemonTargetSnapshot {
   environmentOverride: boolean;
   /** Set when the connection runs through an app-managed SSH profile (#874). */
   profile?: { id: string; name: string; destination: string };
+  /** The saved SSH profile this is the connection to, while the app has not reached it (#2679). */
+  unreached?: UnreachedProfile;
+}
+export interface UnreachedProfile {
+  id: string;
+  name: string;
+  destination: string;
+  /** Why the last try failed, as one or more sentences. */
+  reason: string;
+  /** The app tries again by itself. Absent: only the person can go on, from the connection dialog. */
+  retrying?: true;
 }
 
 /**

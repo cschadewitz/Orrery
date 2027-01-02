@@ -258,16 +258,24 @@ export async function session({ start: serve, workspace }) {
     daemon.record("the grants", readFileSync(file, "utf8").split("\n"));
   }
 
-  // Cancelled while it asks, and stopped while it asks.
+  // Cancelled while it asks, and stopped while it asks. A question can be read a moment before the event that says
+  // the run waits for it: whether a cancel or a kill comes between the two is a matter of speed.
+  const waiting = async (runId) => {
+    const input = await question(runId);
+    await daemon.until("runs.events", { runId }, ({ events }) =>
+      events.some(({ type, payload }) => type === "step.waiting" && payload.detail === input.id),
+    );
+    return input;
+  };
   const cancelled = await begin("closed", "one");
   await daemon.until("runs.get", { runId: cancelled }, settled);
   const waits = await begin("asking", "one");
-  const input = await question(waits);
+  const input = await waiting(waits);
   await daemon.call("runs.cancel", { runId: waits, reason: "Enough." });
   await daemon.until("runs.get", { runId: waits }, settled);
   await answer(input, yes);
   const left = await begin("asking", "one");
-  const open = await question(left);
+  const open = await waiting(left);
   await daemon.stop("SIGKILL");
   daemon = await serve();
   await daemon.call("inputs.list", { runId: left });

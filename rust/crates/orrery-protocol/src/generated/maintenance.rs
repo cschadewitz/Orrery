@@ -208,23 +208,23 @@ orrery_schema::string_enum! {
 }
 
 /// `MaintenanceParamsSchema`
-pub static MAINTENANCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2318);
+pub static MAINTENANCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2371);
 /// `MaintenanceResultSchema`
-pub static MAINTENANCE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2319);
+pub static MAINTENANCE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2372);
 /// `RuntimeActivityReasonSchema`
-pub static RUNTIME_ACTIVITY_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2320);
+pub static RUNTIME_ACTIVITY_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2373);
 /// `RuntimeMaintenanceTargetSchema`
-pub static RUNTIME_MAINTENANCE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2321);
+pub static RUNTIME_MAINTENANCE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2374);
 /// `RuntimeMaintenanceParamsSchema`
-pub static RUNTIME_MAINTENANCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2322);
+pub static RUNTIME_MAINTENANCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2375);
 /// `RuntimeMaintenanceResultSchema`
-pub static RUNTIME_MAINTENANCE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2326);
+pub static RUNTIME_MAINTENANCE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2379);
 /// `RuntimeDrainParamsSchema`
-pub static RUNTIME_DRAIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2328);
+pub static RUNTIME_DRAIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2381);
 /// `RuntimeMaintenanceRequestSchema`
-pub static RUNTIME_MAINTENANCE_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2329);
+pub static RUNTIME_MAINTENANCE_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2382);
 /// `RuntimeDrainResultSchema`
-pub static RUNTIME_DRAIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2336);
+pub static RUNTIME_DRAIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2389);
 orrery_schema::parsed!(MaintenanceParams, MAINTENANCE_PARAMS_SCHEMA);
 orrery_schema::parsed!(MaintenanceResult, MAINTENANCE_RESULT_SCHEMA);
 orrery_schema::parsed!(RuntimeMaintenanceTarget, RUNTIME_MAINTENANCE_TARGET_SCHEMA);

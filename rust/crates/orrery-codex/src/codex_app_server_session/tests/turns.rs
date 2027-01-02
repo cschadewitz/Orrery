@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use orrery_base::{AbortController, JsonObject, Promise};
 use orrery_contracts::acp::{ContentBlock, StopReason};
-use orrery_contracts::agents::{PromptOptions, SessionUpdateEvent};
+use orrery_contracts::agents::{AgentMediaItem, PromptOptions, SessionUpdateEvent};
+use orrery_js::buffer::to_base64;
 use orrery_js::json::to_value;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
@@ -212,6 +213,49 @@ fn reports_hook_runs_and_applied_file_diffs_as_diagnostics_a_failed_pre_tool_hoo
     });
 }
 
+#[test]
+fn hands_over_a_picture_a_tool_returned_beside_an_update_that_only_notes_it() {
+    // #2536
+    local(async {
+        let data = to_base64(b"a picture, told apart by nothing here");
+        let image = json!({ "type": "image", "data": data, "mimeType": "image/png" });
+        let content = json!([{ "type": "text", "text": "the page" }, image]);
+        let call = |over: Value| {
+            let call = json!({
+                "type": "mcpToolCall", "id": "m1", "server": "browser", "tool": "screenshot", "arguments": {},
+            });
+            merged(call, over)
+        };
+        let started = call(json!({ "status": "inProgress", "result": null, "error": null }));
+        let completed = call(json!({ "status": "completed", "result": { "content": content }, "error": null }));
+        let s = scripted(playing(
+            move |peer, _| {
+                item(peer, "item/started", started.clone());
+                item(peer, "item/completed", completed.clone());
+            },
+            "completed",
+        ));
+        let session = open(&s, |_| {}).await.unwrap();
+        let events = Seen::new();
+        let seen = events.clone();
+        let _listening = session.on_update(Box::new(move |event| seen.push(event.clone())));
+        prompt(&session, "go").await.unwrap();
+        let events: Vec<SessionUpdateEvent> = events.all();
+        assert_eq!(events.len(), 2);
+        assert_eq!(*events[0].media, []);
+        let picture = AgentMediaItem {
+            data: data.clone(),
+            media_type: "image/png".to_owned(),
+            name: None,
+        };
+        assert_eq!(*events[1].media, [picture]);
+        let result = &events[1].summary.result.as_ref().unwrap().text;
+        assert!(result.contains("the page") && result.contains("[image]"), "{result}");
+        assert!(!result.contains(&data));
+        session.close().await.unwrap();
+    });
+}
+
 /// An update's kind, tool kind, status, title and text.
 fn in_short(event: &SessionUpdateEvent) -> Value {
     let summary = to_value(&event.summary);
@@ -366,6 +410,69 @@ fn cancel_interrupts_the_running_turn_which_ends_cancelled() {
             s.peer().params("turn/interrupt"),
             json!({ "threadId": "thr_1", "turnId": "turn_1" })
         );
+        session.close().await.unwrap();
+    });
+}
+
+/// A turn may take 50 ms (#2671).
+fn limited() -> PromptOptions {
+    PromptOptions {
+        timeout_ms: Some(50),
+        ..PromptOptions::default()
+    }
+}
+
+#[test]
+fn says_that_its_time_limit_ended_a_running_turn() {
+    local(async {
+        let s = scripted(playing(|_, _| {}, "none"));
+        let session = open(&s, |_| {}).await.unwrap();
+        let turn = prompt_with(&session, "go", limited()).await.unwrap();
+        assert_eq!((turn.stop_reason, turn.timed_out), (StopReason::Cancelled, true));
+        session.close().await.unwrap();
+    });
+}
+
+#[test]
+fn counts_a_turn_that_completes_after_its_time_limit_as_cut_off() {
+    local(async {
+        // Codex finished the turn before it saw the interrupt.
+        let s = scripted(playing(|_, _| {}, "none").on("turn/interrupt", |request, peer| {
+            completed(peer, request["params"]["turnId"].as_str().unwrap());
+            Some(json!({}))
+        }));
+        let session = open(&s, |_| {}).await.unwrap();
+        let turn = prompt_with(&session, "go", limited()).await.unwrap();
+        assert_eq!((turn.stop_reason, turn.timed_out), (StopReason::Cancelled, true));
+        // The same answer to a cancel that is not the time limit's stays what Codex says.
+        let turn = prompt(&session, "again");
+        started(&s.peer(), 2).await;
+        session.cancel().await.unwrap();
+        let turn = turn.await.unwrap();
+        assert_eq!((turn.stop_reason, turn.timed_out), (StopReason::EndTurn, false));
+        session.close().await.unwrap();
+    });
+}
+
+#[test]
+fn does_not_count_a_turn_that_completed_before_its_time_limit_though_that_passed_before_the_turn_returned() {
+    local(async {
+        // The turn is over at once; its turn/start is answered only after the limit.
+        let starts: Seen<Value> = Seen::new();
+        let asked = starts.clone();
+        let s = scripted(base().on("turn/start", move |request, peer| {
+            completed(peer, "early");
+            asked.push(request.clone());
+            None
+        }));
+        let session = open(&s, |_| {}).await.unwrap();
+        let turn = prompt_with(&session, "go", limited());
+        until(|| starts.len() == 1).await;
+        pause(150).await;
+        let answer = json!({ "turn": { "id": "early", "status": "completed" } });
+        s.peer().answer(&starts.at(0), answer);
+        let turn = turn.await.unwrap();
+        assert_eq!((turn.stop_reason, turn.timed_out), (StopReason::EndTurn, false));
         session.close().await.unwrap();
     });
 }

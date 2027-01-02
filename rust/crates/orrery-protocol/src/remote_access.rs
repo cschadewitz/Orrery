@@ -32,7 +32,7 @@ pub use hops::{
 pub use login::login_approval_url;
 pub use pins::{PinState, mark_pin_enrolled, pin_state, tunnel_key_identity};
 pub use refusal::{TunnelRefusal, TunnelRefusalCode, classify_ssh_failure};
-pub use server_command::{RemoteResult, command_not_found, with_legacy_server_command};
+pub use server_command::{RemoteResult, command_not_found, listed_json, with_legacy_server_command};
 pub use stream::TunnelStream;
 pub use tunnel::{
     Backoff, Connection, RemoteTunnel, ResolveHost, SpawnSsh, SshStdin, SshTunnel, SshTunnelOptions, TunnelState,

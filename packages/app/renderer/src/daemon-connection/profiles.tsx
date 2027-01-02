@@ -188,6 +188,7 @@ function credentialChip(profile: RemoteProfileView): string {
 export function ConnectionProfiles({
   profiles,
   current,
+  lost = false,
   busy,
   startAddingMachine,
   connect,
@@ -199,6 +200,8 @@ export function ConnectionProfiles({
   profiles: RemoteProfilesBridge;
   /** The profile the app is connected through now, if any. */
   current: string | undefined;
+  /** That connection is gone: the app is still set to the profile, and not connected to it (#2680). */
+  lost?: boolean;
   busy: boolean;
   /** Opened from Machines' "Add a machine" (#1233): start in that editor. */
   startAddingMachine?: boolean;
@@ -380,7 +383,7 @@ export function ConnectionProfiles({
         <div key={profile.id} className="orrery-connection-stack">
           <Text style="body" as="p">
             {profile.name} <span className={textClass("mono-id")}>{profile.destination}</span>
-            {current === profile.id ? " · connected" : ""}
+            {current === profile.id ? (lost ? " · disconnected" : " · connected") : ""}
           </Text>
           <div className="orrery-chips">
             {profile.tailnet && <Chip>On your tailnet</Chip>}
@@ -521,7 +524,7 @@ export function ConnectionProfiles({
               {(profile.hostKeyPinned || profile.hostKeyMissing) && (
                 <Button
                   size="sm"
-                  disabled={disabled || current === profile.id}
+                  disabled={disabled || (current === profile.id && !lost)}
                   disabledReason="Connect to another daemon first"
                   onClick={() => void run(() => profiles.forgetHostKey(profile.id))}
                 >

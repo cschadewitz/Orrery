@@ -1,4 +1,12 @@
 #!/bin/sh
 # Stands in for Tailscale's program in the scenario `tailnet-ingress`, which says in "$HOME/tailscale" what each of
 # its commands does: `version`, `status` and `serve` are a shell script each. It changes nothing and asks nobody.
+#
+# The suite dashboard-member-kinds-2014 has a stand-in of its own, whose place it tells the TypeScript daemon alone,
+# from inside its process. The Rust daemon asks the fixed path, so that one is played from here.
+if [ ! -d "$HOME/tailscale" ]; then
+  for own in "${TMPDIR:-/tmp}"/orrery-2014-kinds-*/tailscale; do
+    if [ -x "$own" ]; then exec "$own" "$@"; fi
+  done
+fi
 . "$HOME/tailscale/$1"

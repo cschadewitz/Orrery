@@ -89,6 +89,20 @@ edges:
   - { from: edit, to: done }
 "#;
 
+/// One command step: its result is its own node's name in a fixture (#1809).
+const COMMANDED: &str = r#"id: commanded
+name: Commanded
+version: "1"
+start: s
+nodes:
+  s: { type: start }
+  test: { type: agent, agent: { id: writer }, command: { run: [pnpm, test] } }
+  done: { type: end }
+edges:
+  - { from: s, to: test }
+  - { from: test, to: done }
+"#;
+
 pub fn workflow(source: &str) -> WorkflowDefinition {
     parse_workflow(source, "workflow").unwrap()
 }
@@ -169,7 +183,8 @@ fn orchestrator_over(stores: Option<Stores>) -> Engine {
     let mut workflows = WorkflowRegistry::default();
     workflows
         .register(workflow(&gated("gated")))
-        .register(workflow(AGENTED));
+        .register(workflow(AGENTED))
+        .register(workflow(COMMANDED));
     let mut options = OrchestratorOptions::new(
         stores.clone(),
         Rc::new(agents),
@@ -200,7 +215,11 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let dir = TempWorkspace::new();
-        let config = config_over(&dir, &[("gated", &gated("gated")), ("agented", AGENTED)]);
+        let gated = gated("gated");
+        let config = config_over(
+            &dir,
+            &[("gated", &gated), ("agented", AGENTED), ("commanded", COMMANDED)],
+        );
         let Engine {
             orchestrator: o,
             stores,
@@ -305,6 +324,34 @@ mod draft_method {
     use pretty_assertions::assert_eq;
 
     use super::*;
+
+    #[test]
+    fn takes_a_commands_result_by_its_name_and_refuses_a_name_it_does_not_know_before_any_run_exists() {
+        run(async {
+            let h = Harness::new();
+            let revision = h.open("commanded").await;
+            let dry_run = async |name: &str| {
+                let params = json!({
+                    "workflowId": "commanded",
+                    "expectedRevision": revision,
+                    "fixtures": { "agents": { "test": { "artifacts": { name: r#"{ "exitCode": 0 }"# } } } },
+                });
+                h.call("workflowDrafts.dryRun", params).await
+            };
+            // A daemon from before #1809 answers this way to `test` itself, the name it did not know.
+            let refused = dry_run("unknown").await;
+            assert_includes(
+                &refused,
+                json!({ "ok": false, "error": { "code": "DRY_RUN_FIXTURE_INVALID" } }),
+            );
+            assert_eq!(h.stores.events.list_runs().await.unwrap(), Vec::<String>::new());
+
+            let taken = dry_run("test").await;
+            assert_eq!(taken["ok"], true, "{taken:#}");
+            assert_eq!(h.stores.events.list_runs().await.unwrap().len(), 1);
+            assert_eq!(h.sessions.0.get(), 0);
+        });
+    }
 
     #[test]
     fn simulates_the_callers_draft_at_the_revision_named_and_answers_with_the_report() {

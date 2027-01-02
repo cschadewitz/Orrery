@@ -281,6 +281,7 @@ fn trust_documents_and_hashes_are_the_same_bytes() {
             definition: &definition,
             program_digest: input["programDigest"].as_str(),
             interpreter_path: input["interpreterPath"].as_str(),
+            server_definition: input["serverDefinition"].as_str(),
         };
         answer(
             hook_trust_document(subject)

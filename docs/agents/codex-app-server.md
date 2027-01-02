@@ -155,10 +155,17 @@ signed in.
   the session is pooled, Orrery puts the model and effort back before the next step is handed it,
   and writes that to the run's log. A switch still reading when its step ends changes nothing. A switch to a model that does not
   take the current effort puts the effort back to that model's default. No control changes the
-  approval policy, the approvals reviewer or the sandbox. Two things are not offered: reloading
-  MCP servers (Codex's reload reads its config at that moment and starts any server added there,
-  which Orrery cannot hold to what it admitted), and listing or stopping background terminals,
-  which needs Codex's experimental API (#1652).
+  approval policy, the approvals reviewer or the sandbox. Reloading MCP servers is not offered:
+  Codex's reload reads its config at that moment and starts any server added there, which Orrery
+  cannot hold to what it admitted.
+- **Background terminals in the Live session section** (#1652, protocol 2.181). A command Codex
+  left running in a terminal is listed under Background tasks, with its command line (cut short,
+  the session's secrets taken out) and never its output. A command the running turn still waits
+  for is listed too. **Stop task** ends one, and a second click confirms it. Only terminals of the
+  session's own thread are listed, not a subagent's. If Codex does not answer, the section says so
+  instead of showing an empty list. This uses Codex's experimental API, so it is offered only in a
+  session that already asks for it: a step session with Orrery's own tools, or one behind the exec
+  gate. Orrery does not ask for it for this alone, so a code review step has no such list.
 
 ## On an SSH host
 
@@ -263,6 +270,15 @@ agents:
 - **A cancel is not proof that a command stopped.** Codex can end a cancelled turn while a
   command it started runs on (#1299). Orrery reports such a cancel as `unconfirmed` or
   `not-carried-out`, and then takes no further prompt on that session.
+- **Folders a killed command leaves, until the session closes.** Codex's Linux sandbox makes empty
+  `.agents`, `.aws`, `.codex` and `.git` directories in the workspace while a command runs, and
+  leaves them when it kills the command, as on a cancel (#1068). Orrery removes them when the
+  session closes, on this route and on the ACP one. It removes only an empty
+  directory that Codex's own records show Codex made, that does not look replaced since, and that
+  no running sandbox uses. In doubt it stays, as when a second command that Codex killed had used
+  it too. It needs `bash`, `flock` and GNU `stat` on the machine Codex runs on, and a file system
+  that says when a directory was made. Codex makes the same directories in `/tmp`
+  and in other folders it may write; Orrery clears only the workspace.
 - **A process of your own user.** The pins are checked by path, before Codex starts. On their
   own they catch a package that drifted, an update Orrery has not verified, or a file swapped
   before the start, but a process running as you could still replace a file between Orrery's

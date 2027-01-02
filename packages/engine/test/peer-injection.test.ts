@@ -195,14 +195,14 @@ describe("unsupported combinations fail closed", () => {
       nodeId: "api",
       agentId: "copilot",
       can: ["send", "receive"],
-      mode: "checkpoint",
+      tools: false,
     });
     expect(refusal).toBeInstanceOf(OrreryError);
     expect(refusal!.code).toBe("PEER_UNSUPPORTED");
     expect(refusal!.message).toContain("step api");
     expect(refusal!.details).toMatchObject({ nodeId: "api", agentId: "copilot", needs: ["send"] });
-    expect(peerSessionRefusal({ nodeId: "api", agentId: "a", can: ["receive"], mode: "checkpoint" })).toBeUndefined();
-    expect(peerSessionRefusal({ nodeId: "api", agentId: "a", can: ["send"], mode: "tools" })).toBeUndefined();
+    expect(peerSessionRefusal({ nodeId: "api", agentId: "a", can: ["receive"], tools: false })).toBeUndefined();
+    expect(peerSessionRefusal({ nodeId: "api", agentId: "a", can: ["send"], tools: true })).toBeUndefined();
   });
 
   it("keeps sender labels, roles and artifact ids single-line and control-safe in the frame", () => {

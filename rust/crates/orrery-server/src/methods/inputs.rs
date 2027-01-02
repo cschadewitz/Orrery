@@ -41,6 +41,7 @@ async fn list(
         // Only authenticated projections may install these fields, never a legacy read model.
         input.revision = None;
         input.revision_action_id = None;
+        input.phone_gate = None;
     }
     let revision_run_ids = (params.revision_run_ids).unwrap_or_else(|| params.run_id.into_iter().collect());
     let restrictions = match &sources.callers {

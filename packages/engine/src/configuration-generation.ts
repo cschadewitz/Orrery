@@ -1,6 +1,7 @@
 /** Immutable launch generations. Persistence uses the existing protected execution store. */
 import { collaborationChecker } from "./peers/collaboration.js";
 import { capabilityChecker } from "./capabilities.js";
+import type { StartProblem } from "./configuration-start.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -22,6 +23,7 @@ import {
   type OneOffCheckContext,
   type OrreryConfig,
   type PromptTemplate,
+  type RunCoordinator,
   type WorkflowDefinition,
 } from "@orrery/core";
 import type { WorkflowVersionStore } from "@orrery/store";
@@ -35,7 +37,19 @@ export interface LaunchSelection {
   workflowVersion?: string;
   expectedWorkflowRevision?: string;
   expectedConfigGeneration?: string;
+  /**
+   * `expectedConfigGeneration` may be from before a restart of this daemon, when nothing it recorded
+   * changed (#2677). Only for a start the coordinator proposed and a person approved: anyone else names
+   * the generation they read from this daemon, and is refused one that is not in use.
+   */
+  acrossRestart?: boolean;
 }
+/**
+ * Whether this daemon's own coordinator makes a start, for an action a person approved: what
+ * `LaunchSelection.acrossRestart` is for. Only the daemon records `verified`, never a caller.
+ */
+export const byOwnCoordinator = (coordinator: RunCoordinator | undefined): boolean =>
+  coordinator?.attribution === "verified";
 export type BoundLaunchOptions = Omit<
   StartRunOptions,
   "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline" | "unrecorded"
@@ -171,6 +185,8 @@ export class ConfigurationGenerations {
        * (no plugins), as `validateCustomNode` stands in for its checks (#1376).
        */
       nodeTypes?: () => readonly string[];
+      /** What would stop a daemon from starting with a configuration (#2603); absent, nothing is checked. */
+      startProblem?: (config: OrreryConfig) => Promise<StartProblem | undefined>;
       /** Trusted loader: isolated candidate, only recorded non-secret inputs, never current registrations. */
       restorePluginExecutors?: (snapshot: GenerationSnapshot) => Promise<NodeExecutorRegistry>;
     },
@@ -259,6 +275,16 @@ export class ConfigurationGenerations {
       restartRequired: restart,
     };
   }
+  /**
+   * Why a daemon could not start with this candidate, for a save that waits for a restart (#2603). A change that
+   * applies without one is checked by `apply`, and undefined here.
+   */
+  async restartProblem(raw: unknown): Promise<StartProblem | undefined> {
+    const parsed = OrreryConfigSchema.safeParse(raw);
+    if (!parsed.success || !this.options.startProblem) return undefined;
+    if (!this.status(raw, "").restartRequired.length && !parsed.data.plugins.length) return undefined;
+    return this.options.startProblem(OrreryConfigSchema.parse(parsed.data));
+  }
   /** Called under the config file writer's lock; recheck() also detects noncooperating external edits. */
   async apply(
     raw: unknown,
@@ -285,11 +311,14 @@ export class ConfigurationGenerations {
       );
       return result("invalid");
     }
-    if (status.restartRequired.length) return result("restart-required");
-    if (parsed.data.plugins.length) {
+    if (parsed.data.plugins.length && !status.restartRequired.length) {
       status.state = "restart-required";
       status.restartRequired = ["plugins"];
-      return result("restart-required");
+    }
+    if (status.restartRequired.length) {
+      const problem = await this.options.startProblem?.(parsed.data);
+      if (problem) errors.push(problem);
+      return result(problem ? "invalid" : "restart-required");
     }
     let candidate: GenerationMaterial;
     try {
@@ -344,10 +373,33 @@ export class ConfigurationGenerations {
   ): Promise<import("./direct-admission.js").DirectCapturedLaunch> => {
     selection = { ...selection };
     const material = this.current; // Capture before the first await.
-    if (selection.expectedConfigGeneration !== undefined && selection.expectedConfigGeneration !== material.snapshot.id)
+    const expected = selection.expectedConfigGeneration;
+    if (
+      expected !== undefined &&
+      expected !== material.snapshot.id &&
+      !(selection.acrossRestart && (await this.unchangedSince(expected, material)))
+    )
       throw new OrreryError("CONFIG_STALE", "active configuration changed; refresh before launching");
     return this.captureMaterial(selection, material);
   };
+
+  /**
+   * Whether `material` is the recorded generation `id` under another id (#2677): every start of the
+   * daemon makes a new generation, so a start proposed before a restart names one that is gone while
+   * the configuration is the same. Everything recorded has to match but the ids this process drew, and
+   * a runtime it did not draw itself has to have been reported as the same one. The launch is captured
+   * from `material` either way: the old generation is only compared, never run.
+   */
+  private async unchangedSince(id: string, material: GenerationMaterial): Promise<boolean> {
+    const recorded = GenerationSnapshotSchema.safeParse(await this.options.store.getGeneration(id).catch(() => null));
+    if (!recorded.success || recorded.data.id !== id) return false;
+    const before = recorded.data;
+    // As a store returns it, so that what JSON drops is absent from both.
+    const now = GenerationSnapshotSchema.parse(JSON.parse(JSON.stringify(material.snapshot)));
+    if (before.runtimeBinding !== now.runtimeBinding && !(before.runtimeBinding && before.runtimeFingerprint))
+      return false;
+    return isDeepStrictEqual({ ...before, id: "", runtimeBinding: "" }, { ...now, id: "", runtimeBinding: "" });
+  }
 
   /** Distinct from fresh capture: never expose historical selection directly to RPC callers. */
   readonly restoreLaunch: RestoreLaunch = async (recorded) => {

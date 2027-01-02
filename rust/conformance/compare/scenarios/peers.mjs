@@ -12,16 +12,17 @@ export const env = everyFeature;
 
 const SCRIPTED = fileURLToPath(new URL("../../../../packages/testing/dist/scripted-agent/main.js", import.meta.url));
 
-const step = (id) => ({
+const step = (id, can = ["discover", "send", "receive"]) => ({
   type: "agent",
   name: id,
   agent: { id },
   prompt: "Work with your peer.",
   produces: [{ kind: "note", name: "note", path: `.orrery/peers/${id}.md` }],
-  collaboration: { group: "builders", can: ["discover", "send", "receive"], inboxTurns: 0 },
+  collaboration: { group: "builders", can, inboxTurns: 0 },
 });
-const WORKFLOW = {
-  id: "peers",
+/** Two steps side by side, with what each may do. */
+const workflow = (id, may) => ({
+  id,
   name: "Peers",
   version: "1",
   start: "start",
@@ -39,7 +40,7 @@ const WORKFLOW = {
             nodes: {
               start: { type: "start" },
               ready: { type: "gate", question: "Begin?", options: [{ id: "yes", label: "Yes" }] },
-              asks: step("asks"),
+              asks: step("asks", may.asks),
               done: { type: "end" },
             },
             edges: [
@@ -52,7 +53,7 @@ const WORKFLOW = {
         second: {
           graph: {
             start: "start",
-            nodes: { start: { type: "start" }, answers: step("answers"), done: { type: "end" } },
+            nodes: { start: { type: "start" }, answers: step("answers", may.answers), done: { type: "end" } },
             edges: [
               { from: "start", to: "answers" },
               { from: "answers", to: "done" },
@@ -67,14 +68,14 @@ const WORKFLOW = {
     { from: "start", to: "both" },
     { from: "both", to: "done" },
   ],
-};
+});
 
-const read = [
+export const read = [
   { tool: "inbox_wait", arguments: { timeout_ms: 60_000 }, stopOnError: true },
   { tool: "inbox_read", stopOnError: true },
   { tool: "inbox_ack", arguments: { message_ids: "{received}", receipt: "{receipt}" }, stopOnError: true },
 ];
-const send = (label, body, more = {}) => ({
+export const send = (label, body, more = {}) => ({
   tool: "peer_send",
   arguments: { to: [`{peer:${label}}`], body, ...more },
   stopOnError: true,
@@ -102,12 +103,12 @@ const PLAYBOOKS = {
   },
 };
 
-export function prepare(workspace, home) {
-  writeFileSync(join(workspace, "peers.yaml"), JSON.stringify(WORKFLOW, undefined, 2));
-  const agents = Object.entries(PLAYBOOKS).map(([id, playbook]) => ({
-    id,
+export function prepareTeam(workspace, home, id, playbooks, may = {}) {
+  writeFileSync(join(workspace, "peers.yaml"), JSON.stringify(workflow(id, may), undefined, 2));
+  const agents = Object.entries(playbooks).map(([agent, playbook]) => ({
+    id: agent,
     command: process.execPath,
-    args: [SCRIPTED, "--log", join(home, `${id}.jsonl`)],
+    args: [SCRIPTED, "--log", join(home, `${agent}.jsonl`)],
     env: { ORRERY_PLAYBOOK_JSON: JSON.stringify({ mcpOverAcp: true, mcpTrace: "full", ...playbook }) },
     permissions: { default: "allow" },
   }));
@@ -121,6 +122,8 @@ export function prepare(workspace, home) {
     `${text}\ncollaboration: ${JSON.stringify({ groups: { builders: { maxParticipants: 4 } } })}\n`,
   );
 }
+
+export const prepare = (workspace, home) => prepareTeam(workspace, home, "peers", PLAYBOOKS);
 
 export async function run(daemon) {
   const { call, must, until } = daemon;

@@ -28,6 +28,7 @@ import {
   type FeedbackArgv,
   type FeedbackBinding,
   type OrreryConfig,
+  secretDefinition,
 } from "@orrery/core";
 import {
   enrollFeedbackRepository,
@@ -306,7 +307,7 @@ export async function triggersCommand(
       const sourceSecret = required(ctx, "source-secret");
       const publishSecret = required(ctx, "publish-secret");
       for (const id of [sourceSecret, publishSecret])
-        if (!config.secrets?.[id])
+        if (!secretDefinition(config.secrets, id))
           throw new OrreryError("CONFIG_INVALID", `'${id}' is not a configured secret (secrets: in the config)`);
       if (sourceSecret === publishSecret)
         throw new OrreryError("CONFIG_INVALID", "the source and publish secrets are two different secrets");

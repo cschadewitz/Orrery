@@ -555,6 +555,10 @@ impl WorkspaceProvider for Watched<dyn WorkspaceProvider> {
     async fn provision(&self, input: ProvisionInput) -> Result<Workspace> {
         self.inner.provision(input).await
     }
+    async fn base_commit(&self) -> Option<Result<String>> {
+        self.inner.base_commit().await
+    }
+
     async fn check_ref(&self, git_ref: &str, allowed: Option<&GitRefAllowance>) -> Option<Result<String>> {
         let checked = self.inner.check_ref(git_ref, allowed).await?;
         Some(self.tap.around(Call::CheckRef, async { checked }).await)

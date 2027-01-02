@@ -117,6 +117,7 @@ impl Mailbox {
         StepPeerDelivery {
             service: Rc::new(self.service.clone()),
             caller: Rc::new(move || Some(rx.clone())),
+            receives: true,
             inbox_turns: 1,
             max_batch_messages: PeerLimits::DEFAULTS.max_batch_messages,
             max_batch_bytes: PeerLimits::DEFAULTS.max_batch_bytes,
@@ -171,6 +172,8 @@ struct Forkable {
     prompts: RefCell<Vec<(String, PromptOptions)>>,
     during: RefCell<Option<LocalBoxFuture<'static, ()>>>,
     ended: Cell<usize>,
+    /// The number of the turn that its time limit ends; no turn has number 0.
+    over_limit: Cell<usize>,
 }
 
 impl Forkable {
@@ -179,6 +182,7 @@ impl Forkable {
             prompts: RefCell::default(),
             during: RefCell::new(Some(Box::pin(during))),
             ended: Cell::new(0),
+            over_limit: Cell::new(0),
         })
     }
 }
@@ -216,9 +220,16 @@ impl AgentSession for Forkable {
             during.await;
         }
         self.ended.set(self.ended.get() + 1);
+        let timed_out = self.over_limit.get() == self.ended.get();
+        let stop_reason = if timed_out {
+            StopReason::Cancelled
+        } else {
+            StopReason::EndTurn
+        };
         Ok(TurnResult {
+            timed_out,
             fork_point: self.fork_point(),
-            ..TurnResult::new(StopReason::EndTurn, 1)
+            ..TurnResult::new(stop_reason, 1)
         })
     }
     fn on_update(&self, _: UpdateListener) -> Subscription {
@@ -401,6 +412,25 @@ fn carries_the_block_on_the_prompt_then_one_inbox_turn_and_records_both_deliveri
         let completed = payloads(&engine, &state.run.id, OrreryEventType::AgentTurnCompleted).await;
         assert_eq!(each(&started, "forkPoint"), [json!("fp-0"), json!("fp-1")]);
         assert_eq!(each(&completed, "forkPoint"), [json!("fp-1"), json!("fp-2")]);
+    });
+}
+
+/// #2671: the step's own turn, which gets no inbox turn after it, and an inbox turn.
+#[test]
+fn fails_the_step_when_its_time_limit_ends_either_turn() {
+    local(async {
+        for over_limit in [1, 2] {
+            let mailbox = Mailbox::new().await;
+            let sender = mailbox.clone();
+            let session = Forkable::new(async move { sender.send("during the turn").await });
+            session.over_limit.set(over_limit);
+            let engine = orchestrate(&session, mailbox.delivery());
+            let state = engine.start_and_run("peers", json!({})).await;
+            assert_eq!(session.prompts.borrow().len(), over_limit);
+            assert_eq!(state.run.status, RunStatus::Failed);
+            let error = state.run.error.as_ref().unwrap();
+            assert_eq!(error.code, ErrorCode::StepTimeout.as_str());
+        }
     });
 }
 

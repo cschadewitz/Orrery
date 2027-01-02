@@ -7,7 +7,9 @@ use orrery_js::json::parse;
 use orrery_js::{date, regexp};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::LEGACY_SERVER_COMMAND;
-use orrery_protocol::remote_access::{RemoteResult, RemoteTunnel, TunnelRefusal, with_legacy_server_command};
+use orrery_protocol::remote_access::{
+    RemoteResult, RemoteTunnel, TunnelRefusal, listed_json, with_legacy_server_command,
+};
 use orrery_sys::fs::{RmOptions, sync as fs};
 
 use super::journal::{PendingRevoke, pending_revoke_file, write_pending_revokes};
@@ -16,7 +18,7 @@ use crate::generated::delegation_enrollment::{
     ISSUED_SCHEMA, Issued, REMOTE_CREDENTIALS_SCHEMA, RemoteCredentialsItem,
 };
 use crate::purposes::{DEFAULT_PURPOSE, EnrollmentPurpose, IssuedGrants, purpose_spec, purpose_token_file_name};
-use crate::receipts::DelegationReceipts;
+use crate::receipts::{DelegationReceipts, ParentActive};
 
 /// Attached to the refusal of an issue that the remote's CLI itself gave: it ran to its end and exited
 /// non-zero. Only then can its credential list, read afterwards, show that nothing was issued.
@@ -112,7 +114,13 @@ pub async fn issue_over(
     })?;
     if result.code != 0 {
         let why = issue_refusal(purpose, &command[0], &result);
-        return Err(fail(&why).attach(AnsweredRefusal));
+        let refusal = fail(&why);
+        // 255 is ssh's own: the connection may be lost, and the command still issue.
+        return Err(if result.code == 255 {
+            refusal
+        } else {
+            refusal.attach(AnsweredRefusal)
+        });
     }
     let answer = parse(&result.stdout)
         .ok()
@@ -215,7 +223,9 @@ async fn list_over(tunnel: &dyn RemoteTunnel, remote: &RemoteDaemonSpec) -> Opti
     if result.code != 0 {
         return None;
     }
-    REMOTE_CREDENTIALS_SCHEMA.read(&parse(&result.stdout).ok()?).ok()
+    // Also when the ssh user's shell printed lines before it: the issuing whose answer could not be read for
+    // the same reason is taken back here.
+    REMOTE_CREDENTIALS_SCHEMA.read(&listed_json(&result.stdout)?).ok()
 }
 
 /// What an enrollment reached, which a journaled credential must have been issued by.
@@ -240,6 +250,7 @@ pub struct Settling<'a> {
     pub file: &'a str,
     pub purpose: EnrollmentPurpose,
     pub receipts: Option<&'a DelegationReceipts>,
+    pub parent_active: Option<&'a ParentActive>,
     pub warn: &'a dyn Fn(&str),
 }
 
@@ -302,7 +313,7 @@ impl Settling<'_> {
             _ => {}
         }
         if let (Some(credential_id), Some(receipts)) = (&entry.credential_id, self.receipts) {
-            let busy = receipts.unsettled(id, Some(credential_id))?;
+            let busy = receipts.in_use(id, self.parent_active, Some(credential_id)).await?;
             if busy > 0 {
                 let uses = if busy == 1 { " still uses" } else { "s still use" };
                 return Ok(Some(format!("{busy} delegation{uses} it")));

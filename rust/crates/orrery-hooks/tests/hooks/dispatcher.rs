@@ -1,5 +1,5 @@
 //! `hooks-dispatcher-1937.test.ts`: the observe hook dispatcher over the hook journal. Matching, lanes,
-//! limits, the launch checks, the one way a command hook's answer is read (`require_verified_completion`),
+//! limits, the launch checks, the one way a command hook's answer is read (`require_accepted_completion`),
 //! crash recovery with at most one redelivery, redaction, and nothing at all with the flag off. Every
 //! wait is a deterministic injection point: a held runner, a manual scheduler, a fake clock, a journal
 //! whose writes can be cut as a power cut would.
@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use orrery_base::{Clock, ErrorCode, FakeClock, Json, Result, json};
 use orrery_core::features::only_features;
 use orrery_core::hooks::{DeclaredHook, HookOrigin, HookRefusedRoot};
-use orrery_hooks::hook_runner::{HookCommandFailure, HookCompletion};
+use orrery_hooks::hook_runner::{HookCommandFailure, HookCompletion, hook_completion_accepted};
 use orrery_hooks::hooks::*;
 use orrery_hooks::lifecycle::{DaemonLifecycleRecord, LifecycleBus, LifecycleBusOptions};
 use orrery_js::json::{stringify, to_value};
@@ -27,6 +27,7 @@ use orrery_testkit::{local, until};
 
 use crate::fixtures::{Events, RUN};
 use crate::harness::*;
+use crate::processes::node;
 use crate::support::*;
 
 /// A scheduler the test advances by hand.
@@ -95,11 +96,11 @@ fn a_dispatcher_needs_this_processs_boot_id() {
     assert!(error.is(ErrorCode::Internal));
 }
 
-mod a_command_hooks_answer_is_taken_only_when_its_end_was_verified {
+mod a_command_hooks_answer_is_taken_only_when_its_end_counts {
     use super::*;
 
     #[test]
-    fn judges_every_completion_only_verified_could_succeed() {
+    fn judges_every_completion_only_a_verified_end_or_a_job_objects_succeeds() {
         let unverified = HookJudged::Failed {
             reason: HookFailureReason::CompletionUnverified,
             retry: false,
@@ -125,6 +126,27 @@ mod a_command_hooks_answer_is_taken_only_when_its_end_was_verified {
             }
         );
         assert_eq!(judge_hook_command_result(&verified()), HookJudged::Succeeded);
+        assert_eq!(judge_hook_command_result(&in_a_job()), HookJudged::Succeeded);
+    }
+
+    /// #2073.
+    #[test]
+    fn counts_a_windows_answer_and_records_its_end_as_job_scoped_never_verified() {
+        local(async {
+            let fixture = Fixture::new();
+            let runner = Runner::new();
+            let answer = runner.answering(|_, _| in_a_job());
+            let harness = Setup::new(&fixture, vec![notify(json!("run.started"))], answer)
+                .build()
+                .await;
+            harness.accept_all().await;
+            harness.dispatcher.settled().await;
+            let delivery = &harness.journaled().await[0];
+            assert_eq!(end(delivery), ("succeeded", None, 1));
+            let outcome = to_value(&delivery.outcome);
+            assert_eq!(outcome["completion"], "observed");
+            assert_eq!(outcome["assurance"], "job");
+        });
     }
 
     #[test]
@@ -977,17 +999,25 @@ fn with_the_real_runner_launches_the_pinned_copy_and_records_what_this_hosts_con
     local(async {
         let fixture = Fixture::new();
         let out = format!("{}/out.json", fixture.store_dir);
-        let digest = fixture.pin(&format!("#!/bin/sh\ncat > \"{out}\"\n"));
+        // Windows runs no `#!` line: there Node is the interpreter the hook was trusted with.
+        let (body, interpreter) = if cfg!(windows) {
+            let to = orrery_js::json::stringify(&json!(out));
+            let body = format!("process.stdin.pipe(require(\"node:fs\").createWriteStream({to}));\n");
+            (body, Some(node().to_owned()))
+        } else {
+            (format!("#!/bin/sh\ncat > \"{out}\"\n"), None)
+        };
+        let digest = fixture.pin(&body);
         fs::create_dir_all(&fixture.store_dir).unwrap();
-        let (runner, best) = real_runner().await;
+        let (runner, route) = real_runner().await;
         let harness = Setup::new(&fixture, vec![notify(json!("run.started"))], runner)
-            .with(|options| options.setup.trust = Trust::with_digest(&fixture, digest))
+            .with(|options| options.setup.trust = Trust::run_by(&fixture, digest, interpreter))
             .build()
             .await;
         harness.accept(Event::RunStarted).await;
         harness.dispatcher.settled().await;
         let deliveries = harness.journaled().await;
-        let Some(best) = best else {
+        let Some(route) = route else {
             assert!(fs::read_to_string(&out).is_err());
             assert_eq!(end(&deliveries[0]), ("failed", Some("refused"), 1));
             return;
@@ -995,12 +1025,15 @@ fn with_the_real_runner_launches_the_pinned_copy_and_records_what_this_hosts_con
         let sent = orrery_js::json::parse(&fs::read_to_string(&out).unwrap()).unwrap();
         assert_eq!(sent["event"], "run.started");
         assert_eq!(sent["redelivery"], false);
-        // A verified end (pid namespace) settles the delivery; an observed one (cgroup leaf) never does.
-        let expected = match best {
-            HookCompletion::Verified => ("succeeded", None, 1),
-            _ => ("failed", Some("completion-unverified"), 1),
+        // An end that counts (pid namespace, Job Object) settles the delivery; a cgroup leaf's never does.
+        let expected = if hook_completion_accepted(route.best(), route.assurance()) {
+            ("succeeded", None, 1)
+        } else {
+            ("failed", Some("completion-unverified"), 1)
         };
         assert_eq!(end(&deliveries[0]), expected);
-        assert_eq!(to_value(&deliveries[0].outcome)["completion"], best.as_str());
+        let outcome = deliveries[0].outcome.as_ref().unwrap();
+        assert_eq!(outcome.completion.unwrap().as_str(), route.best().as_str());
+        assert_eq!(outcome.assurance, route.assurance());
     });
 }

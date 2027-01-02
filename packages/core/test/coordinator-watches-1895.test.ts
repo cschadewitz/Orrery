@@ -3,8 +3,10 @@
 // limits, and that a watch ends with its thread.
 import { describe, expect, it } from "vitest";
 import {
+  COORDINATOR_DAEMON_CLOSING,
   COORDINATOR_NOTIFICATIONS_PER_HOUR,
   COORDINATOR_WAKEUPS_PER_HOUR,
+  COORDINATOR_WATCH_TELLS_MAX,
   COORDINATOR_WATCHES_ACTIVE_MAX,
   CoordinatorEventSchema,
   CoordinatorNotifyUserArgsSchema,
@@ -244,6 +246,64 @@ describe("watches in the journal (#1895)", () => {
     expect(refusal([...base, ended("wch_1", "authority"), started("turn_2", "watch", ["fire_1"])])).toMatch(
       /ended \(authority\)/,
     );
+  });
+
+  it("gives a fire another turn when the one that answered it failed before it did anything (#2676)", () => {
+    const end = (turnId: string, outcome: "failed" | "cancelled" | "completed", code?: string): TimedInput => ({
+      type: "turn.finished",
+      origin: daemon,
+      payload: { turnId, outcome, ...(code ? { code } : {}) },
+    });
+    const interrupted = (turnId: string): TimedInput => ({
+      type: "turn.interrupted",
+      origin: daemon,
+      payload: { turnId, reason: "daemon-restart" },
+    });
+    const base = [...watching, fired("wch_1", "fire_1", 5), ended("wch_1", "run-finished")];
+    const tried = (turnId: string, ...then: TimedInput[]) => [started(turnId, "watch", ["fire_1"]), ...then];
+    const waits = (...events: TimedInput[]) => coordinatorPendingFires(fold(...base, ...events)).length === 1;
+    // It failed, a restart cut it off, or the daemon closed under it: untold, and still waiting.
+    expect(waits(...tried("turn_2", end("turn_2", "failed", "AGENT_TRANSPORT")))).toBe(true);
+    expect(waits(...tried("turn_2", interrupted("turn_2")))).toBe(true);
+    expect(waits(...tried("turn_2", end("turn_2", "cancelled", COORDINATOR_DAEMON_CLOSING)))).toBe(true);
+    // It ended, or the person stopped it: that was its turn.
+    expect(waits(...tried("turn_2", end("turn_2", "completed")))).toBe(false);
+    expect(waits(...tried("turn_2", end("turn_2", "cancelled", "cancelled")))).toBe(false);
+    // What the failed turn read may be read again; a notification it sent is not sent twice.
+    const read = called("turn_2", "call_r", "get_run");
+    expect(waits(...tried("turn_2", read, answered("call_r"), end("turn_2", "failed")))).toBe(true);
+    const notified: TimedInput[] = [
+      called("turn_2", "call_n", "notify_user"),
+      { type: "user.notified", origin: daemon, payload: { callId: "call_n", turnId: "turn_2", title: "Done" } },
+    ];
+    expect(waits(...tried("turn_2", ...notified, end("turn_2", "failed")))).toBe(false);
+    // Nor is an action it proposed.
+    const proposed: TimedInput[] = [
+      called("turn_2", "call_c", "cancel_run"),
+      {
+        type: "action.proposed",
+        origin: daemon,
+        payload: {
+          actionId: "act_1",
+          callId: "call_c",
+          tool: "cancel_run",
+          effect: "run",
+          argsDigest: DIGEST,
+          args: { runId: "run_a" },
+          expiresAt: new Date(T0 + 86_400_000).toISOString(),
+        },
+      },
+    ];
+    expect(waits(...tried("turn_2", ...proposed, interrupted("turn_2")))).toBe(false);
+    // After the last turn it may have, it is given up, and says so.
+    const failures = Array.from({ length: COORDINATOR_WATCH_TELLS_MAX }, (_, i) =>
+      tried(`turn_f${i}`, end(`turn_f${i}`, "failed")),
+    );
+    expect(waits(...failures.slice(1).flat())).toBe(true);
+    const lost = fold(...base, ...failures.flat());
+    expect(coordinatorPendingFires(lost)).toEqual([]);
+    expect(lost.watches.wch_1!.fires[0]).toMatchObject({ untold: true });
+    expect(refusal([...base, ...failures.flat(), ...tried("turn_9")])).toMatch(/was answered by turn/);
   });
 
   it(`starts at most ${COORDINATOR_WAKEUPS_PER_HOUR} watch turns an hour in a thread`, () => {

@@ -220,7 +220,8 @@ default `bash -lc`) and `flock` (util-linux); anything else is refused before `c
 - **A marker, not a number.** Every process of a launch carries
   `ORRERY_CLAUDE_SDK_LAUNCH=<token>` in its environment, with a token unique to the launch. A stop
   signals a process only after reading that marker in `/proc/<pid>/environ` right before the
-  signal, so a reused pid or group id, or another launch's process, is never signalled. A
+  signal, so another launch's process is not signalled. The read and the signal are two operations:
+  a pid given to another process in the moment between them is not ruled out. A
   process that clears its own environment is not followed.
 - **One supervisor, explicit states.** Each launch has a state on the host, written only while
   holding the launch's lock (`flock`): `starting`, `admitted` (the one process allowed to become
@@ -310,7 +311,7 @@ Verified pairs, Linux x64 only for now:
 
 | Claude Agent SDK | Claude Code | Image (`@anthropic-ai/claude-code-linux-x64`, `claude`) |
 | --- | --- | --- |
-| 0.3.357 | 2.1.357 | `sha256:13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62` |
+| 0.3.358 | 2.1.358 | `sha256:b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5` |
 
 - **With `nativeToolHook: experimental`** an unverified Claude Code (another version, another
   build of the same version, a wrapper, another platform) is refused before the session is
@@ -333,22 +334,36 @@ later if it is still running. Only Claude Code's own process is signalled: a dev
 other background command Claude started keeps running after the session, as it does on the ACP
 route.
 
-**When the whole group is stopped.** In these cases Orrery also SIGKILLs Claude Code's whole
-process group, at once if Claude has not exited within those 5 seconds (no SIGTERM first), and
-again once it has exited, so what Claude started in its group goes with it:
+**When what Claude started is stopped too.** In these cases Orrery SIGKILLs Claude Code together with
+what it started, at once if Claude has not exited within those 5 seconds (no SIGTERM first), and
+again once it has exited:
 
-- a host grant is revoked (below): the group is killed straight away, and Orrery checks that it
-  is empty before the session restarts;
+- a host grant is revoked (below): they are killed straight away, and Orrery checks that nothing
+  is left before the session restarts. If it cannot tell, for example because of a process it may not
+  read and cannot show to be unrelated, the session ends instead;
 - a turn does not end within the agent's `cancelGraceMs` of an interrupt;
 - the session fails: its permission answerer fails; the SDK session fails (for example Claude
   Code exits with an error, or its output ends while a turn is running, even with a clean exit); Claude Code refuses to undo part of a model or effort change, does
   not confirm a permission mode Orrery set, or retries a turn on a model nobody approved; or a
   live control cannot be put back when its step ends;
 - the session never opens, or a prewarmed Claude Code cannot take it (below). A prewarmed Claude
-  Code that no session took also ends with its whole group.
+  Code that no session took also ends with whatever it started.
 
-A process that leaves the group on purpose (for example with `setsid`) is not covered by a group
-kill. On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
+Claude Code runs each command in a process group of its own, so its own group does not reach them
+(#1954). On Linux, Orrery therefore gives each launch a marker in its environment
+(`ORRERY_CLAUDE_SDK_LAUNCH`) and stops every process that carries it, one that detached itself with
+`setsid` included. A process started with a cleared environment, or by a service that was already running,
+is not found. On macOS only the group is stopped, so a command can keep running.
+
+**After a crash.** If Orrery itself is killed or crashes, Claude Code keeps running. On Linux, the next
+`orrery serve` on the same store stops it (SIGTERM, then SIGKILL 2 seconds later) before it serves, and logs
+`stopped a Claude Code that an Orrery process left running`; so does a run you resume from the command line,
+before it starts Claude. Only Claude Code itself is signalled, as at a normal close. Asked this way, it ends the
+command it is running. If Orrery cannot tell whether the Orrery process that started it has ended, or whether
+this is still that Claude Code, it signals nothing, logs that, and looks again at the next start. If it was frozen and had to be killed, its commands can keep running. On macOS nothing
+stops it. [What Orrery stops](what-orrery-stops.md) compares the routes.
+
+On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
 and what runs on the remote machine is stopped there as described above.
 
 ### On Windows

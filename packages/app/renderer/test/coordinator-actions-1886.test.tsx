@@ -319,6 +319,31 @@ describe("the coordinator in Attention", () => {
     expect(actions?.map((i) => i.coordinator?.actionId)).toEqual(["act_1", "act_2"]);
   });
 
+  it("says when the approved call failed, and why, not that it is carried out (#2677)", async () => {
+    mount();
+    fake.script({
+      "coordinator.actions.decide": ({ threadId }) => ({
+        ok: true,
+        result: {
+          action: {
+            threadId,
+            ...view("act_1", "call_1", DIGEST_A),
+            status: "executed",
+            decidedBy: "casey",
+            outcome: "failed",
+            code: "CONFIG_STALE",
+          },
+          asOf: AT,
+        },
+      }),
+    });
+    const s = await section();
+    fireEvent.click(await within(s).findByRole("button", { name: "Approve" }));
+    const report = await within(s).findByText(/the call failed/);
+    expect(report.textContent).toMatch(/configuration changed after the coordinator asked. Ask the coordinator/);
+    expect(within(s).queryByText(/carries it out/)).toBeNull();
+  });
+
   it("moves focus to the neighbour card after a decision, and to the section after the last", async () => {
     mount([ACT_1, ACT_2]);
     const s = await section();

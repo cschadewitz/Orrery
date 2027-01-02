@@ -65,6 +65,7 @@ import type { LayoutDirection } from "../workflow/layout.js";
 import "../agents/agents.css";
 import "../coordinator/coordinator.css";
 import "./preview.css";
+import { FileStates } from "./file-states.js";
 import { ViewFixtures } from "./view-fixtures.js";
 import { ViewPrimitives } from "./view-primitives.js";
 
@@ -335,6 +336,10 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
             )}
           </div>
         ))}
+      </Section>
+
+      <Section title="A file of a run">
+        <FileStates />
       </Section>
 
       <Section title="Views">

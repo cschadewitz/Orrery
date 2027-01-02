@@ -1,4 +1,4 @@
-//! What an agent may send Orrery, from the SDK's generated schemas (2.8.0, `dist/v1/schema`):
+//! What an agent may send Orrery, from the SDK's generated schemas (2.16.0, `dist/v1/schema`):
 //! only the requests and notifications Orrery takes.
 
 use std::sync::LazyLock;
@@ -21,11 +21,18 @@ fn request<T: DeserializeOwned>(schema: &Schema, params: Option<Value>) -> Resul
 }
 
 fn typed<T: DeserializeOwned>(schema: &Schema, params: Option<&Value>) -> Result<T, RequestError> {
-    let read = schema
-        .parse(params)
-        .map_err(|wrong| RequestError::invalid_params(Some(wrong)))?;
-    // The types hold everything the schemas let through.
-    orrery_js::json::from_value(read.unwrap_or_default())
+    held(parsed(schema, params)?)
+}
+
+fn parsed(schema: &Schema, params: Option<&Value>) -> Result<Value, RequestError> {
+    let read = schema.parse(params);
+    read.map(Option::unwrap_or_default)
+        .map_err(|wrong| RequestError::invalid_params(Some(wrong)))
+}
+
+/// The types hold everything the schemas let through.
+fn held<T: DeserializeOwned>(read: Value) -> Result<T, RequestError> {
+    orrery_js::json::from_value(read)
         .map_err(|error| RequestError::invalid_params(Some(json!({ "details": error.to_string() }))))
 }
 
@@ -45,8 +52,29 @@ pub fn create_elicitation(params: Option<Value>) -> Result<CreateElicitationRequ
     request(&CREATE_ELICITATION, params)
 }
 
-pub fn session_notification(params: Option<Value>) -> Result<SessionNotification, RequestError> {
-    typed(&SESSION_NOTIFICATION, params.as_ref())
+/// Updates only a client that advertises `plan` or `subagents` should be sent. The SDK's stable parser
+/// accepts them from any agent, and Orrery advertises neither, so they are dropped here rather than
+/// recorded as updates nothing in Orrery reads.
+const UNADVERTISED_UPDATES: [&str; 5] = [
+    "plan_update",
+    "plan_removed",
+    "subagent_update",
+    "session_message",
+    "session_message_chunk",
+];
+
+fn is_unadvertised(notification: &Value) -> bool {
+    let update = notification["update"]["sessionUpdate"].as_str();
+    update.is_some_and(|update| UNADVERTISED_UPDATES.contains(&update))
+}
+
+/// `None` for an update Orrery never said it takes.
+pub fn session_notification(params: Option<Value>) -> Result<Option<SessionNotification>, RequestError> {
+    let read = parsed(&SESSION_NOTIFICATION, params.as_ref())?;
+    if is_unadvertised(&read) {
+        return Ok(None);
+    }
+    held(read).map(Some)
 }
 
 static WRITE_TEXT_FILE: LazyLock<Schema> = LazyLock::new(|| {
@@ -117,21 +145,19 @@ static CREATE_ELICITATION: LazyLock<Schema> = LazyLock::new(|| {
 });
 
 fn session_update() -> Schema {
-    let list = |name, item| {
+    let items = |name, item| {
+        let items = RequiredCatch(Box::new(ArraySkippingErrors(Box::new(item))), json!([]));
+        (name, items)
+    };
+    let list = |name, item| Object(vec![items(name, item), meta()]);
+    let plan_entry = || {
         Object(vec![
-            (
-                name,
-                RequiredCatch(Box::new(ArraySkippingErrors(Box::new(item))), json!([])),
-            ),
+            ("content", String),
+            ("priority", literals(&["high", "medium", "low"])),
+            ("status", literals(&["pending", "in_progress", "completed"])),
             meta(),
         ])
     };
-    let plan_entry = Object(vec![
-        ("content", String),
-        ("priority", literals(&["high", "medium", "low"])),
-        ("status", literals(&["pending", "in_progress", "completed"])),
-        meta(),
-    ]);
     let command = Object(vec![
         ("name", String),
         ("description", String),
@@ -139,6 +165,25 @@ fn session_update() -> Schema {
         meta(),
     ]);
     let cost = Object(vec![("amount", Number), ("currency", String), meta()]);
+    let plan_update = Tagged {
+        key: "type",
+        options: vec![
+            (
+                "items",
+                Object(vec![("planId", String), items("entries", plan_entry()), meta()]),
+            ),
+            (
+                "markdown",
+                Object(vec![
+                    ("planId", String),
+                    ("content", String),
+                    ("path", lenient(String)),
+                    meta(),
+                ]),
+            ),
+        ],
+        other: None,
+    };
     Tagged {
         key: "sessionUpdate",
         options: vec![
@@ -147,7 +192,9 @@ fn session_update() -> Schema {
             ("agent_thought_chunk", content_chunk()),
             ("tool_call", tool_call()),
             ("tool_call_update", tool_call_update()),
-            ("plan", list("entries", plan_entry)),
+            ("plan", list("entries", plan_entry())),
+            ("plan_update", Object(vec![("plan", plan_update), meta()])),
+            ("plan_removed", Object(vec![("planId", String), meta()])),
             ("available_commands_update", list("availableCommands", command)),
             ("current_mode_update", Object(vec![("currentModeId", String), meta()])),
             ("config_option_update", list("configOptions", config_option())),
@@ -186,6 +233,20 @@ fn session_update() -> Schema {
             (
                 "compaction_summary_chunk",
                 Object(vec![("compactionId", String), ("content", content_block()), meta()]),
+            ),
+            // What only makes a field of these three read as absent is not checked: they are dropped whole.
+            (
+                "subagent_update",
+                Object(vec![
+                    ("sessionId", String),
+                    ("cwd", nullish(String)),
+                    ("additionalDirectories", nullish(array(String))),
+                ]),
+            ),
+            ("session_message", Object(vec![("messageId", String)])),
+            (
+                "session_message_chunk",
+                Object(vec![("messageId", String), ("content", content_block())]),
             ),
         ],
         other: None,
@@ -267,6 +328,7 @@ fn tool_call_content() -> Schema {
             ("content", Object(vec![("content", content_block()), meta()])),
             ("diff", Object(diff)),
             ("terminal", Object(vec![("terminalId", String), meta()])),
+            ("session", Object(vec![("sessionId", String), meta()])),
         ],
         other: None,
     }
@@ -368,7 +430,7 @@ fn config_option() -> Schema {
             ("description", lenient(String)),
             (
                 "category",
-                lenient(names(&["mode", "model", "model_config", "thought_level"])),
+                lenient(names(&["mode", "model", "model_config", "speed", "thought_level"])),
             ),
             meta(),
         ]),
@@ -530,6 +592,7 @@ mod tests {
     fn answer(schema: &Schema, input: &str) -> Answer {
         let input: Value = orrery_js::json::parse(input).unwrap();
         let read = match schema.parse(Some(&input)) {
+            Ok(Some(read)) if is_unadvertised(&read) => json!({ "unadvertised": read["update"]["sessionUpdate"] }),
             Ok(read) => json!({ "read": read.map(without_undefined) }),
             Err(wrong) => json!({ "wrong": wrong }),
         };
@@ -579,6 +642,7 @@ mod tests {
                 match (read(Some(input.clone())), schema.parse(Some(&input))) {
                     (Ok(typed), Ok(Some(read))) => {
                         let kept = without_nulls(orrery_js::json::to_value(&typed));
+                        let read = if is_unadvertised(&read) { Value::Null } else { read };
                         assert_eq!(kept, without_nulls(read), "{}", case.input);
                     }
                     (Err(_), Err(_)) => {}

@@ -30,9 +30,9 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 [[suite]]
 file = "packages/app/test/daemon-owner-lost.test.ts"
 how = "process"
-node = 3
+node = 5
 rust = "passing"
-rust_passed = 3
+rust_passed = 5
 
 [[suite]]
 file = "packages/app/test/first-run-recovery.test.ts"
@@ -237,6 +237,13 @@ needs = "the installed Mac app"
 rust = "untried"
 
 [[suite]]
+file = "packages/app/test/native-mac/shared-first-run-port.spec.ts"
+how = "browser"
+project = "mac-native"
+needs = "the packaged Mac app"
+rust = "untried"
+
+[[suite]]
 file = "packages/app/test/notifications.test.ts"
 how = "inside"
 node = 9
@@ -253,7 +260,7 @@ file = "packages/app/test/remote-profiles-live.test.ts"
 how = "inside"
 needs = "ORRERY_SSH_TUNNEL_TEST and an SSH server"
 node = 0
-node_skipped = 2
+node_skipped = 3
 stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
 
 [[suite]]
@@ -295,6 +302,14 @@ project = "smoke"
 node = 40
 rust = "passing"
 rust_passed = 40
+
+[[suite]]
+file = "packages/app/test/smoke/remote-files-daemon.spec.ts"
+how = "browser"
+project = "smoke"
+node = 6
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/app/test/smoke/revision-workflow.spec.ts"
@@ -344,9 +359,18 @@ rust_passed = 10
 note = "With the adapter 10 of its 11 tests pass on either daemon; the eleventh needs the key."
 
 [[suite]]
+file = "packages/cli/test/claude-sdk-left-running-real-1954.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, on Linux"
+node = 3
+rust = "passing"
+rust_passed = 3
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
+
+[[suite]]
 file = "packages/cli/test/coordinator-command-1884.test.ts"
 how = "inside"
-node = 9
+node = 10
 
 [[suite]]
 file = "packages/cli/test/coordinator-export-1906.test.ts"
@@ -364,6 +388,15 @@ node_skipped = 1
 file = "packages/cli/test/coordinator-one-off-2445.test.ts"
 how = "inside"
 node = 10
+
+[[suite]]
+file = "packages/cli/test/coordinator-tailnet-1902.test.ts"
+how = "process"
+env = ["ORRERY_TAILNET_MACHINES=1"]
+needs = "docker"
+node = 3
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/coordinator-topology-1902.test.ts"
@@ -395,6 +428,21 @@ rust = "passing"
 rust_passed = 2
 
 [[suite]]
+file = "packages/cli/test/dashboard-member-kinds-2014.test.ts"
+how = "process"
+needs = "ORRERY_OLDER_SERVER_BUNDLE, and the stand-in at /usr/bin/tailscale"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/dashboard-restart-pending-2331.test.ts"
+how = "process"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
 how = "inside"
 node = 5
@@ -421,6 +469,13 @@ rust = "passing"
 rust_passed = 61
 
 [[suite]]
+file = "packages/cli/test/delegation-lost-connection-2606.test.ts"
+how = "process"
+node = 18
+rust = "passing"
+rust_passed = 18
+
+[[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
 how = "process"
 env = ["ORRERY_TWO_MACHINES=1"]
@@ -437,11 +492,25 @@ rust = "passing"
 rust_passed = 1
 
 [[suite]]
+file = "packages/cli/test/feedback-serve-454.test.ts"
+how = "process"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
 how = "process"
 node = 4
 rust = "passing"
 rust_passed = 4
+
+[[suite]]
+file = "packages/cli/test/hooks-serve-tools-1943.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
@@ -497,9 +566,9 @@ node = 28
 [[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
-node = 3
+node = 6
 rust = "passing"
-rust_passed = 3
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/peers-command-377.test.ts"
@@ -643,9 +712,9 @@ stands = "Its subject is the command, which stays as it is. `agent-commands` of 
 [[suite]]
 file = "packages/cli/test/update-bootstrap.test.ts"
 how = "process"
-node = 11
+node = 18
 rust = "passing"
-rust_passed = 11
+rust_passed = 18
 
 [[suite]]
 file = "packages/daemon/test/admission-dispatch-settlement.test.ts"
@@ -745,12 +814,12 @@ node = 28
 [[suite]]
 file = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
 how = "inside"
-node = 17
+node = 18
 
 [[suite]]
 file = "packages/daemon/test/coordinator-routing-1899.test.ts"
 how = "inside"
-node = 32
+node = 33
 
 [[suite]]
 file = "packages/daemon/test/coordinator-run-tools-1893.test.ts"
@@ -800,7 +869,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/dashboard-fleet-2012.test.ts"
 how = "inside"
-node = 53
+node = 55
 
 [[suite]]
 file = "packages/daemon/test/dashboard-lan-2015.test.ts"
@@ -876,7 +945,7 @@ node = 6
 [[suite]]
 file = "packages/daemon/test/execution-resume-authority.test.ts"
 how = "inside"
-node = 15
+node = 25
 
 [[suite]]
 file = "packages/daemon/test/evals-methods-2474.test.ts"
@@ -884,9 +953,19 @@ how = "inside"
 node = 30
 
 [[suite]]
+file = "packages/daemon/test/evals-suites-2476.test.ts"
+how = "inside"
+node = 17
+
+[[suite]]
 file = "packages/daemon/test/files-2534.test.ts"
 how = "inside"
 node = 21
+
+[[suite]]
+file = "packages/daemon/test/files-media-2536.test.ts"
+how = "inside"
+node = 6
 
 [[suite]]
 file = "packages/daemon/test/hooks-acts-1944.test.ts"
@@ -951,7 +1030,7 @@ node = 14
 [[suite]]
 file = "packages/daemon/test/mobile-commands.test.ts"
 how = "inside"
-node = 13
+node = 26
 
 [[suite]]
 file = "packages/daemon/test/mobile-facade.test.ts"
@@ -1007,6 +1086,11 @@ node = 19
 file = "packages/daemon/test/peers-steer-1854.test.ts"
 how = "inside"
 node = 4
+
+[[suite]]
+file = "packages/daemon/test/peers-two-clients-2368.test.ts"
+how = "inside"
+node = 1
 
 [[suite]]
 file = "packages/daemon/test/proxy-socket-1863.test.ts"
@@ -1136,7 +1220,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/template-authoring-integration.test.ts"
 how = "inside"
-node = 30
+node = 31
 
 [[suite]]
 file = "packages/daemon/test/triggers-budget-1852.test.ts"

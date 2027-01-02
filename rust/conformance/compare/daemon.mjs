@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
+import { besideInOrder } from "./beside.mjs";
 import { letGo } from "./stores.mjs";
 import { homeEnv, inOrder } from "./workspace.mjs";
 
@@ -46,6 +47,22 @@ function launched(args, serves) {
   if (!WINDOWS || !serves) return [process.execPath, args, {}];
   const line = [process.execPath, ...args].map((arg) => `"${arg}"`).join(" ");
   return [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { windowsVerbatimArguments: true }];
+}
+
+/** The errors a start can end with that may be named: the system's and Node's own. No other word of the output is. */
+const START_CODES =
+  /\b(EACCES|EADDRINUSE|EADDRNOTAVAIL|EBUSY|ECONNREFUSED|ECONNRESET|EEXIST|EINVAL|EIO|EISDIR|EMFILE|ENOENT|ENOMEM|ENOSPC|ENOTDIR|ENOTEMPTY|EPERM|EPIPE|EROFS|ETIMEDOUT|ETXTBSY|UNKNOWN|ERR_DLOPEN_FAILED|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|STORE_LOCK_TIMEOUT)\b/g;
+
+/** What is said of a start that is not proven: whose it was and how it went, and nothing that the program printed. */
+function aboutStart({ pid, exitCode, signalCode }, { stdout, stderr }, since) {
+  const codes = stderr.match(START_CODES) ?? [];
+  return {
+    launcher: pid,
+    ended: exitCode ?? signalCode ?? false,
+    listens: /listening on \S+/.test(stdout),
+    notes: since.slice(-6).map(({ start, pid, parent, daemon }) => ({ start, pid, parent, daemon })),
+    codes: [...new Set(codes)].slice(0, 6),
+  };
 }
 
 /** A `serve` that was to be the Rust daemon's and was not: nothing it did says anything about the port. */
@@ -100,7 +117,9 @@ function logged(line) {
 
 /** That a judge's session is ready is such a line too: it begins while the run goes on. A step's names its run. */
 const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
-const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
+/** So is what is said of the work that ended runs left on a remote: it is looked for every five seconds (#2606). */
+const CLEAN_UP = /work left on a remote by ended runs/;
+const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line) || CLEAN_UP.test(line);
 
 /** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
 const STOPPED_TOGETHER =
@@ -171,8 +190,11 @@ export function openSession(options) {
       : witness(impl === "node" ? "" : impl, { suite: "compare", log: starts, dir: notes });
   const noted = () =>
     (starts && existsSync(starts) ? readFileSync(starts, "utf8").split("\n").filter(Boolean) : []).map(JSON.parse);
-  /** The process id of the command line that `child` is, or on Windows started. */
-  const cliOf = ({ pid }) => (WINDOWS ? noted().find((note) => note.parent === pid)?.pid : pid);
+  /**
+   * The process id of the command line that `child` is, or on Windows started. The last such note counts: Windows
+   * soon gives the id of a process that has ended to another one.
+   */
+  const cliOf = ({ pid }) => (WINDOWS ? noted().findLast((note) => note.parent === pid)?.pid : pid);
   /** Send `signal` to the command line that `child` is. For Windows see `launched`: only SIGKILL is another thing. */
   const kill = (child, signal) => {
     if (!WINDOWS) return child.kill(signal);
@@ -184,27 +206,28 @@ export function openSession(options) {
     }
     return child.kill();
   };
-  const rustStarts = () => noted().filter((note) => note.start === "rust");
   /**
    * Throws unless `child`, which ran `serve`, became the Rust daemon that it should have been, or started it if
    * it is a launcher. One that the command line refused `before` any daemon must not have become it.
    */
-  const prove = ({ child, earlier }, step, { before = false, launcher = false } = {}) => {
+  const prove = ({ child, output, earlier }, step, { before = false, launcher = false } = {}) => {
     if (impl === "node") return;
     const cli = cliOf(child);
-    const became = launcher ? rustStarts().length > earlier : rustStarts().some((note) => note.pid === cli);
+    const since = noted().slice(earlier);
+    const became = since.some((note) => note.start === "rust" && (launcher || note.pid === cli));
     if (became !== before) return;
     throw new NotRust(
       before
         ? `"${step}" became ${impl}, where the command line should have refused it`
-        : `"${step}" never became ${impl}: this comparison says nothing about the Rust daemon`,
+        : `"${step}" never became ${impl}: this comparison says nothing about the Rust daemon. ` +
+            JSON.stringify(aboutStart(child, output, since)),
     );
   };
 
   const run = (args, more = {}, by = impl, { starter = through, program = CLI } = {}) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
-    const earlier = rustStarts().length;
+    const earlier = noted().length;
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
     const serves = program !== CLI || args[0] === "serve";
     const [command, given, how] = launched([program, ...args], serves);
@@ -258,8 +281,7 @@ export function openSession(options) {
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter(isBeside).map(logged);
-    const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
-    beside.sort((a, b) => said(a).localeCompare(said(b)));
+    besideInOrder(beside);
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
     const rest = stoppedInOrder(stderr.filter((line) => !isBeside(line)).map(logged));
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
@@ -526,6 +548,13 @@ function connect(options) {
           return last;
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    },
+    /** Until the daemon has said `what` so many `times`. One that is killed says no more of what it finds out beside. */
+    async says(what, times = 1) {
+      for (const end = Date.now() + ANSWER_MS; output.stderr.split(what).length <= times;) {
+        if (Date.now() > end) throw new Error(`the daemon never said ${times} times: ${what}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
       }
     },
     socket: (step, options) => openSocket(step, options),

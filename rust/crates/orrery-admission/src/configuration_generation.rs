@@ -21,7 +21,7 @@ use orrery_model::generated::config::ORRERY_CONFIG_SCHEMA;
 use orrery_model::{EVAL_GIVEN_NODE, NodeDef, OrreryConfig, WorkflowDefinition};
 use orrery_protocol::generated::config::{
     ConfigApplyResult, ConfigApplyResultOutcome, ConfigApplyResultValidation, ConfigApplyResultValidationErrors,
-    ConfigGenerationStatus, ConfigGenerationStatusState,
+    ConfigGenerationStatus, ConfigGenerationStatusState, ConfigValidationError,
 };
 use orrery_run::generation::{GenerationMaterial, GenerationSnapshot, Generations, WorkspaceInputs};
 use orrery_run::orchestrator::{Orchestrator, StartRunOptions};
@@ -32,7 +32,7 @@ use orrery_store::{ExecutionStore, WorkflowVersionStore};
 pub use changes::{RELOADABLE_CONFIG_FIELDS, WorkflowChange, restart_required};
 use changes::{candidate_invalid, candidate_issue, unknown_fields, workflow_changes};
 use launch::GenerationLaunch;
-use runtime::Runtime;
+use runtime::{Runtime, read_snapshot};
 
 use crate::launch::{CapturedLaunch, LaunchCheck, LaunchPurpose, LaunchSelection, Launches, RecordedLaunch};
 
@@ -110,6 +110,9 @@ pub type ValidateCustomNode = Rc<dyn Fn(&NodeDef) -> Option<NodeValidation>>;
 pub type RestorePluginExecutors =
     Rc<dyn Fn(Rc<GenerationSnapshot>) -> LocalBoxFuture<'static, Result<Rc<NodeExecutorRegistry>>>>;
 
+/// What would stop a daemon from starting with a configuration (#2603).
+pub type StartProblemCheck = Rc<dyn Fn(OrreryConfig) -> LocalBoxFuture<'static, Result<Option<ConfigValidationError>>>>;
+
 #[derive(Clone)]
 pub struct GenerationOptions {
     pub store: Rc<dyn GenerationStore>,
@@ -171,6 +174,8 @@ impl Candidate {
 pub struct ConfigurationGenerations {
     runtime: Runtime,
     active: RefCell<Rc<GenerationMaterial>>,
+    /// Absent, nothing is checked.
+    start_problem: Option<StartProblemCheck>,
     listeners: Listeners<GenerationChange>,
 }
 
@@ -192,8 +197,18 @@ impl ConfigurationGenerations {
         Ok(ConfigurationGenerations {
             runtime,
             active: RefCell::new(material),
+            start_problem: None,
             listeners: Listeners::new(),
         })
+    }
+
+    /// The TypeScript's `startProblem` option: only the daemon gives one.
+    #[must_use]
+    pub fn with_start_problem(self, check: StartProblemCheck) -> Self {
+        ConfigurationGenerations {
+            start_problem: Some(check),
+            ..self
+        }
     }
 
     /// The generation that new runs are admitted under.
@@ -277,6 +292,21 @@ impl ConfigurationGenerations {
         }
     }
 
+    /// Why a daemon could not start with this candidate, for a save that waits for a restart (#2603). A
+    /// change that applies without one is checked by `apply`, and `None` here.
+    pub async fn restart_problem(&self, raw: Option<&Json>) -> Result<Option<ConfigValidationError>> {
+        let candidate = Candidate::read(raw);
+        let status = self.status_of(&candidate, "");
+        let (Ok(config), Some(check)) = (candidate.config, &self.start_problem) else {
+            return Ok(None);
+        };
+        let config = from_value::<OrreryConfig>(config).map_err(OrreryError::foreign)?;
+        if status.restart_required.is_empty() && config.plugins.is_empty() {
+            return Ok(None);
+        }
+        check(config).await
+    }
+
     /// Called under the config file writer's lock; `recheck` also detects noncooperating external
     /// edits.
     pub async fn apply(
@@ -309,12 +339,18 @@ impl ConfigurationGenerations {
                 return invalid(status, errors.collect());
             }
         };
-        if !status.restart_required.is_empty() {
-            return Ok(result(ConfigApplyResultOutcome::RestartRequired, status, Vec::new()));
-        }
-        if !config.plugins.is_empty() {
+        if !config.plugins.is_empty() && status.restart_required.is_empty() {
             status.state = ConfigGenerationStatusState::RestartRequired;
             status.restart_required = vec!["plugins".to_owned()];
+        }
+        if !status.restart_required.is_empty() {
+            let problem = match &self.start_problem {
+                Some(check) => check(config).await?,
+                None => None,
+            };
+            if let Some(ConfigValidationError { path, message }) = problem {
+                return invalid(status, vec![ConfigApplyResultValidationErrors { path, message }]);
+            }
             return Ok(result(ConfigApplyResultOutcome::RestartRequired, status, Vec::new()));
         }
         let candidate = match self.candidate(config, saved_revision, &previous).await {
@@ -386,6 +422,32 @@ impl ConfigurationGenerations {
         self.runtime.restore(id).await
     }
 
+    /// Whether `material` is the recorded generation `id` under another id (#2677): every start of the
+    /// daemon makes a new generation, so a start proposed before a restart names one that is gone while the
+    /// configuration is the same. Everything recorded has to match but the ids this process drew, and a
+    /// runtime it did not draw itself has to have been reported as the same one. The launch is captured from
+    /// `material` either way: the old generation is only compared, never run.
+    async fn unchanged_since(&self, id: &str, material: &GenerationMaterial) -> bool {
+        let recorded = self.runtime.options.store.get_generation(id).await;
+        let Some(before) = recorded.ok().flatten().as_ref().and_then(read_snapshot) else {
+            return false;
+        };
+        // As a store returns it, so that what JSON drops is absent from both.
+        let Some(now) = read_snapshot(&to_value(&*material.snapshot)) else {
+            return false;
+        };
+        let reported = before.runtime_binding.is_some() && before.runtime_fingerprint.is_some();
+        if before.id != id || (before.runtime_binding != now.runtime_binding && !reported) {
+            return false;
+        }
+        let same = |snapshot: GenerationSnapshot| GenerationSnapshot {
+            id: String::new(),
+            runtime_binding: None,
+            ..snapshot
+        };
+        same(before) == same(now)
+    }
+
     async fn capture_material(
         &self,
         selection: LaunchSelection,
@@ -447,6 +509,7 @@ fn recorded(purpose: LaunchPurpose, recorded: RecordedLaunch) -> LaunchSelection
         workflow_version: Some(recorded.workflow.version),
         expected_workflow_revision: Some(recorded.workflow.revision),
         expected_config_generation: None,
+        across_restart: false,
     }
 }
 
@@ -455,8 +518,10 @@ impl Launches for ConfigurationGenerations {
     async fn capture_launch(&self, selection: LaunchSelection) -> Result<Rc<dyn CapturedLaunch>> {
         // Capture before the first await.
         let material = self.current();
-        let expected = selection.expected_config_generation.as_ref();
-        if expected.is_some_and(|expected| *expected != material.snapshot.id) {
+        if let Some(expected) = &selection.expected_config_generation
+            && *expected != material.snapshot.id
+            && !(selection.across_restart && self.unchanged_since(expected, &material).await)
+        {
             return Err(stale("launching"));
         }
         self.capture_material(selection, material, None).await

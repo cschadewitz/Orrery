@@ -25,8 +25,8 @@ orrery_schema::string_enum! {
 }
 
 /// `Reason`
-pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1738);
+pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1750);
 /// `Score`
-pub static SCORE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1739);
+pub static SCORE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1751);
 /// `Verdict`
-pub static VERDICT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1740);
+pub static VERDICT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1752);

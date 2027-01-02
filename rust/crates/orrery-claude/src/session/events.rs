@@ -14,7 +14,8 @@ use crate::js::{items_of, text_of};
 use crate::refusal_fallback::refusal_fallback_notice;
 use crate::tool_only::claude_sdk_tool_only_breach;
 use crate::usage::{
-    CallSample, ClaudeSdkCaps, LimitEvidence, cap_failure, rate_limit_notice, usage_limit_failure, usage_update,
+    CallSample, ClaudeSdkCaps, LimitEvidence, call_failure, cap_failure, rate_limit_notice, usage_limit_failure,
+    usage_update,
 };
 
 /// How many role subagents that ended a session keeps listed.
@@ -226,6 +227,7 @@ impl Live {
         if text_of(m.get("error")) == Some("rate_limit") {
             turn.rate_limited_call.set(true);
         }
+        turn.call_error.replace(text_of(m.get("error")).map(str::to_owned));
     }
 
     /// A turn retried on the fallback model (#1135). Only the retry a person picked in this turn, from the
@@ -297,7 +299,9 @@ impl Live {
                 rejected_in_turn: turn.rejected_in_turn.get(),
                 now,
             };
-            usage_limit_failure(self.agent_id(), m, evidence).or_else(|| cap_failure(self.agent_id(), m, self.caps()))
+            usage_limit_failure(self.agent_id(), m, evidence)
+                .or_else(|| cap_failure(self.agent_id(), m, self.caps()))
+                .or_else(|| call_failure(self.agent_id(), m, turn.call_error.borrow().as_deref()))
         };
         let typed = self.o.output_schema.is_some();
         let outcome = match refused {
@@ -308,6 +312,7 @@ impl Live {
             &turn,
             outcome.map(|result| TurnResult {
                 fork_point: self.fork_point.borrow().clone(),
+                timed_out: turn.timed_out.get(),
                 ..result
             }),
         );

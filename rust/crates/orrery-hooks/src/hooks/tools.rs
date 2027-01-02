@@ -12,8 +12,9 @@
 //! - **`mcp`.** Before the call the trusting principal's grant of the server is asked afresh
 //!   (`HookMcpSettings::grant`, which a daemon decides and audits as `capability.use`); a refusal is
 //!   `server-not-granted` and nothing is called. The grant it gives is re-checked synchronously beside
-//!   the trust, immediately before the call. Observe deliveries record their intent in the effect
-//!   outbox before the call (`HookMcpEffects`) and exactly one outcome after.
+//!   the trust, immediately before the call, and by the transport again before the tool call leaves
+//!   (`HookMcpCall::confirm`). Observe deliveries record their intent in the effect outbox before the
+//!   call (`HookMcpEffects`) and exactly one outcome after.
 //! - **`orrery`.** Only a read tool, or `cancel_run` (and `pause`, once the registry has it) on the
 //!   run that triggered the hook (`hook_orrery_tool_kind`). A `runId` argument that is not the
 //!   triggering run is `run-not-allowed`; a run tool is always given the triggering run. The call is
@@ -28,6 +29,8 @@
 //!   never read as a decision: a call that succeeded is `continue`, anything else is the hook's
 //!   failure, which its event counts as its failure decision. So a tool hook only ever tightens.
 
+use std::any::Any;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use orrery_base::{
@@ -52,7 +55,7 @@ use super::http::{
 };
 use super::launch::HookLaunchRefused;
 use super::setup::HookSetup;
-use crate::hook_runner::{HookHttpSent, HookHttpTrustConfirmation};
+use crate::hook_runner::{HookHttpSent, HookHttpTrustConfirmation, HookMcpAnswer};
 use crate::lifecycle::LifecycleEvent;
 
 /// Attached to an error by a transport or executor that knows the call never left: nothing was called.
@@ -88,20 +91,47 @@ orrery_schema::string_enum! {
     }
 }
 
-/// The trusting principal's grant of one server, as it stands now, and how to ask again synchronously.
+/// Whether a grant that was given still stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookGrantStands {
+    Yes,
+    No,
+    /// What it was decided from has changed (the active configuration, the directories agents can
+    /// write): nothing is called, and a later attempt decides afresh, so it is `connect` rather than a
+    /// final refusal.
+    Stale,
+}
+
+/// A grant that was given: how to ask again synchronously, and what the daemon prepared under it for
+/// its own [`HookMcpSettings::call`].
+#[derive(Clone)]
+pub struct HookGrantHeld {
+    pub still: Rc<dyn Fn() -> HookGrantStands>,
+    pub prepared: Rc<dyn Any>,
+}
+
+/// The trusting principal's grant of one server, as it stands now.
 #[derive(Clone)]
 pub enum HookToolGrant {
-    Granted { still: Rc<dyn Fn() -> bool> },
+    Granted(HookGrantHeld),
+    /// `server-not-granted`.
+    NotGranted,
+    /// `refused`: the server is one that no hook may start (a program agents can write).
     Refused,
 }
 
-/// Whose grant of which server is asked about, and for which delivery of which hook.
+/// One use of a server to decide: whose, which, and for what.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookMcpUse {
     pub principal_id: String,
     pub server: String,
     pub hook_ref: String,
     pub delivery_id: String,
+    pub event: HookEventName,
+    /// The digest of the server's definition the hook's trust covers; another definition is refused.
+    pub server_definition: Option<String>,
+    /// The run the event belongs to; absent outside a run.
+    pub run_id: Option<String>,
 }
 
 /// One `mcp` call, as a transport makes it.
@@ -114,17 +144,16 @@ pub struct HookMcpCall {
     pub principal_id: String,
     pub hook_ref: String,
     pub delivery_id: String,
+    /// The very grant this call was decided under ([`HookMcpSettings::grant`]'s answer).
+    pub grant: HookGrantHeld,
+    /// The hook's trust and the grant, together and synchronous. A transport that has to do anything
+    /// first (start the server, open a connection) asks it again as the last thing before the tool
+    /// call leaves, and fails with [`hook_tool_not_sent`] unless it is `true`.
+    pub confirm: Rc<dyn Fn() -> bool>,
     pub signal: AbortSignal,
 }
 
-/// What an MCP tool answered. The runner measures `content` and drops it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HookMcpAnswer {
-    pub is_error: bool,
-    pub content: Json,
-}
-
-/// What the daemon gives `mcp` hooks. Nothing in `orrery serve` builds one yet.
+/// What the daemon gives `mcp` hooks (`hook_mcp_serve` in `serve`).
 #[derive(Clone)]
 pub struct HookMcpSettings {
     /// Whether the principal holds a current grant (`capabilities.use`, a grant naming the server) of
@@ -174,7 +203,7 @@ pub enum HookOrreryAnswer {
     },
 }
 
-/// What the daemon gives `orrery` hooks. Nothing in `orrery serve` builds one yet.
+/// What the daemon gives `orrery` hooks (`hook_operator_execute`).
 #[derive(Clone)]
 pub struct HookOrrerySettings {
     pub execute: Rc<dyn Fn(HookOrreryCall) -> LocalBoxFuture<'static, Result<HookOrreryAnswer>>>,
@@ -247,14 +276,14 @@ pub async fn hook_tool_launch(
     bind_hook_trust(hook, trust, variables).await
 }
 
-/// The size of an answer's JSON, and whether it is within the bound.
-fn measured(answer: &Json) -> std::result::Result<usize, usize> {
-    let bytes = json::stringify(answer).len();
-    if bytes > HOOK_LIMITS.response_bytes {
-        Err(HOOK_LIMITS.response_bytes + 1)
-    } else {
-        Ok(bytes)
-    }
+/// The size of an answer's JSON, when it is within the bound.
+fn measured(answer: &Json) -> Option<usize> {
+    Some(json::stringify(answer).len()).filter(|bytes| *bytes <= HOOK_LIMITS.response_bytes)
+}
+
+fn over_bound() -> Ended {
+    let bytes = Some(HOOK_LIMITS.response_bytes + 1);
+    Err((HookHttpSent::Answered, HookToolFailure::ResponseOverBound, bytes))
 }
 
 /// Common to both runners: the deadline, the stop, and the result's shape.
@@ -340,6 +369,10 @@ pub struct HookMcpRequest {
     pub tool: String,
     pub input: JsonObject,
     pub principal_id: String,
+    /// The digest of the server's definition the hook's trust covers ([`HookBoundLaunch`]).
+    pub server_definition: Option<String>,
+    /// The run the event belongs to; absent outside a run.
+    pub run_id: Option<String>,
     pub timeout_seconds: i64,
 }
 
@@ -381,9 +414,15 @@ async fn call_mcp(
         server: request.server.clone(),
         hook_ref: request.hook_ref.clone(),
         delivery_id: request.delivery_id.clone(),
+        event: request.event,
+        server_definition: request.server_definition,
+        run_id: request.run_id,
     });
-    let Ok(HookToolGrant::Granted { still }) = grant.await else {
-        return ended(No, HookToolFailure::ServerNotGranted);
+    let grant = match run.race(grant).await {
+        None => return ended(No, run.stop_failure()),
+        Some(Ok(HookToolGrant::Granted(held))) => held,
+        Some(Ok(HookToolGrant::Refused)) => return ended(No, HookToolFailure::Refused),
+        Some(Ok(HookToolGrant::NotGranted) | Err(_)) => return ended(No, HookToolFailure::ServerNotGranted),
     };
     if run.stopped.aborted() {
         return ended(No, run.stop_failure());
@@ -396,12 +435,26 @@ async fn call_mcp(
     if run.stopped.aborted() {
         return ended(No, run.stop_failure());
     }
-    // The boundary: trust and the grant, synchronously, with nothing between them and the call.
-    if (options.confirm_trust)().is_err() {
-        return ended(No, HookToolFailure::Untrusted);
-    }
-    if !still() {
-        return ended(No, HookToolFailure::ServerNotGranted);
+    // The boundary: trust and the grant, synchronously, with nothing between them and the call. The
+    // transport asks again (`confirm`) once its server is up, before the tool call leaves.
+    let gone = Rc::new(Cell::new(None));
+    let confirm: Rc<dyn Fn() -> bool> = {
+        let (gone, still, confirm_trust) = (gone.clone(), grant.still.clone(), options.confirm_trust);
+        Rc::new(move || {
+            gone.set(if confirm_trust().is_err() {
+                Some(HookToolFailure::Untrusted)
+            } else {
+                match still() {
+                    HookGrantStands::Yes => None,
+                    HookGrantStands::No => Some(HookToolFailure::ServerNotGranted),
+                    HookGrantStands::Stale => Some(HookToolFailure::Connect),
+                }
+            });
+            gone.get().is_none()
+        })
+    };
+    if !confirm() {
+        return ended(No, gone.get().unwrap_or(HookToolFailure::Untrusted));
     }
     let call = (settings.call)(HookMcpCall {
         server: request.server,
@@ -410,16 +463,19 @@ async fn call_mcp(
         principal_id: request.principal_id,
         hook_ref: request.hook_ref,
         delivery_id: request.delivery_id,
+        grant,
+        confirm,
         signal: run.stopped.clone(),
     });
     match run.race(call).await {
         None => ended(Unknown, run.stop_failure()),
-        Some(Err(error)) if never_left(&error) => ended(No, HookToolFailure::Connect),
+        Some(Err(error)) if never_left(&error) => ended(No, gone.get().unwrap_or(HookToolFailure::Connect)),
         Some(Err(_)) => ended(Unknown, HookToolFailure::ConnectionLost),
+        Some(Ok(answer)) if answer.over_bound => over_bound(),
         Some(Ok(answer)) => match measured(&answer.content) {
-            Err(over) => Err((Answered, HookToolFailure::ResponseOverBound, Some(over))),
-            Ok(bytes) if answer.is_error => Err((Answered, HookToolFailure::ToolError, Some(bytes))),
-            Ok(bytes) => Ok(bytes),
+            None => over_bound(),
+            Some(bytes) if answer.is_error => Err((Answered, HookToolFailure::ToolError, Some(bytes))),
+            Some(bytes) => Ok(bytes),
         },
     }
 }
@@ -460,7 +516,7 @@ async fn call_orrery(
     settings: &HookOrrerySettings,
     options: HookToolCallOptions,
 ) -> Ended {
-    use HookHttpSent::{Answered, No, Unknown};
+    use HookHttpSent::{No, Unknown};
     let Some(kind) = hook_orrery_tool_kind(&request.tool) else {
         return ended(No, HookToolFailure::ToolNotAllowed);
     };
@@ -503,9 +559,7 @@ async fn call_orrery(
         Some(Err(error)) if never_left(&error) => ended(No, HookToolFailure::Untrusted),
         Some(Err(_)) => ended(Unknown, HookToolFailure::ConnectionLost),
         Some(Ok(HookOrreryAnswer::Refused { code, sent })) => ended(sent, code),
-        Some(Ok(HookOrreryAnswer::Answered { result })) => {
-            measured(&result).map_err(|over| (Answered, HookToolFailure::ResponseOverBound, Some(over)))
-        }
+        Some(Ok(HookOrreryAnswer::Answered { result })) => measured(&result).map_or_else(over_bound, Ok),
     }
 }
 
@@ -566,6 +620,7 @@ pub async fn ask_hook_tool(
         before_send: None,
         signal: Some(ask.signal.clone()),
     };
+    let run_id = event.run_id.clone();
     let result = match call {
         GateCall::Mcp(mcp, settings) => {
             let request = HookMcpRequest {
@@ -576,6 +631,8 @@ pub async fn ask_hook_tool(
                 tool: mcp.tool.clone(),
                 input: built.input,
                 principal_id: launch.principal_id,
+                server_definition: launch.server_definition,
+                run_id,
                 timeout_seconds: ask.seconds,
             };
             run_hook_mcp(request, settings, options).await
@@ -589,7 +646,7 @@ pub async fn ask_hook_tool(
                 input: built.input,
                 target: built.target,
                 // `run.admit`'s run does not exist yet: nothing may act on it.
-                run_id: event.run_id.clone().filter(|_| event.name != HookEventName::RunAdmit),
+                run_id: run_id.filter(|_| event.name != HookEventName::RunAdmit),
                 principal_id: launch.principal_id,
                 timeout_seconds: ask.seconds,
             };

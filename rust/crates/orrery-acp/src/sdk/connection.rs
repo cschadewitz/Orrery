@@ -264,7 +264,8 @@ impl Inner {
                 }
             }
             methods::client::SESSION_UPDATE => match schemas::session_notification(params) {
-                Ok(notification) => client.session_update(notification),
+                Ok(Some(notification)) => client.session_update(notification),
+                Ok(None) => {}
                 Err(_) => self.logger.warn("Error handling notification", json!({})),
             },
             _ => {}

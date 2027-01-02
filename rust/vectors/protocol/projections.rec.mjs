@@ -125,6 +125,18 @@ for (const kind of ["active", "empty", "partial", "denied"]) {
   snapshot.workstreams = workstreamSummaryFixture(kind);
   base(`operator host ${kind}`, "OperatorHostResourcesResultSchema", snapshot);
 }
+// Behind the others, whose cases stay what they are.
+const listed = dashboard.fleet.data.members.map(({ id }) => id);
+const restart = structuredClone(dashboard.fleet);
+restart.data.configuredMembers = listed.slice(1);
+base("dashboard fleet before a restart", FULL.fleet, restart);
+
+// Named for the packet they are of, as the others.
+const gates = read("mobile-v1/phone-gates.json");
+const ofGate = (id) => `mobile ${id} of a phone gate`;
+base(ofGate("attention"), "MobileAttentionPacketSchema", gates.attention);
+for (const id of ["presentation-continue", "presentation-stop"])
+  base(ofGate(id), "MobileCommandPresentationSchema", gates[id]);
 
 /** `value` with each edit made: `[path, value]` sets a value, `[path]` removes one. */
 function edited(value, edits) {
@@ -258,6 +270,26 @@ export default {
         for (const edits of changes(value, name === "endpoint" ? 25 : name.includes("host") ? 50 : 16, random))
           yield { input: { base: name, edits } };
       }
+      for (const entry of gates.cases)
+        yield { name: entry.id, input: { base: ofGate(entry.base), edits: editsOf(gates[entry.base], entry.changes) } };
+      // Its step's name is counted in characters, not in what they take.
+      for (const length of [80, 81])
+        yield {
+          name: `a step's name of ${length} characters`,
+          input: {
+            base: ofGate("presentation-stop"),
+            edits: [[["phoneGate", "stepName"], "🚀".repeat(length)]],
+          },
+        };
+      const saved = (name, members) => ({
+        name: `the saved members, ${name}`,
+        input: { base: "dashboard fleet", edits: [[["data", "configuredMembers"], members]] },
+      });
+      yield saved("the same", listed);
+      yield saved("in another order", listed.toReversed());
+      yield saved("none", []);
+      yield saved("one more", [...listed, "another"]);
+      yield saved("too many", Array(17).fill("another"));
     },
   },
   packets: {
@@ -297,6 +329,9 @@ export default {
       yield { name: "a long text", input: { base: "mobile artifact", edits: [[["data", "text"], long]] } };
       yield { name: "a list", input: { base: "dashboard session", edits: [[[], []]] } };
       yield { name: "a text", input: { base: "mobile session", edits: [[[], "session"]] } };
+      for (const { id, base, changes } of gates.cases)
+        if (base === "attention")
+          yield { name: id, input: { base: ofGate(base), edits: editsOf(gates[base], changes) } };
     },
   },
   invalidated: {
@@ -380,6 +415,11 @@ export default {
       { input: ["CANCEL_RUN", {}] },
       { input: ["ANSWER_RECORD_ONLY", { runId: "{optionId}", optionId: "$&" }] },
       { input: ["LAUNCH_WORKFLOW", { workflowId: "deploy" }] },
+      ...["ANSWER_CONTINUE", "ANSWER_STOP"].flatMap((key) => [
+        { input: [key, { runId: "run-1", workflowId: "release", stepName: "deploy", optionId: "ship" }] },
+        { input: [key, { runId: "{stepName}", workflowId: "a$&b", stepName: "{runId}" }] },
+        { input: [key, { runId: "run-1" }] },
+      ]),
     ],
   },
 };

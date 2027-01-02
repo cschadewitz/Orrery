@@ -15,6 +15,26 @@ use super::{CoordinatorService, CoordinatorServiceConfig, Live, RunningTurn, Wak
 use crate::gateway::{LinkedWatchEnd, WatchDenied, WatchRead};
 use crate::watches::wake_prompt;
 
+/// How long a fire waits for its next turn after the first, and after the second, that failed under it
+/// (#2676).
+const RETELL_AFTER_MS: [i64; 2] = [60_000, 5 * 60_000];
+
+/// When `fire_id` may have a turn (#2676): at once, or some time after the last turn that failed under it.
+fn retell_at(thread: &CoordinatorThread, fire_id: &str) -> i64 {
+    let named = |turn: &&CoordinatorTurn| turn.fires.iter().flatten().any(|id| id == fire_id);
+    let turns = thread.turns.values().filter(|turn| coordinator_tell_failed(turn));
+    let failed: Vec<_> = turns.filter(named).collect();
+    let last = failed
+        .iter()
+        .rev()
+        .find(|turn| turn.status == CoordinatorTurnStatus::Failed);
+    let Some(ended) = last.and_then(|turn| coordinator_instant(turn.ended_at.as_deref()?)) else {
+        return 0;
+    };
+    let [first, later] = RETELL_AFTER_MS;
+    ended + if failed.len() == 1 { first } else { later }
+}
+
 /// Whether two stores are the same one (#1900).
 pub(super) fn same_store(a: &OperatorTarget, b: &CoordinatorWatchTarget) -> bool {
     a.workspace_id == b.workspace_id && a.instance_id == b.instance_id
@@ -92,7 +112,9 @@ impl CoordinatorService {
     /// stands); a fire that fails is withheld (`watch.withheld`) and its watch ends (`authority`,
     /// `unreadable`). The turn's prompt is composed at dispatch (`run_turn`), after a last synchronous check
     /// of each fire. Within the thread's wake-up rate: past it, the fires wait for the window to allow
-    /// another turn. A turn already running takes them when it ends.
+    /// another turn. They wait too while every coordinator session is answering in another thread, and,
+    /// after a turn that failed under them, for `RETELL_AFTER_MS` (#2676). A turn already running takes
+    /// them when it ends.
     async fn wake(&self, thread_id: &str) -> Result<()> {
         let Some(config) = self.agent_config() else {
             return Ok(());
@@ -103,7 +125,14 @@ impl CoordinatorService {
         let live = self.live_for(&first);
         let again = {
             let _turn = live.lock.lock().await;
-            self.wake_live(&live, &config).await?
+            live.waking.set(true);
+            let started = self.wake_live(&live, &config).await;
+            live.waking.set(false);
+            // Held for a turn that did not start after all.
+            if live.turn.borrow().is_none() {
+                self.release_reserved(&live);
+            }
+            started?
         };
         if again {
             self.wake_soon(thread_id);
@@ -121,7 +150,14 @@ impl CoordinatorService {
         let Some(thread) = self.open_thread(thread_id).await?.filter(idle) else {
             return Ok(false);
         };
-        let pending = coordinator_pending_fires(&thread);
+        // A fire whose turn failed waits before the next one (#2676); the others need not.
+        let now = self.now();
+        let (pending, later): (Vec<_>, Vec<_>) = coordinator_pending_fires(&thread)
+            .into_iter()
+            .partition(|pending| retell_at(&thread, &pending.fire.id) <= now);
+        if let Some(at) = later.iter().map(|later| retell_at(&thread, &later.fire.id)).min() {
+            self.wake_after(thread_id, at - now);
+        }
         let Some(oldest) = pending.first() else {
             return Ok(false);
         };
@@ -129,10 +165,11 @@ impl CoordinatorService {
             return Ok(false);
         }
         // One credential per turn: the fires of watches set under the first one's.
-        let credential_id = oldest.watch.credential_id.clone();
+        let under = |watch: &CoordinatorWatch| self.gateway().carried_on(&watch.credential_id);
+        let credential_id = under(&oldest.watch);
         let (batch, others): (Vec<_>, Vec<_>) = pending
             .into_iter()
-            .partition(|fire| fire.watch.credential_id == credential_id);
+            .partition(|fire| under(&fire.watch) == credential_id);
         let mut actor = MutationActor::new(thread.owner.clone());
         actor.credential_id = Some(credential_id.clone());
         if batch.iter().any(|fire| fire.watch.owner != thread.owner) || !self.gateway().owner_in_force(&actor) {
@@ -142,7 +179,7 @@ impl CoordinatorService {
             let end = async {
                 let now = self.open_thread(thread_id).await?;
                 let Some(now) = now else { return Ok(()) };
-                for watch in active_watches(&now).filter(|watch| watch.credential_id == credential_id) {
+                for watch in active_watches(&now).filter(|watch| under(watch) == credential_id) {
                     self.end_watch(&now, watch, refused.end, None).await?;
                 }
                 Ok::<_, OrreryError>(())
@@ -158,6 +195,10 @@ impl CoordinatorService {
             }
             // The rest wake the thread afresh, from the journal as it is now.
             return Ok(true);
+        }
+        // Every coordinator session is answering in another thread: the fires wait for one, untold.
+        if !self.session_ahead(live, config).await || self.closed() {
+            return Ok(false);
         }
         let mut turn = RunningTurn::new(
             self.new_id(IdPrefix::CoordinatorTurn),
@@ -194,19 +235,26 @@ impl CoordinatorService {
             return false;
         };
         let wait = oldest + COORDINATOR_RATE_WINDOW_MS - self.now();
-        let mut timers = self.0.wake_timers.borrow_mut();
-        timers.entry(thread.id.clone()).or_insert_with(|| {
-            let (me, thread_id) = (self.weak(), thread.id.clone());
-            let wait = u64::try_from(wait + 1_000).unwrap_or_default().max(1_000);
-            Timeout::new(wait, move || {
-                if let Some(me) = me.get() {
-                    let timer = me.0.wake_timers.borrow_mut().remove(&thread_id);
-                    me.wake_soon(&thread_id);
-                    drop(timer);
-                }
-            })
-        });
+        self.wake_after(&thread.id, wait + 1_000);
         true
+    }
+
+    /// Wake `thread_id` in `ms`, in place of any time it was to be woken at before.
+    fn wake_after(&self, thread_id: &str, ms: i64) {
+        if !self.watching() {
+            return;
+        }
+        let (me, woken) = (self.weak(), thread_id.to_owned());
+        let wait = u64::try_from(ms).unwrap_or_default().max(1_000);
+        let timer = Timeout::new(wait, move || {
+            if let Some(me) = me.get() {
+                let timer = me.0.wake_timers.borrow_mut().remove(&woken);
+                me.wake_soon(&woken);
+                drop(timer);
+            }
+        });
+        let before = self.0.wake_timers.borrow_mut().insert(thread_id.to_owned(), timer);
+        drop(before);
     }
 
     /// Each fire's run, read again as the credential stands now: a fire was checked when it was recorded, and

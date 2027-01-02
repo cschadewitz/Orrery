@@ -20,18 +20,21 @@ describe.skipIf(process.platform === "win32")("the full-suite step", () => {
   const step = steps.find((s) => s.name === "Test with coverage");
 
   /** Runs the step's own script with a stand-in `pnpm` that prints its arguments. */
-  const limit = (event, selector) => {
+  const run = (event, { selector, bail } = {}) => {
     const output = join(dir, "output");
     writeFileSync(output, "");
     const env = { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output, RUNNER_TEMP: dir };
     delete env.VITEST_RETRY;
+    if (bail !== undefined) env.DISPATCH_BAIL = bail;
     if (selector !== undefined) env.VITEST_RETRY = selector;
     const script = `pnpm() { printf '%s\\n' "$@"; }\nnode() { :; }\n${step.run}`;
-    const printed = execFileSync("bash", ["-eo", "pipefail", "-c", script], { encoding: "utf8", env });
-    const retry = /^--retry=(.*)$/m.exec(printed)?.[1];
-    expect(readFileSync(output, "utf8")).toBe(`retry=${retry}\n`);
-    return retry;
+    const printed = execFileSync("bash", ["-eo", "pipefail", "-c", script], { encoding: "utf8", env, stdio: "pipe" });
+    const argument = (name) => new RegExp(`^--${name}=(.*)$`, "m").exec(printed)?.[1];
+    const limits = { retry: argument("retry"), bail: argument("bail") };
+    expect(readFileSync(output, "utf8")).toBe(`retry=${limits.retry}\nbail=${limits.bail}\n`);
+    return limits;
   };
+  const limit = (event, selector) => run(event, { selector }).retry;
 
   it("retries once on a pull request whose runner opted in", () => {
     expect(limit("pull_request", "1")).toBe("1");
@@ -43,6 +46,33 @@ describe.skipIf(process.platform === "win32")("the full-suite step", () => {
   it.each(["push", "merge_group", "workflow_dispatch"])("never retries on %s", (event) =>
     expect(limit(event, "1")).toBe("0"),
   );
+  it("stops a pull request after its first failed test, whatever the input says", () => {
+    expect(run("pull_request").bail).toBe("1");
+    expect(run("pull_request", { selector: "1", bail: "5" })).toEqual({ retry: "1", bail: "1" });
+  });
+  it.each(["push", "merge_group"])("never stops early on %s", (event) =>
+    expect(run(event, { bail: "5" }).bail).toBe("0"),
+  );
+  it.each([
+    ["", "0"],
+    ["0", "0"],
+    ["3", "3"],
+  ])("takes %j from a manual run as %s", (bail, used) => expect(run("workflow_dispatch", { bail }).bail).toBe(used));
+  it.each(["abc", "-1", "1.5", "1 --retry=1", "1\n2"])("refuses %j from a manual run", (bail) =>
+    expect(() => run("workflow_dispatch", { bail })).toThrow(/bail must be a whole number/),
+  );
+  it("is the only step that stops early, and is followed by what that leaves out", () => {
+    expect(step.env.DISPATCH_BAIL).toBe("${{ inputs.bail }}");
+    expect(steps.filter((s) => s.run?.includes("--bail"))).toEqual([step]);
+    for (const path of ["vitest.config.ts", "vitest.renderer.config.ts"])
+      expect(readFileSync(resolve(path), "utf8")).not.toMatch(/VITEST_BAIL|\bbail:/);
+    const report = steps[steps.indexOf(step) + 2];
+    expect(report.run).toBe('node tools/partial-suite.js "$RUNNER_TEMP/full-suite.json"');
+    expect(report.if).toBe(
+      "${{ failure() && steps.full-suite.outcome == 'failure' && steps.full-suite.outputs.bail > 0 }}",
+    );
+    expect(report["continue-on-error"]).toBe(true);
+  });
   it("is the only reader of the selector, and is followed by the report", () => {
     expect(steps.filter((s) => JSON.stringify(s).includes("VITEST_RETRY"))).toEqual([step]);
     for (const path of ["vitest.config.ts", "vitest.renderer.config.ts"])

@@ -683,6 +683,21 @@ async function turn(prompt) {
         permission_denials: [],
         errors: ["SENTINEL-7c1e-cli-text"],
       });
+    case "picture": {
+      // `picture <base64>` (#2536): one read of a picture, which comes back between text.
+      const id = `toolu_${nextRequest++}`;
+      assistant([{ type: "tool_use", id, name: "Read", input: { file_path: "a.png" } }]);
+      const source = { type: "base64", media_type: "image/png", data: text.split(" ")[1] };
+      toolResult(
+        id,
+        [
+          { type: "text", text: "the picture" },
+          { type: "image", source },
+        ],
+        false,
+      );
+      return result();
+    }
     case "hello":
       assistant([{ type: "thinking", thinking: "thinking about it", signature: "" }]);
       assistant([{ type: "text", text: `you said: ${text}` }]);
@@ -825,6 +840,30 @@ async function turn(prompt) {
       event({ status: "rejected", rateLimitType: "five_hour", resetsAt: how === "allowed" ? 1795000000 : Number(how) });
       if (how === "allowed") event({ status: "allowed", rateLimitType: "five_hour" });
       return result({ is_error: true, result: "API Error: SENTINEL-1127-cli-text overloaded" });
+    }
+    case "apierror": {
+      // `apierror <kind|none> [status]`: a model call fails for another reason than a limit, as
+      // Claude Code 2.1.357 reports it: the kind on a synthetic message, and a "success" result.
+      const [, kind, status] = text.split(/\s+/);
+      const said = "SENTINEL-2672-cli-text";
+      if (kind !== "none")
+        out({
+          type: "assistant",
+          session_id: SESSION,
+          uuid: `a${nextRequest++}`,
+          parent_tool_use_id: null,
+          error: kind,
+          message: {
+            id: "msg",
+            type: "message",
+            role: "assistant",
+            model: "<synthetic>",
+            content: [{ type: "text", text: said }],
+            stop_reason: "stop_sequence",
+            usage: {},
+          },
+        });
+      return result({ is_error: true, ...(status ? { api_error_status: Number(status) } : {}), result: said });
     }
     case "limit":
     case "throttle": {

@@ -1,4 +1,4 @@
-//! `devices.*` (#472): device pairing, inventory and revocation, with the incubating `mobile-companion`
+//! `devices.*` (#472): device pairing, inventory and revocation, with the experimental `mobile-companion`
 //! flag on. The desktop's methods act under `devices.manage`, and a phone's two under its pairing
 //! credential; both are asked of the credential store again at each check of a call.
 

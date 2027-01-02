@@ -121,9 +121,18 @@ export function isFirstUseAction(action: Pick<CoordinatorActionView, "daemon"> &
   );
 }
 
+/** Whether a first use asks again because the daemon is not as the thread last approved it (#2255). */
+function asksAgain(args: unknown): boolean {
+  const first = (args as Record<string, unknown>)[FIRST_USE_KEY];
+  return first !== null && typeof first === "object" && Object.hasOwn(first, "replaces");
+}
+
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool" | "daemon"> & { args?: unknown }): string {
-  if (isFirstUseAction(action)) return "Let the coordinator use a linked daemon in this thread";
+  if (isFirstUseAction(action))
+    return asksAgain(action.args)
+      ? "Let the coordinator use a linked daemon again: it restarted or changed"
+      : "Let the coordinator use a linked daemon in this thread";
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
 }
 
@@ -324,12 +333,7 @@ const isProposalBody = (path: string): boolean =>
     (key) => path === key || path.startsWith(`${key}.`) || path.startsWith(`${key}[`),
   );
 
-/** A whole number of bytes in words: "812 bytes", "3.4 KB". */
-export function bytesInWords(bytes: number): string {
-  if (bytes < 1000) return bytes === 1 ? "1 byte" : `${bytes} bytes`;
-  const kb = bytes / 1000;
-  return kb < 1000 ? `${kb.toFixed(1)} KB` : `${(kb / 1000).toFixed(1)} MB`;
-}
+export { bytesInWords } from "../ui/count.js";
 
 /** One argument as a card shows it. */
 export interface ArgRow {
@@ -412,8 +416,39 @@ export function explanationOf(thread: CoordinatorThreadView, callId: string): st
   return said.length === 0 ? undefined : said.join("\n\n");
 }
 
+/** Why an approved call failed (#2677), for the codes a person can do something about. */
+const CALL_FAILED_WHY: Readonly<Record<string, string>> = {
+  CONFIG_STALE: "The daemon's configuration changed after the coordinator asked. Ask the coordinator to do it again.",
+  WORKFLOW_INVALID: "The workflow changed after the coordinator asked. Ask the coordinator to do it again.",
+  WORKFLOW_NOT_FOUND: "The workflow is no longer on this daemon.",
+  WORKFLOW_VERSION_NOT_FOUND: "That version of the workflow is no longer on this daemon.",
+};
+
 /** What a decided or settled action came to, in words: the line that replaces its card. */
 export function actionOutcome(
+  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
+): string {
+  const words = actionWords(action);
+  if (action.status !== "executed" || action.outcome !== "failed" || action.code === undefined) return words;
+  const why = Object.hasOwn(CALL_FAILED_WHY, action.code) ? CALL_FAILED_WHY[action.code] : undefined;
+  return why === undefined ? words : `${words}. ${why}`;
+}
+
+/**
+ * What Attention says once an approval is answered (#2677): that the coordinator carries it out, or
+ * that the approved call did not go through and why. The daemon's answer comes after the call.
+ */
+export function approvalReport(
+  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
+): { failed: boolean; message: string } {
+  if (action.status === "executed" && action.outcome !== "ok") {
+    const words = actionOutcome(action);
+    return { failed: true, message: /[.]$/.test(words) ? words : `${words}.` };
+  }
+  return { failed: false, message: "Approved. The coordinator carries it out as you." };
+}
+
+function actionWords(
   action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
 ): string {
   const by = action.decidedBy !== undefined ? ` by ${action.decidedBy}` : "";

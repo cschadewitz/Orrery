@@ -1,6 +1,6 @@
 //! Hooks (#1934, experimental flag `hooks`; docs/hooks.md): pinned program copies. When a command
-//! hook is trusted its program's bytes are copied to `<store>/hooks/pinned/<sha256 hex>`, and
-//! that copy is what runs, so a later change to the original (by anyone, an agent included) can
+//! hook is trusted its program's bytes are copied to `<store>/hooks/pinned/<sha256 hex>` (on Windows
+//! with the program's own extension, `pinned_program_extension`), and that copy is what runs, so a later change to the original (by anyone, an agent included) can
 //! make the hook untrusted but can never change what runs.
 //!
 //! - **Reading the original** goes through one descriptor: the real path is opened (without
@@ -21,6 +21,7 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, OrreryError, Result, json, node_path};
 use orrery_core::hooks::{NODE_PLATFORM, hook_digest, is_hook_digest};
+use orrery_js::regexp;
 use orrery_sys::durable_file::{replace_file, sync_directory};
 use orrery_sys::fs::{self, FileHandle, OpenFlags, Stat};
 use orrery_sys::{SysResultExt as _, crypto, process};
@@ -126,11 +127,29 @@ async fn read_bound(handle: &FileHandle, real_path: &str) -> Result<HookProgramB
     Ok(HookProgramBytes { bytes, digest })
 }
 
-/// The pinned copy's path for `digest` under `hooks_dir`.
-pub fn pinned_program_path(hooks_dir: &str, digest: &str) -> Result<String> {
+/// The extension the pinned copy of the program at `real_path` keeps: on Windows its own, since Windows
+/// starts a file (and `cmd`, PowerShell and Node read one) by it; elsewhere none.
+pub fn pinned_program_extension(real_path: &str, platform: &str) -> String {
+    if platform != "win32" {
+        return String::new();
+    }
+    let extension = node_path::win32::extname(real_path).to_lowercase();
+    if regexp!(r"^\.[a-z0-9]{1,16}$").test(&extension) {
+        extension
+    } else {
+        String::new()
+    }
+}
+
+/// The pinned copy's path for `digest` under `hooks_dir`, with `extension` (`pinned_program_extension`).
+pub fn pinned_program_path(hooks_dir: &str, digest: &str, extension: &str) -> Result<String> {
     let hex = digest.strip_prefix("sha256:").filter(|_| is_hook_digest(digest));
     let hex = hex.ok_or_else(|| OrreryError::plain("a program digest is sha256:<64 lowercase hex digits>"))?;
-    Ok(node_path::join(&[hooks_dir, HOOK_PINNED_DIR, hex]))
+    Ok(node_path::join(&[
+        hooks_dir,
+        HOOK_PINNED_DIR,
+        &format!("{hex}{extension}"),
+    ]))
 }
 
 /// Make `path` a directory only this user can open, or check the one there. An existing
@@ -189,12 +208,18 @@ pub async fn pinned_program_intact(path: &str, digest: &str, privacy: &HookPriva
     intact
 }
 
-/// Pin `program` under `hooks_dir` and return the copy's path. An intact copy already there is
+/// Pin `program`, read from `real_path`, under `hooks_dir` and return the copy's path. An intact copy already there is
 /// kept; a damaged one is replaced. `hooks_dir` must already be private.
-pub async fn pin_hook_program(hooks_dir: &str, program: &HookProgramBytes, privacy: &HookPrivacy) -> Result<String> {
+pub async fn pin_hook_program(
+    hooks_dir: &str,
+    program: &HookProgramBytes,
+    real_path: &str,
+    privacy: &HookPrivacy,
+) -> Result<String> {
     let pinned_dir = node_path::join(&[hooks_dir, HOOK_PINNED_DIR]);
     private_hook_directory(&pinned_dir, privacy).await?;
-    let target = pinned_program_path(hooks_dir, &program.digest)?;
+    let extension = pinned_program_extension(real_path, privacy.platform);
+    let target = pinned_program_path(hooks_dir, &program.digest, &extension)?;
     if pinned_program_intact(&target, &program.digest, privacy).await? {
         return Ok(target);
     }

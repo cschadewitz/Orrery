@@ -10,7 +10,7 @@ use orrery_contracts::acp::{
     RequestPermissionResponse, SessionNotification, SessionUpdate, ToolCallUpdate, methods,
 };
 use orrery_contracts::agents::{
-    AboutElicitation, AskElicitation, PermissionInfo, SessionUpdateEvent, normalize_config_option, summarize_update,
+    AboutElicitation, AskElicitation, PermissionInfo, SessionUpdateEvent, normalize_config_option,
 };
 use orrery_guards::memory_tool_names::ORRERY_MEMORY_SERVER;
 use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
@@ -56,12 +56,7 @@ impl Client for SessionClient {
         if let SessionUpdate::ConfigOptionUpdate(update) = &notification.update {
             *session.config_options.borrow_mut() = update.config_options.iter().map(normalize_config_option).collect();
         }
-        let event = SessionUpdateEvent {
-            session_id: notification.session_id,
-            summary: summarize_update(&notification.update),
-            raw: notification.update,
-            at: session.clock.now(),
-        };
+        let event = SessionUpdateEvent::new(notification.session_id, notification.update, session.clock.now());
         let listeners = session.listeners.borrow().clone();
         listeners.emit(&event);
     }

@@ -50,6 +50,7 @@ impl Subject {
             definition: &self.definition,
             program_digest: self.program_digest.as_deref(),
             interpreter_path: self.interpreter_path,
+            server_definition: None,
         }
     }
 

@@ -82,8 +82,21 @@ impl Served {
 
     /// The result of a call that is answered.
     pub fn call(&self, method: &str, params: Json) -> Json {
+        let answer = self.ask(method, params);
+        assert_eq!(answer["ok"], json!(true), "{method}: {answer}");
+        answer["result"].clone()
+    }
+
+    /// The error of a call that is refused.
+    pub fn refused(&self, method: &str, params: Json) -> Json {
+        let answer = self.ask(method, params);
+        assert_eq!(answer["ok"], json!(false), "{method}: {answer}");
+        answer["error"].clone()
+    }
+
+    fn ask(&self, method: &str, params: Json) -> Json {
         let body = stringify(&json!({ "kind": "request", "id": 1, "method": method, "params": params }));
-        let answer = past_the_first_look(|| {
+        past_the_first_look(|| {
             let mut stream = TcpStream::connect(&self.address).unwrap();
             stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
             write!(
@@ -98,9 +111,7 @@ impl Served {
             let mut answer = String::new();
             stream.read_to_string(&mut answer).unwrap();
             parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
-        });
-        assert_eq!(answer["ok"], json!(true), "{method}: {answer}");
-        answer["result"].clone()
+        })
     }
 
     pub fn hello(&self) -> Json {

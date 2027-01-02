@@ -881,6 +881,9 @@ describe("a daemon that stops during the start", () => {
       const writes = stopBefore(w, n);
       const told = await w.start(input);
       const made = writes();
+      // A run that was started is driven a moment later. Without the wait, this daemon would go on with it
+      // beside the next one.
+      if (told.state === "started") await vi.waitFor(() => expect(w.driven).toHaveLength(1));
       await Promise.allSettled(w.driven);
 
       const later = await world(dir);

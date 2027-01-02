@@ -309,6 +309,7 @@ impl World {
             owner: SourceOwner::Available,
             opened_at: self.iso(),
             artifact_ids: None,
+            phone_gate: None,
         }
     }
     fn ask_as(&self, request_id: impl Into<String>) -> MobileSourceAttention {
@@ -1397,12 +1398,12 @@ fn keeps_an_address_registered_while_the_unregistered_answer_was_in_flight() {
 
 // ------------------------------------------------------------------ what never leaves
 
-/// Nothing of `secrets` is in anything that was handed to the provider.
+/// None of the `planted` texts is in anything that was handed to the provider.
 #[track_caller]
-fn carries_none_of(sent: &FakePushSend, secrets: &[&str]) {
+fn carries_none_of(sent: &FakePushSend, planted: &[&str]) {
     let everything = format!("{sent:?} {} {}", wire(&sent.payload), wire(&sent.fcm_data));
-    for secret in secrets {
-        assert!(!everything.contains(secret), "{secret} in {everything}");
+    for text in planted {
+        assert!(!everything.contains(text), "{text} in {everything}");
     }
 }
 

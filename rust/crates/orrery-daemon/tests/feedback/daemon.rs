@@ -58,6 +58,7 @@ use orrery_testkit::local;
 use orrery_triggers::address_feedback_candidate::FeedbackCandidateExecutor;
 use orrery_triggers::batcher::FeedbackSealOutcome;
 use orrery_triggers::dispatcher::FeedbackDispatchOutcome;
+use orrery_triggers::feedback_control::{EngineRuns, FeedbackControlWiring};
 use orrery_triggers::feedback_files::{feedback_batches, feedback_intents, feedback_lane_files, feedback_outbox_inbox};
 use orrery_triggers::feedback_intake::{FeedbackIntakeWiring, create_feedback_intake};
 use orrery_triggers::feedback_pipeline::{
@@ -98,6 +99,8 @@ pub struct FeedbackDaemonOptions {
     pub profile_digest: Option<Rc<dyn Fn() -> String>>,
     /// Added to the real time for the batcher's debounce, so a test seals without sleeping.
     pub skew_ms: i64,
+    /// Whether the next comment's post gets no answer, with nothing posted: its outcome is never known.
+    pub lose_comment: Option<Rc<dyn Fn() -> bool>>,
     pub at: Option<At>,
     /// The catalog value reader behind the secret-value gate (`read_secret` of the pipeline), in place of
     /// the one the token reads use; every call is counted (`catalog_reads`).
@@ -159,6 +162,8 @@ pub struct FeedbackDaemon {
     pub wiring: FeedbackPipelineWiring,
     /// The trigger reads over this daemon's stores.
     pub reads: FeedbackReads,
+    /// What pauses, resumes and cancels over them, for a test to change a part of.
+    pub control: FeedbackControlWiring,
     /// The changes its pipeline announced.
     pub changes: Rc<RefCell<Vec<TriggerChange>>>,
     /// Runs whose execution could not be attached or failed to start: a test asserts there is none.
@@ -307,7 +312,18 @@ impl FeedbackDaemon {
             workspace_id: WORKSPACE_ID.to_owned(),
             bindings: bindings.clone(),
             journal: journal.clone(),
+            payloads: payloads.clone(),
         });
+        // Pause, resume and cancel over the same stores, as `serve` composes them.
+        let control = FeedbackControlWiring {
+            workspace_id: WORKSPACE_ID.to_owned(),
+            bindings: bindings.clone(),
+            credentials: auth.credentials.clone(),
+            runs: Rc::new(EngineRuns(app.orchestrator.clone())),
+            reads: reads.clone(),
+            clock: None,
+            confirm_ms: None,
+        };
         let polling = intake.clone();
         reads.attach_health(Rc::new(move || polling.health()));
         let changes: Rc<RefCell<Vec<TriggerChange>>> = Rc::default();
@@ -373,7 +389,7 @@ impl FeedbackDaemon {
                 lanes: Some(lanes.clone()),
                 outbox: Some(outbox.clone()),
                 fence: options.fence,
-                comments: Some(observed_comments(&at)),
+                comments: Some(observed_comments(&at, options.lose_comment.clone())),
                 git: Some(observed_git(&at)),
                 ..FeedbackPipelineOptions::default()
             },
@@ -405,6 +421,7 @@ impl FeedbackDaemon {
             pipeline,
             wiring,
             reads,
+            control,
             changes,
             failed_executions,
             facts: world.clone(),
@@ -627,19 +644,32 @@ fn observed_git(at: &At) -> GitRunner {
     })
 }
 
-fn observed_comments(at: &At) -> orrery_triggers::feedback_pipeline::FeedbackCommentObserver {
+fn observed_comments(
+    at: &At,
+    lose: Option<Rc<dyn Fn() -> bool>>,
+) -> orrery_triggers::feedback_pipeline::FeedbackCommentObserver {
     let at = at.clone();
-    Rc::new(move |port| Rc::new(ObservedComments { port, at: at.clone() }))
+    Rc::new(move |port| {
+        Rc::new(ObservedComments {
+            port,
+            lose: lose.clone(),
+            at: at.clone(),
+        })
+    })
 }
 
 struct ObservedComments {
     port: Rc<dyn FeedbackCommentPort>,
+    lose: Option<Rc<dyn Fn() -> bool>>,
     at: At,
 }
 
 #[async_trait(?Send)]
 impl FeedbackCommentPort for ObservedComments {
     async fn create(&self, target: CommentTarget, body: &str) -> Result<CommentCreateResult> {
+        if self.lose.as_ref().is_some_and(|lose| lose()) {
+            return Ok(CommentCreateResult::Unknown);
+        }
         let created = self.port.create(target, body).await?;
         (self.at)("after-comment");
         Ok(created)

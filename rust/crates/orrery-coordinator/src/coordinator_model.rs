@@ -400,6 +400,8 @@ pub fn watch_state(watch: &CoordinatorWatch, now: &str) -> CoordinatorWatchState
 fn fire_state(watch: &CoordinatorWatch, fire: &CoordinatorWatchFire) -> CoordinatorFireState {
     if fire.withheld.is_some() {
         CoordinatorFireState::Withheld
+    } else if fire.untold {
+        CoordinatorFireState::Dropped
     } else if fire.turn_id.is_some() {
         CoordinatorFireState::Told
     } else if coordinator_watch_wakes(watch) {
@@ -578,6 +580,7 @@ fn empty_view(thread: &CoordinatorThread, next_seq: i64, now: &str) -> Coordinat
         actions: Vec::new(),
         watches: some_of(watch_views(thread, now)),
         notifications: some_of(notifications.map(notification_view).collect()),
+        host: None,
     }
 }
 
@@ -1281,6 +1284,7 @@ impl CoordinatorModel for StubCoordinatorModel {
             threads: placed.into_iter().map(|(_, view)| view).collect(),
             total,
             next_cursor,
+            host: None,
             as_of: self.now(),
         })
     }

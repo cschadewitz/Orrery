@@ -203,6 +203,8 @@ export default {
           yield { input: { origin, definition, programDigest: digest } };
           yield { input: { origin, definition, programDigest: digest, interpreterPath: "/usr/bin/node" } };
           yield { input: { origin, definition, programDigest: "sha256:ABC" } };
+          yield { input: { origin, definition, serverDefinition: `m1:${"0123456789abcdef".repeat(2)}` } };
+          yield { input: { origin, definition, programDigest: digest, serverDefinition: "" } };
         }
     },
   },

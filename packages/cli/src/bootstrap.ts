@@ -44,6 +44,7 @@ import { readOrreryVersion } from "./version.js";
 import { codexAppServerSessionOptions } from "./codex-app-server-factory.js";
 import {
   CheckpointAdmissionService,
+  configurationStartProblem,
   RegisteredRetryClaims,
   DirectAdmissionService,
   RetrySafeAdmissionService,
@@ -89,6 +90,7 @@ import {
   claudeSdkSshFromWindowsUnsupported,
   ClaudeSdkSparePool,
   openClaudeSdkSession,
+  stopLeftClaudeCode,
   ownMemoryLaunch,
   withProviderGuards,
   assertOneSidecar,
@@ -153,6 +155,7 @@ import {
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 import {
+  DelegationActivity,
   delegatingSessionFactory,
   receiptMember,
   RemoteCapacity,
@@ -269,6 +272,8 @@ export interface OrreryApp {
   firstRunWriter?: FirstRunWriterHold | undefined;
   /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
   remoteCapacity?: RemoteCapacity | undefined;
+  /** The delegated sessions open in this process (#2606), for `orrery serve`'s clean-up of what ended runs left. */
+  delegationActivity?: DelegationActivity | undefined;
   /**
    * The lifecycle bus (#1932, docs/hooks.md): started only with the experimental flag `hooks` on,
    * for the consumers that read Orrery's lifecycle. Absent with the flag off.
@@ -375,6 +380,16 @@ export async function workspaceOptIns(cwd: string, configPath?: string): Promise
   }
 }
 
+/**
+ * The `dashboard.members` that `file` lists now, for a running hub to compare with the list it
+ * started on (#2331). It only reads. {@link loadConfig} also turns on the features the file names,
+ * for this whole process, moves an old store and enters its update window: a daemon does those
+ * when it starts, never because someone looked at a page.
+ */
+export async function savedDashboardMembers(file: string): Promise<readonly string[]> {
+  return parseOrreryConfig(parseConfigFile(file, await readFile(file, "utf8"))).dashboard?.members ?? [];
+}
+
 /** Match the initial loader when checking startup bytes too (JSON permits duplicate keys). */
 export function parseConfigFile(file: string, text: string): unknown {
   return file.endsWith(".json") ? JSON.parse(text) : parseYaml(text);
@@ -454,6 +469,15 @@ export function peerStdioShimOptedIn(
   return featureEnabled(PEER_COLLABORATION_FLAG, context) && featureEnabled(PEER_STDIO_SHIM_FLAG, context);
 }
 
+/**
+ * Where a running Claude Code is recorded on the Claude Agent SDK route (#1953), for the next daemon
+ * to stop if this one crashes. With the hooks' own session files, which no agent may read and no copy of
+ * the store holds: a record means nothing on another machine or after a restore.
+ */
+export function claudeLaunchesDir(layout: Pick<OrreryFileLayout, "configDir" | "storeDir">): string {
+  return join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"), "claude-launches");
+}
+
 export function makeSessionFactory(
   layout: OrreryFileLayout & {
     /**
@@ -503,7 +527,9 @@ export function makeSessionFactory(
   const guarded = withProviderGuards(open);
   // Prewarmed Claude Code processes for agents that ask for them (#1143), kept for the daemon's
   // life and ended with it.
-  const claudeSpares = new ClaudeSdkSparePool();
+  const launchesDir = claudeLaunchesDir(layout);
+  let leftStopped: Promise<unknown> | undefined;
+  const claudeSpares = new ClaudeSdkSparePool({ launchesDir });
   // Left out of every store copy (backups, carryover, conversion): see HOOK_SESSION_DIR.
   const contextDir = join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"));
   // Telemetry spools a stopped process left behind (#1000) are discarded, never ingested,
@@ -697,7 +723,11 @@ export function makeSessionFactory(
       const memoryTools = toolOnly
         ? undefined
         : inProcessMemoryServer(options.localMcpServers, options.agent.mcpServers);
+      // What a crashed Orrery process left (#1953): `orrery serve` looks at its start, a run driven from the
+      // command line here.
+      await (leftStopped ??= stopLeftClaudeCode(launchesDir, options.logger ?? silentLogger));
       return openClaudeSdkSession({
+        launchesDir,
         ...(memoryTools ? { memoryTools } : {}),
         // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
         ...(peersOffered
@@ -1279,6 +1309,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   let currentRemotes = () => config.remotes;
   // Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
   const remoteCapacity = new RemoteCapacity();
+  const delegationActivity = new DelegationActivity();
   // Hooks (#1947, experimental flag `hooks`): a remote's reachability and refused steps as the daemon's
   // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
   const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
@@ -1290,6 +1321,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       receiptsDir: resolve(configDir, config.storeDir, "delegations"),
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
+      activity: delegationActivity,
       onRemoteChanged: (change) => remoteChanges.publish?.(change),
       // A delegated step in a collaboration group bridges into this daemon's peer service (#376),
       // which `orrery serve` sets on the app once it is built (only with peer-collaboration on).
@@ -1365,6 +1397,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     const bus = lifecycleBus;
     remoteChanges.publish = (change) => bus.publishDaemon(remoteChangedRecord(change));
   }
+  // What a start with another configuration would run a workflow with: no plugin's executor.
+  const startExecutors = builtinExecutors();
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
@@ -1381,6 +1415,20 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     },
     validateCustomNode: (node) => executors.validateNode(node),
     nodeTypes: () => executors.types(),
+    startProblem: (candidate) =>
+      configurationStartProblem(candidate, {
+        configDir: resolve(configDir),
+        ...(candidate.workspace.provider === "kepler"
+          ? {
+              keplerTaskDir: resolve(
+                configDir,
+                candidate.workspace.taskDir ?? process.env.KEPLER_TASK_DIR ?? configDir,
+              ),
+            }
+          : {}),
+        validateRemotes,
+        validateCustomNode: (node) => startExecutors.validateNode(node),
+      }),
     restorePluginExecutors: (snapshot) => plugins.restoreExecutors(snapshot.pluginRestoration),
   });
   // Verify bytes still represent the config bootstrap loaded before labelling them active.
@@ -1495,6 +1543,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     config,
     generations,
     remoteCapacity,
+    delegationActivity,
     ...(lifecycleBus ? { lifecycle: lifecycleBus } : {}),
     submissionAuthority: submission?.authority,
     retryClaims,

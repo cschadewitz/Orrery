@@ -1,9 +1,11 @@
 /** @orrery/store - persistence ports and reference implementations (memory, files). */
 export * from "./event-store.js";
+export * from "./run-memo.js";
 export * from "./file-lock.js";
 export * from "./jsonl-log.js";
 export * from "./jsonl-event-store.js";
 export * from "./artifact-store.js";
+export * from "./media-store.js";
 export * from "./document-store.js";
 export * from "./claim-store.js";
 export * from "./lease-store.js";
@@ -22,6 +24,8 @@ export * from "./user-memory-home.js";
 export * from "./coordinator-store.js";
 export * from "./ui-view-store.js";
 export * from "./experiment-store.js";
+export * from "./tracker-source-store.js";
+export * from "./usage-ledger-store.js";
 export * from "./workflow-store.js";
 export * from "./execution-store.js";
 export * from "./protected-event-store.js";

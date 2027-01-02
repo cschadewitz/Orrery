@@ -17,7 +17,8 @@ use orrery_run::live_input::{LiveAnswer, LiveAnswerAuthority};
 use orrery_run::orchestrator::{AfterAnswer, AnswerGuard, AnswerInput, OrchestratorControl};
 
 use super::{ControlModel, Inner, leased, refuse_if_leased_elsewhere};
-use crate::faults::{fault, recast};
+use crate::execution_runtime::narrowed_for;
+use crate::faults::{code_of, fault, recast};
 use crate::live_target::target_from_wire;
 use orrery_protocol::errors::ProtocolOnlyErrorCode as Code;
 
@@ -280,26 +281,47 @@ impl Inner {
     }
 
     /// The resume that follows an answer, with the authority to execute that the live inputs keep.
-    async fn resume_after_answer(&self, run_id: &str, request_id: &str) -> Result<RunState> {
+    async fn resume_after_answer(
+        &self,
+        run_id: &str,
+        request_id: &str,
+        actor: Option<&MutationActor>,
+    ) -> Result<RunState> {
         self.resume(run_id, None).await.map_err(|error| {
-            let needed = error.is(ErrorCode::RunState)
-                && error
-                    .detail("executionResumeRequired")
-                    .is_some_and(|value| value == true);
-            if !needed {
+            if !refused_for_authority(&error) {
                 return error;
             }
-            let mut details = error.details().cloned().unwrap_or_default();
-            details.insert("runId".to_owned(), json!(run_id));
-            details.insert("requestId".to_owned(), json!(request_id));
-            details.insert("answerRecorded".to_owned(), json!(true));
-            OrreryError::new(
-                ErrorCode::RunState,
-                "answer recorded; resume the run explicitly with current launch authority",
-            )
-            .with_details(details)
+            // The answer is durable whatever refused the attachment, so the refusal always says so
+            // and is never the bare denial, which reads as a refused answer (#409). Only the run's
+            // own principal is told that its credential was narrowed rather than gone.
+            let narrowed = narrowed_for(&error, actor.map(|actor| &*actor.principal_id));
+            let mut details = json!({
+                "executionResumeRequired": true,
+                "runId": run_id,
+                "requestId": request_id,
+                "answerRecorded": true,
+            });
+            let message = if narrowed {
+                details["executionDenied"] = json!("AUTH_FORBIDDEN");
+                "answer recorded; the credential running this run no longer has the grants it needs, so resume the \
+                 run explicitly with one that does"
+            } else {
+                "answer recorded; resume the run explicitly with current launch authority"
+            };
+            OrreryError::new(ErrorCode::RunState, message).with_details(details)
         })
     }
+}
+
+/// Continuing was refused over who may execute the run, or see it: never over the answer itself.
+fn refused_for_authority(error: &OrreryError) -> bool {
+    if error.is(ErrorCode::RunState) {
+        return error
+            .detail("executionResumeRequired")
+            .is_some_and(|value| value == true);
+    }
+    let code = code_of(error);
+    code == "RUN_NOT_FOUND" || code.starts_with("AUTH_")
 }
 
 impl ControlModel {
@@ -352,10 +374,13 @@ impl ControlModel {
         let recorded = Recorded::default();
         let after_answer = params.always.is_some().then(|| own.save_grant(&params, &recorded));
         let resume_with: ResumeWith = {
-            let (own, params) = (own.clone(), params.clone());
+            let (own, params, actor) = (own.clone(), params.clone(), call.actor.clone());
             Rc::new(move |run_id| {
-                let (own, params) = (own.clone(), params.clone());
-                Box::pin(async move { own.resume_after_answer(&run_id, &params.request_id).await })
+                let (own, params, actor) = (own.clone(), params.clone(), actor.clone());
+                Box::pin(async move {
+                    let request_id = &params.request_id;
+                    own.resume_after_answer(&run_id, request_id, actor.as_ref()).await
+                })
             })
         };
         let AnswerAndResumeResult { request, state } = answer_and_resume(

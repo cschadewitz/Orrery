@@ -32,7 +32,7 @@ static NODE: LazyLock<String> = LazyLock::new(|| {
 
 fn verified() -> ClaudeSdkRuntimeAttestation {
     ClaudeSdkRuntimeAttestation::Verified {
-        claude_code: "2.1.357".to_owned(),
+        claude_code: "2.1.358".to_owned(),
         sha256: NODE.clone(),
     }
 }
@@ -59,7 +59,7 @@ fn against(required: bool, pairs: Vec<ClaudeSdkVerifiedPair>) -> (ClaudeSdkSessi
 #[test]
 fn opens_a_required_one_whose_image_is_the_pinned_one_and_runs_a_turn() {
     stand(async |s| {
-        let (attestation, results) = against(true, vec![pair("2.1.357", &NODE)]);
+        let (attestation, results) = against(true, vec![pair("2.1.358", &NODE)]);
         let session = s.open_with(&[], |o| o.runtime_attestation = attestation).await;
         assert_eq!(*results.borrow(), [verified()]);
         assert_eq!(turn(&session, "hello").await.unwrap().stop_reason, StopReason::EndTurn);
@@ -75,7 +75,7 @@ fn refuses_a_required_one_that_is_not_verified_before_any_work_and_leaves_no_pro
         assert!(error.is(ErrorCode::NotSupported), "{error:?}");
         let (_, why) = error.message().split_once("not one Orrery verified: ").unwrap();
         assert!(
-            why.starts_with("Claude Code 2.1.357 ") && why.contains(" is not a pair"),
+            why.starts_with("Claude Code 2.1.358 ") && why.contains(" is not a pair"),
             "{why}"
         );
         let log = claude_log(s);
@@ -115,7 +115,7 @@ fn never_runs_or_believes_a_path_the_cli_reports_about_itself() {
     stand(async |s| {
         let marker = s.dir.join("claimed-ran");
         let claimed = s.dir.script("claimed-claude", &format!("touch \"{marker}\""));
-        let (attestation, results) = against(true, vec![pair("2.1.357", &NODE)]);
+        let (attestation, results) = against(true, vec![pair("2.1.358", &NODE)]);
         // The CLI names another program in its process title, its initialize answer and its init message.
         let env = [("STAND_IN_CLAIM", &*claimed)];
         let session = s.open_with(&env, |o| o.runtime_attestation = attestation).await;

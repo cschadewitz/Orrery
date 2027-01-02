@@ -47,7 +47,7 @@ const LEFT_OUT = {
   ...Object.fromEntries(
     Object.keys(OPERATIONS)
       .filter((name) => name.startsWith("evals."))
-      .map((name) => [name, "of an experiment: `wire-evals`"]),
+      .map((name) => [name, "of an experiment, or its suite: `wire-evals`, `evals-suites`"]),
   ),
 };
 
@@ -585,6 +585,7 @@ export async function session(session) {
 
     "memory.list": [{}],
     "memory.get": [...(flagged.notes ?? []), "mem_none"].map((id) => ({ id })),
+    "memory.history": [...(flagged.notes ?? []), "mem_none"].map((id) => ({ id })),
     "memory.digest": [{}],
     "ui.catalog": [{}],
     "ui.views.validate": [{ spec: UI_EXAMPLE_SPEC }],
@@ -843,7 +844,6 @@ export async function session(session) {
     "templates.variant": [{ ...noTemplate, pack: "none" }],
     "templates.create": [{ ...noTemplate, key: undefined, expectedSourceRevision: undefined, id: "new", name: "New" }],
     "templates.save": [{ candidate, candidateRevision: "none" }],
-    "templates.assign": [{ ...noTemplate, templateId: "none", version: "1", validateOnly: true }],
     "templates.delete": [{ ...noTemplate, validateOnly: true }],
     "templates.rename": [{ ...noTemplate, newId: "new", validateOnly: true }],
     "templates.publish": [
@@ -889,6 +889,7 @@ export async function session(session) {
     "peers.bridge.release": peerRuns({ ...mirror, claimId: `pcl_${ZERO}`, mayHaveReached: false }),
     "peers.bridge.send": peerRuns({ ...mirror, input: { to: [`ppt_${ZERO}`], body: "Hello.", idempotencyKey: "x" } }),
     "triggers.setEnabled": [{ bindingId: "none", revision: 1, enabled: false }],
+    "triggers.settleEffect": [{ bindingId: "none", effectId: "push-none", reason: "effect-uncertain" }],
     "hooks.trust": [{ hookRef: "daemon/none" }],
     "hooks.revoke": [{ hookRef: "daemon/none" }],
     "hooks.test": [{ hookRef: "daemon/none" }],
@@ -1053,7 +1054,9 @@ export async function session(session) {
         }
       for (const asking of everyone())
         await ask(asking, "memory.add", { kind: "convention", text: `Spaces, says ${asking.name}.` });
-      for (const asking of everyone()) await read(asking, ["memory.list", "memory.digest"]);
+      // By now each note is superseded or forgotten, by whoever may.
+      for (const asking of everyone())
+        await read(asking, ["memory.list", "memory.digest", "memory.get", "memory.history"]);
     },
     "ui.views.save": async () => {
       for (const { viewId, feedbackId } of flagged.views)

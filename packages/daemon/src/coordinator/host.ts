@@ -19,7 +19,8 @@
  *   never a repository. Only an agent on this daemon's own machine is opened, where that directory is.
  * - **Reserved slot.** It takes a `coordinator` slot (`SessionSlots.reserve`), outside
  *   `limits.maxAgentSessions` and every agent and host cap, bounded by `coordinator.maxLiveSessions`.
- *   The slot is returned once the agent's process is confirmed gone.
+ *   The slot is returned once the agent's process is confirmed gone. A caller may take the slot
+ *   first (`reserve`) and open with it, so a turn that must not start without a session asks before.
  * - **Resume.** A thread's earlier session id is asked for again (`resumeSessionId`); whether the
  *   route loaded it or opened a fresh session is reported, so the service primes a fresh one from
  *   the journal.
@@ -60,6 +61,14 @@ export interface HostedSession {
   close(): Promise<void>;
 }
 
+/** The configured agent, where it runs, and the coordinator slot held for its session. */
+export interface ReservedSession {
+  readonly agentId: string;
+  readonly spec: AgentSpec;
+  readonly host: ReturnType<AgentRegistry["host"]>;
+  readonly slot: SessionSlot;
+}
+
 /** `details.reason` when every coordinator slot is held. */
 export const COORDINATOR_NO_SLOT = "no-coordinator-slot";
 
@@ -72,13 +81,11 @@ export function toolOnlyProfile(spec: AgentSpec): AgentSpec {
 export class CoordinatorHost {
   constructor(private readonly options: CoordinatorHostOptions) {}
 
-  /** Open `config.agent` for `threadId`, its tools reaching `binding`. */
-  async open(
-    threadId: string,
-    config: CoordinatorHostConfig,
-    binding: GatewaySessionBinding,
-    resumeSessionId?: string,
-  ): Promise<HostedSession> {
+  /**
+   * Hold a slot for a session of `config.agent`, or throw why there is none (`COORDINATOR_NO_SLOT`
+   * when every slot is held). `open` takes what this answers; one that is not opened is released.
+   */
+  reserve(config: CoordinatorHostConfig): ReservedSession {
     const agentId = config.agent;
     if (agentId === undefined)
       throw new OrreryError("NOT_SUPPORTED", "no coordinator agent is configured (coordinator.agent)", {
@@ -109,6 +116,18 @@ export class CoordinatorHost {
         `every coordinator session slot is in use (coordinator.maxLiveSessions: ${config.maxLiveSessions})`,
         { reason: COORDINATOR_NO_SLOT },
       );
+    return { agentId, spec, host, slot };
+  }
+
+  /** Open `config.agent` for `threadId`, its tools reaching `binding`, in `reserved` when given. */
+  async open(
+    threadId: string,
+    config: CoordinatorHostConfig,
+    binding: GatewaySessionBinding,
+    resumeSessionId?: string,
+    reserved: ReservedSession = this.reserve(config),
+  ): Promise<HostedSession> {
+    const { agentId, spec, host, slot } = reserved;
     let attachment: Awaited<ReturnType<CoordinatorToolTransport["attach"]>> | undefined;
     let released = false;
     try {

@@ -218,6 +218,101 @@ pub fn usage_limit_failure(agent_id: &str, m: &Value, o: LimitEvidence<'_>) -> O
     )
 }
 
+const SIGN_IN: &str = "Claude did not accept the agent's sign-in or API key";
+const SIGN_IN_AGAIN: &str = "Sign in to Claude Code again, or check the agent's API key, then run the step again.";
+const CHECK_ACCOUNT: &str = "Check the Claude account and its organization, then run the step again.";
+const TEMPORARY: &str = "This is usually temporary; run the step again in a while.";
+
+/// What to say of each kind of failed model call Claude Code names (`SDKAssistantMessageError`,
+/// #2672): a reason, what happened and what to do. Fixed text: Claude Code's own stays out.
+fn call_failure_words(kind: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    Some(match kind {
+        "authentication_failed" => ("sign-in", SIGN_IN, SIGN_IN_AGAIN),
+        "cloud_credential_error" => (
+            "sign-in",
+            "the cloud provider's credentials for Claude did not work",
+            "Check them, then run the step again.",
+        ),
+        "oauth_org_not_allowed" => (
+            "account",
+            "the organization does not allow this Claude sign-in",
+            CHECK_ACCOUNT,
+        ),
+        "account_on_hold" => ("account", "the Claude account is on hold", CHECK_ACCOUNT),
+        "verification_required" => ("account", "the Claude account has to be verified first", CHECK_ACCOUNT),
+        "billing_error" => (
+            "billing",
+            "the Claude account has no credit left or a billing problem",
+            "Check its billing, then run the step again.",
+        ),
+        "model_not_found" => (
+            "model",
+            "Claude does not offer the agent's model to this account, or there is no such model",
+            "Choose another model for the agent.",
+        ),
+        "overloaded" => ("server", "Claude's API is overloaded", TEMPORARY),
+        "server_error" => ("server", "Claude's API had a server error", TEMPORARY),
+        "invalid_request" => (
+            "request",
+            "Claude's API refused the request",
+            "Check that the Claude account's organization is active, and the agent's model and settings.",
+        ),
+        "max_output_tokens" => (
+            "output-limit",
+            "Claude's answer was longer than the model's output limit",
+            "Ask for less in one step.",
+        ),
+        _ => return None,
+    })
+}
+
+/// The kind an HTTP status stands for, when Claude Code named none.
+fn kind_of_status(status: i64) -> &'static str {
+    match status {
+        401 => "authentication_failed",
+        402 => "billing_error",
+        404 => "model_not_found",
+        529 => "overloaded",
+        500.. => "server_error",
+        _ => "invalid_request",
+    }
+}
+
+/// The step failure for a turn that ended because a model call failed for another reason than a limit
+/// (#2672): the sign-in, the account, its billing, the model or Claude's servers. Claude Code reports
+/// these as `success` with `is_error`. `call_error` is what it named the turn's last main-loop call's
+/// error. `None` when neither it nor the result's HTTP status says what failed.
+pub fn call_failure(agent_id: &str, m: &Value, call_error: Option<&str>) -> Option<OrreryError> {
+    if text_of(m.get("subtype")) != Some("success") || m.get("is_error") != Some(&Value::Bool(true)) {
+        return None;
+    }
+    let status = number_of(m.get("api_error_status"))
+        .filter(|status| status.fract() == 0.0 && (400.0..600.0).contains(status))
+        .map(|status| status as i64);
+    // A 403 is the account's: Claude Code calls it a failed sign-in, and signing in again does not help.
+    let named = call_error
+        .and_then(call_failure_words)
+        .or_else(|| call_failure_words(kind_of_status(status?)))?;
+    let (reason, what, next) = if status == Some(403) && matches!(named.0, "sign-in" | "request") {
+        (
+            "account",
+            "Claude does not let this account or organization in",
+            CHECK_ACCOUNT,
+        )
+    } else {
+        named
+    };
+    let http = status.map(|status| format!(" (HTTP {status})")).unwrap_or_default();
+    let mut details = JsonObject::new();
+    details.insert("agentId".to_owned(), agent_id.into());
+    details.insert("reason".to_owned(), reason.into());
+    if let Some(status) = status {
+        details.insert("status".to_owned(), status.into());
+    }
+    let message = format!("agent {agent_id}: {what}{http}, so the step ended. {next}");
+    Some(OrreryError::new(ErrorCode::AgentTransport, message).with_details(details))
+}
+
 /// The hard caps a session runs under (#1138): the agent's, with a step's lower ones folded in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ClaudeSdkCaps {
@@ -316,6 +411,12 @@ mod tests {
                 model: s["model"].as_str().unwrap().to_owned(),
             });
             answer(usage_update(&input["result"], sample.as_ref()).map(|u| to_value(&u)))
+        });
+        orrery_vectors::load("claude/usage.call").check(|case| {
+            let input = parse(&case.input).unwrap();
+            let failure = call_failure("claude", &input["result"], input["error"].as_str());
+            let failure = failure.map(|e| to_value(&describe_error(&e)));
+            answer(Some(json!({ "failure": failure })))
         });
         orrery_vectors::load("claude/usage.failure").check(|case| {
             let input = parse(&case.input).unwrap();

@@ -118,7 +118,9 @@ async fn two_real_publishers_retain_shared_bytes_and_every_index_row() {
             child(name, &format!("{prefix} {}", f.dir.path())).output()
         };
         let (a, b) = futures_util::join!(run("a"), run("b"));
-        assert!(a.unwrap().status.success() && b.unwrap().status.success());
+        for publisher in [a.unwrap(), b.unwrap()] {
+            assert!(publisher.status.success(), "{publisher:?}");
+        }
         let records = f.store.list(ArtifactQuery::default()).await.unwrap();
         assert_eq!(records.len(), if seed { 21 } else { 20 });
         for record in records {

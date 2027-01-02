@@ -21,7 +21,7 @@ use super::settings::Settings;
 use super::stopping::Stopping;
 use super::wiring::Offered;
 use super::{Attest, ClaudeSdkSessionOptions, ClaudeSdkSpares};
-use crate::adapter::{ClaimOptions, SdkError, query};
+use crate::adapter::{ClaimOptions, Query, SdkError, query};
 use crate::attestation::{
     AttestAgainst, AttestClaudeSdkRuntimeOptions, ClaudeSdkRuntimeAttestation, attest_claude_sdk_runtime,
 };
@@ -260,6 +260,8 @@ fn starting(
                     executable: o.preflight.executable.clone(),
                     cwd: Some(o.cwd.clone()),
                     remote: o.remote.as_ref().map(|remote| remote.spawn.clone()),
+                    launches_dir: o.launches_dir.clone(),
+                    logger: o.logger.clone(),
                     on_sdk_abort: Some(Box::new(move || {
                         if let Some(stopping) = stopping.upgrade() {
                             stopping.stop_remote();
@@ -399,17 +401,18 @@ impl Opening {
         }
     }
 
-    /// [`Opening::bounded`], and ended by the process's exit.
+    /// [`Opening::bounded`], and ended by `exit`.
     async fn before_exit<T>(
         &self,
         work: impl Future<Output = T>,
+        exit: impl Future<Output = ()>,
         gone: impl FnOnce() -> NotStarted,
     ) -> Result<T, NotStarted> {
         let work = async {
             tokio::select! {
                 biased;
                 done = work => Some(done),
-                () = self.process().exited() => None,
+                () = exit => None,
             }
         };
         self.bounded(work).await?.ok_or_else(gone)
@@ -426,11 +429,12 @@ impl Opening {
                     .query_options(host, callbacks, start, &self.transcript, offered)?;
                 let query = query(&self.o().program, options);
                 let _ = self.live.query.set(query.clone());
-                let initialized = self.initialized(query.initialization_result()).await?;
+                let initialized = self.initialized(&query).await?;
                 let attestation = self.attest();
                 if self.o().runtime_attestation.required {
                     let exited = || self.failure("exited before it answered").into();
-                    self.require_verified(self.before_exit(attestation.clone(), exited).await?)?;
+                    let exit = self.process().exited();
+                    self.require_verified(self.before_exit(attestation.clone(), exit, exited).await?)?;
                     // The process that was attested must still be the one the session runs.
                     if self.process().exit_observed() {
                         return Err(self.failure("exited while Orrery checked it").into());
@@ -447,9 +451,16 @@ impl Opening {
         }
     }
 
-    async fn initialized(&self, answer: impl Future<Output = Result<Value, SdkError>>) -> Result<Value, NotStarted> {
+    async fn initialized(&self, query: &Query) -> Result<Value, NotStarted> {
+        let exit = async {
+            self.process().exited().await;
+            // The SDK that ended it has refused the session, and its answer, which says why, is on the way.
+            if query.ended_claude_code() {
+                std::future::pending::<()>().await;
+            }
+        };
         let exited = || self.failure("exited before it answered").into();
-        let answer = self.before_exit(answer, exited).await?;
+        let answer = self.before_exit(query.initialization_result(), exit, exited).await?;
         Ok(answer.map_err(|error| self.refused(&error))?)
     }
 
@@ -460,7 +471,8 @@ impl Opening {
         // will run, started by Orrery as a cold one is.
         let attestation = self.attest();
         if self.o().runtime_attestation.required {
-            self.require_verified(self.before_exit(attestation.clone(), || cold("spare_exited")).await?)?;
+            let (exit, gone) = (self.process().exited(), || cold("spare_exited"));
+            self.require_verified(self.before_exit(attestation.clone(), exit, gone).await?)?;
             self.check_cancelled()?;
         }
         if self.process().exit_observed() {
@@ -495,7 +507,7 @@ impl Opening {
             return Err(cold("cwd_differs"));
         }
         Ok(Started {
-            initialized: self.initialized(query.initialization_result()).await?,
+            initialized: self.initialized(&query).await?,
             transcript: claimed.session_id,
             parked_ms: claimed.parked_ms,
             attestation,

@@ -15,6 +15,10 @@ const AGENTS = [
   { id: "has-options-but-not-this", defaultModel: "huge" },
   { id: "declares-its-models", models: [{ id: "m1", name: "One" }], defaultModel: "m1" },
   { id: "runs-out-of-time", does: "stops-when-told", turnTimeoutMs: 700 },
+  // What it answers then is too late, whatever it is (#2671).
+  { id: "ends-too-late", does: "ends-when-told", turnTimeoutMs: 700 },
+  { id: "fails-too-late", does: "fails-when-told", turnTimeoutMs: 700 },
+  { id: "answers-nothing-too-late", does: "answers-nothing-when-told", turnTimeoutMs: 700 },
   { id: "stays", sessionMode: "per-run" },
 ];
 const TWO_STEPS = {

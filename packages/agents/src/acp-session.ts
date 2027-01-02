@@ -74,6 +74,7 @@ import {
   type McpRelayCall,
   type McpRelayDispatch,
 } from "./mcp-relay.js";
+import { clearCodexSandboxLeftovers } from "./codex-sandbox-leftovers.js";
 import { CODEX_ADAPTER_NAMES, nativeToolHookRefused, nativeToolHookRequested } from "./native-tool-hook-session.js";
 import { isOrreryPeerTool, ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import { offeredOrreryPeerTools } from "./peer-tools-mcp.js";
@@ -96,7 +97,7 @@ import {
 } from "./permissions.js";
 import { gateToolPre, type ToolHooks, type ToolPreGated } from "./tool-hooks.js";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentSession,
   type PromptOptions,
@@ -529,6 +530,19 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 
 /** Longest display reference recorded for a file operation; longer ones keep their end. */
 const FS_DISPLAY_MAX = 200;
+
+/**
+ * Updates only a client that advertises `plan` or `subagents` should be sent. SDK 2.16's stable
+ * parser accepts them from any agent, and Orrery advertises neither, so they are dropped here
+ * rather than recorded as updates nothing in Orrery reads.
+ */
+const UNADVERTISED_UPDATES: ReadonlySet<acp.SessionUpdate["sessionUpdate"]> = new Set([
+  "plan_update",
+  "plan_removed",
+  "subagent_update",
+  "session_message",
+  "session_message_chunk",
+] as const);
 
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
 export function fsDisplay(path: string, roots: readonly string[]): string {
@@ -1514,15 +1528,11 @@ async function openPlanned(
     .onNotification(acp.methods.client.session.update, (ctx) => {
       const p = ctx.params;
       if (p.sessionId !== acpSessionId && acpSessionId !== "") return;
+      if (UNADVERTISED_UPDATES.has(p.update.sessionUpdate)) return;
       if (p.update.sessionUpdate === "config_option_update") {
         configOptions = p.update.configOptions.map(normalizeConfigOption);
       }
-      const e: SessionUpdateEvent = {
-        sessionId: p.sessionId,
-        raw: p.update,
-        summary: summarizeUpdate(p.update),
-        at: clock.now(),
-      };
+      const e = sessionUpdateEvent(p.sessionId, p.update, clock.now());
       for (const l of listeners) l(e);
     })
     .onRequest(acp.methods.client.session.requestPermission, async (ctx) => {
@@ -1716,6 +1726,8 @@ async function openPlanned(
   // observed at all, which is not evidence it is gone, so it stays a rejection for callers.
   const terminated: Promise<void> = proc.exited.then(() => undefined);
   void terminated.catch(() => undefined);
+  /** Whether the agent said it is Codex's adapter, once it has. */
+  let codexAdapter = false;
   /** Startup failure, close and cancellation all share one bounded cleanup. */
   let terminating: Promise<void> | undefined;
   const terminate = (reason?: unknown): Promise<void> => {
@@ -1731,6 +1743,8 @@ async function openPlanned(
         /* Still retain responsibility for the child if transport close fails. */
       }
       await Promise.all([cleanupProcess(), relay?.close()]);
+      // With the adapter gone: what a killed command's sandbox left in the workspace (#1068).
+      if (codexAdapter) await clearCodexSandboxLeftovers(opts.host, opts.cwd, logger);
     })();
     // Cancellation can initiate shutdown without an awaiting caller.
     void terminating.catch((error: unknown) =>
@@ -1898,7 +1912,8 @@ async function openPlanned(
       configOptions = normalizeSessionConfig(created);
     }
     // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
-    if (agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name)) {
+    codexAdapter = agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name);
+    if (codexAdapter) {
       try {
         await withTimeout(
           conn.agent.request<unknown>(SESSION_SET_TITLE, {
@@ -1983,6 +1998,8 @@ async function openPlanned(
     failure?: Error;
     /** Why cancellation was requested; set once, by the first requester. */
     cancelReason?: string;
+    /** The cancel was for the turn's own time limit. */
+    timedOut?: true;
     /** Armed when `session/cancel` is sent; fires if the agent never ends the turn. */
     grace?: ReturnType<typeof setTimeout>;
     /** Rejects the turn from outside the ACP request (the agent is wedged). */
@@ -1995,10 +2012,11 @@ async function openPlanned(
    * transport) never answers it, and the prompt request would otherwise hang
    * forever, taking the step, the run and `orchestrator.cancel()` with it.
    */
-  const requestCancel = (reason: string): void => {
+  const requestCancel = (reason: string, timedOut = false): void => {
     const turn = activeTurn;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     turn.abort.abort(reason);
     logger.debug("cancelling turn", { reason, graceMs: cancelGraceMs });
     void conn.agent
@@ -2049,14 +2067,17 @@ async function openPlanned(
       const onAbort = () => requestCancel(`aborted: ${String(options.signal?.reason ?? "cancelled")}`);
       options.signal?.addEventListener("abort", onAbort, { once: true });
       const timer = options.timeoutMs
-        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`), options.timeoutMs)
+        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`, true), options.timeoutMs)
         : undefined;
       try {
         const res = await Promise.race([
           conn.agent.request(acp.methods.agent.session.prompt, { sessionId: acpSessionId, prompt: blocks }),
           failed,
         ]);
-        return { stopReason: res.stopReason, durationMs: clock.now() - started };
+        const durationMs = clock.now() - started;
+        // An answer after the time limit is a stopped turn's, also one that says it ended normally.
+        if (turn.timedOut) return { stopReason: "cancelled", durationMs, timedOut: true };
+        return { stopReason: res.stopReason, durationMs };
       } catch (e) {
         if (turn.failure) throw turn.failure;
         if (wedged) throw wedged;

@@ -105,9 +105,11 @@ describe("planSessionSecrets", () => {
         details: { secret: "remote", reason: "wrong-host", hostId: "local" },
       }),
     );
-    expect(() => planSessionSecrets(local(), agent({ T: { secret: "nope" } }), secrets)).toThrow(
-      expect.objectContaining({ details: expect.objectContaining({ reason: "undefined" }) }),
-    );
+    // `constructor` is a member every object has, and no more configured than `nope`.
+    for (const id of ["nope", "constructor"])
+      expect(() => planSessionSecrets(local(), agent({ T: { secret: id } }), secrets)).toThrow(
+        expect.objectContaining({ details: expect.objectContaining({ reason: "undefined" }) }),
+      );
     const bare = { id: "local" } as unknown as AgentHost;
     expect(() => planSessionSecrets(bare, agent({ T: { secret: "token" } }), secrets)).toThrow(
       expect.objectContaining({ details: expect.objectContaining({ reason: "unsupported" }) }),

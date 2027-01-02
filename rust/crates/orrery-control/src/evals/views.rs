@@ -29,7 +29,7 @@ pub(super) fn problems(issues: &[ValidationIssue]) -> Vec<EvalProblemView> {
     shown.collect()
 }
 
-fn omitted(issues: &[ValidationIssue]) -> i64 {
+pub(super) fn omitted(issues: &[ValidationIssue]) -> i64 {
     (issues.len() as i64 - EVALS_PROBLEMS_MAX).max(0)
 }
 

@@ -77,6 +77,16 @@ pub async fn load_config(
     Ok(loaded)
 }
 
+/// The `dashboard.members` that `file` lists now, for a running hub to compare with the list it
+/// started on (#2331). It only reads. [`load_config`] also turns on the features the file names,
+/// for this whole process, moves an old store and enters its update window: a daemon does those
+/// when it starts, never because someone looked at a page.
+pub async fn saved_dashboard_members(file: &str) -> Result<Vec<String>> {
+    let saved = parse_config_file(file, &fs::read_text(file).await?)?;
+    let config = parse_config(&saved).map_err(OrreryError::foreign)?;
+    Ok(config.dashboard.unwrap_or_default().members)
+}
+
 /// `parseOrreryConfig`: an empty file is an empty configuration.
 pub fn parse_config(raw: &Json) -> Result<OrreryConfig, ZodError> {
     if raw.is_null() {

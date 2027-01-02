@@ -13,26 +13,26 @@ rust = ["rust/crates/orrery-core/src/coordinator/purge.rs"]
 [[source]]
 ts = "packages/core/src/coordinator/reduce.ts"
 state = "ported"
-blob = "d459d04ed027dca8a499a77900e36b739263a906"
+blob = "96d462c873cde8758e543d4802a216ed03d2f7e7"
 rust = ["rust/crates/orrery-core/src/coordinator/reduce.rs"]
 
 [[source]]
 ts = "packages/core/src/model/coordinator.ts"
 state = "ported"
-blob = "73bea54a42d004e294fe5086a22074f527feca57"
+blob = "0ad7a7d81628e7c2c2016806d453193777931991"
 rust = ["rust/crates/orrery-model/src/coordinator.rs"]
 note = "refinements registered with the schema runtime when it lands"
 
 [[source]]
 ts = "packages/daemon/src/coordinator-model.ts"
 state = "ported"
-blob = "e310c5fd4dea1fa50dadb8b87a51370695322cce"
+blob = "4eec17db0d4f2258738f9d7783ae6a37a12ec5de"
 rust = ["rust/crates/orrery-coordinator/src/coordinator_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/admit-field.ts"
 state = "ported"
-blob = "4a21fcd18a1f244c66b3ef45dcc761bf27d90879"
+blob = "881b1d3d3c1397303275dd4c5fbcf216696342f3"
 rust = ["rust/crates/orrery-control/src/admit_field.rs"]
 
 [[source]]
@@ -44,7 +44,7 @@ rust = ["rust/crates/orrery-coordinator/src/answers.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/gateway.ts"
 state = "ported"
-blob = "d8887f30e2fcd5ff632465b0bf284a0804ea7b04"
+blob = "80149e6aeab75ed7f25a46e909ac9205da1f5649"
 rust = ["rust/crates/orrery-coordinator/src/gateway/mod.rs", "rust/crates/orrery-coordinator/src/gateway/covered.rs", "rust/crates/orrery-coordinator/src/gateway/grants.rs", "rust/crates/orrery-coordinator/src/gateway/helpers.rs", "rust/crates/orrery-coordinator/src/gateway/inputs.rs", "rust/crates/orrery-coordinator/src/gateway/linked.rs", "rust/crates/orrery-coordinator/src/gateway/offers.rs", "rust/crates/orrery-coordinator/src/gateway/publishing.rs", "rust/crates/orrery-coordinator/src/gateway/routing.rs", "rust/crates/orrery-coordinator/src/gateway/tools.rs", "rust/crates/orrery-coordinator/src/gateway/types.rs", "rust/crates/orrery-coordinator/src/gateway/watching.rs", "rust/crates/orrery-coordinator/src/gateway/one_off.rs"]
 
 [[source]]
@@ -56,7 +56,7 @@ rust = ["rust/crates/orrery-coordinator/src/held_messages.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/host.ts"
 state = "ported"
-blob = "146049aea2dfb6cc946f5050efe0b93c771fc05e"
+blob = "32aad2069b9b983a106997271c2b9dd2b7fe7fa8"
 rust = ["rust/crates/orrery-coordinator/src/host.rs"]
 
 [[source]]
@@ -68,7 +68,7 @@ rust = ["rust/crates/orrery-coordinator/src/lib.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/linked-daemons.ts"
 state = "ported"
-blob = "4e5af877c0d6c6201dbbcea58938a7f21ae71384"
+blob = "bdcebb2f6938eb693faeced00b1229c7a93863a1"
 rust = ["rust/crates/orrery-coordinator/src/linked_daemons.rs"]
 
 [[source]]
@@ -98,7 +98,7 @@ rust = ["rust/crates/orrery-coordinator/src/publish.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/relay-credential.ts"
 state = "ported"
-blob = "c5fcb56ce87daa0b7346151d1f7c2717b584bdb9"
+blob = "657e380b542ba0f2bb25e4c704f35ba1e5b7c2e8"
 rust = ["rust/crates/orrery-coordinator/src/relay_credential.rs"]
 
 [[source]]
@@ -110,13 +110,13 @@ rust = ["rust/crates/orrery-coordinator/src/relay.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/service.ts"
 state = "ported"
-blob = "30120c6b2c97f27acbe56b4e038e99cb4175cb36"
+blob = "9a4cf9a874aaea160858180de4582893f20801e9"
 rust = ["rust/crates/orrery-coordinator/src/service/mod.rs", "rust/crates/orrery-coordinator/src/service/actions.rs", "rust/crates/orrery-coordinator/src/service/calls.rs", "rust/crates/orrery-coordinator/src/service/grants.rs", "rust/crates/orrery-coordinator/src/service/linked.rs", "rust/crates/orrery-coordinator/src/service/mandates.rs", "rust/crates/orrery-coordinator/src/service/notices.rs", "rust/crates/orrery-coordinator/src/service/prompts.rs", "rust/crates/orrery-coordinator/src/service/recovery.rs", "rust/crates/orrery-coordinator/src/service/sessions.rs", "rust/crates/orrery-coordinator/src/service/turns.rs", "rust/crates/orrery-coordinator/src/service/waking.rs", "rust/crates/orrery-coordinator/src/service/watching.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/transport.ts"
 state = "ported"
-blob = "58b0a5ba6a0fb058632ac3218de0b9094d4c8be8"
+blob = "15b63b89087097eb4170a6881ac96b72d6217b4e"
 rust = ["rust/crates/orrery-coordinator/src/transport.rs"]
 
 [[source]]
@@ -173,7 +173,7 @@ rust = ["rust/crates/orrery-protocol/src/coordinator_relay.rs", "rust/crates/orr
 [[source]]
 ts = "packages/protocol/src/coordinator.ts"
 state = "ported"
-blob = "4fb7bd42f198b800734f0c402d796c3380ba680f"
+blob = "3511ac867de63baf829400ce003d334801e3d6a2"
 rust = ["rust/crates/orrery-protocol/src/coordinator.rs", "rust/crates/orrery-protocol/src/generated/coordinator.rs"]
 note = "coordinatorDecisionRefused has no counterpart: it reads a daemon's refusal for the app and the command line, which stay TypeScript."
 
@@ -226,7 +226,7 @@ note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state an
 [[test]]
 ts = "packages/core/test/coordinator-watches-1895.test.ts"
 state = "covered"
-blob = "b95281fb8ed997e62f21700056c3650c8c47e0ec"
+blob = "15e4ae33ea03d1bd848c9bc52ecbb18a54d26881"
 rust = ["rust/crates/orrery-core/tests/coordinator.rs"]
 note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state and mandate these tests give"
 
@@ -251,7 +251,7 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/answers.rs", "rust/crates/or
 [[test]]
 ts = "packages/daemon/test/coordinator-idle-1881.test.ts"
 state = "ported"
-blob = "d40630c2e4811763bfb15b8f7cdf69b15d166967"
+blob = "e299267fe353fb79f2f5d9cb745a13294d4b007f"
 rust = ["rust/crates/orrery-coordinator/tests/coordinator/idle.rs"]
 
 [[test]]
@@ -269,13 +269,13 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/injected.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
 state = "ported"
-blob = "d8a4a6a20a779dc6c4e3c59f610100ef483ee600"
+blob = "4a28ba9d106e27e72b1f13e092d423ab4c9f04c1"
 rust = ["rust/crates/orrery-coordinator/tests/remote/linked_daemons.rs", "rust/crates/orrery-coordinator/tests/remote/service.rs", "rust/crates/orrery-coordinator/tests/daemon/linked_daemons.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-watches-1900.test.ts"
 state = "ported"
-blob = "233e93d6d1ffd9d3070716309b454a0b41be635f"
+blob = "ec8124c0f07cb9e25055db5030a1162100d5da09"
 rust = ["rust/crates/orrery-coordinator/tests/remote/linked_watches.rs", "rust/crates/orrery-coordinator/tests/daemon/linked_watches.rs"]
 
 [[test]]
@@ -336,13 +336,13 @@ rust = ["rust/crates/orrery-coordinator/tests/remote/relay.rs", "rust/crates/orr
 [[test]]
 ts = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
 state = "ported"
-blob = "33f9a6d73a3dfcadb448193cd5eda84902646847"
+blob = "cd53b67e122e1a65774d245f666b3485c604eb7c"
 rust = ["rust/crates/orrery-coordinator/tests/remote/relay_start.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-routing-1899.test.ts"
 state = "ported"
-blob = "83509146ae1b74fe0880b37d616660c53ddd7032"
+blob = "1710be96af602d65253b005170afada253c035cc"
 rust = ["rust/crates/orrery-coordinator/tests/remote/routing.rs", "rust/crates/orrery-coordinator/tests/remote/linked_daemons.rs", "rust/crates/orrery-coordinator/tests/daemon/routing.rs"]
 
 [[test]]
@@ -372,7 +372,7 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/summary_retention.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-transports-1904.test.ts"
 state = "ported"
-blob = "9d702ca9bd4772f6deafa1e4154eaa4926eb9e39"
+blob = "e096e73f907d41c061f8c0600e9f033e392dce8b"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/transports.rs"]
 
 [[test]]
@@ -396,7 +396,7 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/views.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-watches-1895.test.ts"
 state = "ported"
-blob = "66d803bbb7fab30fea5b2bec1c4e8702aa433b2d"
+blob = "9033105dd9c968c890b3a6ec80b9b62fef4935b5"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/watches.rs"]
 
 [[test]]
@@ -466,7 +466,7 @@ note = "a process suite: it passes against the Rust daemon"
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-fixture.ts"
 state = "not-needed"
-blob = "d94018df90725ead080d6a85939c93d0c9437ba2"
+blob = "506276ed4165b630a03e01f37e4a3f969f4e8724"
 note = "helper of the TypeScript process suites, which start the Rust daemon through the ledger"
 
 [[test]]

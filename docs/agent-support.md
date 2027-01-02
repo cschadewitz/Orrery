@@ -35,20 +35,20 @@ below are not offered them and refuse
 | Cline CLI 3.0.75, the npm build for Linux x64 (pinned by SHA-256 per platform), on the daemon's own computer, with a config directory Orrery has inspected | **Yes** (installed) | **Yes, for the routes marked installed below** | No, after #706 | None: no Cline hook adapter |
 | Codex 0.180.0 through `codex app-server` (`driver: codex-app-server`, experimental), the native Linux x64 build (pinned by SHA-256), on the daemon's own computer, on the user's own `codex login` | Off by default: the experimental `codex-app-server` feature (`experimental: { codex-app-server: true }`) opens local sessions, not qualified (#1165, #1168) | No | No | Keeps Codex's fail-open hook runner, refused with this driver for now. See [codex-app-server.md](agents/codex-app-server.md) |
 
-Claude Code through the Claude Agent SDK (`driver: claude-agent-sdk`, SDK 0.3.357 with Claude
-Code 2.1.357) is an experimental feature, off by default: turn it on with
+Claude Code through the Claude Agent SDK (`driver: claude-agent-sdk`, SDK 0.3.358 with Claude
+Code 2.1.358) is an experimental feature, off by default: turn it on with
 `experimental: { claude-agent-sdk: true }` in `orrery.config.yaml`. The integration is not
 officially approved by Anthropic and is used at your own risk (#1132). It has an acceptance run against the real Claude Code with a scripted model
 (`claude-sdk-acceptance.yml`). Its support tier stays none. The support matrix
-(`tools/guard-qualification/support-matrix.json`) holds a narrower scoped A claim for it
-(#1128). That claim is a historical result for one tested build, not a qualification of current
-or released builds, and not a general fail-closed guarantee. The signed installed receipt from
-`guard-receipts.yml` run 49951665968 shows that the route connected and failed closed for Orrery
+(`tools/guard-qualification/support-matrix.json`) holds no scoped claim for it now. The scoped A
+claim for Claude Code 2.1.340 (#1128) was withdrawn when the pinned version moved on (now 2.1.358), and
+a new one needs a signed run on that version. The last signed receipt stays recorded as a
+historical result for one tested build. It is not a qualification of current or released builds,
+and not a general fail-closed guarantee. That receipt, from
+`guard-receipts.yml` run 49951665968, shows that the route connected and failed closed for Orrery
 build `c173031a18a1817491e8f0fe9074b114c7a6c80b`, with that build's bundled session factory
 (the pinned `bridgeSha256`). It ran Claude Code 2.1.340 through SDK 0.3.340, on Linux x64 on the
-daemon's own computer, with `nativeToolHook: experimental`. Any other build is outside it until
-a new signed run covers it, and the release gate (`check-support-matrix.js --release`) refuses
-it for any build whose certified files changed. It covers no judge review, no B and no C. It
+daemon's own computer, with `nativeToolHook: experimental`. Any other build is outside it. It covers no judge review, no B and no C. It
 runs your own signed-in `claude` on the daemon's own computer or an SSH host. A Windows
 daemon runs it on its own computer only, with no signed run of its own yet. The pinned-image check
 (`nativeToolHook: experimental`) is local only: the session factory refuses it on an SSH host,
@@ -86,7 +86,7 @@ Code: `packages/agents/src/agent-profiles/own-memory.ts`.
 | Agent (pinned) | Its own memory, as it ships | Orrery's switch | Known by |
 | --- | --- | --- | --- |
 | Claude Code 2.1.330 through claude-agent-acp 0.109.1 | Auto memory **on**: kept per project under its config directory, with that project's `MEMORY.md` put in the first message of every new session | `autoMemoryEnabled` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` in the settings layer Orrery passes in `session/new`, which outranks the user, project and local settings files and the agent's own environment. **Limits:** managed (administrator) settings outrank it, and Orrery does not read them | installed: a remembered note reaches the model as shipped and does not with the switch off, even with every settings file and the agent's environment switching memory on; CLAUDE.md still does (`claude-own-memory-acceptance-1399.test.ts`, run by `claude-hook-acceptance.yml`) |
-| Claude Code 2.1.357 through the Claude Agent SDK 0.3.357 (`driver: claude-agent-sdk`, experimental, off by default) | As above | The same settings, in the SDK's `settings` option (Claude Code's `--settings` layer); recorded with the SDK as `agentInfo`. **Limits:** as above | installed: a remembered note does not reach the model with the switch off, even with the user's settings switching memory on, and does with `ownMemory: on` (`claude-sdk-acceptance-1120.test.ts`, run by `claude-sdk-acceptance.yml`) |
+| Claude Code 2.1.358 through the Claude Agent SDK 0.3.358 (`driver: claude-agent-sdk`, experimental, off by default) | As above | The same settings, in the SDK's `settings` option (Claude Code's `--settings` layer); recorded with the SDK as `agentInfo`. **Limits:** as above | installed: a remembered note does not reach the model with the switch off, even with the user's settings switching memory on, and does with `ownMemory: on` (`claude-sdk-acceptance-1120.test.ts`, run by `claude-sdk-acceptance.yml`) |
 | Codex 0.180.0 through codex-acp 2.18.0 | Memories feature **off**; on, the memory summary under its home (`memories_v2/memory_summary.md`) goes into every session's instructions, and new memories are written only after a session has been idle for hours | `features.memories` in the adapter's `CODEX_CONFIG`, which outranks `config.toml`. The adapter reads it once, at start, before it says who it is, so Orrery sets it on every agent it starts; no other agent reads it. **Limits:** not set when the agent's `CODEX_CONFIG` is a secret reference or not a JSON object, or when the agent runs on another host and does not set the variable itself; the record then says `none`. The adapter would also title a new chat with a second Codex thread, which the switch does not reach; Orrery names the session before its first prompt, so no such thread starts, and with the switch off refuses a session whose adapter does not take the name | installed: a memory summary reaches the model with memories on in `config.toml` and does not with the switch off; AGENTS.md still does (`codex-own-memory-acceptance-1399.test.ts`, run by `codex-hook-acceptance.yml`) |
 | Other versions of the two above | As above, unconfirmed | The same switch, recorded with `acceptanceCoveredAdapter: false` | unknown |
 | Every other agent (Gemini CLI, Copilot CLI, OpenCode, Cline, pi, …) | Not established | None: the session starts as before and the record says `effect: assumed-on` | unknown |

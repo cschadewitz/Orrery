@@ -92,6 +92,13 @@ reads that file with `readLocalToken()` and sends the token. A process running a
 different user cannot read the file. That user boundary is what loopback alone never
 enforced.
 
+The replaced credential's record names the one that took its place (`succeededBy`). It gives the old
+token nothing back: it is refused like any revoked one. It lets a coordinator watch or mandate that the
+local owner set before a restart carry on under the credential they hold now, checked as that one
+stands at each use. A bootstrap credential that somebody revoked or rotated names no successor, so what
+was set under it ends with it. `orrery auth revoke <id>` on one that a restart already replaced takes its
+successor's name off: what was set under it ends, and the credential in use stays as it is.
+
 A client that gets `AUTH_INVALID` after the daemon restarts should re-read the token file
 once before reporting an error. The rotation is working as intended.
 
@@ -156,12 +163,12 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.use`        | The principal's runs may receive values for the references its `secrets` grant names (#336). |
 | `capabilities.use`   | The principal's runs may be given the catalog MCP servers and skills its `capabilities` grant names (#337). |
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
-| `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; experimental flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.history`, `memory.changed` (#1395, #1397, #1403, #1407; experimental flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; experimental). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
+| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; experimental flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
 | `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.watches.cancel`, `coordinator.daemons.list`, `coordinator.relay.offer`, `coordinator.relay.result`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1895, #1898, #1903; experimental flag `coordinator`, #1908; `coordinator.daemons.list` lists linked daemons and `coordinator.relay.*` is offered only with the incubating `coordinator-remote` flag as well). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; experimental flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
-| `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; experimental). Stored like `triggers.read`. |
+| `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` and `triggers.settleEffect` (#1852, #454; experimental). Stored like `triggers.read`. |
 | `hooks.trust`        | Trusting and revoking hooks (#1934; experimental flag `hooks`): `orrery hooks trust`/`revoke` use the daemon's `hooks.trust`/`hooks.revoke` when it offers them and otherwise act as the workspace owner locally (#1945), and a trust names the definition and program digests the owner reviewed. `config.apply` never grants trust, whoever calls it. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `hookPermissions` so a release from before it reads the file and grants nothing. With the flag on it is what `hooks.trust`, `hooks.revoke`, `hooks.test` and `hooks.deliveries.retry` need (protocol 2.132-2.134, #1944). Trust and revoke are audited as `operation` records whose target is the hook's reference and digests only (`ref`, `trustHash`, `programDigest`); a CLI act has transport `local`. |
 | `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; experimental flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` is a separate grant (below). |
 | `peers.participate` | The principal may itself be a participant in a collaboration scope (#1890, protocol 2.104; experimental flags `peer-collaboration` and `coordinator`): its coordinator threads may join a run's collaboration as it (`peers.join`), read and acknowledge their own inbox (`peers.inbox`, `peers.ack`) and send (`peers.send`). A participant is only ever a coordinator thread, bound to its owner: the daemon derives it from the verified caller and the thread its own coordinator path names, and refuses any thread that is not the caller's own open one as a missing participant. Joining and sending are approved coordinator actions, made with `via` and audited; the coordinator never answers a permission ask through it. Asked of the principal's current credential at every operation, with `runs.read` and visibility of the scope's root run, so revoking it refuses the next operation and closes the participant as `revoked`. Given by the owner preset and the `coordinator` preset while both flags are on, and refused at issue otherwise; a stored grant counts only while both are on, and rotation copies it verbatim. Kept in the record's separate `participatePermissions`, so a release from before it reads the file and grants none. A linked daemon's coordinator holding it reaches no peer method there: none is answered without that daemon's own coordinator thread. |
@@ -363,8 +370,15 @@ receive the same `AUTH_FORBIDDEN` before admission or document access.
 
 ## Device credentials
 
-Incubating, behind the `mobile-companion` flag (#472). With the flag off no `devices.*` method
-is registered and the owner preset does not include `devices.manage`. The fence described here
+Experimental, behind the `mobile-companion` flag (#472), off by default. The owner turns it on
+for one daemon with `experimental: { mobile-companion: true }` in `orrery.config.yaml`, or
+`ORRERY_EXPERIMENTAL=mobile-companion`; `ORRERY_INCUBATING` no longer reaches it. The daemon logs
+the flag's warning whenever it runs with it on, and Settings shows it before a change that turns
+it on is saved. A phone reaches the daemon over HTTPS through the
+[tailnet ingress](#tailnet-ingress-behind-tailscale-serve-linux), which needs the experimental
+`tailnet-https` flag as well; the pairing endpoint is that ingress's `https://` name. With the
+`mobile-companion` flag off no `devices.*` method is registered and the owner preset does not
+include `devices.manage`. The fence described here
 is not behind the flag: a device credential left in the file is fenced by any build that knows
 the record fields.
 
@@ -420,7 +434,10 @@ credential check.
 1. A desktop holding `devices.manage` calls `devices.pairBegin` with a label, the `https`
    origin the phone will use, and optionally a narrower scope. The daemon issues a pairing
    credential whose only grant is `mobile.pair`, valid for ten minutes at most, and returns the
-   payload the desktop shows as a QR code. At most five pairings are open at once.
+   payload the desktop shows as a QR code. At most five pairings are open at once. The QR code
+   is that same one-time payload, pairing token included, drawn on screen and nowhere else, and
+   only until it expires: treat the screen like the code, and do not let it be photographed or
+   shared.
 2. The phone creates a P-256 key and calls `devices.pairClaim` with the pairing token, its
    public key (SubjectPublicKeyInfo, DER) and a proof: an ECDSA P-256 SHA-256 signature over
    the pairing id, the workspace id and the endpoint. The daemon verifies it with `node:crypto`
@@ -487,7 +504,7 @@ device credential with `orrery auth rotate` also ends in it: the phone pairs aga
 
 ## Mobile read facade
 
-Incubating, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
+Experimental, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
 the daemon through five methods: `mobile.session`, `mobile.runs`, `mobile.run`,
 `mobile.attention` and `mobile.artifact`. Each answers one packet of the mobile read contract
 (`packages/protocol/src/mobile.ts`). They are registered only when `orrery serve` runs with the
@@ -566,7 +583,7 @@ holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the i
 
 ## Mobile feed, renewal and rate limits
 
-Incubating, behind the same flag (#472, protocol 2.122). All three are for a device credential
+Experimental, behind the same flag (#472, protocol 2.122). All three are for a device credential
 holding `mobile.read` and nobody else.
 
 ### `mobile.watch` and `mobile.invalidated`
@@ -689,7 +706,7 @@ codes, the three buckets, and renewal with the key, without it and with a replay
 
 ## Mobile attention alerts
 
-Incubating, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
+Experimental, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
 told that something waits, with an alert that says how many things wait and nothing else. A
 daemon sends alerts only once its config names a push provider (below); with none, phones can
 register and nothing is sent.
@@ -862,8 +879,9 @@ Google token endpoint that verifies the RS256 grant against a key made in the te
 
 ## Mobile commands
 
-Incubating, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may answer
-durable workflow gates and cancel runs, and nothing else. The
+Experimental, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may cancel
+runs and answer phone gates (protocol 2.172), and nothing else. Every other gate stays on the
+desktop (below): the `answer` kind is served, and every unmarked gate refuses it. The
 four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
 `mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is
 `packages/daemon/src/mobile-commands.ts`). They are registered only when the read facade is,
@@ -913,16 +931,66 @@ phone. It must differ from the device key. A device paired without one pairs aga
 commands. This is the simplest path that needs no second enrollment protocol: there is no
 method that adds or replaces a confirmation key later. `devices.list` shows its fingerprint.
 
-**Default catalog policy** (design input 9). `answer` covers durable gates with declared
-options only: a live ask, free text, a gate whose answer would compose a protected Request
-revision, and anything whose evidence is truncated stay on the desktop. `cancel` covers runs in
-the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
+**Default catalog policy** (design input 9). `answer` covers phone gates only (below): every
+other gate stays on the desktop, as do a live ask, free text, a gate whose answer would compose a
+protected Request revision, and anything whose evidence is truncated.
+`cancel` covers runs in the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
 submission of it is refused `not-available`. A run executes under a credential that holds launch
 authority for as long as it runs; a device credential holds none, and a phone must not borrow its
 person's. Recording that a run came from a phone is attribution, not a grant. Launch stays
 unavailable until there is an explicit least-privilege runtime authority bound to the enrollment
 and the workflow. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind
 is `kind-unknown`.
+
+**Gate answers stay on the desktop, except phone gates.** A phone may answer a gate only if the
+person sees the same decision on the phone that they would see on the desktop. Everything that
+gives a gate's options their meaning is its workflow author's text: the question, each option's
+label and each option's id. An id is a wire key, not a promise about what the option does: a gate
+can use the ids `yes` and `no` with the labels "Keep the current release" and "Roll back". A phone
+that showed its own generic words for an id would still submit a valid command for a decision the
+person did not see. So no gate is phone-safe by its words.
+
+A **phone gate** (protocol 2.172) is phone-safe by its graph. The workflow marks the gate
+`phone: continue-or-stop` ([WORKFLOWS.md](WORKFLOWS.md#phone-gates-phone-continue-or-stop)), and
+loading it proves, from the edges, that one of its exactly two options routes past the gate and
+the other to an `end` with outcome `cancelled` or `failure` (`phoneGateOf` in `@orrery/core`).
+Nothing is inferred from ids or labels. The phone shows only Orrery's words: "Let `<workflow>`
+continue past `<step>`?", built from the root workflow id and the gate's node id (at most 80
+characters, as its author wrote it), with **Continue** and **Stop the run**, and the consequence
+`ANSWER_CONTINUE` or `ANSWER_STOP`. No question, label, consequence clause or prompt is sent.
+
+- **Where it is read.** The read model reads the marker from the definition the run pinned (the
+  stored snapshot, with the run's provenance revision checked), never from the file on disk, and
+  only for a durable gate whose offered options are exactly the two the definition declares
+  (`ReadModel.inputPhoneGate`). A run that pinned no definition has no phone gate. Any doubt is
+  no marker.
+- **Who gets it.** The attention item carries `phoneGate` only for a device that could answer it
+  now: the daemon serves commands, the policy is `commands`, the device registered a confirmation
+  key and its credential holds the command grant, and the run is in the scope it acts in (the
+  same check `mobile.commandPrepare` makes first). A read-only, ungranted, keyless or out-of-scope
+  device never gets it. A presentation carries it only when actionable.
+- **Rechecked at answer time.** `mobile.commandPrepare` and `mobile.commandSubmit` both read the
+  gate again (`phoneSafeGate` in `mobile-commands.ts`). The marker's shape, workflow id, step name
+  and two option ids are part of the presentation revision, so a gate whose marker, options or
+  effects changed after the phone read it is refused `stale`, and a gate no longer marked is
+  `not-available` with no nonce. The policy revision and the confirmation key are checked as for
+  every command.
+- **One effect.** The answer goes through #474's keyed answer with `resume: false`, as a desktop
+  operator's durable answer does: exactly one `human.answered`, nothing cancelled. The run takes
+  the chosen edge when it is resumed on the desktop; a device holds no authority to run work.
+
+Every other gate is refused: a preparation of an `answer`, whatever option it names (an id the gate
+declares, one it does not, or the probe id earlier phone builds sent to learn a gate's options), is
+a presentation that is never actionable: `blocked: "not-available"`, no option ids, no labels, no
+question, no nonce or expiry. Nothing is kept or recorded for a refused preparation, so it cannot
+be submitted (a submission of its revision is refused `nonce`). The phone says "Answer this one in
+Orrery on your desktop." Cancel is unaffected. Earlier builds of this experimental surface offered
+a gate with declared options and sent their ids. An answer one of those builds recorded is never
+submitted again, on a phone gate or not: a retry under its id only reads its receipt from the
+retry journal (as `mobile.commandGet` does), so a settled answer still reads as it did and one that
+never settled is refused `not-available` with no effect, its record kept for `mobile.commandGet`.
+A phone gate answer is recorded with a basis that says so; only such a record is ever retried
+through the keyed answer, after the gate is verified again.
 
 **A submission, in order.**
 
@@ -1068,7 +1136,6 @@ that the two match. A method that is missing from the table is refused with
 | `templates.create` | `config.write` | additionally config.read; derive a new template's source only, refused when the id or a file at its path exists or no `templates` pattern covers it (#1379) | — |
 | `templates.variant` | `config.write` | additionally config.read; derive source only | — |
 | `templates.save` | `config.write` | additionally config.read; one reviewed source under config lock | mutation |
-| `templates.assign` | `config.write` | additionally config.read; reviewed YAML node assignment and new workflow version | mutation |
 | `templates.publish` | `config.write` | additionally config.read; guarded catalog and generation Apply | mutation |
 | `templates.delete` | `config.write` | additionally config.read; removes one reviewed template file inside the configuration directory, refused while any step or template uses it, and never rewrites a reference (#1378) | mutation |
 | `templates.rename` | `config.write` | additionally config.read; rewrites one reviewed template's id and every use of it (workflow steps, partial includes in templates and workflow text) inside the configuration directory under the review token, refused while a configured source cannot be checked or a use cannot be rewritten exactly; activates one generation and restores every file on refusal (#1606) | mutation |
@@ -1114,6 +1181,7 @@ that the two match. A method that is missing from the table is refused with
 | `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orrery remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); with `purpose` (2.95, #2011) it enrolls for that purpose instead of delegation: `dashboard` needs the `daemon-dashboard` flag, takes no pasted credential, and has the remote issue a read-only, expiring one into that purpose's own files; the audit target is the remote `id` only, whatever the purpose | mutation |
 | `memory.list` | `memory.read` | workspace-wide; only with the `project-memory` flag on; shared entries and the caller's own person's, decided from the exact credential (memory-people.ts); another person's entries are never listed (#1397) | — |
 | `memory.get` | `memory.read` | as `memory.list`; another person's entry answers not found (#1397) | — |
+| `memory.history` | `memory.read` | as `memory.get`: the moves of exactly the entries it answers for, from the journal, with who made each and any reason given (redacted when it was written); a consolidation's other entries and its key are left out (#1407) | — |
 | `memory.add` | `memory.write` | flag on; absent on `--read-only`; the daemon owner's entry is active with trust `stated`, anyone else's is a shared proposal; the place is named by kind and filled in from the workspace identity and its configured `memory.repo`; redacted with the configured secrets; the audit target names no text (#1397) | mutation |
 | `memory.supersede` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an entry they may change; the audit target is the replaced entry `id` (#1397) | mutation |
 | `memory.pin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only; the reason is redacted like text; the audit target is the entry `id` (#1397) | mutation |
@@ -1143,8 +1211,8 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.pushRegister` | `mobile.read` | an enrolled device only; flag on; stores that device's own push address in `device-push.json` and writes nothing else; the audit target names no token (#475) | mutation |
 | `mobile.pushUnregister` | `mobile.read` | an enrolled device only; flag on; removes that device's own push address (#475) | mutation |
 | `mobile.catalog` | `mobile.read` | an enrolled device whose policy is `commands` only (else `AUTH_FORBIDDEN`); the kinds served (`answer`, `cancel`) and an empty, reserved launch list; counted as a read (#476) | no |
-| `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; thirty a minute (#476) | no |
-| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed answer or cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; `launch` refused `not-available`; ten a minute (#476) | mutation |
+| `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; every gate `answer` is `not-available` with no options and no nonce; thirty a minute (#476) | no |
+| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; a gate `answer` is never applied (an earlier build's recorded answer only reads its receipt); `launch` refused `not-available`; ten a minute (#476) | mutation |
 | `mobile.commandGet` | `mobile.read` | an enrolled device only, its own commands only; never claims, applies or recovers; counted as a read (#476) | no |
 | `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |
 | `peers.messages.list` | `runs.read` | as `peers.participants.list`; metadata and per-recipient delivery state, never bodies; a participant filter outside the scope answers an empty page (#377) | — |
@@ -1186,6 +1254,7 @@ that the two match. A method that is missing from the table is refused with
 | `intake.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and an intake source; one binding's observations in journal order, paged by `observationSeq`; envelopes only, never the text or where it is kept; moves no consumer cursor (#1852) | — |
 | `intake.get` | `triggers.read` | as `intake.list`, one observation; with `payload: true` also needs `artifacts.read` on the caller's current credential, checked before any text is read and again after it is read, just before it is answered, else refused; the text goes only with the requested observation of the requested binding, verified against its content digest, and only if one snapshot of both, read after the text and as the last await, shows the binding at the same generation and the observation unchanged; the text is untrusted data (#1852) | — |
 | `triggers.setEnabled` | `triggers.manage` | workspace-wide; only with the `feedback-triggers` flag on and a triggers control source; absent on `--read-only`; pauses or resumes a binding by compare-and-swap at the revision the caller read (else `REVISION_STALE`, nothing written or cancelled), on the binding store's rules (an enrolling binding, or any suspended one, is refused, so a suspension is never replaced by a pause); `cancel` (pause only) is refused before any write unless the daemon can list and cancel the binding's runs as its trigger principal; after the pause is durable it cancels exactly the runs the lanes held, of batches sealed at or before that revision, and only if the binding is still paused at the pause's revision; the audit target is the `bindingId` (#1852) | mutation |
+| `triggers.settleEffect` | `triggers.manage` | as `triggers.setEnabled`, and only with a source that can settle; stops one push or comment of the binding that its lane left open for a person, only while it is the one its batch waits for and for the reason the caller was shown (else `REVISION_STALE`, before anything is read from GitHub or written); the daemon then reads that one effect from GitHub, never sending it whatever the current authority allows, and an effect that read decides keeps that outcome; otherwise it is recorded `failed` with `settled-by-person` and never sent again, without claiming it was not applied; it may wait for a publishing cycle, so `triggers.manage` is asked again on the caller's current credential when its turn comes, after GitHub was read and, under the outbox's lock, as the stop is written; a caller who lost it is refused, and what the read proved meanwhile stays recorded as the daemon's own reconciliation, with any follow-on left to the next cycle; a missing publish token does not prevent it; the batch's summary comment, another effect, may be posted after it; refused while another process holds the dispatch lease; the audit target is the `bindingId` (#454) | mutation |
 | `evals.suites.list` | `runs.read` | flag `evals` on; a suite only when the workflow scope has every workflow it names; a file that is no suite, and a suite for a template on its own, only for a scope of every workflow and run; suite files are untrusted text, bounded when read (#2474) | — |
 | `evals.experiments.list` | `runs.read` | flag `evals` on; an experiment only when the workflow scope has every workflow it runs, and with run scope `owned` only one the caller started; a damaged journal is named only to a scope of every workflow and run (#2474) | — |
 | `evals.experiments.get` | `runs.read` | as `evals.experiments.list`; one the caller may not see answers as one that does not exist (#2474) | — |
@@ -1194,6 +1263,11 @@ that the two match. A method that is missing from the table is refused with
 | `evals.start` | `runs.start` | as `evals.plan`; refused with `REVISION_STALE`, and nothing started, unless the suite, its trial count, the workflow versions, the judges and the configuration generation are those of the plan the caller was shown; the caller's credential is checked again just before the experiment is recorded, and again before each trial, which is the caller's own run; the audit target is the `experimentId` and `suiteId` (#2474) | mutation |
 | `evals.cancel` | `runs.control` | as `evals.plan` by who may call; an experiment the caller may see, whoever started it, as `runs.cancel` lets an operator stop another's run: it discloses nothing and only ends spending; the audit target is the `experimentId` (#2474) | mutation |
 | `evals.regrade` | `runs.start` | as `evals.plan` by who may call, and only the principal who started the experiment, who was shown its judges and allowed what they are sent; finished trials of an ended experiment, each at the round the caller read (else `REVISION_STALE`); asks the experiment's own judges, on the caller's authority, checked before each trial and before each send; the audit target is the `experimentId` (#2474) | mutation |
+| `evals.suites.get` | `config.write` | also `config.read`; flag `evals` on; absent on `--read-only`; a person's, as `evals.plan`; one regular file directly in the workspace's own `evals/`, never through a link, at most 512 KB; a suite only in the workflow scope as in `evals.suites.list`; refused, naming the input and never its value, while the file holds a value for a protected input; a file that cannot be parsed is refused without quoting it (#2476) | — |
+| `evals.suites.choices` | `config.write` | as `evals.suites.get` by who may call; names only: the workflows in scope, prompt templates, packs, agents with their configured model, roles (#2476) | — |
+| `evals.suites.check` | `config.write` | as `evals.suites.get` by who may call; at most 512 KB; writes nothing; describes a workflow only when it is in scope, and a protected input without its default (#2476) | — |
+| `evals.suites.save` | `config.write` | as `evals.suites.get` by who may call; a file name only, in the workspace's own `evals/`; under the configuration's writer lock, refused with `REVISION_STALE` unless the file's bytes are those the caller read, and a new file never replaces one; both the suite in the file and the new one must be in scope; a value for a protected input is refused and not written; the caller's credential is checked again just before the write; the audit target is the `file` (#2476) | mutation |
+| `evals.cases.fromRun` | `runs.read` | also `artifacts.read`; flag `evals` on; absent on `--read-only`; a person's; a run the caller may see; made from the run's public log, so a protected input is named and never copied; writes nothing (#2476) | — |
 | `hooks.list` | `config.read` | flag `hooks` on; workspace-wide, like `config.get`; ids, scope, events, matcher, handler kind, trust state and the last delivery by fixed code, never a command, address, key or hook output (#1938) | — |
 | `hooks.get` | `config.read` | as `hooks.list`, for one hook by reference; `hook: null` for none (#1938) | — |
 | `hooks.trust` | `hooks.trust` | flag `hooks` on; absent on `--read-only`; owner preset only; without `reviewed` answers the review and trusts nothing, with it trusts exactly that or `REVISION_STALE`; audited by the act itself with the reference and digests only (#1944) | — (the act audits itself) |
@@ -1359,6 +1433,9 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
 - **The media type of what a client displays is held to the first bytes.** A script that its producer
   calls a picture is sent as `application/octet-stream`. The check does not show that a picture is
   well formed, and any other type is the producer's word.
+- **A picture or recording an agent returned** (#2536) is named by its run and its id in that run's
+  log. Another run's id answers as one that names nothing, also when both runs kept the same bytes.
+  It is searched for protected values when it is kept and again when it is read.
 
 ## Gate decisions
 
@@ -2339,7 +2416,7 @@ cookie, listener binding and asking limiter.
 - **Live qualification is one run.** Both routes were run once on test machines (the checklist
   below): one `tailscale serve` release, one client platform on the local network. A real Funnel
   request was not sent, so the Funnel refusal rests on the suite's synthetic harness, and pasting
-  a credential into a real browser was not run.
+  a credential was run only on the loopback listener, by a script in headless Chromium.
 
 **Review checklist (#2020): landing on `main`, then promotion.** The owner's decision in #2020 was
 to land this branch on `main` with `daemon-dashboard` still incubating, and to promote the flag to
@@ -2361,8 +2438,9 @@ Landing on `main`, flag incubating:
 - [x] The mutation checks above are re-run on the landing head for the origin, host, clamp and
       revocation cases, and for the sign-in routes' guard, pre-session cookie, listener binding and
       asking limiter.
-- [ ] This threat model is reviewed by someone other than its author (in review on the landing
-      change).
+- [x] This threat model is reviewed by someone other than its author:
+      [the approving review on the landing change](https://github.com/cschadewitz/orrery/pull/2183#pullrequestreview-6311106324)
+      (#2183), for the default-off incubating landing.
 
 Hard promotion gates, before `daemon-dashboard` is promoted to experimental (not required to land).
 The two live qualifications were run on test machines on 2026-12-21, with the Desktop CI build of

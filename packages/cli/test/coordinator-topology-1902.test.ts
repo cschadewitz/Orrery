@@ -19,11 +19,12 @@
  *   connection to the hub itself through an ssh port forward, as the app's SSH profile makes it.
  * - **Remote coordinator, runs on this computer, standing daemon**: a linked daemon that stops is
  *   unreachable, says when it was last heard and is never read as empty; once it is back, it is
- *   read again without a new enrollment or approval.
+ *   read again without a new enrollment or approval. One that restarted is another store instance, so the
+ *   thread asks the person again before it reads it.
  * - **Several run-holding daemons at once**: `daemon: "all"` answers one group per daemon, each with
  *   its own freshness; losing one leaves the others as they were.
  *
- * Not here (see the matrix): the tailnet-bound link (a manual script, `tools/coordinator-topology/`),
+ * Not here (see the matrix): the tailnet-bound link (`coordinator-tailnet-1902.test.ts`),
  * the app relay (`packages/app/test/coordinator-relay-topology-1902.test.ts`), watches on a linked
  * daemon (#1900), and a second physical machine.
  *
@@ -410,23 +411,21 @@ describe("coordinator topology matrix between real daemons (#1902)", () => {
     expect(back.result.items.map((i) => i.runId)).toContain(runs["box-c"]);
   }, 120_000);
 
-  it("a standing daemon that restarted is another instance: refused in the thread that approved it, approved anew in another", async (ctx) => {
+  it("a standing daemon that restarted is another instance: the thread that approved it asks again, then reads it", async (ctx) => {
     if (!sshd) return ctx.skip();
     await boxes["box-c"].stop();
     await boxes["box-c"].start();
     const now = (await boxes["box-c"].call("operator.discover", {})) as { result: { target: Page["target"] } };
     expect(now.result.target.workspaceId).toBe(identity["box-c"].workspaceId);
     expect(now.result.target.instanceId).not.toBe(identity["box-c"].instanceId);
-    // The thread approved the store as it was: a restart is another instance, refused with nothing asked of it.
-    const changed = (await local.use("list_runs", { daemon: "box-c" })) as unknown as Refused;
-    expect(changed.error.code).toBe("TARGET_CHANGED");
-    expect(changed.error.message).toContain("nothing was asked of it");
-    // A limit this matrix records: the same thread keeps that approval, so asking again is refused again
-    // rather than a new card. A new thread asks the person about the store as it is now.
-    const fresh = await openCoordinatorThread((method, params) => hub.call(method, params), agent);
-    const approved = await approveFirstUse(fresh, "box-c");
-    expect(approved.args).toMatchObject({ daemon: "box-c" });
-    const read = (await fresh.use("list_runs", { daemon: "box-c" })) as unknown as Routed;
+    // The thread approved the store as it was, which covers this one no more: a new card in the same
+    // thread names the store it serves now and the one approved before (#2255).
+    const approved = await approveFirstUse(local, "box-c");
+    expect(approved.args).toMatchObject({
+      daemon: "box-c",
+      firstUse: { target: now.result.target, replaces: identity["box-c"] },
+    });
+    const read = (await local.use("list_runs", { daemon: "box-c" })) as unknown as Routed;
     expect(read.result.target).toEqual(now.result.target);
     expect(read.result.items.map((i) => i.runId)).toContain(runs["box-c"]);
   }, 120_000);

@@ -57,7 +57,7 @@ it("runs a shard like the suite: same worker bound and temp directory, built fir
     SHARD_TOTAL: "${{ needs.runner.outputs.shard_total }}",
   });
   expect(step.run).toMatch(
-    /vitest run --coverage --shard="\$SHARD\/\$SHARD_TOTAL" \\\n\s+--reporter=default --reporter=\.\/tools\/ci-blob-reporter\.js /,
+    /vitest run --coverage --shard="\$SHARD\/\$SHARD_TOTAL" --bail="\$bail" \\\n\s+--reporter=default --reporter=\.\/tools\/ci-blob-reporter\.js /,
   );
   // The reports hold absolute paths, so both jobs need the same image.
   expect(jobs.coverage["runs-on"]).toBe(test["runs-on"]);
@@ -84,6 +84,23 @@ it("proves the shards before the merge and the merged report after it, and keeps
       "if-no-files-found": "error",
       "retention-days": 7,
     });
+});
+
+it("stops a shard as early as the whole suite, and says so", () => {
+  const [whole, shard] = [named(jobs.runtime, "Test with coverage"), named(jobs.test, "Test this shard")];
+  // The lines that choose the limit, which retry-report.test.js runs for each event.
+  const limit = ({ run }) => /^case "\$GITHUB_EVENT_NAME" in\n[^]*?^echo "bail=\$bail" >> "\$GITHUB_OUTPUT"$/m.exec(run)?.[0];
+  expect(limit(whole)).toContain("pull_request) bail=1 ;;");
+  expect(limit(shard)).toBe(limit(whole));
+  expect(shard.env.DISPATCH_BAIL).toBe(whole.env.DISPATCH_BAIL);
+  // The other shards go on.
+  expect(jobs.test.strategy["fail-fast"]).toBe(false);
+  expect(named(jobs.test, "Say when the shard stopped early")).toEqual({
+    name: "Say when the shard stopped early",
+    if: "${{ failure() && steps.shard.outcome == 'failure' && steps.shard.outputs.bail > 0 }}",
+    "continue-on-error": true,
+    run: 'node tools/partial-suite.js "$RUNNER_TEMP/shard.json"',
+  });
 });
 
 it("leaves the coverage thresholds out for a shard, and only for a shard", async () => {

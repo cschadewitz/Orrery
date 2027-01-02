@@ -5,6 +5,7 @@
 //! expression and template context that conditions and prompts are evaluated against.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -105,6 +106,9 @@ pub struct RunContext {
     /// stops without appending anything to it, no `step.cancelled`, no `run.cancelled`. Only the
     /// orchestrator's lease heartbeat sets this.
     pub lease_lost: Cell<bool>,
+    /// Whether its interpreter has begun to drive it. Until then the run is only being prepared, which
+    /// may still be refused with nothing written, so an abort alone would not end it (#2665).
+    pub driven: Cell<bool>,
     /// Why this process stopped driving a run it still held (#2597): the authority that started it
     /// ended while an agent's question was open. Set together with `lease_lost`, so the interpreter
     /// unwinds without a further write and the run stays recoverable, as after a lost lease.
@@ -133,6 +137,10 @@ pub struct RunContext {
     /// `eval_context` runs for every render, condition, route and input resolution; without this
     /// each of those re-reads every visible artifact from disk.
     content_by_hash: Rc<RefCell<IndexMap<String, Promise<Result<String>>>>>,
+    /// The pictures and audio this run's log names (#2536), as hash and size: what its limit counts.
+    pub media: RefCell<IndexMap<String, i64>>,
+    /// The writes of such bytes under way, by hash: whether each stored them.
+    pub media_writes: RefCell<HashMap<String, Promise<bool>>>,
     /// Records begun from a callback that cannot wait for them (`emit_detached`), still being written.
     detached: RefCell<Vec<Promise<()>>>,
 }
@@ -166,12 +174,19 @@ impl RunContext {
         }
         let state = reduce_run(&authoritative)?;
         let public_projection = reduce_run(&events)?;
+        let updates = events.iter().filter_map(|event| match &event.payload {
+            OrreryEventPayload::AgentUpdate(said) => said.update.media.as_ref(),
+            _ => None,
+        });
+        let media = updates.flatten().map(|media| (media.content_hash.clone(), media.size));
+        let media = media.collect();
         Ok(Rc::new(RunContext {
             id: id.to_owned(),
             definition,
             state: RefCell::new(state),
             abort: AbortController::new(),
             lease_lost: Cell::new(false),
+            driven: Cell::new(false),
             interrupted: RefCell::default(),
             halted: Cell::new(false),
             cancel_actor: RefCell::default(),
@@ -187,6 +202,8 @@ impl RunContext {
             }),
             sensitivity_update: tokio::sync::Mutex::default(),
             content_by_hash: Rc::default(),
+            media: RefCell::new(media),
+            media_writes: RefCell::default(),
             detached: RefCell::default(),
         }))
     }
@@ -268,6 +285,14 @@ impl RunContext {
         let secrets = self.protected.secrets();
         let text = Json::String(text.to_owned());
         !secrets.is_empty() && redact_execution_value(&text, &secrets, false) != text
+    }
+
+    /// Whether `bytes` hold a value this run keeps protected, as UTF-8 text (#2536). Values shorter than four
+    /// bytes are not looked for: bytes of a picture match those by chance.
+    pub fn holds_protected_bytes(&self, bytes: &[u8]) -> bool {
+        let needles = protected_needles(&self.protected.secrets());
+        let mut needles = needles.iter().map(|needle| string::to_utf8(needle));
+        needles.any(|needle| needle.len() >= 4 && memmem::find(bytes, needle.as_bytes()).is_some())
     }
 
     /// The protected values that occur in `text`, as redaction matches them (#363): what a worker

@@ -10,9 +10,9 @@
  * The workflow's one agent step asks permission to write its report; Orrery's policy allows it, so
  * `guard` decides. What must hold, on every host the hooks lane runs on:
  *
- * - the deny blocks the tool (a `continue` would not be read anywhere but a pid namespace either);
+ * - the deny blocks the tool (a `continue` would not be read from a cgroup leaf either);
  * - the http delivery is signed, under its `Orrery-Delivery` id, and journaled `succeeded`;
- * - `notify` runs once and succeeds only where its end is `verified` (the pid namespace); in a cgroup
+ * - `notify` runs once and succeeds only where its end counts (the pid namespace); in a cgroup
  *   leaf it runs once and ends `completion-unverified`; with no containment it never starts
  *   (`refused`);
  * - a restart recovers the journal and delivers nothing twice;
@@ -30,7 +30,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hookContainment } from "@orrery/agents";
+import { hookCompletionAccepted, hookContainment } from "@orrery/agents";
 import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { replayLifecycle } from "@orrery/engine";
 import { fileStores } from "@orrery/store";
@@ -40,7 +40,10 @@ import { repoRoot } from "@orrery/testing/child-bundle";
 const SCRIPTED = join(repoRoot, "packages", "testing", "dist", "scripted-agent", "main.js");
 const HOST = hookContainment();
 const ROUTE = HOST.containment?.kind ?? "none";
-const VERIFIED = HOST.containment?.best === "verified";
+/** Whether a command hook's answer counts here: a pid namespace's end or a Job Object's. */
+const COUNTS =
+  HOST.containment !== undefined &&
+  hookCompletionAccepted({ completion: HOST.containment.best, assurance: HOST.containment.assurance });
 const POSIX = process.platform !== "win32";
 // Synthetic: no real credential.
 const SIGNING = "SYNTHETIC-SIGNING-1950-serve-k3vQ9pZ2";
@@ -110,16 +113,16 @@ const agent = {
 };
 
 /**
- * A command hook's program. POSIX: a script outside every workspace, run by `/bin/sh`. Windows,
- * where no command hook can run (no containment, and no trust store without the packaged native
- * boundary): this Node with its script inline, so the configuration still validates there.
+ * A command hook's program. POSIX: a script outside every workspace, run by `sh`. Windows,
+ * where no command hook can be trusted from a source checkout (no trust store without the packaged
+ * native boundary): this Node with its script inline, so the configuration still validates there.
  */
 function command(name: "notify" | "guard", out: string) {
   if (POSIX)
     return {
       program: join(base, "hooks", `${name}.sh`),
-      interpreter: "/bin/sh",
-      ...(name === "notify" ? { args: [out] } : {}),
+      // One through each way to name what runs a script (#2073: a named shell was always refused).
+      ...(name === "notify" ? { shell: "sh", args: [out] } : { interpreter: "/bin/sh" }),
     };
   const script =
     name === "notify"
@@ -214,9 +217,24 @@ async function settledDeliveries(daemon: TestDaemon, runId: string, refs: string
 /** Every hook file and directory under the store, by name. */
 function hookEntries(storeDir: string): string[] {
   if (!existsSync(storeDir)) return [];
-  return readdirSync(storeDir, { recursive: true, encoding: "utf8" }).filter((entry) =>
-    entry.split(/[\\/]/).some((part) => HOOK_FILES.includes(part)),
-  );
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      // The daemon is running: a lock's directory may go between its parent's listing and its own.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (HOOK_FILES.includes(entry.name)) found.push(path);
+      if (entry.isDirectory()) walk(path);
+    }
+  };
+  walk(storeDir);
+  return found;
 }
 
 /** Every line of every hook journal file, as written. Not a writer's lock, which comes and goes beside them. */
@@ -291,9 +309,9 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
     expect(notify[0]!.event).toBe("run.finished");
     const lines = () => (existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean) : []);
     if (!POSIX) {
-      // Windows: command hooks are refused. Nothing ran; the delivery ends final with a fixed code,
-      // at the trust store where it cannot open (no native boundary), else at the runner (no route).
-      expect(HOST.refusal?.code).toBe("HOOK_CONTAINMENT_PLATFORM");
+      // Windows from a source checkout: the trust store cannot open (no native boundary), so nothing
+      // is trusted and nothing ran; the delivery ends final with a fixed code. The packaged server's
+      // own run is tools/deploy/server-bundle-native-check.mjs.
       expect(lines()).toHaveLength(0);
       expect(["failed", "skipped"]).toContain(notify[0]!.state);
       expect(["refused", "untrusted", "trust-check-failed"]).toContain(notify[0]!.reasonCode);
@@ -303,8 +321,8 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
         expect(received.slice(before)).toHaveLength(0);
         return;
       }
-    } else if (VERIFIED) {
-      expect(notify[0]).toMatchObject({ state: "succeeded", attempts: 1, completion: "verified" });
+    } else if (COUNTS) {
+      expect(notify[0]).toMatchObject({ state: "succeeded", attempts: 1, completion: HOST.containment?.best });
       expect(lines()).toHaveLength(1);
       expect(JSON.parse(lines()[0]!)).toMatchObject({
         event: "run.finished",
@@ -382,6 +400,13 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
         "hooks.test",
       ]),
     );
+    // What `orrery hooks` reads off that handshake before it sends the optional parameter (#2073).
+    const hello = await call<{ hookFields?: string[] }>(daemon, "hello", {
+      client: "hooks-serve-1950",
+      protocol: PROTOCOL_VERSION,
+    });
+    expect(hello.hookFields).toEqual(["assurance"]);
+    await call(daemon, "hooks.deliveries.list", { assurance: true });
   });
 
   it("hooks.test runs a hook against a recorded event as a delivery would, and records nothing (#1944)", async () => {
@@ -418,13 +443,13 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
     });
     const lines = () => (existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean) : []);
     if (!POSIX) {
-      // Windows: nothing is trusted or contained, so nothing runs.
+      // Windows from a source checkout: nothing is trusted, so nothing runs.
       expect(answer.ok).toBe(false);
       expect(lines()).toHaveLength(linesBefore);
-    } else if (VERIFIED) {
+    } else if (COUNTS) {
       expect(answer).toMatchObject({
         ok: true,
-        result: { hookRef: "daemon/notify", event: "run.finished", outcome: "ok", completion: "verified" },
+        result: { hookRef: "daemon/notify", event: "run.finished", outcome: "ok", completion: HOST.containment?.best },
       });
       // The real program ran once, with the run's own context, under the test's own delivery id.
       expect(lines()).toHaveLength(linesBefore + 1);

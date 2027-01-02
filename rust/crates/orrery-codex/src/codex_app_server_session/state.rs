@@ -13,7 +13,7 @@ use orrery_base::{
 use orrery_contracts::acp::SessionUpdate;
 use orrery_contracts::agents::{
     AgentProcessHandle, AgentReportInput, AgentSpec, JudgePermission, LiveControlScope, SessionConfigOption,
-    SessionSecretPlan, SessionUpdateEvent, SshTransport, TurnDeliverable, summarize_update,
+    SessionSecretPlan, SessionUpdateEvent, SshTransport, TurnDeliverable,
 };
 use orrery_guards::judged_lane::{JudgedAdvice, JudgedLane, ReloadPolicy};
 use orrery_guards::permissions::PermissionEvalContext;
@@ -217,12 +217,19 @@ pub(super) struct RunningMcpCall {
     pub asked: Cell<bool>,
 }
 
+/// A turn as Codex reported its end, and whether its time limit had already passed by then.
+#[derive(Clone)]
+pub(super) struct FinishedTurn {
+    pub turn: Value,
+    pub timed_out: bool,
+}
+
 /// The turn running on the session's thread.
 pub(super) struct ActiveTurn {
     /// Codex's turn id, once `turn/start` answers.
     pub turn_id: RefCell<Option<String>>,
     /// Turns Codex finished while `turn/start` had not answered yet; dropped with the turn.
-    pub finished_early: RefCell<HashMap<String, Value>>,
+    pub finished_early: RefCell<HashMap<String, FinishedTurn>>,
     /// Agent message items that streamed deltas, so their completion does not repeat the text.
     pub streamed: RefCell<HashSet<String>>,
     /// The text of the turn's last completed agent message that is not commentary (#1172).
@@ -236,6 +243,8 @@ pub(super) struct ActiveTurn {
     /// names.
     pub reviews: RefCell<HashMap<String, String>>,
     pub cancel_reason: RefCell<Option<String>>,
+    /// The cancel was for the turn's own time limit.
+    pub timed_out: Cell<bool>,
     /// Aborted when the turn is cancelled or ends: an ask still open then is no longer answered by
     /// anyone.
     pub asks: AbortController,
@@ -266,8 +275,8 @@ pub(super) struct ActiveTurn {
     /// The turn already failed (the cancel grace ran out, or the connection ended).
     pub failed: Cell<bool>,
     /// Codex's finished turn, or why there is none.
-    pub ended: Promise<Result<Value>>,
-    end: Resolver<Result<Value>>,
+    pub ended: Promise<Result<FinishedTurn>>,
+    end: Resolver<Result<FinishedTurn>>,
 }
 
 impl ActiveTurn {
@@ -283,6 +292,7 @@ impl ActiveTurn {
             review,
             reviews: RefCell::default(),
             cancel_reason: RefCell::default(),
+            timed_out: Cell::default(),
             asks: AbortController::new(),
             turn_id_known,
             know_turn_id,
@@ -324,7 +334,7 @@ impl ActiveTurn {
         self.cancel_reason.borrow().is_some()
     }
 
-    pub fn done(&self, turn: Value) {
+    pub fn done(&self, turn: FinishedTurn) {
         self.end.resolve(Ok(turn));
     }
 
@@ -382,7 +392,8 @@ pub(super) struct Setup {
     /// Whether the handshake asks for Codex's experimental API: the one session-level switch for
     /// every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
     /// tools without it in 0.180.0. So does the exec gate (#1171): environment/add,
-    /// environment/status and thread/start `environments` are experimental.
+    /// environment/status and thread/start `environments` are experimental. A session that asks for it
+    /// for either also lists and stops its background terminals (#1652); that alone does not ask for it.
     pub experimental_api: bool,
     pub image_target: String,
     pub secret_plan: SessionSecretPlan,
@@ -426,6 +437,8 @@ pub(super) struct Session {
     /// The subagent threads Codex started for this session's thread, or for one of them (#1183), by
     /// thread id. Only their notifications and asks are taken from another thread than the session's.
     pub subagents: RefCell<IndexMap<String, Rc<CodexSubagent>>>,
+    /// What Codex last said the thread has used, until a turn's end has put it in the log (#345).
+    pub token_usage: RefCell<Option<Value>>,
     /// Each subagent turn Orrery saw start, and the session thread's turn it was for.
     pub subagent_turns: RefCell<HashMap<String, Option<String>>>,
     /// Set once Codex reported a command it was asked to stop as completed (#1299): the person
@@ -436,6 +449,10 @@ pub(super) struct Session {
     pub checked_sandbox: RefCell<Option<Value>>,
     /// Whether a command step is running: at most one, and never beside a turn (#1180).
     pub running_command: Cell<bool>,
+    /// Whether Codex may have run a command in this session, whose sandbox can leave directories
+    /// behind (#1068). Set by a turn or a command step, not by a command Codex reports: Codex can
+    /// report one only after it runs, and a cancel and close can come first.
+    pub may_have_run: Cell<bool>,
     /// A person's reasons for declining that are known not to have reached the turn they were about
     /// (#1174): it ended first, or Codex answered the steer with an error. Each goes to the model
     /// ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
@@ -529,10 +546,12 @@ impl Session {
             command_news: Notify::new(),
             cancelled_turns: RefCell::default(),
             subagents: RefCell::default(),
+            token_usage: RefCell::default(),
             subagent_turns: RefCell::default(),
             cancel_not_carried_out: Cell::default(),
             checked_sandbox: RefCell::default(),
             running_command: Cell::default(),
+            may_have_run: Cell::default(),
             undelivered: RefCell::default(),
             turn_ids: RefCell::default(),
             rewinding: Cell::default(),
@@ -670,12 +689,7 @@ impl Session {
     }
 
     pub fn emit(&self, update: SessionUpdate) {
-        let event = SessionUpdateEvent {
-            session_id: self.thread_id(),
-            summary: summarize_update(&update),
-            raw: update,
-            at: self.now(),
-        };
+        let event = SessionUpdateEvent::new(self.thread_id(), update, self.now());
         self.listeners.emit(&event);
     }
 

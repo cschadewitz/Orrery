@@ -64,6 +64,8 @@ export interface AnswerCardProps {
   question: string;
   /** One line under the question: where it came from. */
   subtitle: ReactNode;
+  /** A short note under that line, such as that a phone may answer this gate too (#476). */
+  reachNote?: string | undefined;
   /** The exact command or path, verbatim and in mono. Permission asks only. */
   command?: string | undefined;
   /** Text the agent shows with the ask, verbatim, such as a plan (#1135). Permission asks only. */
@@ -122,6 +124,7 @@ export function AnswerCard({
   command,
   detail,
   detailNote,
+  reachNote,
   judgeNote,
   noteReach,
   options: offeredOptions,
@@ -290,6 +293,7 @@ export function AnswerCard({
       >
         <p className={`orrery-card__q ${textClass("body-strong")}`}>{question}</p>
         <div className={`orrery-card__sub ${textClass("caption")}`}>{subtitle}</div>
+        {reachNote !== undefined && <p className={`orrery-card__detail-note ${textClass("caption")}`}>{reachNote}</p>}
         {command !== undefined && <div className={`orrery-card__cmd ${textClass("mono-log")}`}>{command}</div>}
         {/* Scrolls inside its own box, so a long plan never pushes the answer off the card;
             focusable, so it scrolls from the keyboard too. */}

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ResponseMessage } from "@orrery/protocol";
-import { readinessRpcResult } from "./mcp-operator-production-fixture.js";
+import { readinessRpcResult, stableApprovals, ToolRefusal } from "./mcp-operator-production-fixture.js";
 
 const refused = (code: string, message: string, details?: Record<string, unknown>): ResponseMessage => ({
   kind: "response",
@@ -30,4 +30,35 @@ it("fails closed if a future refusal changes the known error shape", () => {
   expect(() =>
     readinessRpcResult(refused("RUN_STATE", "Event observation history changed", { unknown: true })),
   ).toThrow();
+});
+
+const generic = "Orrery refused the operation; refresh authority, target and current state before retrying";
+const refusal = (tool: string, code: string, message = generic) =>
+  new ToolRefusal(tool, [{ type: "text", text: JSON.stringify({ error: { code, message } }) }]);
+
+it("reads approvals again after a changed snapshot, and returns the page that answered", async () => {
+  const page = { items: [] };
+  let reads = 0;
+  const read = () => (++reads < 3 ? Promise.reject(refusal("list_approvals", "RUN_STATE")) : Promise.resolve(page));
+  expect(await stableApprovals(read)).toBe(page);
+  expect(reads).toBe(3);
+});
+it("throws a changed snapshot that outlasts the limit", async () => {
+  const error = refusal("list_approvals", "RUN_STATE");
+  let reads = 0;
+  const read = () => (reads++, Promise.reject(error));
+  await expect(stableApprovals(read, 60)).rejects.toBe(error);
+  expect(reads).toBeGreaterThan(1);
+});
+it.each([
+  ["a refused mutation", refusal("answer_request", "RUN_STATE")],
+  ["another read", refusal("list_runs", "RUN_STATE")],
+  ["an authorization refusal", refusal("list_approvals", "AUTH_FORBIDDEN")],
+  ["another message", refusal("list_approvals", "RUN_STATE", "Target changed; discover Orrery and reselect")],
+  ["an ordinary failure", new Error("MCP refused list_approvals")],
+])("does not read again after %s", async (_name, error) => {
+  let reads = 0;
+  const read = () => (reads++, Promise.reject(error));
+  await expect(stableApprovals(read)).rejects.toBe(error);
+  expect(reads).toBe(1);
 });

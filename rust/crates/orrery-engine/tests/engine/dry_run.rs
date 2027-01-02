@@ -34,6 +34,8 @@ use pretty_assertions::assert_eq;
 use crate::harness::{Harness, shipped_workflows};
 use crate::support::{Custom, completed, executors, starting, workflow};
 
+mod recorded_steps;
+
 const MAX_PROMPT: usize = DRY_RUN_MAX_PROMPT_BYTES as usize;
 const MAX_PROMPTS: usize = DRY_RUN_MAX_PROMPTS_BYTES as usize;
 

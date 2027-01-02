@@ -31,6 +31,9 @@
 //!   provisional, and publication holds it with `verify-provisional`. Available, its candidates can be
 //!   input-bound and pass every gate, and are pushed when the publish token is granted and readable.
 //! - **Publication** is `FeedbackPublication`, unchanged.
+//! - **A person's stop** (`settle_effect`, `triggers.settleEffect`) takes its turn with the cycles in this
+//!   process, under the same tenure, so an effect is never stopped while a sweep may be sending it. The
+//!   caller's right to stop it is asked again once its turn comes, and again as the stop is written.
 //! - **Storage:** lanes, batches, dispatch intents and the lane fence counter under `<store>/feedback`,
 //!   the effect outboxes under `<store>/effects` (`feedback_files`), the comment tag key in the auth
 //!   directory (`feedback_effect_key`), and publication's scratch repositories under
@@ -56,7 +59,7 @@ use orrery_base::{
 use orrery_engine::orchestrator::Orchestrator;
 use orrery_fetch::Fetch;
 use orrery_model::features::feature_enabled;
-use orrery_model::{FeedbackBinding, FeedbackBindingState, FeedbackProvider, OrreryConfig};
+use orrery_model::{FeedbackBinding, FeedbackBindingState, FeedbackLane, FeedbackProvider, OrreryConfig};
 use orrery_protocol::generated::TriggersChangedParamsKind;
 use orrery_store::{
     FeedbackEffectOutbox, FeedbackLaneStore, FeedbackLaneWriter, FileFeedbackBindingStore, HeldLease, InboxFence,
@@ -70,6 +73,9 @@ use crate::dispatcher::{FeedbackDispatchOutcome, FeedbackDispatcher};
 use crate::feedback_files::feedback_fence;
 use crate::github::{FEEDBACK_INTAKE_LEASE, FeedbackIntakePoller};
 use crate::publish::git_publisher::GitRunner;
+use crate::publish::publication::{
+    FeedbackAuthorize, FeedbackOpenEffect, FeedbackSettled, effect_moved, feedback_effect_ids,
+};
 use crate::publish::publishing_sweep::{FeedbackPublished, FeedbackPublishingOutcome, FeedbackPublishingSweep};
 use crate::recovery::{FeedbackRecovered, FeedbackRecoveryOutcome, FeedbackRecoverySweep};
 use crate::trigger_admission::TriggerAdmissions;
@@ -230,6 +236,8 @@ struct Pipeline {
     changed: Option<TriggerChangeListener>,
     current: RefCell<Option<Held>>,
     closed: Cell<bool>,
+    /// Cycles and a person's settlements, one at a time in this process, in the order asked for.
+    turn: tokio::sync::Mutex<()>,
     /// The cycles, once started.
     cycles: RefCell<Option<Promise<()>>>,
     /// Ends the wait between two cycles.
@@ -261,6 +269,7 @@ pub fn create_feedback_pipeline(wiring: FeedbackPipelineWiring) -> Option<Feedba
         changed,
         current: RefCell::default(),
         closed: Cell::new(false),
+        turn: tokio::sync::Mutex::default(),
         cycles: RefCell::default(),
         stop: AbortController::new(),
     })))
@@ -277,6 +286,18 @@ impl FeedbackPipeline {
     pub async fn cycle(&self) -> Result<FeedbackPipelineCycle> {
         let pipeline = self.0.clone();
         finish(async move { pipeline.cycle().await }).await
+    }
+
+    /// Stop one open effect of this workspace's repository, after a cycle in progress
+    /// ([`FeedbackPublishingSweep::settle`]). Refused while another process runs the stages.
+    pub async fn settle_effect(
+        &self,
+        repository_id: i64,
+        effect: FeedbackOpenEffect,
+        authorize: FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        let pipeline = self.0.clone();
+        finish(async move { pipeline.settle_effect(repository_id, &effect, &authorize).await }).await
     }
 
     /// Run a cycle now and then one 30 seconds after each, until [`close`](Self::close).
@@ -299,6 +320,7 @@ impl FeedbackPipeline {
             if let Some(cycles) = cycles {
                 cycles.await;
             }
+            let _turn = pipeline.turn.lock().await;
             pipeline.end_tenure().await;
         })
         .await;
@@ -440,7 +462,47 @@ impl Pipeline {
         })
     }
 
+    async fn settle_effect(
+        &self,
+        repository_id: i64,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        let _turn = self.turn.lock().await;
+        // The turn may have come long after the call: nothing is taken or read for a caller who lost the
+        // right to it.
+        authorize()?;
+        let effect_id = &effect.effect_id;
+        if self.closed.get() || !self.hold().await? {
+            let message = "another process is running this workspace's feedback triggers";
+            return Err(
+                OrreryError::new(ErrorCode::NotSupported, message).with_details(json!({ "effectId": effect_id }))
+            );
+        }
+        let workspace_id = &self.wired.wiring.workspace_id;
+        let of_effect = |lane: &FeedbackLane| {
+            let ids = lane.active_batch_id.as_deref().map(feedback_effect_ids);
+            lane.key.workspace_id == *workspace_id
+                && lane.key.repository_id == repository_id
+                && ids.is_some_and(|ids| [ids.push, ids.comment].contains(effect_id))
+        };
+        let Some(lane) = self.wired.lanes.list().await?.into_iter().find(of_effect) else {
+            return Err(effect_moved(effect_id));
+        };
+        let settled = self.stages()?.publishing.settle(&lane.key, effect, authorize).await?;
+        let binding = self.wired.binding_of(repository_id).await?;
+        if let (Some(binding), Some(changed)) = (binding, &self.changed) {
+            let at = self.wired.clock.iso_now();
+            changed(&TriggerChange {
+                pr_number: Some(lane.key.pr_number),
+                ..TriggerChange::new(&binding.binding_id, TriggersChangedParamsKind::Lane, &at)
+            });
+        }
+        Ok(settled)
+    }
+
     async fn cycle(&self) -> Result<FeedbackPipelineCycle> {
+        let _turn = self.turn.lock().await;
         if self.closed.get() {
             return Ok(FeedbackPipelineCycle::Closed);
         }

@@ -184,7 +184,7 @@ Orrery's own command line there over the same kind of config-free ssh:
 
 ```
 <server command> auth issue desktop-<host name>-<installation id> --preset client|owner|viewer \
-  --expires-at <now + 90 days> --label orrery-app-<profile> [--config <workspace config>] --json
+  --expires-at <now + 90 days> --label orrery-app-<profile>-<random> [--config <workspace config>] --json
 ```
 
 The profile's **Sign in as** choice picks the preset. **Client**, the default, starts runs
@@ -250,6 +250,20 @@ switches: the staged credential waits for the next connect, and the one in use s
 If the daemon refuses a credential that was just issued, or answers from another
 workspace than before, the CLI issued it for another workspace than the daemon's on
 that port, so the app revokes it again and asks for the profile's workspace config.
+A sign-in that fails after the CLI issued a credential takes it back too. Each attempt asks for
+a label of its own and is written to `<userData>/remote-daemons/sign-in-attempts.json` (what was
+asked for, no secrets) before the CLI runs. The app accepts an answer only with exactly that
+principal, label and expiry, for a credential the profile does not have yet. When the answer cannot
+be used, for example because a shell start-up file prints text around it, the app looks in `auth list --json`, on the same server
+behind the same host keys and for the same workspace config, for the credential with exactly that
+principal, label and expiry, and revokes it. It never revokes by an id that is only in the
+answer. When the answer is lost with the connection, the next connect, or removing the profile,
+does the same. An attempt stays in the file until its credential is revoked, is on the
+profile's list still to revoke, has expired, or is not in the server's list after the command
+ended. If the app cannot know that the command ended, it takes ten minutes as long enough. That
+is a guess: a command that issues even later leaves a credential that lasts until it expires. A
+profile with 32 unsettled attempts asks for no new credential until the server's list can be read, and no profile does while the
+file itself cannot be read or written.
 Concurrent connects of one profile share a single setup, so the server issues one
 credential. Tokens are never printed, logged or written anywhere but the keychain.
 

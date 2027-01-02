@@ -46,7 +46,10 @@ fn invalidates_the_old_callback(mode: Mode) {
         if mode != Mode::Timeout {
             session.cancel().await.unwrap();
         }
-        assert_eq!(first.await.unwrap().unwrap().stop_reason, StopReason::Cancelled);
+        let ended = first.await.unwrap().unwrap();
+        assert_eq!(ended.stop_reason, StopReason::Cancelled);
+        // Only the turn's own time limit is marked (#2671).
+        assert_eq!(ended.timed_out, mode == Mode::Timeout);
         until(|| *decisions.borrow() == ["ask:expired"]).await;
         assert!(waits.borrow()[0].invocation.signal.aborted());
         if mode == Mode::Timeout {

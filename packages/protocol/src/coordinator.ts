@@ -284,6 +284,21 @@ export const CoordinatorThreadSummaryViewSchema = z.object({
 });
 export type CoordinatorThreadSummaryView = z.infer<typeof CoordinatorThreadSummaryViewSchema>;
 
+/** The longest agent id or model name a daemon reports in a `CoordinatorHostView`. */
+export const COORDINATOR_HOST_NAME_MAX = 200;
+
+/**
+ * The agent that answers in a thread, and its model (2.189, #2255). No `agentId`: the daemon has no
+ * `coordinator.agent`, so nothing answers. No `model`: no session of the thread has reported one
+ * since the daemon started. The agent is the one the configuration names now; the model is what the
+ * thread's session last reported, never the configured one repeated.
+ */
+export const CoordinatorHostViewSchema = z.object({
+  agentId: z.string().min(1).max(COORDINATOR_HOST_NAME_MAX).optional(),
+  model: z.string().min(1).max(COORDINATOR_HOST_NAME_MAX).optional(),
+});
+export type CoordinatorHostView = z.infer<typeof CoordinatorHostViewSchema>;
+
 export const CoordinatorMessageViewSchema = z.object({
   seq: z.number().int().nonnegative(),
   at: z.string(),
@@ -393,7 +408,8 @@ export type CoordinatorWatchState = z.infer<typeof CoordinatorWatchStateSchema>;
 /**
  * Where a fire stands: `waiting` for a turn of the coordinator to be told of it, `told` (a turn
  * answered it), `withheld` (kept from every prompt: `withheld` says why) or `dropped` (its watch
- * ended in a way that wakes no turn before one was told: fail closed).
+ * ended in a way that wakes no turn before one was told: fail closed; or every turn started for it
+ * failed, and it gets no other, #2676).
  */
 export const CoordinatorFireStateSchema = z.enum(["waiting", "told", "withheld", "dropped"]);
 export type CoordinatorFireState = z.infer<typeof CoordinatorFireStateSchema>;
@@ -488,6 +504,11 @@ export const CoordinatorThreadViewSchema = CoordinatorThreadSummaryViewSchema.ex
    * daemon before 2.91.
    */
   notifications: z.array(CoordinatorNotificationViewSchema).optional(),
+  /**
+   * What answers in this thread now (2.189, #2255), whole on every page. Absent on a closed thread,
+   * and from a daemon before 2.189, which says nothing about it.
+   */
+  host: CoordinatorHostViewSchema.optional(),
 });
 export type CoordinatorThreadView = z.infer<typeof CoordinatorThreadViewSchema>;
 
@@ -523,6 +544,8 @@ export const CoordinatorThreadsListResultSchema = z.object({
   total: z.number().int().nonnegative(),
   /** Present when more matched after this page: pass it back as `cursor`. */
   nextCursor: CoordinatorThreadsListCursorSchema.optional(),
+  /** The agent a new thread here would have (2.189, #2255), without a model. Absent before 2.189. */
+  host: CoordinatorHostViewSchema.optional(),
   asOf: z.string(),
 });
 export type CoordinatorThreadsListResult = z.infer<typeof CoordinatorThreadsListResultSchema>;

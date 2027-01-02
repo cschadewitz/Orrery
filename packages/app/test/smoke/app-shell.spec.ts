@@ -176,9 +176,9 @@ const AUDITED = [
 /**
  * The surfaces a daemon has to offer before the rail shows them, so this smoke's daemon, which
  * runs with no incubating flag, has none of them: Views (#1971) is in the rail only while the
- * focused daemon lists `ui.views.list`, and Evals (#2475) `evals.suites.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
+ * focused daemon lists `ui.views.list`, Evals (#2475) `evals.suites.list` and Memory (#1407) `memory.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
  */
-const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views", "evals"];
+const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views", "evals", "memory"];
 /** What the rail holds against this smoke's daemon. */
 const RAIL = SURFACE_IDS.filter((id) => !OFFERED_BY_THE_DAEMON.includes(id));
 
@@ -287,7 +287,7 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // daemon lists each method; no answer carries a token.
     "dashboard",
     "deepLink",
-    // #472's paired phones (incubating `mobile-companion`, #2323): pair, list, rename and revoke,
+    // #472's paired phones (experimental `mobile-companion`, #2323): pair, list, rename and revoke,
     // offered only while the daemon lists `devices.list`; each call needs `devices.manage`.
     "devices",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
@@ -356,8 +356,13 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "storeSwitch",
     "templates",
     // `triggers` is the feedback-trigger view (#1852, experimental `feedback-triggers`): the
-    // trigger reads and pause/resume only.
+    // trigger reads, pause/resume, and a person's stop of one push or comment whose outcome nobody
+    // can decide (#2752), which the daemon allows only with `triggers.manage`.
     "triggers",
+    // #2684's text that is still in a field when the window closes: the renderer tells main whether
+    // there is some, main asks for it to be handed over, and the renderer says when that is done.
+    // The text itself never crosses it. Added in #2726.
+    "typedText",
     // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the
     // person's own views and the choices that are theirs (which revision, pin, rename, delete).
     // Typed calls to the focused daemon; no spec is written from here and nothing in one is run.
@@ -701,9 +706,11 @@ test("no surface is passed off as unbuilt", async () => {
      new one cannot join the rail unaudited the way Workflows did, and none of them still
      shows the placeholder. */
   expect(AUDITED.map((surface) => surface.id).sort()).toEqual([...RAIL].sort());
-  /* A surface the daemon does not offer is not in the rail and has no key (#1971). */
+  /* A surface the daemon does not offer is not in the rail and has no key (#1971). The tenth has
+     no key with any daemon: there are nine digits, and 0 resets the zoom. */
   for (const id of OFFERED_BY_THE_DAEMON) {
-    await page.keyboard.press(`ControlOrMeta+Digit${SURFACE_IDS.indexOf(id) + 1}`);
+    const digit = SURFACE_IDS.indexOf(id) + 1;
+    if (digit <= 9) await page.keyboard.press(`ControlOrMeta+Digit${digit}`);
     await expect(page.locator(`main.orrery-main[data-surface="${id}"]`)).toHaveCount(0);
     await expect(page.locator(".orrery-sidebar button.orrery-nav")).toHaveCount(RAIL.length);
   }

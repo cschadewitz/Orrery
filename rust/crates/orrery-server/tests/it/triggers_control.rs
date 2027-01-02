@@ -2,10 +2,11 @@
 //! transport and guard: pause and resume at the revision the caller read, on the binding store's
 //! rules, a suspension never replaced by a pause, `cancel` only where the daemon can cancel, only
 //! after the binding is paused and only of the runs it held then, with a resume racing both;
+//! an effect left open settled for the reason the caller was shown (#454, 2.180);
 //! `triggers.manage` and nothing less, an audit record naming the binding, and provenance only from a
 //! dispatch intent. Synthetic ids only. (packages/daemon/test/triggers-control-1852.test.ts)
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -21,19 +22,24 @@ use orrery_core::features::only_features;
 use orrery_core::template::TemplateRegistry;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_js::json::from_value;
-use orrery_model::{FeedbackBinding, FeedbackBindingState};
+use orrery_model::{
+    FeedbackBinding, FeedbackBindingState, FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackReasonCode,
+};
 use orrery_protocol::generated::runs::{RUNS_GET_RESULT_SCHEMA, RUNS_LIST_RESULT_SCHEMA};
-use orrery_protocol::generated::triggers::TRIGGERS_SET_ENABLED_RESULT_SCHEMA;
+use orrery_protocol::generated::triggers::{TRIGGERS_SET_ENABLED_RESULT_SCHEMA, TRIGGERS_SETTLE_EFFECT_RESULT_SCHEMA};
 use orrery_reads::read_model::ReadModel;
 use orrery_run::model::AgentRegistry;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl, SessionFactory, SessionOrigin};
 use orrery_server::methods::TriggerSources;
 use orrery_store::{FileFeedbackBindingStore, memory_stores};
 use orrery_testkit::assert_includes;
+use orrery_triggers::publish::publication::{FeedbackOpenEffect, FeedbackSettled, FeedbackSettledBy};
 use orrery_triggers::triggers_control::{
-    CancelRuns, HeldRuns, TriggerCancelOutcome, TriggerHeldRun, TriggerNotCancelled, TriggersControlSource,
+    CancelRuns, HeldRuns, SettleEffect, TriggerCancelOutcome, TriggerHeldRun, TriggerNotCancelled,
+    TriggersControlSource,
 };
 use pretty_assertions::assert_eq;
+use tokio::sync::Notify;
 
 use crate::support::{TokenAuth, hello, rpc_as, run, sources};
 use crate::triggers_fixture::{
@@ -127,6 +133,7 @@ async fn engine_with_runs() -> Rc<Orchestrator> {
 struct ControlOptions {
     held: Option<HeldRuns>,
     cancel: Option<CancelRuns>,
+    settle: Option<SettleEffect>,
     read_only: bool,
 }
 
@@ -204,6 +211,7 @@ impl Setup {
                 bindings: store.clone(),
                 held_runs: options.held,
                 cancel_runs: options.cancel,
+                settle_effect: options.settle,
             }),
         };
         let served = Served::with(auth, policy, sources, triggers).await;
@@ -633,6 +641,130 @@ fn a_runs_trigger_is_not_sent_with_the_flag_off() {
         let gate = json!({ "runId": "run-gate" });
         let got = ctx.served.call(&ctx.viewer, "runs.get", gate).await;
         assert_eq!(result(&got, &RUNS_GET_RESULT_SCHEMA)["run"].get("trigger"), None);
+        ctx.close().await;
+    });
+}
+
+const SETTLE: &str = "triggers.settleEffect";
+
+fn settling(binding_id: &str) -> Json {
+    json!({ "bindingId": binding_id, "effectId": "push-1", "reason": "effect-uncertain" })
+}
+
+#[test]
+fn asks_the_source_to_settle_the_bindings_effect_answers_its_outcome_and_audits_the_binding() {
+    run(async {
+        let _flag = only_features(&["feedback-triggers"]);
+        let asked: Rc<RefCell<Vec<(String, FeedbackOpenEffect)>>> = Rc::default();
+        let asks = asked.clone();
+        let settle: SettleEffect = Rc::new(move |binding, effect, authorize| {
+            authorize().unwrap();
+            asks.borrow_mut().push((binding.binding_id, effect.clone()));
+            let at = "2026-12-10T12:00:00.000Z".to_owned();
+            let outcome = FeedbackEffectOutcomePush {
+                reason: Some(FeedbackReasonCode::SettledByPerson),
+                ..FeedbackEffectOutcomePush::new(effect.effect_id, FeedbackEffectOutcomeKind::Failed, at)
+            };
+            let settled = FeedbackSettled {
+                by: FeedbackSettledBy::Person,
+                outcome: outcome.into(),
+            };
+            Box::pin(async move { Ok(settled) })
+        });
+        let ctx = Setup::new(ControlOptions {
+            settle: Some(settle),
+            ..ControlOptions::default()
+        })
+        .await;
+        let answer = ctx.served.call(&ctx.owner, SETTLE, settling("fb_widgets")).await;
+        assert_eq!(
+            *result(&answer, &TRIGGERS_SETTLE_EFFECT_RESULT_SCHEMA),
+            json!({
+                "bindingId": "fb_widgets",
+                "effectId": "push-1",
+                "settledBy": "person",
+                "kind": "push",
+                "outcome": "failed",
+                "reason": "settled-by-person",
+            })
+        );
+        {
+            let records = ctx.served.auth.audit.records.borrow();
+            let mut settled = records
+                .iter()
+                .filter(|record| record.operation.as_deref() == Some(SETTLE));
+            assert!(settled.any(|record| {
+                let target = record.target.as_ref().unwrap();
+                target.len() == 1 && target["bindingId"] == "fb_widgets"
+            }));
+        }
+        let unknown = ctx.served.call(&ctx.owner, SETTLE, settling("fb_none")).await;
+        refused(&unknown, "TRIGGER_NOT_FOUND");
+        // `triggers.read` is not enough, and the reason shown is required.
+        let read_only = ctx.served.call(&ctx.reader, SETTLE, settling("fb_widgets")).await;
+        refused(&read_only, "AUTH_FORBIDDEN");
+        let unsaid = json!({ "bindingId": "fb_widgets", "effectId": "push-1" });
+        assert_includes(
+            &ctx.served.call(&ctx.owner, SETTLE, unsaid).await,
+            json!({ "ok": false }),
+        );
+        let shown = FeedbackOpenEffect {
+            effect_id: "push-1".to_owned(),
+            reason: "effect-uncertain".to_owned(),
+        };
+        assert_eq!(*asked.borrow(), [("fb_widgets".to_owned(), shown)]);
+        ctx.close().await;
+    });
+}
+
+/// Behind a cycle in progress the caller's credential is revoked: the source's second check, on the
+/// credential as it stands then, refuses.
+#[test]
+fn asks_for_triggers_manage_again_when_the_source_does() {
+    run(async {
+        let _flag = only_features(&["feedback-triggers"]);
+        let (reached, turn) = (Rc::new(Notify::new()), Rc::new(Notify::new()));
+        let written = Rc::new(Cell::new(false));
+        let (at, opened, writes) = (reached.clone(), turn.clone(), written.clone());
+        let settle: SettleEffect = Rc::new(move |_, _, authorize| {
+            let (at, opened, writes) = (at.clone(), opened.clone(), writes.clone());
+            Box::pin(async move {
+                authorize()?;
+                at.notify_one();
+                opened.notified().await;
+                authorize()?;
+                writes.set(true);
+                Err(OrreryError::plain("written"))
+            })
+        });
+        let ctx = Setup::new(ControlOptions {
+            settle: Some(settle),
+            ..ControlOptions::default()
+        })
+        .await;
+        let grants = [Permission::TriggersRead, Permission::TriggersManage];
+        let manager = ctx.served.issue("manager", &grants).await;
+        let answer = ctx.served.call(&manager.token, SETTLE, settling("fb_widgets"));
+        let revoked = async {
+            reached.notified().await;
+            let credentials = &ctx.served.auth.credentials;
+            credentials.revoke(&manager.credential.id).await.unwrap();
+            turn.notify_one();
+        };
+        let (answer, ()) = tokio::join!(answer, revoked);
+        refused(&answer, "AUTH_FORBIDDEN");
+        assert!(!written.get());
+        ctx.close().await;
+    });
+}
+
+#[test]
+fn a_source_that_cannot_settle_does_not_offer_it() {
+    run(async {
+        let _flag = only_features(&["feedback-triggers"]);
+        let ctx = Setup::new(ControlOptions::default()).await;
+        let answer = ctx.served.call(&ctx.owner, SETTLE, settling("fb_widgets")).await;
+        refused(&answer, "PROTOCOL_METHOD");
         ctx.close().await;
     });
 }

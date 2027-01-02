@@ -10,6 +10,7 @@
 
 mod acceptance;
 mod child;
+mod control;
 mod daemon;
 mod failure_matrix;
 mod pipeline;

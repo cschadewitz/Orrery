@@ -5,16 +5,18 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use orrery_auth::devices::DeviceRegistry;
+use orrery_auth::principal::Permission;
 use orrery_auth::resources::RunAccessKind;
 use orrery_auth::{Authorizer, DaemonAuthOptions};
 use orrery_base::{Clock, system_clock};
 use orrery_dashboard::devices_model::{DeviceRenewAuthority, DevicesModel, DevicesModelOptions};
 use orrery_dashboard::mobile_commands::{
-    MobileCommands, MobileCommandsOptions, OperatorMobileCommandOptions, operator_mobile_command_handlers,
+    MobileCommands, MobileCommandsOptions, OperatorMobileCommandOptions, device_command_principal,
+    operator_mobile_command_handlers,
 };
 use orrery_dashboard::mobile_facade::{
-    MobileDeviceAuthorityOptions, MobileFacade, MobileFacadeOptions, MobileRenew, OperatorMobileSourceOptions,
-    mobile_device_authority, operator_mobile_source,
+    MobileDeviceAuthorityOptions, MobileFacade, MobileFacadeOptions, MobilePhoneGates, MobileRenew,
+    OperatorMobileSourceOptions, mobile_device_authority, operator_mobile_source,
 };
 use orrery_dashboard::mobile_outbox::{
     AllowsRun, AtBoundary, MOBILE_OUTBOX_FILE, MobileOutbox, MobileOutboxOptions, read_push_health,
@@ -147,15 +149,37 @@ pub(super) fn mount(
             model.renew(&params, &device).await
         })
     });
+    let commands_served = commanding.is_some();
+    let commanding = commanding.filter(|(_, workspace_id, _)| !workspace_id.is_empty());
+    // Whether a device may answer a phone gate of a run (#476, protocol 2.172): exactly what a
+    // `mobile.commandPrepare` of an answer checks first, so an item never offers what its preparation
+    // would refuse for who the device is.
+    let answers_served = commanding.is_some();
+    let phone_gates: MobilePhoneGates = {
+        let authorizer = authorizer.clone();
+        Rc::new(move |viewer, run_id| {
+            let authorizer = authorizer.clone();
+            Box::pin(async move {
+                if !answers_served || viewer.confirm_key.as_ref().is_none_or(String::is_empty) {
+                    return Ok(false);
+                }
+                let Ok(principal) = device_command_principal(&viewer, Permission::InputsAnswer) else {
+                    return Ok(false);
+                };
+                let allowed = authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await;
+                Ok(allowed.unwrap_or(false))
+            })
+        })
+    };
     let facade = Rc::new(MobileFacade::new(MobileFacadeOptions {
         // The feed needs somewhere to push to: the socket, which exists only with an event feed.
         watch: sources.source.is_some(),
-        commands: commanding.is_some(),
+        commands: commands_served,
+        phone_gates: Some(phone_gates),
         renew: Some(renew),
         ..MobileFacadeOptions::new(identity, source.clone(), authorizer.clone())
     }));
-    let commands = commanding.filter(|(_, workspace_id, _)| !workspace_id.is_empty());
-    let commands = commands.map(|(control, workspace_id, commands)| {
+    let commands = commanding.map(|(control, workspace_id, commands)| {
         Rc::new(MobileCommands::new(MobileCommandsOptions {
             facade: facade.clone(),
             registry: registry.clone(),

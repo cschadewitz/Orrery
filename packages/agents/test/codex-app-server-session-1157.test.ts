@@ -128,7 +128,7 @@ function scriptedHost(answers: Record<string, Responder>) {
   const spawnAgent = vi.fn(async (_spec: unknown) => handle);
   const host = new LocalHost({ id: "local", type: "local" }) as AgentHost;
   host.spawnAgent = spawnAgent;
-  return { host, peer, spawnAgent, kill, exit, stdout };
+  return { host, peer, spawnAgent, kill, exit, stdout, handle };
 }
 
 const NO_ANSWER = Symbol("no answer");
@@ -195,6 +195,75 @@ const open = (host: AgentHost, more: Partial<Parameters<typeof openCodexAppServe
     ...VERIFIED_IMAGE,
     ...more,
   });
+
+describe("token usage (#345)", () => {
+  const TOTAL = {
+    totalTokens: 1050,
+    inputTokens: 1000,
+    cachedInputTokens: 800,
+    cacheWriteInputTokens: 100,
+    outputTokens: 50,
+    reasoningOutputTokens: 20,
+  };
+  const used = (peer: Peer, times: number) =>
+    peer.notify("thread/tokenUsage/updated", {
+      threadId: "thr_1",
+      turnId: "turn_1",
+      tokenUsage: {
+        total: Object.fromEntries(Object.entries(TOTAL).map(([k, n]) => [k, n * times])),
+        last: TOTAL,
+        modelContextWindow: times === 1 ? 272_000 : null,
+      },
+    });
+  const run = async (play: (peer: Peer) => void, status = "completed") => {
+    const s = scriptedHost({
+      ...BASE,
+      "turn/start": (_msg, peer) => {
+        setImmediate(() => {
+          play(peer);
+          const error = status === "failed" ? { message: "no", codexErrorInfo: null, additionalDetails: null } : null;
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: "turn_1", status, error } });
+        });
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host);
+    const said: unknown[] = [];
+    session.onUpdate((e) => said.push(e.summary));
+    await session.prompt("go").catch(() => undefined);
+    await session.close();
+    return said;
+  };
+
+  it("logs the thread's running totals once a turn, however many model calls it made", async () => {
+    expect(await run((peer) => (used(peer, 1), used(peer, 2)))).toEqual([
+      {
+        kind: "usage_update",
+        // Codex did not say how large the context window is.
+        text: "1,050 context tokens used",
+        tokens: { input: 2000, cachedInput: 1600, cacheWrite: 200, output: 100 },
+      },
+    ]);
+    expect(await run((peer) => used(peer, 1))).toMatchObject([{ text: "1,050 of 272,000 context tokens used" }]);
+  });
+
+  it("keeps what a failed turn used, and says nothing for a turn that reported none", async () => {
+    expect(await run((peer) => used(peer, 1), "failed")).toMatchObject([{ tokens: { input: 1000, output: 50 } }]);
+    expect(await run(() => undefined)).toEqual([]);
+  });
+
+  it("says the totals leave work out once Codex started a subagent", async () => {
+    const said = await run((peer) => {
+      peer.notify("item/completed", {
+        threadId: "thr_1",
+        turnId: "turn_1",
+        item: { type: "subAgentActivity", id: "i1", kind: "started", agentThreadId: "thr_2", agentPath: "/root/a" },
+      });
+      used(peer, 1);
+    });
+    expect(said).toMatchObject([{ tokens: { input: 1000, partial: true } }]);
+  });
+});
 
 describe("account and usage limits (#1164)", () => {
   const CHATGPT = (userId = "user-1") => ({
@@ -465,7 +534,10 @@ describe("account and usage limits (#1164)", () => {
     await settle();
     abort.abort("stop");
     await expect(cancelled).resolves.toMatchObject({ stopReason: "cancelled" });
-    await expect(session.prompt("late", { timeoutMs: 30 })).resolves.toMatchObject({ stopReason: "cancelled" });
+    await expect(session.prompt("late", { timeoutMs: 30 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
+    });
     // past the cancel grace: the session was not stopped, and the held re-read still decides
     await new Promise((r) => setTimeout(r, 60));
     expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(false);
@@ -1447,6 +1519,30 @@ describe("a turn", () => {
     await session.close();
   });
 
+  it("hands over a picture a tool returned beside an update that only notes it (#2536)", async () => {
+    const data = Buffer.from("a picture, told apart by nothing here").toString("base64");
+    const call = { type: "mcpToolCall", id: "m1", server: "browser", tool: "screenshot", arguments: {} };
+    const content = [
+      { type: "text", text: "the page" },
+      { type: "image", data, mimeType: "image/png" },
+    ];
+    const s = scriptedHost(
+      turnPlaying((peer) => {
+        item(peer, "item/started", { ...call, status: "inProgress", result: null, error: null });
+        item(peer, "item/completed", { ...call, status: "completed", result: { content }, error: null });
+      }),
+    );
+    const session = await open(s.host);
+    const events: SessionUpdateEvent[] = [];
+    session.onUpdate((e) => events.push(e));
+    await session.prompt("go");
+    expect(events.map((e) => e.media)).toEqual([undefined, [{ data, mediaType: "image/png" }]]);
+    expect(events[1]!.summary.result!.text).toContain("the page");
+    expect(events[1]!.summary.result!.text).toContain("[image]");
+    expect(JSON.stringify(events.map((e) => e.summary))).not.toContain(data);
+    await session.close();
+  });
+
   it("reports a message, a command and a patch as ACP updates, then end_turn", async () => {
     const cmd = {
       type: "commandExecution",
@@ -1559,6 +1655,61 @@ describe("a turn", () => {
       threadId: "thr_1",
       turnId: "turn_1",
     });
+    await session.close();
+  });
+
+  it("says that its time limit ended a running turn (#2671)", async () => {
+    const s = scriptedHost(turnPlaying(() => undefined, "none"));
+    const session = await open(s.host);
+    await expect(session.prompt("go", { timeoutMs: 50 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
+    });
+    await session.close();
+  });
+
+  it("counts a turn that completes after its time limit as cut off (#2671)", async () => {
+    const s = scriptedHost({
+      ...turnPlaying(() => undefined, "none"),
+      // Codex finished the turn before it saw the interrupt.
+      "turn/interrupt": (msg, peer) => {
+        peer.notify("turn/completed", {
+          threadId: "thr_1",
+          turn: { id: msg.params!["turnId"], status: "completed", error: null },
+        });
+        return {};
+      },
+    });
+    const session = await open(s.host);
+    await expect(session.prompt("go", { timeoutMs: 50 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
+    });
+    // The same answer to a cancel that is not the time limit's stays what Codex says.
+    const turn = session.prompt("again");
+    await vi.waitFor(() => expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(2));
+    await new Promise((r) => setImmediate(r));
+    await session.cancel();
+    const ended = await turn;
+    expect(ended.stopReason).toBe("end_turn");
+    expect(ended.timedOut).toBeUndefined();
+    await session.close();
+  });
+
+  it("does not count a turn that completed before its time limit, though it passed before the turn returned (#2671)", async () => {
+    const s = scriptedHost({
+      ...BASE,
+      // The turn is over at once; its turn/start is answered only after the limit.
+      "turn/start": (msg, peer) => {
+        peer.notify("turn/completed", { threadId: "thr_1", turn: { id: "early", status: "completed", error: null } });
+        setTimeout(() => peer.say({ id: msg.id, result: { turn: { id: "early", status: "completed" } } }), 150);
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    const ended = await session.prompt("go", { timeoutMs: 50 });
+    expect(ended.stopReason).toBe("end_turn");
+    expect(ended.timedOut).toBeUndefined();
     await session.close();
   });
 
@@ -4716,6 +4867,135 @@ describe("live controls and diagnostics (#1181)", () => {
       detail: "toolsAndAuthOnly",
     });
     await session.close();
+  });
+
+  describe("background terminals (#1652)", () => {
+    const LIST = "thread/backgroundTerminals/list";
+    const STOP = "thread/backgroundTerminals/terminate";
+    const ROW = (processId: unknown, command: unknown) => ({
+      itemId: "call_1",
+      processId,
+      command,
+      cwd: CWD,
+      osPid: null,
+      cpuPercent: null,
+      rssKb: null,
+    });
+    const sent = (s: { peer: Peer }, method: string) =>
+      s.peer.received.filter((m) => m.method === method).map((m) => m.params);
+
+    it("lists them over every page, cleaned and without the session's secrets, and stops one it lists", async () => {
+      const pages = [
+        { data: [ROW("1000", "npm\u001b run dev")], nextCursor: "p2" },
+        { data: [ROW("1001", `curl -H 'k: s3cret-value-1652' ${"x".repeat(300)}`)], nextCursor: null },
+      ];
+      const s = scriptedHost({
+        ...BASE,
+        [LIST]: (msg) => pages[(msg.params as { cursor?: string }).cursor === "p2" ? 1 : 0],
+        [STOP]: () => ({ terminated: true }),
+      });
+      // The host read this secret for the process it started.
+      Object.assign(s.handle, { secretValues: new Map([["TOKEN", "s3cret-value-1652"]]) });
+      const session = await open(s.host, { orreryTools: {} });
+      const live = session.liveControls!;
+      expect(live.kinds).toEqual(["model", "effort", "steer", "stop-task"]);
+      const d = await live.diagnostics();
+      expect(d.tasks.map((t) => [t.taskId, t.type])).toEqual([
+        ["1000", "terminal"],
+        ["1001", "terminal"],
+      ]);
+      expect(d.tasks[0]!.description).toBe("npm  run dev");
+      expect(d.tasks[1]!.description).not.toContain("s3cret");
+      expect(d.tasks[1]!.description!.length).toBeLessThanOrEqual(200);
+      expect(d.tasksUnavailable).toBeUndefined();
+      expect(await live.apply({ kind: "stop-task", taskId: "1001" })).toEqual({
+        record: "background terminal 1001 stopped",
+      });
+      expect(sent(s, STOP)).toEqual([{ threadId: "thr_1", processId: "1001" }]);
+      await session.close();
+    });
+
+    it("says so when Codex does not list them, and does not report that none runs", async () => {
+      const rows = [ROW("1", "sleep 9")];
+      for (const answer of [
+        { data: "no", nextCursor: null },
+        // Never ends, or does not say whether more follow.
+        { data: rows, nextCursor: "again" },
+        { data: rows, nextCursor: 7 },
+        { data: rows, nextCursor: "" },
+        { data: rows },
+        // A command runs that Orrery cannot name.
+        { data: [...rows, ROW("../x", "bad id")], nextCursor: null },
+        { data: [...rows, ROW(7, "no id")], nextCursor: null },
+      ]) {
+        const s = scriptedHost({ ...BASE, [LIST]: () => answer });
+        const session = await open(s.host, { orreryTools: {} });
+        const d = await session.liveControls!.diagnostics();
+        expect(d).toMatchObject({ tasks: [], tasksUnavailable: true });
+        expect(d.models).toHaveLength(2);
+        await expect(session.liveControls!.apply({ kind: "stop-task", taskId: "1" })).rejects.toMatchObject({
+          code: "AGENT_PROTOCOL",
+        });
+        expect(sent(s, STOP)).toEqual([]);
+        await session.close();
+      }
+    });
+
+    it("refuses one Codex does not list, and one Codex says it did not stop", async () => {
+      const s = scriptedHost({
+        ...BASE,
+        [LIST]: () => ({ data: [ROW("1000", "sleep 9")], nextCursor: null }),
+        [STOP]: () => ({ terminated: false }),
+      });
+      const session = await open(s.host, { orreryTools: {} });
+      const live = session.liveControls!;
+      await expect(live.apply({ kind: "stop-task", taskId: "1002" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      expect(sent(s, STOP)).toEqual([]);
+      await expect(live.apply({ kind: "stop-task", taskId: "1000" })).rejects.toThrow(/was not stopped/);
+      await session.close();
+    });
+
+    it("says a terminal may still be running when Codex does not confirm the stop", async () => {
+      for (const answer of [{}, undefined]) {
+        const s = scriptedHost({
+          ...BASE,
+          [LIST]: () => ({ data: [ROW("1000", "sleep 9")], nextCursor: null }),
+          ...(answer ? { [STOP]: () => answer } : {}),
+        });
+        const session = await open(s.host, { orreryTools: {} });
+        await expect(session.liveControls!.apply({ kind: "stop-task", taskId: "1000" })).rejects.toMatchObject({
+          code: "AGENT_PROTOCOL",
+          message: expect.stringMatching(/may still be running/) as string,
+        });
+        expect(sent(s, STOP)).toHaveLength(1);
+        await session.close();
+      }
+    }, 30_000);
+
+    it("stops nothing once the step let go of the session", async () => {
+      let on = true;
+      const s = scriptedHost({
+        ...BASE,
+        [LIST]: () => ((on = false), { data: [ROW("1000", "sleep 9")], nextCursor: null }),
+      });
+      const session = await open(s.host, { orreryTools: {} });
+      await expect(
+        session.liveControls!.apply({ kind: "stop-task", taskId: "1000" }, { held: () => on }),
+      ).rejects.toMatchObject({ code: "RUN_STATE" });
+      expect(sent(s, STOP)).toEqual([]);
+      await session.close();
+    });
+
+    it("is not offered, and asks Codex nothing, in a session without the experimental API", async () => {
+      const s = scriptedHost(BASE);
+      const session = await open(s.host);
+      const live = session.liveControls!;
+      expect(live.kinds).not.toContain("stop-task");
+      expect((await live.diagnostics()).tasksUnavailable).toBeUndefined();
+      await expect(live.apply({ kind: "stop-task", taskId: "1" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      expect(s.peer.received.some((m) => m.method?.startsWith("thread/backgroundTerminals/"))).toBe(false);
+      await session.close();
+    });
   });
 
   it("names a part Codex does not answer in time, and still reports the rest", async () => {

@@ -171,6 +171,10 @@ unshare -m sh -c 'mount -t overlay overlay -o lowerdir="$PWD/rust/conformance/co
   exec "$@"' sh node rust/conformance/compare.mjs tailnet-ingress
 ```
 
+The suite `dashboard-member-kinds-2014` wants the same stand-in there: its own is at a place that it can tell only the
+TypeScript daemon, and the one at the fixed path leads the Rust daemon to it. Its second test wants the published 0.10.0
+server, unpacked, in `ORRERY_OLDER_SERVER_BUNDLE`. The job `scenarios` of `rust-daemon.yml` has both, and runs it by name.
+
 `ssh-hosts` and `plugin-hosts` sign in to an `sshd` of their own on this machine, so they need `/usr/sbin/sshd`
 (`openssh-server`; as root also the directory `/run/sshd`). A scenario lists such files as `programs`, and variables
 that name a program as `needs`: it is not played where one is missing. `claude-code` and `codex-code` run the real
@@ -182,6 +186,9 @@ Install `bubblewrap` and `socat` too. The end of a hook's program is verified in
 passes and no delivery is tried again: `runs-hooked` is not played then, and the other scenarios with hooks compare
 little more than that refusal.
 
+`claude-left-running` (Linux) kills a daemon while the stand-in Claude Code works: the next one, which may be the
+other, has to stop it before it serves, and to leave alone what is another's. It also cancels one that starts programs.
+
 `dashboard-random`, `devices-random` and `evals-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
 a change to the dashboard's gate, to pairing, to what a phone may do or to evals.
@@ -191,6 +198,11 @@ daemon go on from there: play it after a change to what runs experiments or keep
 
 `dry-runs-random` makes up workflows and what their agents, commands and people would answer, and plays each as a dry
 run. `ORRERY_COMPARE_SEED` works there too, and `DRY_RUNS=200` plays that many instead of 40.
+
+`permissions-random` and `judge-random` make up the rules of agents, the file of standing grants, what the agents ask and
+what people or a judge answer. `PERMISSIONS_SEED` and `JUDGE_SEED` make up others, `PERMISSIONS=50` and `JUDGE_RUNS=50`
+play that many runs. `claude-made-up` has `MADE_UP_SEED` and `MADE_UP_RUNS` for what its Claude Code does, and
+`MADE_UP_RULES=2` gives its agents rules that are made up as well. Play some after a change to permissions.
 
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.

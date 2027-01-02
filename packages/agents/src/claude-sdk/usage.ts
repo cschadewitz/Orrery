@@ -162,6 +162,82 @@ export function usageLimitFailure(
   );
 }
 
+const SIGN_IN = "Claude did not accept the agent's sign-in or API key";
+const BILLING = "the Claude account has no credit left or a billing problem";
+const MODEL = "Claude does not offer the agent's model to this account, or there is no such model";
+const SIGN_IN_AGAIN = "Sign in to Claude Code again, or check the agent's API key, then run the step again.";
+const CHECK_ACCOUNT = "Check the Claude account and its organization, then run the step again.";
+
+/**
+ * What to say of each kind of failed model call Claude Code names (`SDKAssistantMessageError`,
+ * #2672): a reason, what happened and what to do. Fixed text: Claude Code's own stays out.
+ */
+const CALL_FAILURES: ReadonlyMap<string, readonly [reason: string, what: string, next: string]> = new Map([
+  ["authentication_failed", ["sign-in", SIGN_IN, SIGN_IN_AGAIN]],
+  [
+    "cloud_credential_error",
+    ["sign-in", "the cloud provider's credentials for Claude did not work", "Check them, then run the step again."],
+  ],
+  ["oauth_org_not_allowed", ["account", "the organization does not allow this Claude sign-in", CHECK_ACCOUNT]],
+  ["account_on_hold", ["account", "the Claude account is on hold", CHECK_ACCOUNT]],
+  ["verification_required", ["account", "the Claude account has to be verified first", CHECK_ACCOUNT]],
+  ["billing_error", ["billing", BILLING, "Check its billing, then run the step again."]],
+  ["model_not_found", ["model", MODEL, "Choose another model for the agent."]],
+  ["overloaded", ["server", "Claude's API is overloaded", "This is usually temporary; run the step again in a while."]],
+  [
+    "server_error",
+    ["server", "Claude's API had a server error", "This is usually temporary; run the step again in a while."],
+  ],
+  [
+    "invalid_request",
+    [
+      "request",
+      "Claude's API refused the request",
+      "Check that the Claude account's organization is active, and the agent's model and settings.",
+    ],
+  ],
+  [
+    "max_output_tokens",
+    ["output-limit", "Claude's answer was longer than the model's output limit", "Ask for less in one step."],
+  ],
+]);
+
+/** The kind an HTTP status stands for, when Claude Code named none. */
+function kindOfStatus(status: number | undefined): string | undefined {
+  if (status === undefined) return undefined;
+  if (status === 401) return "authentication_failed";
+  if (status === 402) return "billing_error";
+  if (status === 404) return "model_not_found";
+  if (status === 529) return "overloaded";
+  return status >= 500 ? "server_error" : "invalid_request";
+}
+
+/**
+ * The step failure for a turn that ended because a model call failed for another reason than a limit
+ * (#2672): the sign-in, the account, its billing, the model or Claude's servers. Claude Code reports
+ * these as `success` with `is_error`. `callError` is what it named the turn's last main-loop call's
+ * error. Undefined when neither it nor the result's HTTP status says what failed.
+ */
+export function callFailure(agentId: string, m: ResultMessage, callError: string | undefined): OrreryError | undefined {
+  if (m.subtype !== "success" || !m.is_error) return undefined;
+  const given = m.api_error_status;
+  const status =
+    typeof given === "number" && Number.isInteger(given) && given >= 400 && given < 600 ? given : undefined;
+  // A 403 is the account's: Claude Code calls it a failed sign-in, and signing in again does not help.
+  const named = CALL_FAILURES.get(callError ?? "") ?? CALL_FAILURES.get(kindOfStatus(status) ?? "");
+  const failure =
+    status === 403 && (named?.[0] === "sign-in" || named?.[0] === "request")
+      ? (["account", "Claude does not let this account or organization in", CHECK_ACCOUNT] as const)
+      : named;
+  if (!failure) return undefined;
+  const [reason, what, next] = failure;
+  return new OrreryError(
+    "AGENT_TRANSPORT",
+    `agent ${agentId}: ${what}${status === undefined ? "" : ` (HTTP ${status})`}, so the step ended. ${next}`,
+    { agentId, reason, ...(status === undefined ? {} : { status }) },
+  );
+}
+
 /** The hard caps a session runs under (#1138): the agent's, with a step's lower ones folded in. */
 export interface ClaudeSdkCaps {
   maxTurns?: number | undefined;

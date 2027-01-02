@@ -4,7 +4,7 @@
 //! back as a refusal; a restarted parent still threads a reply to the message it answers. What the server
 //! checks before the model (the method list, `runs.control`, the audit) is not here.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -323,12 +323,22 @@ fn binds_each_mirror_to_the_bridge_that_registered_it() {
 /// A peer service that holds every bridged registration at a gate, by its owner, until the test lets it
 /// through: two bridges' `mirror` calls both get past their ownership check before either registers, and the
 /// test decides which registers first.
-struct Gated {
+pub struct Gated {
     service: Rc<dyn PeerService>,
     waiting: RefCell<HashMap<String, Resolver<()>>>,
+    /// Closes begun and never answered, for a service that gates nothing else.
+    pub hung_closes: Option<Cell<usize>>,
 }
 
 impl Gated {
+    /// `service`, whose closes never answer.
+    pub fn never_closes(service: Rc<dyn PeerService>) -> Rc<Self> {
+        Rc::new(Gated {
+            service,
+            waiting: RefCell::default(),
+            hung_closes: Some(Cell::default()),
+        })
+    }
     async fn arrivals(&self, count: usize) {
         while self.waiting.borrow().len() < count {
             tokio::task::yield_now().await;
@@ -342,7 +352,7 @@ impl Gated {
 #[async_trait(?Send)]
 impl PeerService for Gated {
     async fn register(&self, input: PeerRegistration) -> Result<PeerParticipant> {
-        if input.bridged.is_some() {
+        if input.bridged.is_some() && self.hung_closes.is_none() {
             let (gate, opens) = Promise::with_resolver();
             let owner = input.owner_principal_id.clone();
             self.waiting.borrow_mut().insert(owner, opens);
@@ -354,6 +364,10 @@ impl PeerService for Gated {
         self.service.advance_generation(input).await
     }
     async fn close(&self, scope_id: &str, id: &str, reason: orrery_model::PeerCloseReason) -> Result<()> {
+        if let Some(hung) = &self.hung_closes {
+            hung.set(hung.get() + 1);
+            return std::future::pending().await;
+        }
         self.service.close(scope_id, id, reason).await
     }
     async fn discover(&self, caller: &PeerCaller, page: PeerPageRequest) -> Result<PeerPage<PeerDirectoryEntry>> {
@@ -404,6 +418,7 @@ fn refuses_the_loser_of_two_controllers_racing_to_mirror_one_origin() {
         let gated = Rc::new(Gated {
             service: peer_service(),
             waiting: RefCell::default(),
+            hung_closes: None,
         });
         let remote = Remote::new(gated.clone()).await;
         let origin = "ppt_0000000000000000000000000A";

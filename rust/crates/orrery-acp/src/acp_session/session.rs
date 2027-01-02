@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use orrery_base::{ErrorCode, OrreryError, Promise, Result, Subscription, Timeout, finish, json};
 use orrery_contracts::acp::{
     BooleanTag, PromptRequest, PromptResponse, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
-    SetSessionConfigOptionValue, methods,
+    SetSessionConfigOptionValue, StopReason, methods,
 };
 use orrery_contracts::agents::{
     AgentSession, ConfigOptionValue, PromptInput, PromptOptions, SessionPromptCapabilities, TurnResult, UpdateListener,
@@ -149,7 +149,7 @@ impl AgentSession for AcpSession {
         let timer = options.timeout_ms.filter(|ms| *ms != 0).map(|ms| {
             let session = session.clone();
             Timeout::new(u64::try_from(ms).unwrap_or(0), move || {
-                session.request_cancel(&format!("turn timed out after {ms}ms"));
+                session.cancel_turn(&format!("turn timed out after {ms}ms"), true);
             })
         });
         let prompt = PromptRequest {
@@ -166,10 +166,24 @@ impl AgentSession for AcpSession {
                 // The agent is wedged, or an answer it needs could not be asked for: the ACP request itself may
                 // never answer.
                 failure = turn.failed() => return Err(failure),
-                answer = answer => match answer.and_then(|answer| read::<PromptResponse>(answer, "stopReason")) {
-                    Ok(answer) => return Ok(TurnResult::new(answer.stop_reason, session.clock.now() - started)),
-                    Err(failure) => failure,
-                },
+                answer = answer => {
+                    // An answer after the time limit is a stopped turn's, also one that says it ended
+                    // normally.
+                    let timed_out = turn.timed_out.get() && answer.is_ok();
+                    let stop_reason = if timed_out {
+                        Ok(StopReason::Cancelled)
+                    } else {
+                        let answer = answer.and_then(|answer| read::<PromptResponse>(answer, "stopReason"));
+                        answer.map(|answer| answer.stop_reason)
+                    };
+                    match stop_reason {
+                        Ok(stop_reason) => return Ok(TurnResult {
+                            timed_out,
+                            ..TurnResult::new(stop_reason, session.clock.now() - started)
+                        }),
+                        Err(failure) => failure,
+                    }
+                }
             };
             Err(OrreryError::new(
                 ErrorCode::AgentProtocol,

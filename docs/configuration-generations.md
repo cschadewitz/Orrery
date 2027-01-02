@@ -45,6 +45,13 @@ identities. Validation produces `validated` without writes. Other outcomes are
 `applied`, `unchanged`, `restart-required` and `invalid`. `CONFIG_STALE` means
 refresh and review again. Validation errors do not include source values.
 
+A change that waits for a restart is not activated, so the checks a start makes are run on it
+beforehand (#2603), with the experimental features the candidate itself turns on. A `config.set`,
+its `validateOnly` review and `config.apply` refuse a candidate that the daemon could not start
+with. The one error starts with "A daemon could not start with this configuration: " and names the
+workflow, template, remote or hook. These checks run no plugin: with `plugins` configured, a
+workflow's references are not judged, because a plugin may supply them.
+
 Activation durably publishes immutable protected material before one synchronous
 active-pointer swap. Launch capture reads that pointer before awaiting anything.
 Both returned admission callbacks remain bound to that generation and exact
@@ -71,7 +78,12 @@ Request ID. It binds that Request ID and validates the protected material and
 workflow digest; it never falls back to the current generation. The #329 caller
 must authorize recovery and read this binding from the durable admission rather than
 accept historical choices from the RPC caller. Ordinary `captureLaunch` continues
-to reject a noncurrent `expectedConfigGeneration`, including after restart.
+to reject a noncurrent `expectedConfigGeneration`, including after restart, with one exception (#2677):
+a recorded generation whose protected material equals the active one in everything but its id. A restart
+with an unchanged configuration makes such a generation. The launch is then captured from the active
+generation and recorded under its id; the older one is compared and never run. A changed configuration
+file, workflow, template, plugin record or agent is `CONFIG_STALE`, and so is a recorded runtime whose
+loader reported no fingerprint, or another one.
 
 ## Reloadability
 

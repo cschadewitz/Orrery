@@ -85,6 +85,9 @@ pub struct PlaybookEntry {
     pub body: Option<String>,
     /// Full raw content (overrides data/body).
     pub content: Option<String>,
+    /// Hand in the bytes of this file as they are: a deliverable that is not text (#2535). Overrides
+    /// `content`.
+    pub file: Option<String>,
     /// Do not write the file (simulates a missing deliverable).
     pub skip: bool,
     /// Text the agent "says" before writing; the same placeholders as `body`.

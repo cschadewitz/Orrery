@@ -13,6 +13,9 @@
  *   stop; with `cancel`, the runs its lanes held when it was paused are cancelled too) or resume
  *   it, at the revision the caller read. A suspended binding is refused either way. Absent on a
  *   `--read-only` daemon. Runs a trigger admitted carry `trigger` on their summary (runs.ts).
+ * - 2.180: `triggers.settleEffect` (`triggers.manage`): a person stops a push or comment left open for
+ *   them, so its pull request can go on. Offered only where `triggers.setEnabled` is and the
+ *   daemon runs the triggers.
  *
  * Both answers are bounded on the wire (`TRIGGERS_RESULT_MAX_BYTES` as encoded JSON), whatever the
  * stores hold: `triggers.list` pages bindings by id (`cursor`, `nextCursor`), `triggers.get` pages
@@ -51,6 +54,8 @@ export const TRIGGERS_GET_METHOD = "triggers.get";
 export const TRIGGERS_READ_METHODS = [TRIGGERS_LIST_METHOD, TRIGGERS_GET_METHOD] as const;
 /** 2.81: pause or resume a binding (`triggers.manage`). */
 export const TRIGGERS_SET_ENABLED_METHOD = "triggers.setEnabled";
+/** 2.180: stop an effect left open for a person (`triggers.manage`). */
+export const TRIGGERS_SETTLE_EFFECT_METHOD = "triggers.settleEffect";
 
 /**
  * The most a `triggers.list` or `triggers.get` result encodes to, as UTF-8 JSON. The daemon fills a
@@ -318,9 +323,36 @@ export const TriggersSetEnabledResultSchema = z.object({
   revision: z.number().int().positive(),
   state: FeedbackBindingStateSchema,
   reason: Reason.optional(),
-  /** The runs a cancel asked to stop, by id; empty without `cancel`. */
+  /** The runs a cancel stopped, by id; empty without `cancel`. */
   cancelled: z.array(Id),
-  /** Runs a cancel could not stop, with why (they are still running). */
+  /** Runs a cancel is not known to have stopped, with why: refused, already ended, or still stopping. */
   notCancelled: z.array(z.object({ runId: Id, reason: z.string().min(1) }).strict()),
 });
 export type TriggersSetEnabledResult = z.infer<typeof TriggersSetEnabledResultSchema>;
+
+export const TriggersSettleEffectParamsSchema = z
+  .object({
+    bindingId: Id,
+    effectId: Id,
+    /**
+     * The reason the effect's lane showed for asking a person. An effect no longer open for it is
+     * refused with `REVISION_STALE`, and nothing is written.
+     */
+    reason: Reason,
+  })
+  .strict();
+export type TriggersSettleEffectParams = z.infer<typeof TriggersSettleEffectParamsSchema>;
+
+export const TriggersSettleEffectResultSchema = z.object({
+  bindingId: Id,
+  effectId: Id,
+  /**
+   * `person`: stopped as asked, `failed` with `settled-by-person`; whether it had reached the
+   * provider is not known. `read`: a last read of the provider decided it, and that outcome stands.
+   */
+  settledBy: z.enum(["person", "read"]),
+  kind: z.enum(["push", "comment"]),
+  outcome: FeedbackEffectOutcomeKindSchema.exclude(["uncertain"]),
+  reason: Reason.optional(),
+});
+export type TriggersSettleEffectResult = z.infer<typeof TriggersSettleEffectResultSchema>;

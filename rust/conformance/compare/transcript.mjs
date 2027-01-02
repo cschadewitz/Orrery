@@ -88,6 +88,12 @@ function sampled(left, right) {
   return isBusy(right) ? left.state === "ok" : left.status !== right.status;
 }
 
+/**
+ * When a process started, in ticks of the clock since the computer did, in the record of a Claude Code that a daemon
+ * left running. Each daemon has its own, in whatever number of digits.
+ */
+const STARTED = /\/claude-launches\/[^/]+\.json\b.*\.(claude|owner)\.start$/;
+
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
 const IDS = {
   // A tool's input may have a field called `toString`.
@@ -97,6 +103,8 @@ const IDS = {
   enrollmentId: /./,
   policyRevision: /^[A-Za-z0-9_-]{16}$/,
   code: /^\d{6}$/,
+  // A terminal of Codex's.
+  taskId: /^\d{4,10}$/,
 };
 
 /** A number that stands by itself. An id of digits alone is known only there: random texts hold the same digits. */
@@ -236,6 +244,7 @@ class Comparison {
   values(path, left, right, key = undefined) {
     if (HOST.test(path) && left && right && sampled(left, right)) return;
     if (typeof left === "string" && typeof right === "string") {
+      if (STARTED.test(path) && [left, right].every((ticks) => /^\d+$/.test(ticks))) return;
       const kind = kindOf(key, left);
       const same =
         kind && kind === kindOf(key, right)
@@ -337,16 +346,35 @@ const killsIn = (transcript) =>
   transcript.filter(({ step }) => (process.platform === "win32" ? /^stopped by / : /^stopped by SIGKILL/).test(step))
     .length;
 
+/** The folder with which a process claims a lock beside it, the one thing that may be in there, and both. */
+const CLAIM =
+  /^[^:]+: (?:.*\/)?\.orrery-(?:host|provable)-[0-9a-f]{16}-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.lock\/$/;
+const TOKEN = /^owner\.\d+\.[0-9a-f-]+\.json$/;
+/** The claim that a process had just made when it was killed, as it makes one: empty, or with its own token alone. */
+function claimAt(step, files, before) {
+  const claim = files.find((file) => step.startsWith(file.step) && CLAIM.test(file.step))?.step;
+  if (claim === undefined) return undefined;
+  const all = files.filter((file) => file.step.startsWith(claim)).map((file) => file.step);
+  const within = all.filter((name) => name !== claim).map((name) => name.slice(claim.length));
+  const asMade = within.length === 0 || (within.length === 1 && TOKEN.test(within[0]));
+  return asMade && !all.some((name) => before.has(name)) ? claim : undefined;
+}
+
 /**
  * `files` without those that a killed process was just writing, to rename each into its place, at most one for a
- * kill. Whether a kill meets such a moment is chance. They are told in `unfinished`, if there is one.
+ * kill. A claim on a lock with its token is one. Whether a kill meets such a moment is chance. They are told in
+ * `unfinished`, if there is one.
  */
-function finished(files, { transcript }, unfinished) {
-  let kills = unfinished ? killsIn(transcript) : 0;
+function finished(files, play, before, unfinished) {
+  let kills = unfinished ? killsIn(play.transcript) : 0;
+  const claims = new Set();
   return files.filter(({ step }) => {
-    if (kills === 0 || !step.endsWith(".tmp")) return true;
+    const claim = claimAt(step, play.files, before);
+    if (claims.has(claim)) return false;
+    if (kills === 0 || (claim === undefined && !step.endsWith(".tmp"))) return true;
     kills--;
-    unfinished.push(step);
+    if (claim !== undefined) claims.add(claim);
+    unfinished.push(claim ?? step);
     return false;
   });
 }
@@ -396,9 +424,9 @@ function compareFiles(comparison, one, other, before, unfinished) {
     }
     open = open.filter((other) => other !== named);
   }
-  for (const { step, value } of finished(missing, one, unfinished))
+  for (const { step, value } of finished(missing, one, before, unfinished))
     comparison.differences.push({ path: step, left: value, right: "no such file" });
-  for (const { step, value } of finished([...unpaired.values()], other, unfinished))
+  for (const { step, value } of finished([...unpaired.values()], other, before, unfinished))
     comparison.differences.push({ path: step, left: "no such file", right: value });
 }
 

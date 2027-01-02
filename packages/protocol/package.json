@@ -26,6 +26,10 @@
       "types": "./dist/update-go-back.d.ts",
       "import": "./dist/update-go-back.js"
     },
+    "./remote-files": {
+      "types": "./dist/remote-files.d.ts",
+      "import": "./dist/remote-files.js"
+    },
     "./remote-access": {
       "types": "./dist/remote-access.d.ts",
       "import": "./dist/remote-access.js"

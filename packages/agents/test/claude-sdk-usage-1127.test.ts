@@ -86,6 +86,8 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
       kind: "usage_update",
       text: "32,000 of 200,000 context tokens used · ~$0.42 so far (estimate)",
       cost: { amount: 0.4249, currency: "USD" },
+      // Every input token, cached ones included (#345).
+      tokens: { input: 31_700, cachedInput: 30_000, cacheWrite: 500, output: 300 },
     });
     // A turn with no model window reported (the stand-in's other turns) adds no usage line.
     const count = events.filter((e) => e.raw.sessionUpdate === "usage_update").length;
@@ -197,6 +199,37 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
     expect(throttled).toMatchObject({ code: "AGENT_TRANSPORT", details: { reason: "rate-limit" } });
     expect(throttled.message).toMatch(/API rate limit was hit \(HTTP 429\)/);
     expect(JSON.stringify(throttled)).not.toContain(CLI_TEXT);
+  });
+
+  it("says what failed when a model call failed, in Orrery's own words (#2672)", async () => {
+    const session = await open();
+    const fail = async (prompt: string) => {
+      const error = (await session.prompt(prompt).catch((e: unknown) => e)) as OrreryError;
+      expect(JSON.stringify([error.message, error.details])).not.toContain("SENTINEL");
+      return error;
+    };
+    // Kind and status as Claude Code 2.1.357 pairs them.
+    for (const [prompt, reason, words] of [
+      ["authentication_failed 401", "sign-in", /sign-in or API key \(HTTP 401\).*Sign in to Claude Code again/],
+      ["authentication_failed 403", "account", /account or organization in \(HTTP 403\)/],
+      ["billing_error 400", "billing", /no credit left or a billing problem \(HTTP 400\)/],
+      ["invalid_request 400", "request", /refused the request \(HTTP 400\).*organization is active/],
+      ["model_not_found 404", "model", /Choose another model/],
+      ["server_error 500", "server", /server error \(HTTP 500\).*usually temporary/],
+      ["account_on_hold", "account", /on hold, so the step ended/],
+      // No kind, or one Orrery does not know: the status says it.
+      ["unknown 400", "request", /refused the request/],
+      ["none 529", "server", /overloaded \(HTTP 529\)/],
+    ] as const) {
+      const error = await fail(`apierror ${prompt}`);
+      expect(error, prompt).toMatchObject({ code: "AGENT_TRANSPORT", details: { reason } });
+      expect(error.message, prompt).toMatch(words);
+    }
+    // Neither says: no kind is made up, and a call that failed earlier in the session is not this turn's.
+    const silent = await fail("apierror none");
+    expect(silent).toMatchObject({ code: "AGENT_PROTOCOL", details: { subtype: "success" } });
+    expect(silent.message).toMatch(/did not say which/);
+    expect((await session.prompt("hello")).stopReason).toBe("end_turn");
   });
 
   it("does not call a failure a limit when the limit lifted or expired within the same turn (#1319 review)", async () => {

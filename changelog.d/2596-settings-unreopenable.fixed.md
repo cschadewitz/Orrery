@@ -1,1 +1,0 @@
-- **app:** Settings now warns before you save a change the app could not reopen its workspace with, such as another workspace folder, a worktree provider, a second host or a plugin (#2596). If the file already has such a change, project setup names it and the file to fix instead of only refusing.

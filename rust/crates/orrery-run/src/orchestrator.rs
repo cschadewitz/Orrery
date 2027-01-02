@@ -184,9 +184,18 @@ pub struct AnswerGuard {
     pub before_answer: Option<BeforeAnswer>,
 }
 
+/// What a caller of `cancel` adds (#474): a check of its current authority at the mutation boundary, and
+/// the retry journal operation recorded on the run's `run.cancelled`, so a retried command can find its
+/// own cancellation.
 #[derive(Clone, Default)]
 pub struct CancelGuard {
+    /// Recorded on the named run only, never on the children a cancel reaches.
     pub command_id: Option<String>,
+    /// Runs immediately before the cancellation takes effect: under the run's lease before
+    /// `run.cancelled` is appended for a parked run, and before the abort of a run driven here.
+    /// A parked run's children are cancelled before it, so the check runs before each of them too: a
+    /// refusal stops the cancel there. Aborting a run driven here decides its whole tree at once, so
+    /// what follows that abort is not checked again.
     pub before_cancel: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>>,
 }
 

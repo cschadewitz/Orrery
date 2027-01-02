@@ -288,12 +288,6 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     resource: "none",
     audit: "mutation",
   },
-  "templates.assign": {
-    permission: "config.write",
-    additionalPermissions: ["config.read"],
-    resource: "none",
-    audit: "mutation",
-  },
   "templates.publish": {
     permission: "config.write",
     additionalPermissions: ["config.read"],
@@ -432,6 +426,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // see; these grants are workspace-wide and only an unrestricted scope holds them.
   "memory.list": { permission: "memory.read", resource: "none" },
   "memory.get": { permission: "memory.read", resource: "none" },
+  "memory.history": { permission: "memory.read", resource: "none" },
   "memory.add": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.supersede": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.pin": { permission: "memory.write", resource: "none", audit: "mutation" },
@@ -443,7 +438,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
-  // Mobile devices (#472, incubating flag `mobile-companion`): answered only with the flag on.
+  // Mobile devices (#472, experimental flag `mobile-companion`): answered only with the flag on.
   // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
   // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).
   "devices.pairBegin": { permission: "devices.manage", resource: "none", audit: "mutation" },
@@ -577,6 +572,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "intake.get": { permission: "triggers.read", resource: "none" },
   // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
   "triggers.setEnabled": { permission: "triggers.manage", resource: "none", audit: "mutation" },
+  "triggers.settleEffect": { permission: "triggers.manage", resource: "none", audit: "mutation" },
   // Evals (#2474, incubating flag `evals`): answered only with the flag on. The service holds each
   // call to the workflows an experiment runs and to who started it (evals/access.ts), and refuses
   // the writes to anyone but a person, whatever grants they hold.
@@ -588,6 +584,22 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "evals.start": { permission: "runs.start", resource: "none", audit: "mutation" },
   "evals.cancel": { permission: "runs.control", resource: "none", audit: "mutation" },
   "evals.regrade": { permission: "runs.start", resource: "none", audit: "mutation" },
+  // Writing a suite (#2476, 2.177), which is a file of the workspace's configuration.
+  "evals.suites.get": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  "evals.suites.choices": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  "evals.suites.check": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  "evals.suites.save": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
+  "evals.cases.fromRun": {
+    permission: "runs.read",
+    additionalPermissions: ["artifacts.read"],
+    resource: "run",
+    param: "runId",
+  },
   // The hook reads (#1938, experimental flag `hooks`): answered only with the flag on. Workspace
   // configuration, like `config.get`; a view never carries a command, an address or hook output.
   "hooks.list": { permission: "config.read", resource: "none" },

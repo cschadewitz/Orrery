@@ -141,9 +141,11 @@ import {
   codexLiveHooks,
   codexLiveMcpServers,
   codexLiveModelChoices,
+  codexLiveTerminals,
   codexVisibleModels,
   type CodexListedModel,
 } from "./codex-app-server-live-controls.js";
+import { clearCodexSandboxLeftovers } from "./codex-sandbox-leftovers.js";
 import type {
   LiveControlScope,
   LiveSettingRestored,
@@ -214,7 +216,7 @@ import {
   type AuthorizeSecretUse,
 } from "./secrets.js";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentReportInput,
   type AgentSession,
@@ -853,13 +855,42 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
           }
         : { sessionUpdate: "tool_call_update", ...head, status: toolStatus(item.status) };
     }
+    case "functionCallOutput": {
+      // Only the pictures and recordings in it (#2536): what else a function returned, a link or
+      // file id included, is not reported.
+      if (start) return { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" };
+      const parts = Array.isArray(item.output) ? (item.output as (Record<string, unknown> | null)[]) : [];
+      const media = parts.filter((part) =>
+        [part?.image_url, part?.audio_url].some((url) => typeof url === "string" && /^data:/i.test(url)),
+      );
+      return {
+        sessionUpdate: "tool_call_update",
+        ...head,
+        status: "completed",
+        ...(media.length ? { rawOutput: media } : {}),
+      };
+    }
+    case "imageGeneration": {
+      if (start) return { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" };
+      // Codex sends the picture in base64 without its type, or only a file id (#2536). The file it
+      // saved is named by a path on the host, which is not read here.
+      const picture = "result" in item && typeof item.result === "string" ? item.result : "";
+      return {
+        sessionUpdate: "tool_call_update",
+        ...head,
+        status: item.status === undefined ? "completed" : toolStatus(item.status),
+        ...(picture
+          ? { content: [{ type: "content", content: { type: "image", data: picture, mimeType: "image/*" } }] }
+          : {}),
+      };
+    }
     case "webSearch":
       return start
         ? { sessionUpdate: "tool_call", ...head, title: "Web search", kind: "fetch", status: "in_progress" }
         : { sessionUpdate: "tool_call_update", ...head, status: "completed" };
     default: {
-      // dynamic tools, sub-agents, image views and generation, review mode, sleep, and
-      // anything newer: reported as what Codex calls it.
+      // sub-agents, image views (only a path on the host, which is not read), review mode, sleep,
+      // and anything newer: reported as what Codex calls it.
       const status = (item as { status?: unknown }).status;
       return start
         ? { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" }
@@ -1179,11 +1210,44 @@ export function codexTokenUsageProblem(usage: unknown): string | undefined {
   return undefined;
 }
 
+/** A turn as Codex reported its end, and whether its time limit had already passed by then. */
+interface FinishedTurn {
+  turn: unknown;
+  timedOut: boolean;
+}
+
+/**
+ * The thread's token totals as an ACP `usage_update`, in the shape the Claude route uses. Codex counts
+ * the input its cache read and wrote within `inputTokens`, and gives no cost. A subagent's thread has totals of its own that
+ * are not in these: `partial` says so.
+ */
+export function codexUsageUpdate(
+  { total, last, modelContextWindow }: ThreadTokenUsage,
+  partial: boolean,
+): acp.SessionUpdate {
+  return {
+    sessionUpdate: "usage_update",
+    used: last.totalTokens,
+    size: modelContextWindow ?? 0,
+    _meta: {
+      orrery: {
+        tokens: {
+          input: total.inputTokens - total.cachedInputTokens - total.cacheWriteInputTokens,
+          cacheRead: total.cachedInputTokens,
+          cacheCreation: total.cacheWriteInputTokens,
+          output: total.outputTokens,
+          ...(partial ? { partial: true } : {}),
+        },
+      },
+    },
+  };
+}
+
 interface ActiveTurn {
   /** Codex's turn id, once `turn/start` answers. */
   turnId?: string;
   /** Turns Codex finished while `turn/start` had not answered yet; dropped with the turn. */
-  finishedEarly: Map<string, unknown>;
+  finishedEarly: Map<string, FinishedTurn>;
   /** Agent message items that streamed deltas, so their completion does not repeat the text. */
   streamed: Set<string>;
   /** The text of the turn's last completed agent message that is not commentary (#1172). */
@@ -1198,6 +1262,8 @@ interface ActiveTurn {
   /** The review's findings as Codex wrote them up (its exitedReviewMode item), by the turn each names. */
   reviews: Map<string, string>;
   cancelReason?: string;
+  /** The cancel was for the turn's own time limit. */
+  timedOut?: true;
   /** Aborted when the turn is cancelled or ends: an ask still open then is no longer answered by anyone. */
   asks: AbortController;
   /** Resolved once turn/start answered with the turn's id, or the turn ended without one. */
@@ -1226,7 +1292,7 @@ interface ActiveTurn {
   grace?: ReturnType<typeof setTimeout>;
   /** The turn already failed (the cancel grace ran out, or the connection ended). */
   failed?: boolean;
-  done: (turn: unknown) => void;
+  done: (turn: FinishedTurn) => void;
   fail: (error: Error) => void;
 }
 
@@ -1453,7 +1519,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * Whether the handshake asks for Codex's experimental API: the one session-level switch for
    * every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
    * tools without it in 0.180.0. So does the exec gate (#1171): environment/add, environment/status
-   * and thread/start `environments` are experimental.
+   * and thread/start `environments` are experimental. A session that asks for it for either also
+   * lists and stops its background terminals (#1652); that alone does not ask for it.
    */
   const experimentalApi = opts.orreryTools !== undefined || opts.executor !== undefined;
   // Orrery's read runs on Orrery's host, outside Codex's sandbox (#1173): only explicitly admitted,
@@ -1661,6 +1728,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   /** The command step running, at most one, and never beside a turn (#1180). */
   let runningCommand: { processId: string } | undefined;
   /**
+   * Whether Codex may have run a command in this session, whose sandbox can leave directories
+   * behind (#1068). Set by a turn or a command step, not by a command Codex reports: Codex can
+   * report one only after it runs, and a cancel and close can come first.
+   */
+  let mayHaveRun = false;
+  /**
    * A person's reasons for declining that are known not to have reached the turn they were
    * about (#1174): it ended first, or Codex answered the steer with an error. Each goes to the
    * model ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
@@ -1739,15 +1812,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   });
   void terminated.catch(() => undefined);
 
-  const event = (update: acp.SessionUpdate): SessionUpdateEvent => ({
-    sessionId: threadId,
-    raw: update,
-    summary: summarizeUpdate(update),
-    at: clock.now(),
-  });
+  const event = (update: acp.SessionUpdate) => sessionUpdateEvent(threadId, update, clock.now());
   const emit = (update: acp.SessionUpdate) => {
     const e = event(update);
     for (const l of listeners) l(e);
+  };
+  /** What Codex last said the thread has used, until a turn's end has put it in the log (#345). */
+  let tokenUsage: ThreadTokenUsage | undefined;
+  const reportTokenUsage = () => {
+    if (tokenUsage) emit(codexUsageUpdate(tokenUsage, subagents.size > 0));
+    tokenUsage = undefined;
   };
   /** Who takes the hook runs and file diffs Codex reports (#1182): diagnostics, never a decision. */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
@@ -2839,7 +2913,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return;
       case "thread/tokenUsage/updated":
         check(codexTokenUsageProblem(params.tokenUsage));
-        opts.onTokenUsage?.(params.tokenUsage as ThreadTokenUsage);
+        tokenUsage = params.tokenUsage as ThreadTokenUsage;
+        opts.onTokenUsage?.(tokenUsage);
         return;
       case "account/rateLimits/updated":
         check(codexRateLimitsProblem(params.rateLimits));
@@ -2874,15 +2949,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           return;
         }
         if (!active) return;
+        const finished: FinishedTurn = { turn, timedOut: active.timedOut === true };
         if (active.turnId === turnId) {
           // Ended: no ask of it is answered from now on, before the prompt even settles.
           active.asks.abort();
-          active.done(turn);
+          active.done(finished);
         }
         // Only while this session's turn/start is still unanswered: its turn may finish first,
         // and then none of its asks is answered either.
         else if (active.turnId === undefined) {
-          active.finishedEarly.set(turnId, turn);
+          active.finishedEarly.set(turnId, finished);
           active.asks.abort();
         }
         return;
@@ -3750,6 +3826,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
       const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failed) throw failed.reason;
+      // With every app-server gone: what a killed command's sandbox left in the workspace (#1068).
+      if (mayHaveRun) await clearCodexSandboxLeftovers(opts.host, opts.cwd, logger);
     })());
   /**
    * Stop now, waiting on no reply: every connection is closed first, so a pending unsubscribe
@@ -4000,10 +4078,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     return outcome;
   };
 
-  const requestCancel = (reason: string) => {
+  const requestCancel = (reason: string, timedOut = false) => {
     const turn = active;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     // The commands this cancel has to be shown to have ended (#1299).
     for (const key of openCommands) turn.cancelOwned.add(key);
     // An ask a person is answering is answered `cancel` now (#1159).
@@ -4155,6 +4234,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const processId = `orrery-${randomUUID()}`;
     const mine = { processId };
     runningCommand = mine;
+    mayHaveRun = true;
     const started = clock.now();
     const toolCallId = `command:${processId}`;
     try {
@@ -4437,6 +4517,30 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     return servers;
   };
   /**
+   * The commands still running in the thread's terminals (#1652), read now. Only a session that
+   * asked for Codex's experimental API has the method.
+   */
+  const listTerminals = async (c: Connection): Promise<LiveSessionDiagnostics["tasks"]> => {
+    const terminals: LiveSessionDiagnostics["tasks"] = [];
+    let cursor: string | null = null;
+    // Codex keeps at most 64 at a time, so more pages than this is not a list to trust.
+    for (let page = 0; page < 20; page++) {
+      const answer: unknown = await c.client.request(
+        "thread/backgroundTerminals/list",
+        { threadId, ...(cursor ? { cursor } : {}) },
+        { timeoutMs: LIVE_PART_MS },
+      );
+      terminals.push(...codexLiveTerminals(answer, (text) => redactSecretValues(text, values)));
+      const next = isObject(answer) ? answer.nextCursor : undefined;
+      // Only null ends the list. Anything else that is no cursor leaves it unknown whether more follow.
+      if (next === null) return terminals;
+      if (typeof next !== "string" || !next)
+        throw new Error("Codex's list of background terminals has no valid cursor");
+      cursor = next;
+    }
+    throw new Error("Codex's list of background terminals has no end");
+  };
+  /**
    * A person's guidance (#1174): into the running turn with `turn/steer`, or first in the next
    * prompt when no turn can take it. Rechecks the caller's cancel, the step's hold on the session
    * (a live control), and the session before each thing it changes.
@@ -4506,14 +4610,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     });
 
   const liveControls: LiveSessionControls = {
-    kinds: ["model", "effort", "steer"],
+    kinds: experimentalApi ? ["model", "effort", "steer", "stop-task"] : ["model", "effort", "steer"],
     diagnostics: () =>
       redacted(async (): Promise<LiveSessionDiagnostics> => {
         const c = liveConnection();
-        const [models, servers, hooks] = await Promise.allSettled([
+        const [models, servers, hooks, terminals] = await Promise.allSettled([
           listModels(c),
           mcpNames.size ? listMcpServers(c) : Promise.resolve([]),
           c.client.request("hooks/list", { threadId }, { timeoutMs: LIVE_PART_MS }),
+          experimentalApi ? listTerminals(c) : Promise.resolve([]),
         ]);
         const unavailable: LiveSessionDiagnostics["unavailable"] = [];
         if (models.status === "rejected") unavailable.push("models");
@@ -4529,7 +4634,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           models: codexLiveModelChoices(codexVisibleModels(listed, model)),
           commands: [],
           mcpServers: servers.status === "fulfilled" ? servers.value : [],
-          tasks: [],
+          ...(terminals.status === "fulfilled"
+            ? { tasks: terminals.value }
+            : { tasks: [], tasksUnavailable: true as const }),
           ...(current?.efforts.length ? { efforts: [...current.efforts] } : {}),
           ...(hooks.status === "fulfilled" ? { hooks: codexLiveHooks(hooks.value) } : {}),
           settingsApply: "next-turn",
@@ -4607,6 +4714,48 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             configOptions = configOptionsFrom(codexVisibleModels(listed, model), model, effort);
             logger.info("Codex reasoning effort switched", { effort });
             return { record: `reasoning effort switched to ${effort} from the next turn` };
+          }
+          case "stop-task": {
+            if (!experimentalApi) throw refuse("Codex sessions do not take that control", { control: "stop-task" });
+            let terminals: LiveSessionDiagnostics["tasks"];
+            try {
+              terminals = await listTerminals(c);
+            } catch {
+              throw new OrreryError(
+                "AGENT_PROTOCOL",
+                `agent ${agent.id}: Codex did not list its background terminals`,
+                {
+                  agentId: agent.id,
+                },
+              );
+            }
+            stillOn(c, scope);
+            // Only an id Codex just listed for this thread goes back to it.
+            const terminal = terminals.find((t) => t.taskId === control.taskId);
+            if (!terminal) throw refuse("no background terminal with that id is running", { control: "stop-task" });
+            let stopped: unknown;
+            try {
+              const answer: unknown = await c.client.request(
+                "thread/backgroundTerminals/terminate",
+                { threadId, processId: terminal.taskId },
+                { timeoutMs: LIVE_PART_MS },
+              );
+              stopped = isObject(answer) ? answer.terminated : undefined;
+            } catch {
+              // No answer, or a refusal: whether it still runs is not known.
+            }
+            if (stopped === false)
+              throw refuse(`background terminal ${terminal.taskId} was not stopped: Codex no longer has it running`, {
+                control: "stop-task",
+              });
+            if (stopped !== true)
+              throw new OrreryError(
+                "AGENT_PROTOCOL",
+                `agent ${agent.id}: Codex did not confirm that it stopped background terminal ${terminal.taskId}; it may still be running`,
+                { agentId: agent.id },
+              );
+            logger.info("Codex background terminal stopped", { processId: terminal.taskId });
+            return { record: `background terminal ${terminal.taskId} stopped` };
           }
           case "steer": {
             stillOn(c, scope);
@@ -4758,7 +4907,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         let turn!: ActiveTurn;
         let knowTurnId!: () => void;
         const turnIdKnown = new Promise<void>((r) => (knowTurnId = r));
-        const ended = new Promise<unknown>((resolve, reject) => {
+        const ended = new Promise<FinishedTurn>((resolve, reject) => {
           turn = {
             done: resolve,
             fail: (error) => {
@@ -4799,12 +4948,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           breakSession(error);
           return error;
         };
+        /** Marks a cancelled turn that its time limit ended. */
+        const overLimit = () => (turn.timedOut ? { timedOut: true as const } : {});
         ended.catch(() => undefined);
         active = turn;
         const onAbort = () => requestCancel(`aborted: ${String(options.signal?.reason ?? "cancelled")}`);
         options.signal?.addEventListener("abort", onAbort, { once: true });
         const timer = options.timeoutMs
-          ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`), options.timeoutMs)
+          ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`, true), options.timeoutMs)
           : undefined;
         try {
           // The account gate, passed with no await between it and turn/start going out: a pending
@@ -4818,7 +4969,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               await Promise.race([check, woken]);
               delete turn.waking;
             }
-            if (turn.cancelReason) return { stopReason: "cancelled", durationMs: clock.now() - started };
+            if (turn.cancelReason)
+              return { stopReason: "cancelled", durationMs: clock.now() - started, ...overLimit() };
             const brokenSince = isBroken();
             if (brokenSince) throw brokenSince;
             if (accountProblem) throw accountProblem;
@@ -4836,12 +4988,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             } catch (error) {
               // Cancelled while it restarted: no turn was started.
               if (error instanceof RestartCancelled)
-                return { stopReason: "cancelled", durationMs: clock.now() - started };
+                return { stopReason: "cancelled", durationMs: clock.now() - started, ...overLimit() };
               throw error;
             } finally {
               if (restarting === r) restarting = undefined;
             }
           }
+          mayHaveRun = true;
           const start = reviewTarget
             ? // The review runs inline on the session's thread, which is read-only (#1176).
               c.client.request("review/start", { threadId, target: reviewTarget, delivery: "inline" })
@@ -4897,7 +5050,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           turn.earlyAnswers.clear();
           turn.knowTurnId();
           if (turn.finishedEarly.has(turnId)) {
-            turn.done(turn.finishedEarly.get(turnId));
+            turn.done(turn.finishedEarly.get(turnId)!);
           } else if (turn.cancelReason) {
             void c.client.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
             for (const sub of subagentsOf(turnId)) stopSubagentTurn(c, sub);
@@ -4905,7 +5058,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           const finished = await ended;
           // No subagent works on past the step it worked for (#1183).
           await settleSubagents(turnId);
-          const stopReason = codexStopReason(agent.id, finished, limitsSince(limitsAtStart));
+          const reported = codexStopReason(agent.id, finished.turn, limitsSince(limitsAtStart));
+          // A turn that ended after its time limit is a stopped one, also when Codex says it completed.
+          const stopReason = finished.timedOut ? "cancelled" : reported;
           if (stopReason !== "cancelled")
             return {
               stopReason,
@@ -4919,6 +5074,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           return {
             stopReason,
             durationMs: clock.now() - started,
+            ...(finished.timedOut ? { timedOut: true } : {}),
             forkPoint: turnId,
             cancel: await cancelOutcome(turn),
           };
@@ -4930,6 +5086,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           turn.asks.abort();
           turn.knowTurnId();
           active = undefined;
+          // However the turn ended: what it used is spent. Once a turn, not at each model call.
+          reportTokenUsage();
         }
       }),
 

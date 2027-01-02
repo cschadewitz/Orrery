@@ -26,19 +26,19 @@ rust = ["rust/crates/orrery-sys/src/durable_file.rs"]
 [[source]]
 ts = "packages/store/src/file-lock.ts"
 state = "ported"
-blob = "b700eb54d9fba89bdbe104ca6dd641e2429128a7"
+blob = "9b96a8a8c334c8e6c5e2a3dac1393afb43fb7f85"
 rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/file_lock/claim.rs", "rust/crates/orrery-sys/src/identity.rs"]
 
 [[source]]
 ts = "packages/store/src/protected-event-store.ts"
 state = "ported"
-blob = "3efaedbe155df01233c215b1cc82ca90d10066bb"
+blob = "3493dfa5d5e9cc2a1fc84480379e614cb95529ff"
 rust = ["rust/crates/orrery-store/src/protected_event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/protected-file.ts"
 state = "ported"
-blob = "ef9fe11ddf5a7efbd10606c9e820e9b298862854"
+blob = "6562d91832a435e95d87328c9eaf3d76567d3290"
 rust = ["rust/crates/orrery-sys/src/protected_file.rs"]
 
 [[source]]
@@ -77,7 +77,7 @@ rust = ["rust/crates/orrery-store-format/src/sqlite/documents.rs"]
 [[source]]
 ts = "packages/store/src/sqlite/events.ts"
 state = "ported"
-blob = "e77c874e8b69ff61e9d99e0d6542330424535667"
+blob = "e5d25e3af6a99f38b7871b7eed94282b45318f6c"
 rust = ["rust/crates/orrery-store-format/src/sqlite/events.rs"]
 
 [[source]]
@@ -113,7 +113,7 @@ rust = ["rust/crates/orrery-store-format/src/sqlite/schema.rs"]
 [[source]]
 ts = "packages/store/src/sqlite/stores.ts"
 state = "ported"
-blob = "1e8b7b6ddfb5368249cf11909a3cf2461b72ec55"
+blob = "65a7b3a7dc11731a8186bab79e02b98ec389bcc3"
 rust = ["rust/crates/orrery-store-format/src/sqlite/stores.rs"]
 
 [[source]]
@@ -192,7 +192,7 @@ note = "there is no addon to find: the code is in the program"
 [[test]]
 ts = "packages/protocol/test/fence-ports.test.ts"
 state = "not-needed"
-blob = "7fb059fb682a39cfff7b32186aa220f9a033a3dc"
+blob = "c12d6fd16db6d31d2d15d1ea9459f0d4d26ec735"
 note = "tests the TypeScript tests' own port fixture; first_run_fence_tests picks quiet ports itself"
 
 [[test]]
@@ -212,6 +212,12 @@ ts = "packages/protocol/test/first-run-fence-windows-boot.test.ts"
 state = "ported"
 blob = "81dca79ab99460b0573c4bfe679b72544dadf767"
 rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-anew.test.ts"
+state = "ported"
+blob = "de9ed802ebd0d506b611e4e5de8e43fb925dc4d0"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-cross-host.test.ts"
@@ -253,6 +259,12 @@ rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 ts = "packages/store/test/file-lock-still-held.test.ts"
 state = "ported"
 blob = "fd4ff10b54b10da5f0c306667793a3eb8313eda1"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-tidied.test.ts"
+state = "ported"
+blob = "fa2ce3a4e948c6ce79a2faea28bb73610405b1da"
 rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
@@ -346,7 +358,7 @@ note = "SWITCH_PENDING of a restore or an import stays in TypeScript: the daemon
 [[test]]
 ts = "packages/store/test/store-backup-coverage-2429.test.ts"
 state = "ported"
-blob = "2c740c0b388328482aaf9286222df9794613c1c8"
+blob = "96efba0ce8dcd11df3778100e9d9f85fca98588a"
 rust = ["rust/crates/orrery-store-format/tests/store_format/agent_lock_files.rs"]
 note = "the recovery inventory, the conversion into another directory and the scan for new store locations stay in TypeScript"
 

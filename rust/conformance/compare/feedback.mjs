@@ -1,11 +1,14 @@
 /**
- * Feedback triggers' records for the scenarios `triggers` and `triggers-pages`, written into a workspace by
- * the TypeScript stores themselves:
+ * Feedback triggers' records for the scenarios `triggers`, `triggers-control` and `triggers-pages`, written into
+ * a workspace by the TypeScript stores themselves:
  *
  *   node rust/conformance/compare/feedback.mjs states <workspace>          one of everything
  *   node rust/conformance/compare/feedback.mjs runs <workspace> <json>     lanes for runs a daemon started
  *   node rust/conformance/compare/feedback.mjs last <workspace> <number>   the last lane a sweep comes to
  *   node rust/conformance/compare/feedback.mjs due <workspace>             every lane's events are due
+ *   node rust/conformance/compare/feedback.mjs admits <workspace>          bindings whose principals can sign in,
+ *                                                                          and a lane that asks for a person
+ *   node rust/conformance/compare/feedback.mjs held <workspace> <json>     lanes for runs those started
  *   node rust/conformance/compare/feedback.mjs pages <workspace>           more than one answer holds
  *
  * It is a program of its own because `prepare` cannot wait for the stores, and because it stops the clock:
@@ -14,7 +17,7 @@
  * No daemon may ask GitHub for anything here. A binding that is read has no principal, or one whose secret
  * names a variable that no daemon is given, and a token is read before its request is sent.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { logsOf } from "./stores.mjs";
@@ -84,13 +87,13 @@ async function open(workspace) {
       }),
     );
 
-  const seal = async (lane, bindingId, sequence, events) => {
+  const seal = async (lane, bindingId, sequence, events, bindingRevision = 1) => {
     const content = {
       lane,
       sequence,
       headSha: HEAD,
       bindingId,
-      bindingRevision: 1,
+      bindingRevision,
       profileDigest: digest("d"),
       ruleVersion: engine.FEEDBACK_ROUTER_RULE_VERSION,
       events,
@@ -123,6 +126,7 @@ async function open(workspace) {
         Array.from({ length: more.events ?? sequence }, (_, n) =>
           event(repositoryId, prNumber, sequence, n, more.wide),
         ),
+        more.bindingRevision,
       );
     if (more.intent ?? (active && state !== "sealed")) {
       await lanes.putIntent(
@@ -198,8 +202,16 @@ async function open(workspace) {
   return { core, store, daemon, engine, workspaceId, bindings, bind, lane, lanes, journal, observe, workspace };
 }
 
-/** The credential enrollment issues for a binding, with its grant for the two tokens. */
-async function principal({ core, daemon, workspace }, bindingId, repositoryId) {
+/**
+ * The credential enrollment issues for a binding, with its grant for the two tokens. `keep` is given the token,
+ * which enrollment drops.
+ */
+async function principal(
+  { core, daemon, workspace },
+  bindingId,
+  repositoryId,
+  { workflowId = "address-feedback", keep = () => {} } = {},
+) {
   const secret = (name, purpose) => ({
     host: "local",
     provider: "env",
@@ -212,11 +224,17 @@ async function principal({ core, daemon, workspace }, bindingId, repositoryId) {
     [SECRETS.publish]: secret("ORRERY_COMPARE_GH_WRITE", "feedback-publisher"),
   };
   const host = () => core.HostSpecSchema.parse({ id: "local", type: "local" });
+  const { credentials } = daemon.openAuthDirectory(join(workspace, "auth"));
+  const issue = async (options) => {
+    const issued = await credentials.issue(options);
+    keep(issued.token);
+    return issued;
+  };
   return daemon.issueTriggerPrincipal(
-    daemon.openAuthDirectory(join(workspace, "auth")).credentials,
+    { issue },
     {
       bindingId,
-      workflowId: "address-feedback",
+      workflowId,
       repositoryName: `octo/repo-${repositoryId}`,
       sourceSecret: SECRETS.source,
       publishSecret: SECRETS.publish,
@@ -422,6 +440,42 @@ async function due(workspace) {
       );
 }
 
+/** Bindings of workflows that wait for a person, and who their runs are admitted as, beside the other callers. */
+async function admits(workspace) {
+  const all = await open(workspace);
+  const file = join(workspace, "..", "tokens.json");
+  const tokens = JSON.parse(readFileSync(file, "utf8"));
+  for (const [bindingId, repositoryId, workflowId] of [
+    ["fb-waits", 7101, "waits"],
+    ["fb-nests", 7102, "nests"],
+    ["fb-revoked", 7103, "waits"],
+  ]) {
+    const keep = (token) => (tokens[bindingId] = token);
+    const issued = await principal(all, bindingId, repositoryId, { workflowId, keep });
+    await all.bind(bindingId, repositoryId, { workflowId, principal: issued });
+  }
+  writeFileSync(file, JSON.stringify(tokens));
+
+  // A push that an earlier sweep left open for a person. No sweep here can read it.
+  const [, runId] = demoRuns(workspace);
+  await all.lane("fb-disabled", 7003, 19, "publishing", {
+    reason: "effect-uncertain",
+    receipt: { operationId: "operation-19", admissionId: "admission-19", runId },
+    effects: [["push", [{ outcome: "uncertain", reason: "effect-uncertain" }]], ["comment"]],
+    pending: 1,
+  });
+}
+
+/** Lanes for runs that a binding is said to hold: `[[<bindingId>, <repositoryId>, <prNumber>, <runId>, <revision>]]`. */
+async function held(workspace, json) {
+  const { lane } = await open(workspace);
+  for (const [bindingId, repositoryId, prNumber, runId, bindingRevision] of JSON.parse(json))
+    await lane(bindingId, repositoryId, prNumber, "running", {
+      receipt: { operationId: `operation-${prNumber}`, admissionId: `admission-${prNumber}`, runId },
+      bindingRevision,
+    });
+}
+
 /** More bindings, lanes, reviewers, events and effects than one answer may hold. */
 async function pages(workspace) {
   const { bind, lane, observe } = await open(workspace);
@@ -457,4 +511,4 @@ async function pages(workspace) {
 
 const [job, workspace, ...rest] = process.argv.slice(2);
 if (process.argv[1] === fileURLToPath(import.meta.url))
-  await { states, runs, last, due, pages }[job](workspace, ...rest);
+  await { states, runs, last, due, pages, admits, held }[job](workspace, ...rest);

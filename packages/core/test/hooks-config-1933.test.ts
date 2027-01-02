@@ -236,6 +236,8 @@ describe("validation reports every invalid hook by its path and no source values
           id: "header",
           http: { url: "https://hooks.example.com/x", headers: { Authorization: { secret: "remote-secret" } } },
         },
+        // A member every object has is no more configured than any other unknown id.
+        { ...page, id: "inherited", env: { A: { secret: "constructor" } } },
       ]),
       hosts: [
         { id: "local", type: "local" },
@@ -253,6 +255,7 @@ describe("validation reports every invalid hook by its path and no source values
       "hooks.list[1].env.A",
       "hooks.list[2].http.signingKey",
       "hooks.list[3].http.headers.Authorization",
+      "hooks.list[4].env.A",
     ]);
     expect(issues[1]!.message).toMatch(/daemon's own host/);
   });

@@ -134,15 +134,17 @@ pub const FEATURES: &[FeatureFlag] = &[
         issue: 1950,
         summary: "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
         warning: Some(
-            "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
+            "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on Windows or on a Linux host with bubblewrap; on macOS command hooks do not run. On Windows, a hook written to start a process under another program can leave it running without Orrery seeing it, and its answer still counts.",
         ),
     },
     FeatureFlag {
         name: "mobile-companion",
-        stage: FeatureStage::Incubating,
+        stage: FeatureStage::Experimental,
         issue: 472,
-        summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
-        warning: None,
+        summary: "Pair a phone with the daemon so it can read runs and what needs attention, get attention alerts and, only where the owner allows it, cancel runs and answer gates a workflow marks continue-or-stop. Other gates stay on the desktop.",
+        warning: Some(
+            "The mobile companion is experimental. A phone you pair gets a credential of its own, renewed every thirty days, and reads this daemon's runs and what needs attention within the scope you gave it. Its API does not expose the secret store, prompts or configuration directly. If you grant a phone artifact bodies, it also reads the text of short text artifacts as they were written: that text is not scrubbed and can contain sensitive content. It reaches the daemon over HTTPS through the tailnet ingress, which needs the experimental tailnet-https flag; do not expose that address to the public internet. Once you configure a push provider, attention alerts pass through Apple or Google and hold no run details. A phone starts read-only. Once you allow commands for it, it can cancel runs and answer gates a workflow marks `phone: continue-or-stop` (Continue or Stop the run, in Orrery's own words), and each command needs Face ID or the passcode on the phone. Every other gate is answered on your desktop. Revoke a lost phone with `orrery devices revoke`, which works with the flag off and the daemon stopped.",
+        ),
     },
     FeatureFlag {
         name: "one-off-workflows",
@@ -235,6 +237,13 @@ pub const FEATURES: &[FeatureFlag] = &[
         stage: FeatureStage::Incubating,
         issue: 995,
         summary: "On Windows, reinstall the exact previous version by itself when a desktop update cannot start, only when that provably loses nothing.",
+        warning: None,
+    },
+    FeatureFlag {
+        name: "usage-ledger",
+        stage: FeatureStage::Incubating,
+        issue: 345,
+        summary: "Keep what each agent turn used in the store, with where each figure came from, and sum it by agent, model, project, step or time.",
         warning: None,
     },
 ];
@@ -399,6 +408,8 @@ pub fn feature_warning(name: &str) -> &'static str {
 static PROCESS_OPT_INS: LazyLock<RwLock<Arc<OptIns>>> = LazyLock::new(RwLock::default);
 
 thread_local! {
+    /// The opt-ins [`with_process_opt_ins`] answers with meanwhile.
+    static CANDIDATE: RefCell<Option<Arc<OptIns>>> = const { RefCell::new(None) };
     /// The flags [`only_features`] turned on for this thread.
     static SCOPED: RefCell<Option<Arc<OptIns>>> = const { RefCell::new(None) };
 }
@@ -408,7 +419,23 @@ pub fn set_process_opt_ins(opt_ins: OptIns) {
     *PROCESS_OPT_INS.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(opt_ins);
 }
 
+/// Run `check` as in a process started with `opt_ins`, to say what a start with another configuration
+/// would (#2603). `check` is synchronous: nothing else can then see these opt-ins.
+pub fn with_process_opt_ins<T>(opt_ins: &OptIns, check: impl FnOnce() -> T) -> T {
+    struct Running(Option<Arc<OptIns>>);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            CANDIDATE.set(self.0.take());
+        }
+    }
+    let _running = Running(CANDIDATE.replace(Some(Arc::new(opt_ins.clone()))));
+    check()
+}
+
 fn process_opt_ins() -> Arc<OptIns> {
+    if let Some(candidate) = CANDIDATE.with_borrow(Clone::clone) {
+        return candidate;
+    }
     SCOPED
         .with_borrow(Clone::clone)
         .unwrap_or_else(|| PROCESS_OPT_INS.read().unwrap_or_else(PoisonError::into_inner).clone())

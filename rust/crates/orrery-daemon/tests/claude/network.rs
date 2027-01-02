@@ -1,10 +1,11 @@
 //! The hosts a sandboxed command may reach (#1136, #1150): the agent's own list, a person's answer, a
 //! judge's, and what a new rule takes back.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
-use orrery_base::json;
+use orrery_base::{Promise, json};
 use orrery_contracts::acp::PermissionOptionKind;
 use orrery_contracts::agents::{
     AgentSession, JudgeKinds, JudgePermission, PlainRuleJudgeInput, PlainRuleJudgeOutcome, PlainRuleOutcome,
@@ -12,11 +13,15 @@ use orrery_contracts::agents::{
 };
 use orrery_guards::permissions::permission_policy_path;
 use orrery_js::json::{Value, stringify};
+use orrery_testkit::until;
 use pretty_assertions::assert_eq;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+use tokio::time::{sleep, timeout};
 
 use crate::model::{bash, response, serve};
 use crate::people::{Person, title};
-use crate::place::{Place, close, prompt, real, says};
+use crate::place::{Place, close, prompt, real, refusal, says};
 
 const LET_IT_REACH: &str = "Let sandboxed commands reach 127.0.0.1 for the rest of this Claude session";
 
@@ -211,6 +216,92 @@ fn lets_the_judge_allow_an_unlisted_host_for_the_claude_session_and_restarts_it_
         says(&p.model.since(before), "/judged");
         assert_eq!(person.titles(), [LET_IT_REACH]);
         assert_eq!(p.lines("workspace/ran.txt"), 3);
+        close(session).await;
+    });
+}
+
+/// A server on this machine whose answer to `/stream` never ends.
+struct Endless {
+    url: String,
+    /// How often it was asked for anything else.
+    polls: Rc<Cell<usize>>,
+    /// Whether nobody reads the stream any more.
+    cut: Rc<Cell<bool>>,
+}
+
+impl Endless {
+    async fn start() -> Endless {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (polls, cut) = (Rc::<Cell<usize>>::default(), Rc::<Cell<bool>>::default());
+        let started = Endless {
+            url,
+            polls: polls.clone(),
+            cut: cut.clone(),
+        };
+        orrery_base::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (polls, cut) = (polls.clone(), cut.clone());
+                orrery_base::spawn(async move {
+                    let mut stream = BufReader::new(stream);
+                    let mut asked = String::new();
+                    // Up to the empty line.
+                    while stream.read_line(&mut asked).await.is_ok_and(|read| read > 2) {}
+                    let head = "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n";
+                    let _ = stream.write_all(head.as_bytes()).await;
+                    if !asked.contains("/stream ") {
+                        polls.set(polls.get() + 1);
+                        let _ = stream.write_all(b"ok\n").await;
+                        return;
+                    }
+                    while stream.write_all(b"x\n").await.is_ok() {
+                        sleep(Duration::from_millis(50)).await;
+                    }
+                    cut.set(true);
+                });
+            }
+        });
+        started
+    }
+}
+
+/// #1954: one that took a session of its own with `setsid` too.
+#[test]
+fn cuts_off_a_running_command_when_the_host_it_uses_is_revoked() {
+    real(async |p| {
+        let target = Endless::start().await;
+        let (at, ticks) = (&target.url, p.at("workspace/ticks-1954.txt"));
+        let polling = format!(
+            "unset no_proxy NO_PROXY\ncurl -sN {at}/stream >/dev/null &\n\
+             while :; do echo x >> {ticks}; curl -s -m 3 {at}/poll; sleep 0.1; done\n"
+        );
+        let script = p.write("workspace/poll-1954.sh", &polling);
+        let none = json!({ "match": { "kind": "execute", "titlePattern": "orrery-none" }, "decision": "allow" });
+        let mut options = p.options(agent(json!("on"), none));
+        options.ask_permission = Person::allowing_once().ask();
+        let session = p.open(options).await;
+        let command = format!("echo orrery-1150; setsid nohup bash {script} >/dev/null 2>&1 & sleep 50");
+        let turn = Promise::spawn({
+            let session = session.clone();
+            async move { refusal(&session, &bash(&command)).await }
+        });
+        let polled = async {
+            while target.polls.get() <= 3 {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        timeout(Duration::from_secs(20), polled)
+            .await
+            .expect("the command to reach its host");
+        assert!(!target.cut.get());
+        fetches_are_now(p, "deny");
+        assert_eq!(turn.await.details().unwrap()["hostGrantRevoked"], json!(true));
+        // Its open connection is closed, and the command itself is gone: it leaves no more marks.
+        until(|| target.cut.get()).await;
+        let left = || (target.polls.get(), p.lines("workspace/ticks-1954.txt"));
+        let then = left();
+        sleep(Duration::from_millis(1_500)).await;
+        assert_eq!(left(), then);
         close(session).await;
     });
 }

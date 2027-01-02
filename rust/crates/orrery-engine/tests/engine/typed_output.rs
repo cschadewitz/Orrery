@@ -157,7 +157,8 @@ pub fn errors(source: &str) -> Vec<String> {
     checked.errors.into_iter().map(|error| error.message).collect()
 }
 
-/// Sessions that answer a prompt for a shape with `answer`. The first turn ends with `first`.
+/// Sessions that answer a prompt for a shape with `answer`. The first turn ends with `first`: a cancelled one is
+/// ended by its time limit.
 fn answering(source: &str, answer: Option<&str>, first: StopReason) -> Lab {
     let answer = answer.map(str::to_owned);
     Lab::new(
@@ -167,6 +168,7 @@ fn answering(source: &str, answer: Option<&str>, first: StopReason) -> Lab {
         |_, session| session.structured_output = true,
         move |options, n| {
             let mut result = TurnResult::new(if n == 1 { first.clone() } else { StopReason::EndTurn }, 1);
+            result.timed_out = result.stop_reason == StopReason::Cancelled;
             result.final_answer = answer.clone().filter(|_| options.output_schema.is_some());
             result
         },
@@ -251,6 +253,26 @@ fn takes_no_answer_from_a_turn_that_was_refused_or_cut_off_even_one_that_matches
             assert_failed(&state, ErrorCode::ArtifactInvalid, &format!("ended with {name}"));
             assert_nothing_recorded(&lab, &state).await;
         }
+    });
+}
+
+#[test]
+fn takes_no_answer_from_a_turn_over_its_time_limit_also_with_a_required_deliverable() {
+    // #2671
+    let with_file = TYPED.replace(
+        "    prompt: \"judge it\"\n",
+        "    prompt: \"judge it\"\n    \
+         produces: [{ kind: generic, name: notes, path: \"never-written-2671.md\" }]\n    \
+         completion: { mode: turn-end, maxFollowUps: 2, maxAttempts: 1, timeoutMs: 5000 }\n",
+    );
+    assert_ne!(with_file, TYPED);
+    local(async {
+        let answer = r#"{"approve":true,"reason":"fine"}"#;
+        let lab = answering(&with_file, Some(answer), StopReason::Cancelled);
+        let state = run(&lab).await;
+        assert_failed(&state, ErrorCode::StepTimeout, "went over its time limit of 5000 ms");
+        assert_eq!(lab.prompts.borrow().len(), 1);
+        assert_eq!(state.artifacts.len(), 0);
     });
 }
 

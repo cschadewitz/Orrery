@@ -34,6 +34,13 @@ describe("packaging", () => {
     expect(templates.filter).toEqual(["**/*.md"]);
   });
 
+  it("ships the memory-consolidate workflow and its template beside the starters, though it is not a starter (#2688)", () => {
+    const workflows = config.extraResources.find((entry) => entry.to === "starters/workflows");
+    expect(workflows.filter).toContain("memory-consolidate.yaml");
+    expect(read("workflows/memory-consolidate.yaml")).toMatch(/^\s+template: memory\/consolidate$/m);
+    expect(read("templates/memory/consolidate.md").length).toBeGreaterThan(0);
+  });
+
   it("ships the Linux launcher in resources/bin and the .deb's /usr/bin/orrery as a package file", () => {
     expect(config.linux.extraResources).toContainEqual({ from: "build/cli/orrery", to: "bin/orrery" });
     // The rest of fpm's arguments are the rename's package relationships (linux-deb.test.js).

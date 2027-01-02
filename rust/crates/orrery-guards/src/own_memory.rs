@@ -16,8 +16,8 @@
 //!   started with, and a variable set to `0` forces memory on over `autoMemoryEnabled`. The `--settings`
 //!   layer outranks those three files and the agent's own environment, so the switch holds whatever they
 //!   say, and whatever `claudeCode.settingSources` loads. Managed (policy) settings outrank it, and are
-//!   an administrator's to set; Orrery does not read them. On the Claude Agent SDK route (SDK 0.3.357,
-//!   Claude Code 2.1.357) Orrery passes the same settings in the SDK's `settings` option, which is that
+//!   an administrator's to set; Orrery does not read them. On the Claude Agent SDK route (SDK 0.3.358,
+//!   Claude Code 2.1.358) Orrery passes the same settings in the SDK's `settings` option, which is that
 //!   same `--settings` layer (#1585).
 //! - **Codex** (codex-acp 2.18.0, Codex 0.180.0) ships its memories feature off; on, it puts the memory
 //!   summary under its home (`memories_v2/memory_summary.md`) in every session's instructions. Orrery
@@ -84,8 +84,8 @@ pub const OWN_MEMORY_ACCEPTANCE_PAIRS: [OwnMemoryAcceptancePair; 3] = [
     // The Claude Agent SDK route (#1585): the SDK stands where the ACP route has its adapter.
     OwnMemoryAcceptancePair {
         adapter: CLAUDE_SDK_PACKAGE,
-        version: "0.3.357",
-        runtime: "Claude Code 2.1.357",
+        version: "0.3.358",
+        runtime: "Claude Code 2.1.358",
     },
 ];
 

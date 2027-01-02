@@ -1322,65 +1322,65 @@ orrery_schema::string_enum! {
 }
 
 /// `EvalIdSchema`
-pub static EVAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1540);
+pub static EVAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1552);
 /// `ExperimentIdSchema`
-pub static EXPERIMENT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1541);
+pub static EXPERIMENT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1553);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1542);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1554);
 /// `Timestamp`
-pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1543);
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1555);
 /// `ArtifactName`
-pub static ARTIFACT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1544);
+pub static ARTIFACT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1556);
 /// `Scalar`
-pub static SCALAR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1545);
+pub static SCALAR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1557);
 /// `OutcomeGraderSchema`
-pub static OUTCOME_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1549);
+pub static OUTCOME_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1561);
 /// `FieldGraderSchema`
-pub static FIELD_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1555);
+pub static FIELD_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1567);
 /// `TextList`
-pub static TEXT_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1557);
+pub static TEXT_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1569);
 /// `TextGraderSchema`
-pub static TEXT_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1562);
+pub static TEXT_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1574);
 /// `ExpressionGraderSchema`
-pub static EXPRESSION_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1565);
+pub static EXPRESSION_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1577);
 /// `UsageGraderSchema`
-pub static USAGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1567);
+pub static USAGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1579);
 /// `JudgeGraderSchema`
-pub static JUDGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1573);
+pub static JUDGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1585);
 /// `EvalGraderSchema`
-pub static EVAL_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1574);
+pub static EVAL_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1586);
 /// `EvalTargetSchema`
-pub static EVAL_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1577);
+pub static EVAL_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1589);
 /// `EvalVariantSchema`
-pub static EVAL_VARIANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1580);
+pub static EVAL_VARIANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1592);
 /// `EvalAnswersSchema`
-pub static EVAL_ANSWERS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1581);
+pub static EVAL_ANSWERS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1593);
 /// `EvalCaseSchema`
-pub static EVAL_CASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1591);
+pub static EVAL_CASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1603);
 /// `EvalSuiteLimitsSchema`
-pub static EVAL_SUITE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1596);
+pub static EVAL_SUITE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1608);
 /// `EvalSuiteSchema`
-pub static EVAL_SUITE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1607);
+pub static EVAL_SUITE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1619);
 /// `EvalTrialIdSchema`
-pub static EVAL_TRIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1608);
+pub static EVAL_TRIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1620);
 /// `EvalTrialPlanSchema`
-pub static EVAL_TRIAL_PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1609);
+pub static EVAL_TRIAL_PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1621);
 /// `EvalTrialStatusSchema`
-pub static EVAL_TRIAL_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1610);
+pub static EVAL_TRIAL_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1622);
 /// `EvalTrialOutcomeSchema`
-pub static EVAL_TRIAL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1611);
+pub static EVAL_TRIAL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1623);
 /// `Cost`
-pub static COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1613);
+pub static COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1625);
 /// `EvalUsageSchema`
-pub static EVAL_USAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1616);
+pub static EVAL_USAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1628);
 /// `EvalGradeSchema`
-pub static EVAL_GRADE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1622);
+pub static EVAL_GRADE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1634);
 /// `EvalPinsSchema`
-pub static EVAL_PINS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1629);
+pub static EVAL_PINS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1641);
 /// `Attempt`
-pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1630);
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1642);
 /// `EvalEventSchema`
-pub static EVAL_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1648);
+pub static EVAL_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1660);
 orrery_schema::parsed!(OutcomeGrader, OUTCOME_GRADER_SCHEMA);
 orrery_schema::parsed!(FieldGrader, FIELD_GRADER_SCHEMA);
 orrery_schema::parsed!(TextList, TEXT_LIST_SCHEMA);

@@ -1,7 +1,8 @@
 /**
  * The trigger reads `orrery serve` answers with the flag on (#1852, #2152; experimental flag
  * `feedback-triggers`): `triggers.list` and `triggers.get` over the stores the pipeline writes
- * (`feedback-pipeline.ts`), instead of only a test's fake source.
+ * (`feedback-pipeline.ts`), and `intake.list` and `intake.get` over the intake journal and its
+ * protected payloads (#454).
  *
  * Reader paths never write. Every method here reads a file whole and parses it (the binding store,
  * the lane, batch and intent documents, the effect outbox's and the intake journal's logs); none
@@ -9,26 +10,45 @@
  * the poller's own in-memory record, and changes are what this process's pipeline reports after a
  * cycle, ids only. A source health is `unknown` until this process has polled it.
  *
+ * The intake reads show a binding and its observation as they stood at one moment (`current`),
+ * though they are in two files: the binding is read before and after the journal, and the answer
+ * is given only when both reads found the same generation. A generation is the digest of the whole
+ * stored binding, its revision and its credential's id included, so it changes with every write and
+ * a binding enrolled again under the same id never repeats one: equal at both ends means unchanged
+ * between them, when the journal was read.
+ *
  * Experimental, not a certified guard: each read lists its store whole (none is paged on disk), so a
  * read costs what the stores hold.
  */
 import {
+  OrreryError,
   type FeedbackBatch,
   type FeedbackBinding,
   type FeedbackEventState,
   type FeedbackLane,
   type FeedbackLaneKey,
 } from "@orrery/core";
-import type { RunTriggerView, TriggerChange, TriggerSourceHealth, TriggersReadSource } from "@orrery/daemon";
+import type {
+  IntakeBinding,
+  IntakeReadSource,
+  RunTriggerView,
+  TriggerChange,
+  TriggerHeldRun,
+  TriggerSourceHealth,
+  TriggersReadSource,
+} from "@orrery/daemon";
 import type { IntakeHealth } from "@orrery/integrations/github";
 import {
+  documentVersion,
   EffectOutbox,
+  feedbackContentDigest,
   feedbackOutboxId,
   JsonFileDocumentStore,
   StoredFeedbackBatchSchema,
   StoredFeedbackIntentSchema,
   type FeedbackBindingStore,
   type IntakeJournal,
+  type IntakePayloadStore,
 } from "@orrery/store";
 import { feedbackLaneFiles, feedbackLaneStore, feedbackOutboxInbox } from "./feedback-pipeline.js";
 
@@ -39,11 +59,20 @@ export interface FeedbackReadsWiring {
   bindings: Pick<FeedbackBindingStore, "list" | "get">;
   /** Only `events` is called. */
   journal: Pick<IntakeJournal, "events">;
+  /** The protected payloads behind the journal; only `get` is called. */
+  payloads: Pick<IntakePayloadStore, "get">;
 }
 
 /** The read source, with the seams the running poller and pipeline fill in once they start. */
 export interface FeedbackReads {
   source: TriggersReadSource;
+  /** What `intake.list` and `intake.get` read. */
+  intake: IntakeReadSource;
+  /**
+   * The runs the binding's lanes hold now, for a pause that also cancels: each lane's active batch
+   * whose dispatch intent recorded its admitted run. A run that has ended may still be among them.
+   */
+  heldRuns: (binding: FeedbackBinding) => Promise<TriggerHeldRun[]>;
   /** The poller whose health the reads show; until then every source is `unknown`. */
   attachHealth: (health: () => readonly IntakeHealth[]) => void;
   /** Tell `triggers.changed` subscribers about a change this process made. */
@@ -67,6 +96,15 @@ export function triggerSourceHealth(health: IntakeHealth): TriggerSourceHealth {
     saturatedPrs: health.saturated?.prNumbers.length ?? 0,
   };
 }
+
+/** How often `current` reads again when the binding was written while it read. */
+const SNAPSHOT_ATTEMPTS = 5;
+
+/** The binding as the intake reads hold it; see the module comment for its generation. */
+const intakeBinding = (binding: FeedbackBinding): IntakeBinding => ({
+  repositoryId: binding.repositoryId,
+  generation: documentVersion(binding),
+});
 
 const sameLane = (a: FeedbackLaneKey, b: FeedbackLaneKey) =>
   a.workspaceId === b.workspaceId && a.repositoryId === b.repositoryId && a.prNumber === b.prNumber;
@@ -165,8 +203,76 @@ export function feedbackReads(wiring: FeedbackReadsWiring): FeedbackReads {
     },
   };
 
+  const observations = async (binding: FeedbackBinding) =>
+    (await wiring.journal.events(binding.repositoryId))
+      .map(({ event }) => event)
+      .filter((event) => event.source.bindingId === binding.bindingId);
+
+  const intake: IntakeReadSource = {
+    async binding(bindingId) {
+      const binding = ours(await wiring.bindings.get(bindingId));
+      return binding && intakeBinding(binding);
+    },
+    async events(bindingId, { after, limit }) {
+      const binding = ours(await wiring.bindings.get(bindingId));
+      if (!binding) return [];
+      return (await observations(binding))
+        .filter((event) => after === undefined || event.observationSeq > after)
+        .slice(0, limit);
+    },
+    async current(bindingId, eventId) {
+      let before = ours(await wiring.bindings.get(bindingId));
+      for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt++) {
+        if (!before) return { binding: undefined, event: undefined };
+        const event = (await observations(before)).find((e) => e.eventId === eventId);
+        const after = ours(await wiring.bindings.get(bindingId));
+        const held = intakeBinding(before);
+        if (after && intakeBinding(after).generation === held.generation) return { binding: held, event };
+        before = after;
+      }
+      throw new OrreryError("REVISION_STALE", `${bindingId} kept changing while it was read; read it again`, {
+        bindingId,
+        eventId,
+      });
+    },
+    async payload(event) {
+      // The store refuses a payload that is not this event's own, or not of its digest.
+      const payload = await wiring.payloads.get(event);
+      if (!payload) return undefined;
+      return {
+        contentDigest: feedbackContentDigest(payload),
+        body: payload.body,
+        ...(payload.kind === "review_comment"
+          ? { path: payload.path, ...(payload.line !== null ? { line: payload.line } : {}) }
+          : {}),
+      };
+    },
+  };
+
+  const heldRuns = async (binding: FeedbackBinding): Promise<TriggerHeldRun[]> => {
+    const held: TriggerHeldRun[] = [];
+    for (const lane of await lanes.list({ workspaceId, repositoryId: binding.repositoryId })) {
+      if (lane.activeBatchId === undefined) continue;
+      const [batch, intent] = await Promise.all([
+        lanes.getBatch(lane.activeBatchId),
+        lanes.getIntent(lane.activeBatchId),
+      ]);
+      const runId = intent?.receipt?.runId;
+      if (!batch || runId === undefined || batch.bindingId !== binding.bindingId) continue;
+      held.push({
+        runId,
+        bindingId: batch.bindingId,
+        batchId: batch.batchId,
+        bindingRevision: batch.bindingRevision,
+      });
+    }
+    return held;
+  };
+
   return {
     source,
+    intake,
+    heldRuns,
     attachHealth: (read) => {
       health = read;
     },

@@ -1,0 +1,1 @@
+- **settings:** A mistake in the configuration is named by its line, its setting and what was expected, instead of one sentence for every mistake (#2686).

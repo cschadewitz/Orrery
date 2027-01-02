@@ -4,6 +4,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use futures_util::{StreamExt as _, stream};
 use orrery_base::Result;
 use orrery_core::workflow::{UnlistedWorkflowKind, unlisted_workflow_kind};
 use orrery_model::{
@@ -19,7 +20,7 @@ use orrery_protocol::{
     UnavailableFacetReason, WorkItemView, display_status_for_run,
 };
 use orrery_run::orchestrator::{HeldRunLease, OrchestratorControl};
-use orrery_store::EventRange;
+use orrery_store::{EventRange, RunMemo};
 
 use super::INLINE_WORKFLOW_SEPARATOR;
 use super::facts::{LIST_EVENT_TYPES, RunFacts, filled, run_facts};
@@ -89,11 +90,15 @@ fn name_of_workflow(summary: &RunSummary) -> String {
     }
 }
 
+/// How many runs' logs one list reads at once.
+const READERS: usize = 8;
+
 /// One call's caches. Names come from documents that several runs share, and liveness from a
 /// lease listing that costs one directory read however many runs are in it.
 pub(super) struct Pass<'a> {
     orc: &'a dyn OrchestratorControl,
     usage: &'a RunUsageReader,
+    listed: &'a RunMemo<Option<Rc<RunFacts>>>,
     pub as_of: String,
     work_items: RefCell<HashMap<String, Option<Rc<WorkItem>>>>,
     requests: RefCell<HashMap<String, Option<Rc<Request>>>>,
@@ -104,10 +109,16 @@ pub(super) struct Pass<'a> {
 }
 
 impl<'a> Pass<'a> {
-    pub fn new(orc: &'a dyn OrchestratorControl, as_of: String, usage: &'a RunUsageReader) -> Self {
+    pub fn new(
+        orc: &'a dyn OrchestratorControl,
+        as_of: String,
+        usage: &'a RunUsageReader,
+        listed: &'a RunMemo<Option<Rc<RunFacts>>>,
+    ) -> Self {
         Pass {
             orc,
             usage,
+            listed,
             as_of,
             work_items: RefCell::default(),
             requests: RefCell::default(),
@@ -173,14 +184,24 @@ impl<'a> Pass<'a> {
         if let Some(known) = self.facts.borrow().get(run_id) {
             return Ok(known.clone());
         }
-        let events = self.orc.stores().events.read_types(run_id, &LIST_EVENT_TYPES).await?;
-        let facts = if events.is_empty() {
-            None
-        } else {
-            Some(Rc::new(run_facts(&events)?))
+        let store = &*self.orc.stores().events;
+        let read = async || {
+            let events = store.read_types(run_id, &LIST_EVENT_TYPES).await?;
+            Ok(match events.is_empty() {
+                true => None,
+                false => Some(Rc::new(run_facts(&events)?)),
+            })
         };
+        let facts = self.listed.get(store, run_id, read).await?;
         self.facts.borrow_mut().insert(run_id.to_owned(), facts.clone());
         Ok(facts)
+    }
+
+    /// The facts of every run a list goes through, a few at a time: most of the wait is for files. A log
+    /// that cannot be read is left to the list, which asks again and answers for it.
+    pub async fn read_ahead(&self, run_ids: &[String]) {
+        let reads = stream::iter(run_ids).map(async |id| drop(self.run_facts(id).await));
+        reads.buffer_unordered(READERS).collect::<()>().await;
     }
 
     /// Whether the process that claimed a run has stopped heartbeating. A run whose log says it

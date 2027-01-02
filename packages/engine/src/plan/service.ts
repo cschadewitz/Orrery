@@ -295,8 +295,10 @@ export class PlanService {
 
   async snapshot(planId: string): Promise<PlanSnapshot> {
     const plan = await this.requirePlan(planId);
-    const [items, dependencies, risks, decisions] = await Promise.all([
-      this.stores.workItems.list((w) => w.planId === plan.id),
+    // The items first: an item is written after what it waits for, so one that is seen here has all
+    // of it in the lists read next.
+    const items = await this.stores.workItems.list((w) => w.planId === plan.id);
+    const [dependencies, risks, decisions] = await Promise.all([
       this.stores.plan.dependencies.list((d) => d.planId === plan.id),
       this.stores.plan.risks.list((r) => r.planId === plan.id),
       this.stores.plan.decisions.list((d) => d.planId === plan.id),
@@ -451,13 +453,80 @@ export class PlanService {
     }
 
     // 5. Bind earlier `external` placeholders whose key matches a newly registered slug.
+    await this.bindExternals(plan.id, (key) => created.find((c) => c.slug === key) ?? batch.get(key), origin);
+
+    await this.linkRequest(plan.id, input.requestId, origin);
+    await this.reconcile(plan.id, origin);
+    return { items: created, dependencies, risks, decisions, warnings };
+  }
+
+  /**
+   * Add one work item that is ready to be scheduled the moment it can be seen: what it waits for is
+   * stored before the item is, so neither a schedule made meanwhile nor a stop half-way can show it
+   * without its blockers. Until the item is written nothing refers to what was stored for it, and
+   * calling this again with the same id starts over, in this plan or another.
+   *
+   * A slug in use is refused. Like every change here, that holds within this process: another one that
+   * adds the same slug between the check and the write is not seen.
+   *
+   * Linking its request and what waits for it is the caller's, afterwards: `linkRequest` and
+   * `bindWaitingFor` can be repeated.
+   */
+  async addWorkItem(
+    planId: string,
+    item: WorkItem,
+    waitsFor: readonly DependencyTarget[],
+    origin: PlanOrigin,
+  ): Promise<WorkItem> {
+    return this.withPlan(planId, async () => {
+      if (await this.stores.workItems.get(item.id))
+        throw new OrreryError("PLAN_INVALID", `work item ${item.id} exists already`);
+      if ((await this.stores.workItems.list((w) => w.planId === planId && w.slug === item.slug)).length)
+        throw new OrreryError("PLAN_INVALID", `the plan has other work called '${item.slug}'`);
+      const workItem: WorkItem = { ...item, planId };
+      const dependencies = waitsFor.map((target) =>
+        this.dependencyRecord(planId, item.id, target, { type: "blocks", requiredBy: DEPENDENCY_START_PHASE }, origin),
+      );
+      const ids = new Set(dependencies.map((d) => d.id));
+      for (const left of await this.stores.plan.dependencies.list((d) => d.from === item.id && !ids.has(d.id)))
+        await this.stores.plan.dependencies.delete(left.id);
+      await this.stores.plan.dependencies.putMany(dependencies);
+      await this.stores.workItems.put(workItem);
+      await this.journal({ type: "work-item.added", planId, origin, payload: { workItem } });
+      for (const dependency of dependencies)
+        await this.journal({ type: "dependency.added", planId, origin, payload: { dependency } });
+      return workItem;
+    });
+  }
+
+  /**
+   * Point what waits for work called `item.slug` at the item, now that it is here, and what waits for
+   * it under one of `names`: external keys that mean exactly this item.
+   */
+  async bindWaitingFor(
+    planId: string,
+    item: WorkItem,
+    origin: PlanOrigin,
+    names: readonly string[] = [],
+  ): Promise<void> {
+    return this.withPlan(planId, async () => {
+      await this.bindExternals(planId, (key) => (key === item.slug || names.includes(key) ? item : undefined), origin);
+      await this.reconcile(planId, origin);
+    });
+  }
+
+  private async bindExternals(
+    planId: string,
+    find: (key: string) => WorkItem | undefined,
+    origin: PlanOrigin,
+  ): Promise<void> {
     const placeholders = await this.stores.plan.dependencies.list(
-      (d) => d.planId === plan.id && d.target.kind === "external" && d.status === "open",
+      (d) => d.planId === planId && d.target.kind === "external" && d.status === "open",
     );
     for (const ph of placeholders) {
       const target = ph.target;
       if (target.kind !== "external") continue;
-      const bound = created.find((c) => c.slug === target.key) ?? batch.get(target.key);
+      const bound = find(target.key);
       if (!bound || bound.id === ph.from) continue;
       const next: Dependency = {
         ...ph,
@@ -466,20 +535,16 @@ export class PlanService {
           workItemId: bound.id,
           ...(target.description?.startsWith("stage:") ? { stage: target.description.slice(6) } : {}),
         },
-        updatedAt: now,
+        updatedAt: this.clock.isoNow(),
       };
       await this.stores.plan.dependencies.put(next);
       await this.journal({
         type: "dependency.bound",
-        planId: plan.id,
+        planId,
         origin,
         payload: { dependencyId: ph.id, workItemId: bound.id },
       });
     }
-
-    await this.linkRequest(plan.id, input.requestId, origin);
-    await this.reconcile(plan.id, origin);
-    return { items: created, dependencies, risks, decisions, warnings };
   }
 
   async updateWorkItem(
@@ -746,6 +811,29 @@ export class PlanService {
     return this.addDependencyRecord(planId, from.id, target, meta, origin);
   }
 
+  private dependencyRecord(
+    planId: string,
+    from: string,
+    target: DependencyTarget,
+    meta: { type: Dependency["type"]; requiredBy: string; rationale?: string },
+    origin: PlanOrigin,
+  ): Dependency {
+    const now = this.clock.isoNow();
+    return {
+      id: keyedId("dep", planId, from, meta.type, meta.requiredBy, JSON.stringify(target)),
+      planId,
+      from,
+      target,
+      type: meta.type,
+      requiredBy: meta.requiredBy,
+      status: "open",
+      origin,
+      createdAt: now,
+      updatedAt: now,
+      ...(meta.rationale ? { rationale: meta.rationale } : {}),
+    };
+  }
+
   private async addDependencyRecord(
     planId: string,
     from: string,
@@ -762,20 +850,7 @@ export class PlanService {
         JSON.stringify(d.target) === JSON.stringify(target),
     );
     if (dup.length) return undefined;
-    const now = this.clock.isoNow();
-    const dep: Dependency = {
-      id: keyedId("dep", planId, from, meta.type, meta.requiredBy, JSON.stringify(target)),
-      planId,
-      from,
-      target,
-      type: meta.type,
-      requiredBy: meta.requiredBy,
-      status: "open",
-      origin,
-      createdAt: now,
-      updatedAt: now,
-      ...(meta.rationale ? { rationale: meta.rationale } : {}),
-    };
+    const dep = this.dependencyRecord(planId, from, target, meta, origin);
     await this.stores.plan.dependencies.put(dep);
     await this.journal({ type: "dependency.added", planId, origin, payload: { dependency: dep } });
     return dep;

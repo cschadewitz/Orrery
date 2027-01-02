@@ -903,7 +903,10 @@ function FieldEditor({
                 onCommit={(text) => {
                   if (text === "") return onCommit(undefined);
                   const n = Number(text);
-                  if (!Number.isFinite(n)) return setError("Enter a number.");
+                  if (!Number.isFinite(n)) {
+                    setError("Enter a number.");
+                    return false;
+                  }
                   onCommit(n);
                 }}
               />

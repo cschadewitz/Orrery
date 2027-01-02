@@ -12,6 +12,12 @@ import { childBundle } from "./child-bundle.js";
 export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./child-bundle.js";
 
 export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent.js";
+export {
+  peerCheck,
+  writePeerCheckEvidence,
+  type PeerCheckEvidence,
+  type PeerCheckName,
+} from "./peers/check-evidence.js";
 export { FakePeerService, type FakePeerServiceOptions } from "./peers/fake-peer-service.js";
 export { PEER_INJECTION_FIXTURES, type PeerInjectionFixture } from "./peers/injection-fixtures.js";
 export {
@@ -106,6 +112,8 @@ export function scriptedAgentSpec(options: {
   if (options.stateFile) args.push("--state", options.stateFile);
   if (options.promptLog) args.push("--log", options.promptLog);
   const env: Record<string, string> = {};
+  // The desktop app's own binary is a Node only when it is told to be (#2687).
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
   if (options.playbookJson !== undefined) env.ORRERY_PLAYBOOK_JSON = JSON.stringify(options.playbookJson);
   if (options.configOptions) env.ORRERY_CONFIG_OPTIONS_JSON = JSON.stringify(options.configOptions);
   if (options.sessionLog) env.ORRERY_SESSION_LOG = options.sessionLog;

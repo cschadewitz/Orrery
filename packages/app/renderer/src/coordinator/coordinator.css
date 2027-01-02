@@ -228,6 +228,16 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A turn that did not finish (#2674): the chip carries the colour, the row only its edge. */
+.orrery-coord__failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke-hairline) solid var(--status-failed);
+  border-radius: var(--radius-md);
+}
 
 /* A tool call: `.orrery-tool`'s head, one line, the ids cut at its end. */
 .orrery-coord__tool + .orrery-coord__tool {

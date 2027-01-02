@@ -106,7 +106,7 @@ const offers = (inside) =>
   ].flatMap((ask) => OFFERS.map((options) => ({ ask, options })));
 
 /** Files that the daemon opens for the agent. */
-const files = (inside) => [
+export const files = (inside) => [
   { read: inside("notes/plain.md") },
   ...[{ line: 2 }, { line: 2, limit: 1 }, { line: 0, limit: 2 }, { line: 9 }, { limit: 1 }, { line: 1, limit: 0 }].map(
     (part) => ({ read: inside("notes/plain.md"), ...part }),

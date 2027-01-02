@@ -26,16 +26,8 @@ public final class CommandController {
         public var id: String { "command" }
     }
 
-    /// A gate's options, as the daemon presents them.
-    public enum Options: Equatable {
-        case loading
-        case loaded([String])
-        case unavailable(String)
-    }
-
     public private(set) var access: CommandAccess
     public private(set) var catalog: MobileCatalog?
-    public private(set) var options: [String: Options] = [:]
     /// The last outcome of a command sent from this phone, by run.
     public private(set) var outcomes: [String: MobileCommandOutcome] = [:]
     public var sheet: Sheet?
@@ -75,7 +67,6 @@ public final class CommandController {
         let changed = next != access || catalog == nil || (policyRevision != nil && policyRevision != catalog?.policyRevision)
         access = next
         guard changed else { return }
-        options = [:]
         catalog = nil
         guard next == .enabled else { return }
         if case .success(let read) = await service.catalog() { catalog = read }
@@ -85,26 +76,7 @@ public final class CommandController {
         access == .enabled && catalog?.serves(kind) == true
     }
 
-    /// Ask the daemon for a gate's options. Ids only: labels stay on the desktop.
-    public func loadOptions(runId: String, stepRunId: String, requestId: String) async {
-        guard serves(.answer), options[requestId] == nil || options[requestId] == .unavailable("") else { return }
-        options[requestId] = .loading
-        let probe = CommandIntent.answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: OptionProbe.optionId)
-        switch await service.prepare(probe) {
-        case .success(let presentation):
-            if presentation.blocked == .evidenceIncomplete {
-                options[requestId] = .unavailable(CommandWords.refusal(.evidenceIncomplete))
-            } else if let ids = presentation.options, !ids.isEmpty {
-                options[requestId] = .loaded(ids)
-            } else {
-                options[requestId] = .unavailable("This decision has no options a phone can choose. Decide on your desktop.")
-            }
-        case .failure(let failure):
-            options[requestId] = .unavailable(CommandWords.failure(failure))
-        }
-    }
-
-    /// The person tapped an option or Cancel run: present exactly that command.
+    /// The person tapped Cancel run: present exactly that command.
     public func choose(_ intent: CommandIntent, notice: String? = nil) async {
         sheet = .working("Asking Orrery what this would do.")
         switch await service.prepare(intent) {
@@ -180,78 +152,67 @@ extension EnvironmentValues {
     @Entry var commandController: CommandController? = nil
 }
 
-/// Where an answer would go on the approval summary: the options, or why there are none here.
+/// The last card of the approval summary. A phone gate (protocol 2.172) on a phone that may
+/// answer it shows Orrery's sentence and its two answers; any other item says why it is answered on
+/// the desktop, and nothing here asks the daemon until the person taps an answer.
 struct AnswerCard: View {
-    /// Where the card stands: under the question when this phone may answer, at the end of the
-    /// screen when it only explains why not.
-    enum Place { case options, note }
-
     let row: MobileAttentionRow
-    let place: Place
     @Environment(\.commandController) private var controller
 
-    private var enabled: Bool { controller?.access == .enabled }
+    private enum Shown {
+        case access(String)
+        case desktop(String)
+        case phoneGate(PhoneGateOffer, CommandController)
+    }
+
+    private var shown: Shown {
+        guard let controller, controller.access == .enabled else {
+            return .access((controller?.access ?? .readOnly).actionNote)
+        }
+        switch AnswerOffer.of(row) {
+        case .desktopOnly(let why): return .desktop(why)
+        case .phoneGate(let offer):
+            // A server that does not take an answer from a phone: the desktop, as before.
+            guard controller.serves(.answer) else { return .desktop(AnswerOffer.desktopText) }
+            return .phoneGate(offer, controller)
+        }
+    }
 
     var body: some View {
-        switch place {
-        case .options: if enabled { card }
-        // A generic item has no place for options: it says here why it is answered on the desktop.
-        case .note: if !enabled || isGeneric { card }
-        }
-    }
-
-    private var isGeneric: Bool {
-        if case .generic = row { return true }
-        return false
-    }
-
-    private var card: some View {
-        let offer = AnswerOffer.of(row)
-        return CardSection(header: "Answer") {
-            if let controller, controller.access == .enabled {
-                switch offer {
-                case .desktopOnly(let why):
-                    NoteText(why)
-                case .answerable(let runId, let stepRunId, let requestId):
-                    if controller.serves(.answer) {
-                        options(controller, runId: runId, stepRunId: stepRunId, requestId: requestId)
-                    } else {
-                        NoteText("This server does not take answers from a phone.")
-                    }
-                }
-            } else {
-                NoteText((controller?.access ?? .readOnly).actionNote)
+        CardSection(header: "Answer") {
+            switch shown {
+            case .access(let note):
+                NoteText(note)
                     .accessibilityIdentifier("command-access-note")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func options(_ controller: CommandController, runId: String, stepRunId: String, requestId: String) -> some View {
-        switch controller.options[requestId] {
-        case nil, .loading?:
-            NoteText("Loading the options this decision offers.")
-                .task { await controller.loadOptions(runId: runId, stepRunId: stepRunId, requestId: requestId) }
-        case .unavailable(let why)?:
-            NoteText(why)
-        case .loaded(let ids)?:
-            NoteText("Choose an option. You review it and confirm before anything is sent.")
-            ForEach(ids, id: \.self) { option in
+            case .desktop(let why):
+                NoteText(why)
+                    .accessibilityIdentifier("answer-desktop-note")
+            case .phoneGate(let offer, let controller):
+                NoteText(offer.question, strong: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("phone-gate-question")
+                NoteText(PhoneGateOffer.note)
                 Button {
-                    Task {
-                        await controller.choose(
-                            .answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: option))
-                    }
+                    Task { await controller.choose(offer.continueIntent) }
                 } label: {
-                    Text(verbatim: option)
-                        .orreryText(.monoBody)
+                    Text(PhoneGateOffer.continueLabel)
                         .wrapsFully()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .orreryButton()
-                .accessibilityLabel("Answer with option \(option)")
-                .accessibilityHint("Shows what this answer does before you confirm it")
-                .accessibilityIdentifier("answer-option-\(option)")
+                .accessibilityHint("Shows what Continue does before you confirm it")
+                .accessibilityIdentifier("phone-gate-continue")
+                Button {
+                    Task { await controller.choose(offer.stopIntent) }
+                } label: {
+                    Text(PhoneGateOffer.stopLabel)
+                        .wrapsFully()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // A resting control: the danger tone is only on the confirm that commits it.
+                .orreryButton()
+                .accessibilityHint("Shows what stopping the run does before you confirm it")
+                .accessibilityIdentifier("phone-gate-stop")
             }
         }
     }
@@ -355,6 +316,8 @@ private struct ConfirmView: View {
     let confirmation: CommandConfirmation
     let controller: CommandController
 
+    private var isDanger: Bool { confirmation.intent.kind == .cancel || confirmation.stopsTheRun }
+
     var body: some View {
         VStack(alignment: .leading, spacing: OrrerySpacing.space6) {
             Text(confirmation.title)
@@ -362,6 +325,7 @@ private struct ConfirmView: View {
                 .foregroundStyle(Color.orrery(.inkPrimary))
                 .wrapsFully()
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("confirm-title")
             if let notice = confirmation.notice {
                 CardSection { NoteText(notice, strong: true).accessibilityIdentifier("confirm-notice") }
             }
@@ -382,8 +346,9 @@ private struct ConfirmView: View {
                     Task { await controller.confirm(confirmation) }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: OrrerySpacing.space1) {
-                        // A cancel cannot be taken back: its confirm is the danger tone, led by ✕.
-                        if confirmation.intent.kind == .cancel {
+                        // A cancel, or a phone gate's Stop the run, cannot be taken back: its
+                        // confirm is the danger tone, led by ✕.
+                        if isDanger {
                             OrreryGlyph("✕", style: .labelStrong, color: .onAccent)
                         }
                         Text(confirmation.confirmLabel)
@@ -394,7 +359,7 @@ private struct ConfirmView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .orreryText(.labelStrong)
-                .tint(confirmation.intent.kind == .cancel ? Color.orrery(.statusFailed) : Color.orrery(.accent))
+                .tint(isDanger ? Color.orrery(.statusFailed) : Color.orrery(.accent))
                 .accessibilityHint(CommandConfirmation.confirmHint)
                 .accessibilityIdentifier("command-confirm")
                 NoteText(CommandConfirmation.confirmHint)

@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/events.rs"]
 [[source]]
 ts = "packages/daemon/src/dashboard/facade.ts"
 state = "ported"
-blob = "973889992b34cb107271319773f77eb269e9da8b"
+blob = "2c6d56feb22d01cf8943b737ca088a66403ad947"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/facade.rs"]
 
 [[source]]
@@ -31,7 +31,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/headers.rs"]
 [[source]]
 ts = "packages/daemon/src/dashboard/hub.ts"
 state = "ported"
-blob = "33978d21b3fd4c4db81ccdc07faac3323e88b003"
+blob = "607e14664a2cc9bf0c979b9b0f4d8b37bd4c59aa"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/hub.rs", "rust/crates/orrery-dashboard/src/dashboard/hub_links.rs"]
 
 [[source]]
@@ -103,7 +103,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/static_files.rs"]
 [[source]]
 ts = "packages/daemon/src/devices-model.ts"
 state = "ported"
-blob = "95aa919cd722a9acbb9b01d70f61e8db849defe7"
+blob = "875218a8cf8d976d09434253ae7c2b4af3a7db99"
 rust = ["rust/crates/orrery-dashboard/src/devices_model.rs", "rust/crates/orrery-server/src/methods/devices.rs"]
 
 [[source]]
@@ -150,25 +150,25 @@ rust = ["rust/crates/orrery-dashboard/src/host_resources/sources.rs"]
 [[source]]
 ts = "packages/daemon/src/mobile-commands.ts"
 state = "ported"
-blob = "768b8cc28316d5b832c7b9c54514022b44ccfb8d"
+blob = "9972a1955a55d52c2138d2d39fee2cdb26eb523f"
 rust = ["rust/crates/orrery-dashboard/src/mobile_commands.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-facade.ts"
 state = "ported"
-blob = "fbf10502e81fa89de88eeaf54398b903c5103f0e"
+blob = "d81f969a54de6c275c9c53db6260edb5fbfc0989"
 rust = ["rust/crates/orrery-dashboard/src/mobile_facade.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-outbox.ts"
 state = "ported"
-blob = "929aa1419a8a9ef66e06c2573ff5bf9f5d81d148"
+blob = "5b04eda149b1abc8b6f8100906a567e885810f87"
 rust = ["rust/crates/orrery-dashboard/src/mobile_outbox.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-watch.ts"
 state = "ported"
-blob = "052383a01968e52eada84d9f13e243680be99ae4"
+blob = "681f3b91bdcabae9f7697e041ab7cf555e5efe0a"
 rust = ["rust/crates/orrery-dashboard/src/mobile_watch.rs"]
 
 [[source]]
@@ -245,13 +245,13 @@ rust = ["rust/crates/orrery-protocol/src/dashboard_signin.rs"]
 [[source]]
 ts = "packages/protocol/src/dashboard.ts"
 state = "ported"
-blob = "d4e582d0de16471a263b07c96d464ad5becd2041"
+blob = "93b59371a34c835d62d771929e06cb21789e1bb4"
 rust = ["rust/crates/orrery-protocol/src/dashboard.rs"]
 
 [[source]]
 ts = "packages/protocol/src/devices.ts"
 state = "ported"
-blob = "62063522059c5f76ea2a564dca20ea87791606af"
+blob = "f3ca1b3a266618c852320d85b54d6cbbf94f8239"
 rust = ["rust/crates/orrery-protocol/src/devices.rs"]
 
 [[source]]
@@ -263,13 +263,13 @@ rust = ["rust/crates/orrery-protocol/src/host_resources.rs"]
 [[source]]
 ts = "packages/protocol/src/mobile-push.ts"
 state = "ported"
-blob = "15577c091eb3e2de7f467b07a0704de20adac7ca"
+blob = "07402829582d2ce6d8e89a2f19964a4dc685158f"
 rust = ["rust/crates/orrery-protocol/src/mobile_push.rs"]
 
 [[source]]
 ts = "packages/protocol/src/mobile.ts"
 state = "ported"
-blob = "255f1dc7a5aca91f8491f0b3cca5f7ae2d4bbb3b"
+blob = "ab8e86824ac257f5552bfaa5a291edd91621a1dd"
 rust = ["rust/crates/orrery-protocol/src/mobile.rs"]
 
 [[source]]
@@ -317,7 +317,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/facade_rows_test.rs"]
 [[test]]
 ts = "packages/daemon/test/dashboard-fleet-2012.test.ts"
 state = "ported"
-blob = "036070ef125e6c8197978989d0b624565570a9f8"
+blob = "0946c8dba407539ceb7faaab9dc04090515e01e0"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/fleet_test.rs", "rust/crates/orrery-dashboard/src/dashboard/hub_test.rs", "rust/crates/orrery-server/tests/it/dashboard/fleet.rs"]
 
 [[test]]
@@ -443,7 +443,7 @@ rust = ["rust/crates/orrery-dashboard/src/host_resources/node_os.rs", "rust/crat
 [[test]]
 ts = "packages/daemon/test/mobile-commands.test.ts"
 state = "ported"
-blob = "790df12d0d44ca1a8068e2e7ea3001da3006eed5"
+blob = "0087d4ddc9adb45d346d2238d6db7fda95b7e989"
 rust = ["rust/crates/orrery-server/tests/it/mobile/commands.rs", "rust/crates/orrery-dashboard/src/mobile_commands_test.rs"]
 
 [[test]]
@@ -491,7 +491,7 @@ rust = ["rust/crates/orrery-dashboard/src/pushed_workspace_test.rs"]
 [[test]]
 ts = "packages/protocol/test/dashboard-contract.test.ts"
 state = "ported"
-blob = "cc4a0df83f41c206e4b54e8c66df4ac6e9766a47"
+blob = "43d7579ed5d4efe5174597329caef6cfcb42ba7a"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
 
 [[test]]
@@ -527,11 +527,17 @@ rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
 [[test]]
 ts = "packages/protocol/test/mobile-commands-contract.test.ts"
 state = "ported"
-blob = "9e18dcf807cc64970d7d5c495cbdc21b0cb96348"
+blob = "1614a31d788510704693ca5e25264a3e79c55d59"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
 
 [[test]]
 ts = "packages/protocol/test/mobile-contract.test.ts"
 state = "ported"
-blob = "710ac9f95e784909dc9d90914111d850d1ac707c"
+blob = "447d0db4be8018b61b51e337da2bb4556d6ac9d1"
+rust = ["rust/crates/orrery-protocol/tests/projections.rs", "rust/crates/orrery-model/tests/mobile_companion.rs"]
+
+[[test]]
+ts = "packages/protocol/test/mobile-phone-gates-476.test.ts"
+state = "ported"
+blob = "a385249f904784c9aa6f86c456b7bef74a179ce9"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs"]

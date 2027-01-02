@@ -367,6 +367,8 @@ Both add what ACP does not carry, such as live session controls (`runs.liveSessi
   loopback port, with enrolled host keys and credential). The parent forwards gates and cancels,
   reattaches from a durable receipt after a dropped connection, and copies artifacts back after
   checking them.
+- `startDelegationCleanup` (`cleanup.ts`, #2606) runs beside the steps in `orrery serve`. It cancels
+  or fences what an ended parent run left open in a receipt, over the current enrollment.
 - `SessionSlots` limits delegated sessions to each remote's `limits.maxAgentSessions`.
 - With the experimental `tailnet-hosts` flag, an agent can target a `pool:` of remotes instead of
   one profile. Each step goes to the least-used member with a free slot, a retry returns to the

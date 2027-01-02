@@ -122,6 +122,13 @@ describe("orrery memory", () => {
     expect(await memoryCommand(pin.ctx, url)).toBe(0);
     expect(pin.out[0]).toMatch(/^pinned .* L3 /);
 
+    const history = context(["history", id]);
+    expect(await memoryCommand(history.ctx, url)).toBe(0);
+    expect(history.out).toEqual([
+      expect.stringMatching(/^\S+ {2}written active L1 {2}\(person \S+\)$/),
+      expect.stringMatching(/^\S+ {2}level L1 to L3 {2}\(person \S+\): \S/),
+    ]);
+
     const forget = context(["forget", id], { yes: true });
     expect(await memoryCommand(forget.ctx, url)).toBe(0);
     expect(forget.out[0]).toMatch(new RegExp(`^forgot ${id}; purged`));

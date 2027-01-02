@@ -188,9 +188,19 @@ fn domain_of(place: &Place, domain: Option<&Value>) -> Domain {
     }
 }
 
+/// Whether `token` is no longer in `dir`, for an error of a call on it. A new lock that is yet to be filled may
+/// stand there by then, and on macOS nobody can look for a token in it ([`claim::marked`]): the call gives EACCES,
+/// where other systems say ENOENT.
+fn is_unlisted(dir: &str, token: &str) -> bool {
+    match fs::sync::readdir(dir) {
+        Ok(names) => !names.iter().any(|name| name == token),
+        Err(error) => error.is("ENOENT"),
+    }
+}
+
 fn remove_token(lock: &str, token: &str) -> SysResult<bool> {
     match fs::sync::unlink(path::join(&[lock, token])) {
-        Err(error) if error.is("ENOENT") => return Ok(false),
+        Err(error) if error.is("ENOENT") || is_unlisted(lock, token) => return Ok(false),
         result => result?,
     }
     // Crucially, only the successful unlink winner gets here. A delayed contender cannot remove a
@@ -425,6 +435,7 @@ impl Contender {
         let text = match fs::sync::read_text(path::join(&[dir, &token])) {
             Err(error) if error.is("ENOENT") => return Ok(Judged::Empty),
             Err(error) if error.is("EISDIR") || sharing(place.windows, &error) => return Ok(Judged::Live),
+            Err(_) if is_unlisted(dir, &token) => return Ok(Judged::Empty),
             text => text?,
         };
         let raw = match js_json::parse(&text) {

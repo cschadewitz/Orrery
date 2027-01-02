@@ -475,3 +475,12 @@ it("first attachment rechecks revocation after durable ownership verification", 
     code: "RUN_STATE",
   });
 });
+
+it("runs an original launch without runs.control, which only a renewed binding needs (#409)", async () => {
+  const f = await fixture({ permissions: ["runs.start", "runs.read", "inputs.answer"] });
+  const id = await f.root();
+  await f.runtime.prepareExecution(id);
+  expect(f.runtime.executionSignal(id).aborted).toBe(false);
+  const pending = liveAsk(f, id);
+  await vi.waitFor(() => expect(f.runtime.port.inspect(pending.target)).toBe("pending"));
+});

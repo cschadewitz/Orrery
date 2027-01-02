@@ -1,9 +1,11 @@
 /** The Windows server bundle's native addons (#2413): one list, checked inputs, and the lock token the check plants. */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { SERVER_NATIVE_FILES, checkedInput } from "../packaged-windows/server-native-files.js";
-import { lockToken } from "../deploy/server-bundle-native-check.mjs";
+import { checkNative, lockToken } from "../deploy/server-bundle-native-check.mjs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -33,4 +35,25 @@ it("plants a lock token of the shape the store recognises", () => {
 it("runs the check on the pull request's bundle and on the signed one", () => {
   for (const workflow of ["windows-server-bundle.yml", "release-server-bundle-windows.yml"])
     expect(read(`.github/workflows/${workflow}`)).toContain("tools/deploy/server-bundle-native-check.ps1 -Bundle ");
+});
+
+it("refuses a bundle that disagrees with its release about hooks on Windows", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "orrery-native-check-"));
+  try {
+    const native = join(dir, "native", "diagnostics", "win32-x64");
+    mkdirSync(native, { recursive: true });
+    writeFileSync(join(dir, "orrery-server.json"), JSON.stringify({ node: "node.exe", entry: "daemon.mjs" }));
+    await expect(checkNative(dir)).rejects.toThrow("the bundle has no hook_job.node");
+    writeFileSync(join(native, "hook_job.node"), "");
+    await expect(checkNative(dir, { hooks: false })).rejects.toThrow("the bundle has hook_job.node");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("asks the release's own source whether its bundle runs hooks on Windows", () => {
+  const workflow = read(".github/workflows/release-server-bundle-windows.yml");
+  const looked = workflow.match(/grep -q -e '([^']+)' (tools\/packaged-windows\/\S+)/);
+  expect(read(looked[2])).toContain(looked[1]);
+  expect(workflow).toContain('-NoHooks:($env:HOOKS -eq "false")');
 });

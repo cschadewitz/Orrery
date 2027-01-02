@@ -231,7 +231,8 @@ export type RunCoordinatorAttribution = z.infer<typeof RunCoordinatorAttribution
 /**
  * The coordinator a run was admitted through, as the admitting daemon records it on `run.created`
  * (#1893, protocol 2.87): the statement and its `attribution`, which only the daemon sets. It is a
- * record, never authority: it grants nothing and changes no check.
+ * record, never authority: it grants nothing. A `verified` start may name the configuration from
+ * before a restart when nothing recorded changed (#2677); it changes no other check.
  */
 export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
   attribution: RunCoordinatorAttributionSchema,
@@ -290,7 +291,11 @@ export const DRY_RUN_MAX_VISITS = 64;
 
 export const DryRunAgentFixtureSchema = z
   .object({
-    /** Deliverable content by the produces entry's `name`, else its `kind`. */
+    /**
+     * What the step delivers, by artifact name: a produces entry's `name`, else its `kind`; or for
+     * its `output`, `review` or `command`, that one's `name`, else the node id (#1809). A typed
+     * result is JSON of `output.schema`; a command's is JSON `{ exitCode?, stdout?, stderr? }`.
+     */
     artifacts: z.record(z.string().max(128), z.string().max(DRY_RUN_MAX_FIXTURE_TEXT)).optional(),
     /** Fail this visit instead, as an agent that did not deliver would. */
     fail: z.string().min(1).max(2_000).optional(),

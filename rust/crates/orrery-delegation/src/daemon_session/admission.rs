@@ -7,14 +7,11 @@ use std::rc::Rc;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
 use orrery_contracts::agents::TurnContext;
 use orrery_model::{RunCollaboration, RunOrigin};
-use orrery_protocol::{
-    AdmissionRetryResult, AdmissionsFindResult, CLIENT_PROTOCOL_WINDOW, HelloResult, RunsAdmitResult, RunsGetResult,
-    daemon_relation,
-};
+use orrery_protocol::{CLIENT_PROTOCOL_WINDOW, HelloResult, RunsAdmitResult, RunsGetResult, daemon_relation};
 use orrery_schema::Parse;
 
-use super::follow::ended;
 use super::remote::{Bound, busy};
+use super::settle::{ended, refused_finally, scope_of, settled};
 use super::{CLIENT, DelegatedTask, DelegationRefusalReason as Reason, Session, takes_sensitive_vars};
 use crate::enrollment::hello_params;
 use crate::receipts::{
@@ -24,16 +21,6 @@ use crate::receipts::{
 use crate::remote_client::{RemoteFault, js_string};
 
 type BeforeAdmit = Rc<dyn Fn() -> Result<()>>;
-
-/// What an idempotency key came to when it was fenced.
-enum Fence {
-    /// No admission under it can ever make a run.
-    Holds,
-    /// An admission still being prepared, a recoverable one whose reserved run does not exist, or no answer.
-    Pending,
-    /// The run an admission under it is seen to have made.
-    Run(String),
-}
 
 /// An admission under way: its receipt, as last written.
 struct Sending<'a> {
@@ -82,26 +69,6 @@ fn submitting(reserved: DelegationReceipt) -> DelegationReceipt {
         previous: None,
         ..reserved
     }
-}
-
-/// `receipt`, settled.
-fn settled(receipt: DelegationReceipt, outcome: Outcome) -> DelegationReceipt {
-    DelegationReceipt {
-        state: State::Settled,
-        outcome: Some(outcome),
-        ..receipt
-    }
-}
-
-/// The workspace and principal every remote mutation for a receipt is scoped to.
-fn scope_of(receipt: &DelegationReceipt) -> Json {
-    json!({ "workspaceId": receipt.binding.workspace_id, "principalId": receipt.binding.principal_id })
-}
-
-/// Whether a recoverable-looking admission result is in fact final on the remote (#956): its pinned git ref
-/// moved, and no run will ever be created under that key.
-fn refused_finally(code: Option<&str>) -> bool {
-    code == Some("GIT_REF_MOVED")
 }
 
 /// Another session moving a receipt on is no failure where the receipt is read again next.
@@ -238,6 +205,8 @@ impl Session {
                 let Some(outcome) = ended(run.run.status) else {
                     return Ok(Some(receipt));
                 };
+                // It ended while no session followed it: its last messages and its mirrors are still open.
+                self.finish_bridge(turn, &receipt).await;
                 self.receipts.write(settled(receipt, outcome))?;
                 Ok(None)
             }
@@ -246,9 +215,14 @@ impl Session {
             (State::CancelPending, _) => {
                 // A cancellation still being settled. Nothing here submits: the key is fenced or its run is
                 // cancelled, and only once that is authoritative may a new generation start.
-                if !self.settle_cancel(receipt, bound).await? {
+                let Some(ended) = self.settler.cancel_left(receipt, bound).await? else {
                     self.wait("an earlier cancellation", bound).await?;
+                    return Ok(None);
+                };
+                if ended.outcome != Some(Outcome::NeverAdmitted) {
+                    self.finish_bridge(turn, &ended).await;
                 }
+                self.receipts.write(ended)?;
                 Ok(None)
             }
             (State::Settled, Some(_)) if receipt.outcome == Some(Outcome::Succeeded) => Ok(Some(receipt)),
@@ -267,7 +241,7 @@ impl Session {
 
     /// After a new generation's receipt is durable and before anything is sent under it: proceed only while no
     /// enrollment of the remote is running and the record is still the one this session is bound to. An
-    /// enrollment checks for unsettled receipts after taking its lock, and this checks its lock after writing
+    /// enrollment checks for receipts in use after taking its lock, and this checks its lock after writing
     /// the receipt, so one of the two always sees the other. Otherwise the receipt is backed out (nothing was
     /// sent under it), the enrollment is waited out, and the turn goes on only if the record did not change.
     async fn enrollment_gate(&self, stored: &DelegationReceipt, bound: &Bound) -> Result<bool> {
@@ -311,92 +285,6 @@ impl Session {
         Ok(Some(submitted))
     }
 
-    /// One step towards settling a `cancel-pending` receipt; true once it is `settled`. Without a run, the key
-    /// is fenced (`admissions.fence`): then no admission under it can ever make one, or the run it already made
-    /// is named. With a run, the run is cancelled and read until it is seen ended. Anything less leaves the
-    /// receipt as it is.
-    async fn settle_cancel(&self, mut receipt: DelegationReceipt, bound: &Bound) -> Result<bool> {
-        let run_id = match receipt.remote_run_id.clone() {
-            Some(run_id) => run_id,
-            None => match self.fence(&receipt, bound).await? {
-                Fence::Pending => return Ok(false),
-                Fence::Holds => {
-                    self.receipts.write(settled(receipt, Outcome::NeverAdmitted))?;
-                    return Ok(true);
-                }
-                Fence::Run(run_id) => {
-                    receipt.remote_run_id = Some(run_id.clone());
-                    receipt = self.receipts.write(receipt)?;
-                    run_id
-                }
-            },
-        };
-        let Some(outcome) = self
-            .cancel_and_confirm(&run_id, "cancelled by the delegating run")
-            .await
-        else {
-            return Ok(false);
-        };
-        self.receipts.write(settled(receipt, outcome))?;
-        Ok(true)
-    }
-
-    /// Claim the receipt's key so no admission under it can admit a run, in the receipt's own workspace and
-    /// principal and for its own workflow. Nothing here can admit a run.
-    async fn fence(&self, receipt: &DelegationReceipt, bound: &Bound) -> Result<Fence> {
-        let remote = &self.remote;
-        let params = json!({
-            "idempotencyKey": receipt.key,
-            "workflowId": receipt.binding.workflow_id,
-            "expectedScope": scope_of(receipt),
-        });
-        let answer = match remote
-            .client
-            .call("admissions.fence", params, remote.within(bound))
-            .await
-        {
-            Ok(answer) => answer,
-            Err(error) => {
-                return match RemoteFault::of(&error) {
-                    // A remote whose admission catalog is busy (`STORE_LOCK_TIMEOUT`) has not answered yet.
-                    Some(fault) if busy(fault) => Ok(Fence::Pending),
-                    None if remote.transport.failed().is_none() => Ok(Fence::Pending),
-                    _ => Err(remote.fault(error)),
-                };
-            }
-        };
-        let found = AdmissionsFindResult::parse(&answer)?;
-        let AdmissionsFindResult::AdmissionRetryResult(AdmissionRetryResult::Resolved(found)) = found else {
-            return Ok(Fence::Pending);
-        };
-        // The retained result, without the wire receipt's operation id.
-        let result = &found.result;
-        let run_id = result["runId"].as_str();
-        Ok(match (result["state"].as_str(), run_id) {
-            (Some("fenced"), _) => Fence::Holds,
-            // A final refusal (#956): the remote will never create the reserved run under this key.
-            (Some("recoverable-failure"), _) if refused_finally(result["failure"]["code"].as_str()) => Fence::Holds,
-            // Never reconcile here: reconciling can admit the reserved run. Only a run that already exists
-            // under the reserved id is a cancel target; otherwise the outcome stays unknown and the receipt
-            // stays cancel-pending until a later look finds the run or none.
-            (Some("recoverable-failure"), Some(run_id)) => {
-                let params = json!({ "runId": run_id });
-                match remote
-                    .ask::<RunsGetResult>("runs.get", params, remote.within(bound))
-                    .await
-                {
-                    Ok(state) if state.run.id == run_id => Fence::Run(state.run.id),
-                    Err(error) if RemoteFault::of(&error).is_none() && remote.transport.failed().is_some() => {
-                        return Err(remote.fault(error));
-                    }
-                    _ => Fence::Pending,
-                }
-            }
-            (Some("accepted"), Some(run_id)) => Fence::Run(run_id.to_owned()),
-            _ => Fence::Pending,
-        })
-    }
-
     /// Settle what earlier sessions left cancel-pending for this remote, one step each. Best effort; never
     /// fails the open.
     pub(super) async fn sweep(&self) {
@@ -405,7 +293,7 @@ impl Session {
                 deadline: self.now() + 10_000,
                 signal: None,
             };
-            if let Err(error) = self.settle_cancel(receipt, &bound).await {
+            if let Err(error) = self.settler.settle_cancel(receipt, &bound).await {
                 let fields = json!({ "profile": self.remote.profile, "error": js_string(&error) });
                 let logger = &self.logger;
                 logger.warn("delegation sweep could not settle a cancelled admission", fields);
@@ -654,7 +542,7 @@ impl Session {
             signal: None,
         };
         // Otherwise the receipt stays cancel-pending; the next session to this remote looks again.
-        let _ = self.settle_cancel(pending, &bound).await;
+        let _ = self.settler.settle_cancel(pending, &bound).await;
         OrreryError::new(ErrorCode::Cancelled, "cancelled while the remote run was admitted")
     }
 }

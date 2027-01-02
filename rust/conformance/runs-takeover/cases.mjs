@@ -367,9 +367,10 @@ export const cases = {
         idempotencyKey: "a request",
       };
       const { runId, operationId } = await ask(daemon, "runs.admit", run);
-      const { runId: requested } = await ask(daemon, "requests.submit", request);
+      // The run has done its first step before the request's run starts, so their notes keep one order.
       const { id: requestId } = await question(daemon, runId);
       await reaches(daemon, runId, "run.paused");
+      const { runId: requested } = await ask(daemon, "requests.submit", request);
       const expectedBoundary = await boundary(daemon, runId);
       await wait("the request's run", async () => settled(await ask(daemon, "runs.get", { runId: requested })));
       const next = await change();

@@ -10,7 +10,14 @@ import { transformSync } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
 import { TRIGGERS_GET_METHOD, TRIGGERS_LIST_METHOD, TRIGGERS_SET_ENABLED_METHOD } from "@orrery/protocol";
 import type { OrreryBridge } from "../src/bridge.js";
-import type { TriggersGetResult, TriggersListResult, TriggersSetEnabledResult } from "@orrery/protocol";
+import type {
+  IntakeGetResult,
+  IntakeListResult,
+  TriggersGetResult,
+  TriggersListResult,
+  TriggersSetEnabledResult,
+  TriggersSettleEffectResult,
+} from "@orrery/protocol";
 import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";
 import { TRIGGERS_BINDING_STALE, triggersBindingHandlers } from "../src/main/triggers-binding.js";
 
@@ -57,16 +64,38 @@ it("sends each triggers method on its own channel, with the params unchanged", a
     "orrery:triggers.setEnabled",
     { bindingId: "fbd_1", revision: 2, enabled: false, binding: "opaque" },
   ]);
+  await triggers.settleEffect({
+    bindingId: "fbd_1",
+    effectId: "push-1",
+    reason: "effect-uncertain",
+    binding: "opaque",
+  });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    "orrery:triggers.settleEffect",
+    { bindingId: "fbd_1", effectId: "push-1", reason: "effect-uncertain", binding: "opaque" },
+  ]);
+  await triggers.intakeList({ bindingId: "fbd_1", after: 7, binding: "opaque" });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    "orrery:triggers.intakeList",
+    { bindingId: "fbd_1", after: 7, binding: "opaque" },
+  ]);
+  await triggers.intakeGet({ bindingId: "fbd_1", eventId: "fev_1", payload: true, binding: "opaque" });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    "orrery:triggers.intakeGet",
+    { bindingId: "fbd_1", eventId: "fev_1", payload: true, binding: "opaque" },
+  ]);
 });
 
 it("is handled by the main process through the binding check, and not admitted during a reserved update drain", () => {
   const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
-  for (const method of ["list", "get", "setEnabled"])
+  for (const method of ["list", "get", "setEnabled", "settleEffect", "intakeList", "intakeGet"])
     expect(main).toMatch(
       new RegExp(`handle\\("orrery:triggers\\.${method}",[^;]*triggersBound\\.${method}\\(params\\)`),
     );
   // No pause, resume or cancel reaches the client except through the bound handler.
   expect(main).not.toMatch(/client\(\)\.triggersSetEnabled\(/);
+  expect(main).not.toMatch(/client\(\)\.triggersSettleEffect\(/);
+  expect(main).not.toMatch(/client\(\)\.intake(List|Get)\(/);
   const drain = /const drainCompletionChannels = new Set\(\[([\s\S]*?)\]\);/.exec(main)?.[1] ?? "";
   expect(drain).not.toContain("orrery:triggers.");
 });
@@ -126,11 +155,26 @@ describe("trigger acts bound to the connection they were shown under", () => {
 
   const detail = { trigger: { bindingId: "fbd_1" }, asOf } as unknown as TriggersGetResult;
 
+  const seen: IntakeListResult = { events: [], asOf };
+  const item = { event: { eventId: "fev_1" }, asOf } as unknown as IntakeGetResult;
+
+  const stopped: TriggersSettleEffectResult = {
+    bindingId: "fbd_1",
+    effectId: "push-1",
+    settledBy: "person",
+    kind: "push",
+    outcome: "failed",
+    reason: "settled-by-person",
+  };
+
   function fakeDaemon() {
     return {
       triggersList: vi.fn(() => Promise.resolve({ triggers: [], asOf } as TriggersListResult)),
       triggersGet: vi.fn(() => Promise.resolve(detail)),
       triggersSetEnabled: vi.fn(() => Promise.resolve(answer)),
+      triggersSettleEffect: vi.fn(() => Promise.resolve(stopped)),
+      intakeList: vi.fn(() => Promise.resolve(seen)),
+      intakeGet: vi.fn(() => Promise.resolve(item)),
     };
   }
 
@@ -259,5 +303,41 @@ describe("trigger acts bound to the connection they were shown under", () => {
     expect(await handlers.get({ bindingId: "fbd_1", binding: again.binding })).toEqual(detail);
     expect(b.triggersGet).toHaveBeenCalledWith({ bindingId: "fbd_1" });
     expect(a.triggersGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a stop from another connection before any client is touched, and sends one without the binding", async () => {
+    const { a, b, now, handlers } = fixture();
+    const { binding } = await handlers.list();
+    const request = { bindingId: "fbd_1", effectId: "push-1", reason: "effect-uncertain" };
+    expect(await handlers.settleEffect({ ...request, binding })).toEqual(stopped);
+    expect(a.triggersSettleEffect).toHaveBeenCalledWith(request);
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    await expect(handlers.settleEffect({ ...request, binding })).rejects.toMatchObject({
+      error: { code: TRIGGERS_BINDING_STALE },
+    });
+    expect(a.triggersSettleEffect).toHaveBeenCalledTimes(1);
+    expect(b.triggersSettleEffect).not.toHaveBeenCalled();
+  });
+
+  it("binds the feedback reads the same way: before dispatch and again on the reply", async () => {
+    const { a, b, now, handlers } = fixture();
+    const { binding } = await handlers.list();
+    expect(await handlers.intakeList({ bindingId: "fbd_1", limit: 5, binding })).toEqual(seen);
+    expect(a.intakeList).toHaveBeenCalledWith({ bindingId: "fbd_1", limit: 5 });
+    expect(await handlers.intakeGet({ bindingId: "fbd_1", eventId: "fev_1", payload: true, binding })).toEqual(item);
+    expect(a.intakeGet).toHaveBeenCalledWith({ bindingId: "fbd_1", eventId: "fev_1", payload: true });
+
+    // A text answered after the connection moved is not this connection's to show.
+    let release!: (value: IntakeGetResult) => void;
+    a.intakeGet.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const late = handlers.intakeGet({ bindingId: "fbd_1", eventId: "fev_1", binding });
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    release(item);
+    await expect(late).rejects.toMatchObject({ error: { code: TRIGGERS_BINDING_STALE } });
+    await expect(handlers.intakeList({ bindingId: "fbd_1", binding })).rejects.toMatchObject({
+      error: { code: TRIGGERS_BINDING_STALE },
+    });
+    expect(b.intakeList).not.toHaveBeenCalled();
+    expect(b.intakeGet).not.toHaveBeenCalled();
   });
 });

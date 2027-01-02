@@ -3,16 +3,19 @@
 //! while the flag is off. From the first half of packages/daemon/test/operator-coordinator-reads-1882.test.ts;
 //! operator_workspace_collections.rs has the second.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
+use async_trait::async_trait;
 use orrery_auth::principal::{Permission, Principal, RunScope};
-use orrery_base::{Json, Result, json};
+use orrery_base::{Json, Result, Subscription, json};
 use orrery_js::json::stringify;
+use orrery_model::{OrreryEvent, OrreryEventInput};
 use orrery_protocol::generated::operator_reads::OperatorDiscoveryProtocol;
 use orrery_reads::operator_read_model::{
     AllowsRun, EventCollections, OperatorReadModel, OperatorReadOptions, operator_event_collections,
 };
-use orrery_store::{EventStore as _, InMemoryEventStore};
+use orrery_store::{EventFilter, EventListener, EventRange, EventStore, InMemoryEventStore};
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
@@ -42,8 +45,12 @@ fn allows_run() -> AllowsRun {
 }
 
 fn model(principal: Principal, events: &InMemoryEventStore, coordinator_reads: bool) -> OperatorReadModel {
+    model_over(principal, Rc::new(events.clone()), coordinator_reads)
+}
+
+fn model_over(principal: Principal, events: Rc<dyn EventStore>, coordinator_reads: bool) -> OperatorReadModel {
     let collections = operator_event_collections(EventCollections {
-        events: Rc::new(events.clone()),
+        events,
         leases: None,
         allows_run: allows_run(),
         live: None,
@@ -144,6 +151,67 @@ fn pages_inputs_across_runs_with_a_signed_cursor_that_a_new_input_invalidates() 
         });
         events.append(event("run-a", "human.requested", late)).await.unwrap();
         assert_eq!(from(cursor).await["restartRequired"], true);
+    });
+}
+
+/// A log that a request is added to right after its last event was first asked for.
+struct AskedLate(InMemoryEventStore, Cell<bool>);
+
+#[async_trait(?Send)]
+impl EventStore for AskedLate {
+    async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
+        self.0.append(input).await
+    }
+    async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
+        self.0.read(run_id).await
+    }
+    async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
+        self.0.read_range(run_id, range).await
+    }
+    async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
+        let last = self.0.last_seq(run_id).await?;
+        if !self.1.replace(true) {
+            let late = json!({
+                "requestId": "late",
+                "stepRunId": "s",
+                "kind": "decision",
+                "question": "?",
+                "options": [],
+                "context": {},
+            });
+            self.0.append(event(run_id, "human.requested", late)).await?;
+        }
+        Ok(last)
+    }
+    async fn revision(&self, run_id: &str) -> Result<Option<String>> {
+        self.0.revision(run_id).await
+    }
+    async fn list_runs(&self) -> Result<Vec<String>> {
+        self.0.list_runs().await
+    }
+    fn subscribe(&self, listener: EventListener, filter: EventFilter) -> Subscription {
+        self.0.subscribe(listener, filter)
+    }
+}
+
+#[test]
+fn finds_a_request_that_came_while_another_page_was_being_read() {
+    local(async {
+        let events = InMemoryEventStore::default();
+        let created = json!({
+            "workflowId": "wf",
+            "workflowVersion": "1",
+            "vars": {},
+            "workspace": { "hostId": "local", "cwd": "/w" },
+        });
+        events.append(event("run-a", "run.created", created)).await.unwrap();
+        // It comes after the page took the run's last event, and before it asks whether the run waits.
+        let events = Rc::new(AskedLate(events, Cell::new(false)));
+        let m = model_over(owner(), events.clone(), true);
+        page(&m, "inputs", json!({})).await.unwrap();
+        assert!(events.1.get());
+        // Nothing else is written to the run: it waits for the answer.
+        assert_eq!(ids(&page(&m, "inputs", json!({})).await.unwrap()), ["late"]);
     });
 }
 

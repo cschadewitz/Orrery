@@ -140,21 +140,18 @@ export async function run(daemon) {
   });
   if (variant.result) await save({ key: variant.result.key, expectedSourceRevision: NOTHING_YET }, variant.result.text);
 
-  // Which template a workflow's step uses.
+  // No method writes which template a workflow's step uses (#1810): that is the workflow's own file.
   now = await fence();
   const step = catalog.assignments.find(({ workflowId }) => workflowId === "greet");
-  const assignment = {
+  await call("templates.assign", {
     ...now,
     key: step?.key ?? "none",
     expectedSourceRevision: step?.revision ?? NOTHING_YET,
     templateId: "farewell",
     version: "2",
-  };
-  const assigned = await call("templates.assign", { ...assignment, validateOnly: true });
-  await call("templates.assign", { ...assignment, candidateRevision: "none" });
-  await call("templates.assign", { ...assignment, templateId: "none", validateOnly: true });
-  await call("templates.assign", { ...assignment, candidateRevision: assigned.result?.candidateRevision ?? "none" });
-  files("the files after an assignment");
+    validateOnly: true,
+  });
+  files("the files after a call that is no more");
 
   now = await fence();
   const renaming = { ...now, ...source("tone"), newId: "voice" };

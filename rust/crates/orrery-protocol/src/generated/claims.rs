@@ -133,17 +133,17 @@ impl ClaimsReleaseResult {
 }
 
 /// `ClaimOwnerViewSchema`
-pub static CLAIM_OWNER_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 193);
+pub static CLAIM_OWNER_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 195);
 /// `ClaimViewSchema`
-pub static CLAIM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 194);
+pub static CLAIM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 196);
 /// `ClaimsListParamsSchema`
-pub static CLAIMS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 195);
+pub static CLAIMS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 197);
 /// `ClaimsListResultSchema`
-pub static CLAIMS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 197);
+pub static CLAIMS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 199);
 /// `ClaimsReleaseParamsSchema`
-pub static CLAIMS_RELEASE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 199);
+pub static CLAIMS_RELEASE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 201);
 /// `ClaimsReleaseResultSchema`
-pub static CLAIMS_RELEASE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 200);
+pub static CLAIMS_RELEASE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 202);
 orrery_schema::parsed!(ClaimOwnerView, CLAIM_OWNER_VIEW_SCHEMA);
 orrery_schema::parsed!(ClaimView, CLAIM_VIEW_SCHEMA);
 orrery_schema::parsed!(ClaimsListParams, CLAIMS_LIST_PARAMS_SCHEMA);
