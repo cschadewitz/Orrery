@@ -545,6 +545,19 @@ describe("memory benchmark: the provider proxy", () => {
       ],
       [{ cached_tokens: 3_000, cache_write_tokens: 2_001 }, "the answer's usage has no token counts"],
       [{ cached_tokens: 0, cache_write_tokens: "1" }, "the answer's usage has no token counts"],
+      // What it says of how long writes are kept has to be whole and to agree with the total.
+      ...[
+        { cache_write_tokens_details: { ttl_30m_tokens: 1_600, ttl_12h_tokens: 0 } },
+        { cache_write_tokens: 0, cache_write_tokens_details: { ttl_30m_tokens: 1_600 } },
+        { cache_write_tokens: null, cache_write_tokens_details: { ttl_30m_tokens: 0, ttl_12h_tokens: 0 } },
+        { cache_write_tokens: 1_600, cache_write_tokens_details: { ttl_30m_tokens: 1_599, ttl_12h_tokens: 0 } },
+        { cache_write_tokens: 1_600, cache_write_tokens_details: { ttl_30m_tokens: 1_600, ttl_12h_tokens: 1 } },
+        { cache_write_tokens: 1_600, cache_write_tokens_details: { ttl_30m_tokens: "1600" } },
+        { cache_write_tokens: 1_600, cache_write_tokens_details: { ttl_30m_tokens: 1_600, ttl_12h_tokens: -1 } },
+        { cache_write_tokens: 1_600, cache_write_tokens_details: {} },
+        { cache_write_tokens: 1_600, cache_write_tokens_details: "30m" },
+      ].map((more) => [{ cached_tokens: 3_000, ...more }, "the answer's cache writes do not add up"]),
+      ["3000", "the answer's usage has no token counts"],
       // A model whose price names no cache write is not taken to write for nothing.
       [{ cache_write_tokens: 1 }, "model model-plain has no price for a kind of token the answer used", PRICES],
     ]) {
@@ -552,6 +565,80 @@ describe("memory benchmark: the provider proxy", () => {
       await call(proxy, asked);
       expect(proxy.state()).toMatchObject({ stopped: why, spentMicroUsd: worstCaseMicroUsd(at["model-plain"]) });
     }
+  });
+
+  it("prices an OpenAI prompt at the long rates from the first token over the threshold", async () => {
+    const shipped = JSON.parse(readFileSync(PRICE_FILE, "utf8")).openai;
+    // 100,000 read, 72,000 written and the rest fresh, with 1,000 out, with and without the writes' split.
+    for (const split of [{}, { cache_write_tokens_details: { ttl_30m_tokens: 72_000, ttl_12h_tokens: 0 } }])
+      for (const [input, cost] of [
+        [272_000, 100_000 * 2 + 100_000 * 0.1 + 72_000 * 2.5 + 1_000 * 10],
+        [272_001, 100_001 * 4 + 100_000 * 0.2 + 72_000 * 5 + 1_000 * 15],
+      ]) {
+        const details = { cached_tokens: 100_000, cache_write_tokens: 72_000, ...split };
+        const usage = { input_tokens: input, input_tokens_details: details, output_tokens: 1_000 };
+        const upstream = await provider(() => ({
+          body: { object: "response", status: "completed", service_tier: "default", usage },
+        }));
+        const openai = await proxyFor(upstream, { provider: "openai", prices: shipped, ceilingMicroUsd: 10_000_000 });
+        await call(openai, { path: "/v1/responses", body: { model: "gpt-6.2-sol" } });
+        expect(openai.state()).toMatchObject({ stopped: null, spentMicroUsd: cost });
+      }
+  });
+
+  it("sends OpenAI only a call that is one run of one model over what the call holds", async () => {
+    const usage = { input_tokens: 1, output_tokens: 1 };
+    const upstream = await provider(() => ({
+      body: { object: "response", status: "completed", service_tier: "default", usage },
+    }));
+    const openai = await proxyFor(upstream, { provider: "openai" });
+    const ask = ({ headers, ...more }) =>
+      call(openai, { path: "/v1/responses", headers, body: { model: "model-plain", ...more } });
+    const text = (more) => ({ type: "input_text", text: "a", ...more });
+    const message = (...content) => ({ type: "message", role: "user", content });
+    const long = { prompt_cache_breakpoint: { mode: "explicit", ttl: "12h" } };
+    let deep = long;
+    for (let level = 0; level < 500; level++) deep = { a: deep };
+
+    for (const more of [
+      // A breakpoint's own life goes before the call's, wherever it stands.
+      { input: [message(text(), text(long))] },
+      { input: [message(text(long))], prompt_cache_options: { mode: "explicit", ttl: "30m" } },
+      { input: [{ type: "function_call_output", call_id: "c", output: [text(long)] }] },
+      { input: [{ type: "custom_tool_call_output", call_id: "c", output: [text(long)] }] },
+      { input: [{ ...message(text()), ...long }] },
+      { tools: [{ type: "function", name: "f", ...long }] },
+      { input: [message(text({ prompt_cache_breakpoint: "12h" }))] },
+      { input: [message(deep)] },
+      // More than one run of a model, or one that goes on without the caller.
+      { multi_agent: { enabled: true } },
+      { headers: { "openai-beta": "responses_multi_agent=v1" } },
+      { reasoning: { effort: "low", mode: "pro" } },
+      { background: true },
+      { context_management: [{ type: "compaction", compact_threshold: 1_000 }] },
+      // What the provider holds and the proxy has not seen.
+      { previous_response_id: "resp_1" },
+      { conversation: "conv_1" },
+      { input: [{ type: "item_reference", id: "msg_1" }] },
+      { input: [{ id: "msg_1" }] },
+      { input: [message(text()), { type: "compaction_trigger" }] },
+      { input: [null] },
+      { input: { 0: message(text()) } },
+      { a_field_of_next_year: true },
+    ])
+      expect([Object.keys(more), refusedAs(await ask(more))]).toEqual([Object.keys(more), [400, "unpriced-field"]]);
+    expect(upstream.seen).toEqual([]);
+
+    const short = { prompt_cache_breakpoint: { mode: "explicit", ttl: "30m" } };
+    for (const more of [
+      { input: [message(text(short))], prompt_cache_options: { mode: "explicit", ttl: "30m" } },
+      // One with no life of its own has the call's, which is the priced one.
+      { input: [message(text({ prompt_cache_breakpoint: { mode: "explicit" } }))] },
+      { input: [{ role: "user", content: "a" }], previous_response_id: null, background: null },
+      { input: [message(text({ text: JSON.stringify(long) }))], reasoning: { effort: "low", context: "all_turns" } },
+    ])
+      expect((await ask(more)).status).toBe(200);
+    expect(openai.state()).toMatchObject({ forwarded: 4, stopped: null });
   });
 
   it("looks for hosted tools wherever an OpenAI call can offer one, and passes the caller's own", async () => {

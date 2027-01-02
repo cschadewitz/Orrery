@@ -116,9 +116,12 @@ once per provider by the workflow's account, in the only step whose `env:` names
 - It refuses, before anything is sent, a request it cannot bound or price: a model with no
   entry in the committed price file, a tool the provider bills outside token usage (a hosted
   web search, for one: Codex offers one by default, and its definition switches it off), a
-  speed, a service tier or a place of inference other than the standard one, a longer cache
-  life than the priced one, a prompt stored at the provider, or a call that lets another model
-  answer (`fallbacks`). Tools are looked for wherever a call can offer them: Codex 0.180.0
+  speed, a service tier or a place of inference other than the standard one, or a call that lets
+  another model answer (`fallbacks`). A call to OpenAI may hold only what is on a list
+  (`OPENAI_FIELDS`, `OPENAI_ITEMS`), so that it is one run of one model over what the call
+  holds: no agents the provider runs itself (`multi_agent`, or any `OpenAI-Beta` header), no
+  background run, no earlier answer, conversation, item or prompt kept at the provider, and no
+  cache write kept longer than the priced 30 minutes, on the call or on any part of it. Tools are looked for wherever a call can offer them: Codex 0.180.0
   offers its newer models every tool in an item of the input (`additional_tools`) and sends no
   `tools`, so a check of `tools` alone would let a hosted one through. A search that Codex runs
   over its own tools (`tool_search` with `execution: "client"`) is billed as tokens and
@@ -635,9 +638,9 @@ Anthropic the price file has one model, `claude-opus-5-5`, with the figures Anth
 it has the model Codex is asked for, `gpt-6.2-sol`, and the three that Codex 0.180.0 calls on
 the side: `gpt-5.6-luna` for a session's title, `gpt-6.1-terra` and `gpt-6-luna` for its own
 memories. The worst case of a `gpt-6.2-sol` call is 1,050,000 input tokens at the long
-prompt's cache write price and 128,000 output tokens, $7.17. Those figures were found on
-2027-01-02 through a web search of OpenAI's pages and agree with a public price list; the pages
-themselves have to be read before a key is set. Every proxy those tests start is a stand-in
+prompt's cache write price and 128,000 output tokens, $7.17. (The
+model takes 922,000 at most, which would be $6.53; the larger figure is kept.) The reviewer of
+pull request 2787 read those figures on OpenAI's own pages on 2027-01-02. Every proxy those tests start is a stand-in
 proxy; none has been started with a key or towards a provider, and outside the tests nothing
 starts one.
 

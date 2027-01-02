@@ -19,7 +19,9 @@
  *   (400): only the tool types in `PROVIDERS.<id>.tools` pass, and for OpenAI the two ways it
  *   has of offering such tools (a named group of them, and a search the caller runs itself),
  *   wherever in the call they are offered (`unpricedTool`);
- * - a longer cache life than the one that is priced, or a stored prompt (OpenAI, 400);
+ * - for OpenAI, anything that is not on the lists of what a call may ask for (400,
+ *   `unpricedOfOpenai`): one call there is one run of one model over what the call itself
+ *   holds, with no cache write that is kept longer than the priced one;
  * - a speed, a service tier or a place of inference other than the standard one (400). The
  *   proxy writes the standard tier, and for Anthropic the standard place (`inference_geo:
  *   "global"`), into every billed call itself, so that no call is served at a dearer rate
@@ -198,7 +200,7 @@ function anthropicUsage(usage) {
  * The same for an OpenAI Responses answer's `usage`, where `input_tokens` includes the tokens
  * read from the cache and those written to it. A write is dearer than plain input on the models
  * that bill one (`cache_write_tokens`), so it is counted apart. A write kept for 12 hours is
- * dearer again, has no price here and is not asked for (`PROVIDERS.openai.unpricedField`).
+ * dearer again, has no price here and is not asked for (`unpricedOfOpenai`).
  * The tier the answer was served at is not in `usage` there; `PROVIDERS.openai` puts it in.
  */
 function openaiUsage(usage) {
@@ -207,12 +209,18 @@ function openaiUsage(usage) {
     return { unpriced: `the answer was served at service_tier ${JSON.stringify(usage.service_tier)}` };
   const input = count(usage.input_tokens);
   const output = count(usage.output_tokens);
-  const details = usage.input_tokens_details;
-  const cached = count(details?.cached_tokens ?? 0);
-  const written = count(details?.cache_write_tokens ?? 0);
-  const long = count(details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0);
-  if (input === null || output === null || cached === null || written === null || cached + written > input)
+  const details = usage.input_tokens_details ?? {};
+  const cached = count(details.cached_tokens ?? 0);
+  const written = count(details.cache_write_tokens ?? 0);
+  if (typeof details !== "object" || [input, output, cached, written].includes(null) || cached + written > input)
     return { unpriced: "the answer's usage has no token counts" };
+  // How long the writes are kept. An answer may leave it out, but one that says it has to say
+  // the same as the total: a write that is missing there would be priced as plain input.
+  const lives = details.cache_write_tokens_details ?? null;
+  const short = count(lives?.ttl_30m_tokens ?? 0);
+  const long = count(lives?.ttl_12h_tokens ?? 0);
+  const whole = ![count(details.cache_write_tokens), short, long].includes(null) && short + long === written;
+  if (lives !== null && !whole) return { unpriced: "the answer's cache writes do not add up" };
   if (long !== 0) return { unpriced: "the answer wrote to the cache that is kept for 12 hours" };
   return { tokens: { input: input - cached - written, output, cacheRead: cached, cacheWrite30m: written } };
 }
@@ -236,6 +244,60 @@ function unpricedTool(rules, parsed) {
     return undefined;
   };
   return first(rules.toolLists(parsed).flatMap((list) => (Array.isArray(list) ? list : [{ type: "not a list" }])));
+}
+
+const given = (value) => value !== undefined && value !== null;
+
+/**
+ * What a call to OpenAI may hold. The lists are of what passes and not of what does not, so
+ * that a way to be billed that is not known here is refused: what Codex 0.180.0 was recorded
+ * sending, and the plain settings beside it. What they leave out on purpose: `multi_agent` (the
+ * provider runs agents of its own in one call), `background`, `context_management`, and every
+ * way to bring in what the proxy has not seen (`previous_response_id`, `conversation`, `prompt`
+ * and an `item_reference`, which is also an item with an id and no type).
+ */
+const OPENAI_FIELDS = [
+  ...["model", "input", "instructions", "stream", "stream_options", "store", "include", "metadata", "client_metadata"],
+  ...["tools", "tool_choice", "parallel_tool_calls", "max_tool_calls", "max_output_tokens", "truncation"],
+  ...["reasoning", "text", "temperature", "top_p", "service_tier", "prompt_cache_key", "prompt_cache_options"],
+];
+/** How a model reasons. `mode` is not here: it can ask for more than one run of the model. */
+const OPENAI_REASONING = ["effort", "summary", "context"];
+/** `agent_message` is between agents that Codex runs itself, each of which makes its own calls. */
+const OPENAI_ITEMS = [
+  ...["message", "agent_message", "reasoning", "additional_tools", "tool_search_call", "tool_search_output"],
+  ...["function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output"],
+];
+
+/** The first thing a call to OpenAI asks for that has no price or no bound here, or undefined. */
+function unpricedOfOpenai(body, headers) {
+  // What a beta header turns on is not known from the body.
+  if (headers["openai-beta"] !== undefined) return "the header openai-beta";
+  for (const field of Object.keys(body)) if (given(body[field]) && !OPENAI_FIELDS.includes(field)) return field;
+  for (const field of Object.keys(body.reasoning ?? {}))
+    if (given(body.reasoning[field]) && !OPENAI_REASONING.includes(field)) return `reasoning.${field}`;
+  if (given(body.input) && typeof body.input !== "string") {
+    if (!Array.isArray(body.input)) return "input";
+    for (const item of body.input) {
+      // A message may leave its type out, and has a role then.
+      const type = item?.type ?? (typeof item?.role === "string" ? "message" : undefined);
+      if (!OPENAI_ITEMS.includes(type)) return `input item type ${JSON.stringify(type ?? null)}`;
+    }
+  }
+  // A breakpoint can stand on any part of the call and has a life of its own, which goes before
+  // the call's. So every part is looked at, with a list and not by recursion: how deep a body
+  // goes is the caller's to say.
+  const parts = [body];
+  while (parts.length > 0) {
+    const part = parts.pop();
+    for (const field of ["prompt_cache_options", "prompt_cache_breakpoint"]) {
+      if (!Object.hasOwn(part, field) || !given(part[field])) continue;
+      const { ttl } = part[field];
+      if (typeof part[field] !== "object" || (given(ttl) && ttl !== "30m")) return `${field}.ttl`;
+    }
+    for (const value of Object.values(part)) if (value !== null && typeof value === "object") parts.push(value);
+  }
+  return undefined;
 }
 
 /**
@@ -320,7 +382,7 @@ export const PROVIDERS = {
     keyEnv: "ORRERY_MEMORY_BENCH_OPENAI_API_KEY",
     paths: { "/v1/responses": { billed: true } },
     queries: [""],
-    requestHeaders: ["content-type", "accept", "openai-beta"],
+    requestHeaders: ["content-type", "accept"],
     keyHeaders: (key) => ({ authorization: `Bearer ${key}` }),
     tools: ["function", "custom"],
     toolGroup: "namespace",
@@ -337,16 +399,8 @@ export const PROVIDERS = {
         .filter((item) => item?.tools !== undefined && item.tools !== null)
         .map((item) => item.tools),
     ],
-    /** What else a call can ask for that has no price here: the field's name, or undefined. */
-    unpricedField: (body) => {
-      const life = body.prompt_cache_options?.ttl;
-      if (life !== undefined && life !== null && life !== "30m") return "prompt_cache_options.ttl";
-      // An older name for how long a prompt is kept, and a prompt stored at the provider, which
-      // can bring tools of its own that are not in the call.
-      for (const field of ["prompt_cache_retention", "prompt"])
-        if (body[field] !== undefined && body[field] !== null) return field;
-      return undefined;
-    },
+    /** What else a call can ask for that has no price or no bound here: its name, or undefined. */
+    unpricedField: unpricedOfOpenai,
     outputCap: "max_output_tokens",
     tier: { field: "service_tier", standard: "default", same: ["auto"] },
     speed: null,
@@ -861,8 +915,8 @@ async function start({
           "unpriced-tool",
           `tool type ${JSON.stringify(tool.type)} is billed outside token usage and has no price here`,
         );
-      const field = rules.unpricedField?.(parsed);
-      if (field) return refuse(res, 400, "unpriced-field", `${field} asks for what has no price here`);
+      const field = rules.unpricedField?.(parsed, req.headers);
+      if (field) return refuse(res, 400, "unpriced-field", `${field} asks for what has no price or no bound here`);
 
       const headers = rules.keyHeaders(key);
       for (const name of rules.requestHeaders) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
