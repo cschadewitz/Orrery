@@ -4,8 +4,10 @@
  *
  * - **Pieces.** A file is read in `FILE_PIECE_MAX_BYTES` pieces, and only the ones something asked
  *   for: a jump to the end of a video fetches the end and nothing between.
- * - **Resume.** A piece that arrived is on disk and is never asked for again. When the connection
- *   drops, only the pieces that were under way are asked for again, waiting longer each time.
+ * - **Parts.** On a slow line a piece comes in parts (`pace.ts`), and is here when all of them are.
+ *   The parts that arrived are kept as long as the transfer is: another connection starts anew.
+ * - **Resume.** A part or piece that arrived is on disk and is never asked for again. When the connection
+ *   drops, only what was under way is asked for again, waiting longer each time.
  * - **One version.** Every request names the hash `files.stat` gave, and every answer has to name
  *   it too. A file that changed on the daemon (`FILE_CHANGED`) ends the transfer: pieces of two
  *   versions are never joined.
@@ -33,6 +35,7 @@ import { DaemonClientError } from "../../client/daemon-client.js";
 import type { OpenFile, StagedFile } from "./cache.js";
 import { FileFailure } from "./failure.js";
 import { mostUrgent, type Lane, type LaneJob, type Priority } from "./lane.js";
+import type { PartSize } from "./pace.js";
 
 /** The two calls, as `DaemonClient` makes them. */
 export interface FilesClient {
@@ -50,6 +53,8 @@ export interface TransferOptions {
   view: FileView;
   client: FilesClient;
   lane: Lane;
+  /** The connection's, like the lane. */
+  pace: PartSize;
   store: TransferStore;
   /** The connection, as the cache remembers it. */
   holder: string;
@@ -66,7 +71,7 @@ export interface TransferOptions {
 export interface TransferTiming {
   /** The waits before a piece is asked for again. After the last, whatever waits for it fails. */
   retryDelaysMs: readonly number[];
-  /** How long one piece may take: 1 MiB in two minutes is about 9 KiB a second. */
+  /** How long one answer may take: 1 MiB in two minutes is about 9 KiB a second. */
   pieceTimeoutMs: number;
 }
 
@@ -99,6 +104,8 @@ export class FileTransfer {
   private readonly timing: TransferTiming;
   private readonly here = new Set<number>();
   private readonly pieces = new Map<number, Piece>();
+  /** Where the next part of a piece starts, for the ones of which a part is here. */
+  private readonly parts = new Map<number, number>();
   private readonly ended = new AbortController();
   private opening: Promise<void> | undefined;
   private file: OpenFile | undefined;
@@ -131,7 +138,9 @@ export class FileTransfer {
   get received(): number {
     if (this.complete) return this.size;
     const missing = this.count * FILE_PIECE_MAX_BYTES - this.size;
-    return this.here.size * FILE_PIECE_MAX_BYTES - (this.here.has(this.count - 1) ? missing : 0);
+    let bytes = this.here.size * FILE_PIECE_MAX_BYTES - (this.here.has(this.count - 1) ? missing : 0);
+    for (const [index, next] of this.parts) bytes += next - index * FILE_PIECE_MAX_BYTES;
+    return bytes;
   }
 
   /** Resolves when this piece is here to `read`. Aborting `signal` stops wanting it. */
@@ -230,7 +239,7 @@ export class FileTransfer {
       wants: new Set(),
       state: "waiting",
       failures: 0,
-      job: { priority, start: () => this.fetch(piece) },
+      job: { priority, of: this, start: () => this.fetch(piece) },
     };
     this.pieces.set(index, piece);
     // After the caller has added its want: the lane may start the job at once.
@@ -240,7 +249,7 @@ export class FileTransfer {
     return piece;
   }
 
-  /** Forgets a piece nobody wants, unless it is on its way: then it is kept when it arrives. */
+  /** Forgets a piece nobody wants. What is on its way is kept when it arrives, as what is here. */
   private unwanted(piece: Piece): void {
     if (piece.wants.size > 0) {
       this.options.lane.prioritize(piece.job, urgency(piece));
@@ -254,15 +263,19 @@ export class FileTransfer {
 
   private async fetch(piece: Piece): Promise<void> {
     piece.state = "fetching";
+    const { pace } = this.options;
     const { ref, contentHash, size } = this.options.view;
     const start = piece.index * FILE_PIECE_MAX_BYTES;
-    const offset = Math.max(start, this.taken);
-    const length = Math.min(start + FILE_PIECE_MAX_BYTES, size) - offset;
+    const end = Math.min(start + FILE_PIECE_MAX_BYTES, size);
+    const offset = this.parts.get(piece.index) ?? Math.max(start, this.taken);
+    const length = Math.min(end - offset, pace.bytes);
     try {
+      const asked = performance.now();
       const answer = await this.options.client.filesRead(
         { ref, contentHash, offset, length },
         AbortSignal.any([this.ended.signal, AbortSignal.timeout(this.timing.pieceTimeoutMs)]),
       );
+      pace.answered(performance.now() - asked, length);
       const bytes = Buffer.from(answer.data, "base64");
       if (
         answer.contentHash !== contentHash ||
@@ -282,6 +295,15 @@ export class FileTransfer {
       return;
     }
     if (this.failed) return;
+    if (offset + length < end) {
+      this.parts.set(piece.index, offset + length);
+      piece.failures = 0;
+      piece.state = "waiting";
+      if (piece.wants.size > 0) this.options.lane.again(piece.job);
+      else this.pieces.delete(piece.index);
+      return;
+    }
+    this.parts.delete(piece.index);
     this.here.add(piece.index);
     this.pieces.delete(piece.index);
     if (this.here.size === this.count) this.check();

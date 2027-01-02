@@ -18,7 +18,7 @@ import { FileActions, TOLD_AFTER_MS, type ActionSystem } from "../../src/main/fi
 import type { MarkTools } from "../../src/main/files/marks.js";
 import { OpenedCopies } from "../../src/main/files/opened-copies.js";
 import { RemoteFiles, type FilesConnection } from "../../src/main/files/remote-files.js";
-import { FakeDaemon } from "./fake-daemon.js";
+import { FakeDaemon, wholePieces } from "./fake-daemon.js";
 import { refusedMarks } from "./fake-marks.js";
 import { noisePng } from "./media.js";
 import { zip } from "./zip.js";
@@ -53,6 +53,7 @@ beforeEach(async () => {
     connection: () => connection,
     cache: new FileCache({ dir: join(root, "cache") }),
     timing: { retryDelaysMs: [10, 20] },
+    pace: wholePieces,
   });
   told = [];
   system = {

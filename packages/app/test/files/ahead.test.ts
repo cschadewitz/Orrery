@@ -15,7 +15,7 @@ import { streamTransport, type StreamTransport } from "../../src/client/stream-t
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { AHEAD_FILE_MAX_BYTES, AHEAD_RUN_MAX_BYTES, FetchAhead } from "../../src/main/files/ahead.js";
 import { AppFiles, type AppFilesDeps } from "../../src/main/files/app-files.js";
-import { FakeDaemon, sha256 } from "./fake-daemon.js";
+import { FakeDaemon, sha256, wholePieces } from "./fake-daemon.js";
 
 const WINDOW = 3;
 const ME = "me";
@@ -43,6 +43,7 @@ const deps = (): AppFilesDeps => ({
   saved: () => ({ profiles: [], urls: [daemon.url] }),
   offline: () => offline,
   onBattery: () => battery,
+  pace: wholePieces,
 });
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "orrery-files-"));

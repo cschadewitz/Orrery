@@ -38,6 +38,7 @@ import type { FileCache } from "./cache.js";
 import { FileFailure } from "./failure.js";
 import { beginningOfText, endOfText, lineEnds } from "./file-text.js";
 import { Lane, type Priority } from "./lane.js";
+import { Pace, type PartSize } from "./pace.js";
 import { pictureCutOff } from "./picture-end.js";
 import { rememberedKey, workspaceDigest } from "./remembered.js";
 import { answer, refusal, shownMediaType } from "./scheme.js";
@@ -79,6 +80,8 @@ export interface RemoteFilesOptions {
   /** A file that was shown unasked has been asked about. */
   onChecked?: (window: number, checked: KeptFileChecked) => void;
   timing?: Partial<TransferTiming>;
+  /** For tests: in place of what is measured. */
+  pace?: () => PartSize;
 }
 
 /** What belongs to one connection and ends with it. */
@@ -89,6 +92,7 @@ interface Link {
   workspaceId: string | undefined;
   client: FilesClient;
   lane: Lane;
+  pace: PartSize;
   ended: AbortController;
   transfers: Map<string, { transfer: FileTransfer; users: number; askedAt: number }>;
   /** Questions under way whether a file is still the version they name. */
@@ -385,6 +389,7 @@ export class RemoteFiles {
         workspaceId: undefined,
         client: now.client,
         lane: new Lane(),
+        pace: this.options.pace?.() ?? new Pace(),
         ended: new AbortController(),
         transfers: new Map(),
         asked: new Map(),
@@ -426,9 +431,15 @@ export class RemoteFiles {
     const signals = [link.ended.signal, AbortSignal.timeout(STAT_TIMEOUT_MS), ...(lost ? [lost] : [])];
     try {
       // Through the lane too: describing files takes no more of the daemon's connections than reading.
-      const { unchanged, contentHash, omitted, ...described } = await link.lane.run(priority, () =>
-        link.client.filesStat({ ref, ...(knownHash === undefined ? {} : { knownHash }) }, AbortSignal.any(signals)),
-      );
+      const { unchanged, contentHash, omitted, ...described } = await link.lane.run(priority, async () => {
+        const asked = performance.now();
+        const answer = await link.client.filesStat(
+          { ref, ...(knownHash === undefined ? {} : { knownHash }) },
+          AbortSignal.any(signals),
+        );
+        link.pace.answered(performance.now() - asked);
+        return answer;
+      });
       const file = unchanged && contentHash === knownHash ? known : described.file;
       if (this.link !== link) throw changed();
       if (omitted) {
@@ -586,13 +597,14 @@ export class RemoteFiles {
   private join(link: Link, key: string, view: FileView, store: TransferStore, startsAs?: FileTransfer) {
     let entry = link.transfers.get(key);
     if (!entry || entry.transfer.failure) {
-      const { client, lane, holder } = link;
+      const { client, lane, pace, holder } = link;
       const { timing } = this.options;
       const added = {
         transfer: new FileTransfer({
           view,
           client,
           lane,
+          pace,
           store,
           holder,
           onWhole: () => {
