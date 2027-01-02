@@ -21,6 +21,12 @@
  *
  * Writes report.json and summary.md into <work>; exits non-zero on any failed state, or when the
  * states replayed missed a phase of the carryover (the harness then proved too little).
+ *
+ * `--payload judge-budget` runs the plain-rule judge's Windows budget ledger (#701) through the same three boots
+ * instead (packages/daemon/native-probe/judge-budget-power-cut-probe.ts): prepare initializes a budget on the data
+ * disk, the workload reserves judge calls and prints each acknowledgement, which the host marks in the write log as
+ * it arrives (so it needs dm-log-writes), and verify gets, per state, how many acknowledgements came before its cut.
+ * Every one must still be counted, or the ledger must refuse (tools/power-cut/judge-receipt.mjs).
  */
 import {
   closeSync,
@@ -37,6 +43,7 @@ import {
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { applyEntries, chooseStates, readLog } from "./write-log.mjs";
+import { ackedBefore, judgeReceipt, scopedJudgeReceipt } from "./judge-receipt.mjs";
 import { lockReceipt } from "./receipt.mjs";
 import { log, run, sshClient, startVm } from "./vm.mjs";
 
@@ -49,6 +56,10 @@ const { values } = parseArgs({
     seed: { type: "string" },
     "max-flush-points": { type: "string", default: "400" },
     logger: { type: "string", default: "auto" },
+    // What the guest runs: the store carryover (#947) or the judge budget ledger (#701).
+    payload: { type: "string", default: "carryover" },
+    // judge-budget only: how many reservations the workload acknowledges.
+    reservations: { type: "string", default: "24" },
     // Stop replaying after this many minutes, so the report still uploads inside the job limit.
     // A run that stops early fails: it proved less than it chose to.
     "budget-minutes": { type: "string", default: "100" },
@@ -56,6 +67,10 @@ const { values } = parseArgs({
 });
 if (!values.image || !values.probe || !values.work)
   throw new Error("usage: run.mjs --image <dir> --probe <dir> --work <dir>");
+const PAYLOADS = { carryover: "power-cut.mjs", "judge-budget": "judge-budget-power-cut.mjs" };
+const payload = values.payload;
+if (!Object.hasOwn(PAYLOADS, payload)) throw new Error(`--payload must be one of ${Object.keys(PAYLOADS).join(", ")}`);
+const judge = payload === "judge-budget";
 const work = resolve(values.work);
 mkdirSync(work, { recursive: true });
 const key = join(values.image, "id_ed25519");
@@ -63,6 +78,15 @@ const seed = Number(values.seed ?? Math.floor(Math.random() * 2 ** 31));
 const DATA_BYTES = 1 << 30;
 const LOG_BYTES = 16 * 2 ** 30;
 const report = {
+  payload,
+  // Which run, attempt and tested head wrote this report, for a later job that reads it (judge-scoped.mjs).
+  run: {
+    id: process.env.GITHUB_RUN_ID ?? null,
+    attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
+    head: process.env.POWER_CUT_HEAD_SHA ?? null,
+    // The commit actually checked out and run (for a pull request, GitHub's merge commit), as evidence beside the label.
+    checkout: run("git", ["rev-parse", "HEAD"], { allowFailure: true }).stdout?.trim() || null,
+  },
   seed,
   startedAt: new Date().toISOString(),
   image: JSON.parse(readFileSync(join(values.image, "image.json"), "utf8")),
@@ -80,7 +104,7 @@ const rawDisk = (path) => ({
 const ssh = sshClient({ key });
 const GUEST_EXPECTED = `"$env:USERPROFILE\\power-cut-expected.json"`;
 const probe = (args) =>
-  `& C:\\orrery\\probe\\bin\\node.exe C:\\orrery\\probe\\bin\\power-cut.mjs ${args}; exit $LASTEXITCODE`;
+  `& C:\\orrery\\probe\\bin\\node.exe C:\\orrery\\probe\\bin\\${PAYLOADS[payload]} ${args}; exit $LASTEXITCODE`;
 const lastJson = (text) =>
   JSON.parse(
     text
@@ -89,6 +113,8 @@ const lastJson = (text) =>
       .filter((l) => l.startsWith("{"))
       .at(-1) ?? "null",
   );
+/** The System event log's newest record id, to read only the events after it. */
+const LAST_RECORD = "(Get-WinEvent -LogName System -MaxEvents 1).RecordId";
 const DATA_DISK =
   "Get-Disk | Where-Object { $_.BusType -eq 'SATA' -and $_.Size -eq 1GB -and -not $_.IsBoot -and -not $_.IsSystem }";
 
@@ -146,6 +172,9 @@ writeFileSync(writeLog, "");
 run("truncate", ["-s", String(LOG_BYTES), writeLog]);
 const dmAvailable = () => run("sudo", ["modprobe", "dm-log-writes"], { allowFailure: true }).status === 0;
 const logger = values.logger === "auto" ? (dmAvailable() ? "dm" : "qemu") : values.logger;
+// The judge payload places each acknowledgement in the write log with a mark, which only dm-log-writes takes.
+if (judge && logger !== "dm")
+  throw new Error("the judge-budget payload needs dm-log-writes (marks per acknowledgement)");
 report.logger = logger;
 log(`logging writes with ${logger === "dm" ? "Linux dm-log-writes" : "QEMU blklogwrites"}`);
 let loops = [];
@@ -180,7 +209,15 @@ if (logger === "dm") {
 try {
   await boot("workload", blockdev, async () => {
     mark("workload-start");
-    const done = await ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED}`));
+    const done = judge
+      ? await ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED} ${Number(values.reservations)}`), {
+          // Mark each acknowledgement as the host sees it: every write before the mark was made before it was seen.
+          onLine: (line) => {
+            const ack = /^\{"ack":(\d+)\}$/.exec(line.trim());
+            if (ack) mark(`ack-${ack[1]}`);
+          },
+        })
+      : await ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED}`));
     mark("workload-end");
     report.workload = lastJson(done.stdout);
     log("workload", done.stdout.trim(), done.stderr.trim());
@@ -248,31 +285,58 @@ function materialize(state) {
 await boot("verify", rawDisk(verifyDisk), async (vm) => {
   // Windows keeps the letter D for this disk (same GPT disk and partition) across offline/online.
   const offline = () => ssh.must("Administrator", `$d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $true`);
+  /**
+   * NTFS's own System-log events after `from` (a record id), oldest first: corruption found, self-healing. Read
+   * before any volume scan, which can repair the volume and add its own.
+   */
+  const ntfsEvents = async (from) => {
+    if (!Number.isInteger(from)) return { error: "no record id before the attempt" };
+    const got = await ssh.ps(
+      "Administrator",
+      `$q = "*[System[(Provider[@Name='Ntfs'] or Provider[@Name='Microsoft-Windows-Ntfs']) and EventRecordID > ${from}]]"
+       $e = @(Get-WinEvent -LogName System -FilterXPath $q -ErrorAction SilentlyContinue | Sort-Object RecordId |
+         ForEach-Object { [pscustomobject]@{ recordId = $_.RecordId; id = $_.Id; level = $_.LevelDisplayName; message = ($_.Message -replace '\\s+', ' ') } })
+       ConvertTo-Json -InputObject $e -Compress -Depth 3`,
+      { timeout: 120_000 },
+    );
+    try {
+      return JSON.parse(got.stdout.trim() || "[]");
+    } catch {
+      return { error: `${got.stdout}${got.stderr}`.trim() };
+    }
+  };
   const online = () =>
     ssh.ps(
       "Administrator",
-      `$d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $false
-       for ($i = 0; $i -lt 120; $i++) { if (Test-Path 'D:\\home') { 'mounted'; exit 0 }; Start-Sleep -Milliseconds 500 }
+      `"rid-mount $(${LAST_RECORD})"
+       $d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $false
+       for ($i = 0; $i -lt 120; $i++) { if (Test-Path 'D:\\home') { "rid-verify $(${LAST_RECORD})"; 'mounted'; exit 0 }; Start-Sleep -Milliseconds 500 }
        Get-Volume | Format-Table -AutoSize | Out-String; exit 3`,
       { timeout: 120_000 },
     );
   const deadline = Date.now() + Number(values["budget-minutes"]) * 60_000;
+  // The last flush point (the whole log) is always verified, even when the budget runs out first: states go in order of `base`, so
+  // the replay skips ahead to it rather than stopping (the run still counts as incomplete).
+  const end = states.findLastIndex((st) => st.extra.length === 0); // The last flush point: the whole log.
   for (const [i, state] of states.entries()) {
     if (!vm.running()) throw new Error("the verify VM stopped");
-    if (Date.now() > deadline) {
+    if (Date.now() > deadline && !report.incomplete) {
       report.incomplete = `replay budget spent after ${i} of ${states.length} states`;
       log(report.incomplete);
-      break;
     }
+    if (report.incomplete && i !== end) continue;
     await offline();
     materialize(state);
     const started = Date.now();
     const mounted = await online();
     let result;
+    // judge-budget: the acknowledgements the host saw before this state's cut, which the receipt holds the guest to.
+    const expectedAcked = judge ? ackedBefore(marks, state.base) : undefined;
     if (mounted.status !== 0)
       result = { failures: [`the data volume did not mount: ${mounted.stdout} ${mounted.stderr}`] };
     else {
-      const checked = await ssh.ps("orrery", probe(`verify ${GUEST_EXPECTED}`), { timeout: 180_000 });
+      const args = judge ? `verify ${GUEST_EXPECTED} ${expectedAcked}` : `verify ${GUEST_EXPECTED}`;
+      const checked = await ssh.ps("orrery", probe(args), { timeout: 180_000 });
       result = lastJson(checked.stdout) ?? {
         failures: [`no result (exit ${checked.status}): ${checked.stdout} ${checked.stderr}`],
       };
@@ -287,10 +351,34 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       torn: Object.keys(state.torn ?? {}).length,
       ms: Date.now() - started,
       ...result,
+      // After the guest's fields, so the guest cannot set it.
+      ...(judge ? { expectedAcked } : {}),
     });
-    if (result.failures?.length) {
-      // Is the volume itself consistent? An online scan (no repair) tells a file system the replay
-      // model broke from a store the product left wrong.
+    // judge-budget: a ledger file the guest could not read (neither bytes nor absence) gives no proof; scan the volume
+    // to tell a file system the replay model broke from a ledger the product left wrong.
+    const unreadable =
+      judge &&
+      [result.ledger?.before, result.ledger?.after]
+        .flatMap((e) => [e?.budget, e?.anchor])
+        .some((v) => typeof v === "string" && v.startsWith("error:") && v !== "error:ENOENT");
+    if (result.failures?.length || unreadable) {
+      // What NTFS reported while the state was mounted and while the probe ran, read before the scan (which can
+      // repair the volume and log its own events). Kept apart from the probe's outcome, which stays as it was.
+      const rid = (name) => Number(new RegExp(`^${name} (\\d+)\\s*$`, "m").exec(mounted.stdout)?.[1]);
+      const atMount = rid("rid-mount");
+      const atVerify = rid("rid-verify");
+      const events = await ntfsEvents(atMount);
+      result.ntfs = Array.isArray(events)
+        ? {
+            // The System log's last record id before mounting the state and before the probe ran.
+            window: { mount: atMount, verify: atVerify },
+            mount: events.filter((e) => !(e.recordId > atVerify)),
+            attempt: events.filter((e) => e.recordId > atVerify),
+          }
+        : events;
+      results.at(-1).ntfs = result.ntfs;
+      // Is the volume itself consistent? An online scan tells a file system the replay model broke from a store the
+      // product left wrong; it can also repair, so it runs last.
       const scan = await ssh.ps(
         "Administrator",
         `Repair-Volume -DriveLetter D -Scan | Out-String; fsutil dirty query D:`,
@@ -298,7 +386,12 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       );
       result.volumeScan = `${scan.stdout}${scan.stderr}`.trim();
       results.at(-1).volumeScan = result.volumeScan;
-      log(`FAIL ${state.name}`, result.failures, result.diagnostics ?? [], result.volumeScan);
+      log(
+        `${result.failures?.length ? "FAIL" : "UNREADABLE"} ${state.name}`,
+        result.failures ?? [],
+        result.diagnostics ?? [],
+        result.volumeScan,
+      );
       await vm.shoot(`fail-${i}`);
     }
     report.results = results;
@@ -309,7 +402,7 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       );
   }
   // The empty-directory case on purpose, on the last state (rare in a replay): must be refused.
-  if (vm.running()) {
+  if (vm.running() && !judge) {
     const checked = await ssh.ps("orrery", probe(`empty-lock ${GUEST_EXPECTED}`), { timeout: 180_000 });
     report.emptyLock = {
       ...(lastJson(checked.stdout) ?? {
@@ -323,6 +416,11 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
 });
 closeSync(logFd);
 closeSync(currentFd);
+
+if (judge) {
+  finishJudge();
+  process.exit(process.exitCode ?? 0);
+}
 
 // Coverage: the states must reach into every phase of the carryover, or the run proves too little.
 const count = (predicate) => results.filter(predicate).length;
@@ -394,3 +492,102 @@ if (failed.length || missing.length || report.incomplete || emptyLockFailed || e
 if (!existsSync(join(work, "report.json")) || statSync(join(work, "report.json")).size === 0) process.exitCode = 1;
 // Nothing else should keep the process alive; make sure of it.
 process.exit(process.exitCode ?? 0);
+
+/** The judge payload's report: its receipt instead of the carryover's coverage. */
+function finishJudge() {
+  const receipt = judgeReceipt(results, report.workload);
+  const scoped = scopedJudgeReceipt(results, report.workload);
+  const strictPassed =
+    !results.filter((r) => r.failures?.length).length &&
+    !receipt.missing.length &&
+    !receipt.unproved.length &&
+    !report.incomplete;
+  const scopedPassed = !scoped.missing.length && !scoped.unproved.length && !report.incomplete;
+  const failed = results.filter((r) => r.failures?.length);
+  const damaged = results.filter(
+    (r) =>
+      (Array.isArray(r.ntfs?.mount) && r.ntfs.mount.length) ||
+      (Array.isArray(r.ntfs?.attempt) && r.ntfs.attempt.length) ||
+      /dirty|Errors/i.test(r.volumeScan?.replace(/is NOT Dirty|NoErrorsFound/g, "") ?? ""),
+  );
+  const outcomes = {};
+  for (const r of results) outcomes[r.outcome ?? "none"] = (outcomes[r.outcome ?? "none"] ?? 0) + 1;
+  Object.assign(report, {
+    finishedAt: new Date().toISOString(),
+    outcomes,
+    failed: failed.length,
+    damaged: damaged.map((r) => r.state),
+    receipt,
+    strictPassed,
+    scoped: { ...scoped, passed: scopedPassed },
+    results,
+  });
+  save();
+  const lines = [
+    "## Windows power-cut test: judge budget ledger (#701)",
+    "",
+    `Image: ${report.image.product} ${report.image.installation} ${report.image.build}. Writes logged by Linux dm-log-writes: ${report.log.entries} entries, ${report.log.flushes} flushes, ${report.log.fua} FUA. Seed ${seed}.`,
+    "",
+    `The workload acknowledged **${receipt.workloadAcked ?? "?"}** reservations. **${results.length} disk states verified, ${failed.length} failed.**`,
+    "",
+    `**Strict receipt: ${strictPassed ? "PASSED" : "FAILED"}.** Every acknowledged reservation still counted, or the ledger refused with both files byte for byte unchanged, in every replayed state.`,
+    "",
+    `**Scoped receipt: ${scopedPassed ? "PASSED" : "FAILED"}.** In the replayed states, no tested next-start reservation succeeded below the acknowledged count: each state passes the strict rule, or NTFS itself reported damage on the volume in that state and the next start refused with budget.json absent or at or above the acknowledged count (${scoped.corruptRefused.length} states). Reported only: this job's result is the strict receipt's.`,
+    "",
+    "### Strict receipt",
+    "",
+    "| Next start | States |",
+    "| --- | --- |",
+    ...Object.entries(outcomes).map(([name, n]) => `| ${name} | ${n} |`),
+    "",
+    `- Counted a new reservation on top of every acknowledged one: ${receipt.counted} states (${receipt.countedAfterAcks} after at least one acknowledgement; the last state saw ${receipt.maxAcked}).`,
+    `- Cut between the budget's commit and its anchor's, then counted: ${receipt.inFlight} states.`,
+    `- Budget lock left by the cut, refused until removed, then counted: ${receipt.lockRecovered.length} states.`,
+    `- Refused (safe): ${receipt.refused.length} states${receipt.refused.length ? ` (${receipt.refused.map((r) => `${r.state} ${r.outcome} after ${r.acked}`).join("; ")})` : ""}.`,
+    "",
+    ...(receipt.missing.length ? [`**Not reached:** ${receipt.missing.join("; ")}.`, ""] : []),
+    ...(receipt.unproved.length
+      ? [
+          `**No proof from:** ${receipt.unproved.slice(0, 20).join(", ")}.`,
+          "",
+          ...results
+            .filter((r) => r.volumeScan && receipt.unproved.includes(r.state))
+            .slice(0, 10)
+            .map(
+              (r) =>
+                `- \`${r.state}\` ledger ${JSON.stringify(r.ledger)}; volume scan: ${r.volumeScan.replace(/\s+/g, " ")}`,
+            ),
+          "",
+        ]
+      : []),
+    ...(report.incomplete ? [`**Incomplete:** ${report.incomplete}.`, ""] : []),
+    ...failed.slice(0, 20).map((r) => `- FAIL \`${r.state}\`: ${r.failures.join("; ")}`),
+    // Reported beside the outcomes, never instead of them: a state stays failed or unproved whatever NTFS said.
+    ...(damaged.length
+      ? [
+          "",
+          `**File system damage reported** (NTFS events or a dirty volume; these states keep their outcome above):`,
+          "",
+          ...damaged.slice(0, 20).map((r) => {
+            const events = (where) =>
+              Array.isArray(r.ntfs?.[where])
+                ? r.ntfs[where].map((e) => `${e.id}: ${e.message}`).join(" / ") || "none"
+                : "?";
+            return `- \`${r.state}\` (${r.failures?.length ? "failed" : "no proof"}): NTFS while mounting: ${events("mount")}; during the attempt: ${events("attempt")}; scan: ${(r.volumeScan ?? "").replace(/\s+/g, " ")}`;
+          }),
+        ]
+      : []),
+    "",
+    "### Scoped receipt",
+    "",
+    `- Diagnosed by NTFS and refused at or above the floor: ${scoped.corruptRefused.length} states${scoped.corruptRefused.length ? ` (${scoped.corruptRefused.map((r) => `${r.state} ${r.outcome} after ${r.acked}, budget.json ${r.before} -> ${r.after}, NTFS events ${r.events.join(",")}`).join("; ")})` : ""}.`,
+    ...(scoped.unproved.length ? [`- **No proof from:** ${scoped.unproved.slice(0, 20).join(", ")}.`] : []),
+    ...(scoped.missing.length ? [`- **Not reached:** ${scoped.missing.join("; ")}.`] : []),
+  ];
+  writeFileSync(join(work, "summary.md"), lines.join("\n") + "\n");
+  if (process.env.GITHUB_STEP_SUMMARY)
+    writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", { flag: "a" });
+  process.stdout.write(lines.join("\n") + "\n");
+  // The job's result is the strict receipt's; the scoped one is reported beside it, never as this job's status.
+  if (!strictPassed) process.exitCode = 1;
+}

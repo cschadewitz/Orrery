@@ -175,12 +175,20 @@ export async function startVm({
  * Run `command` asynchronously and resolve when it exits (not when its pipes close, which a
  * process it left behind could hold open), killing it after `timeout` ms.
  */
-export function runAsync(command, args, { timeout = 300_000, input } = {}) {
+export function runAsync(command, args, { timeout = 300_000, input, onLine } = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, args, { stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk) => (stdout += chunk));
+    let pending = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+      if (!onLine) return;
+      // Each complete line as it arrives, for a host that acts on the guest's output while it runs.
+      const lines = (pending + chunk).split(/\r?\n/);
+      pending = lines.pop();
+      for (const line of lines) onLine(line);
+    });
     child.stderr.on("data", (chunk) => (stderr += chunk));
     if (input !== undefined) child.stdin.end(input);
     const timer = setTimeout(() => {
@@ -219,8 +227,8 @@ export function sshClient({ key, port = 2222 }) {
     "-o",
     "ServerAliveCountMax=3",
   ];
-  /** Run PowerShell `script` as `user`; resolves { status, stdout, stderr }. */
-  const ps = (user, script, { timeout = 300_000 } = {}) => {
+  /** Run PowerShell `script` as `user`; resolves { status, stdout, stderr }. `onLine` sees each stdout line as it comes. */
+  const ps = (user, script, { timeout = 300_000, onLine } = {}) => {
     const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64");
     return runAsync(
       "ssh",
@@ -231,7 +239,7 @@ export function sshClient({ key, port = 2222 }) {
         `${user}@127.0.0.1`,
         `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${encoded}`,
       ],
-      { timeout },
+      { timeout, onLine },
     );
   };
   const scp = async (args, timeout) => {

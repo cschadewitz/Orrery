@@ -4,6 +4,9 @@
 # data disk whose every write and flush is logged; the disk is then replayed to every flush point
 # and to random cuts between flushes, and each state is mounted by Windows (which replays its NTFS
 # journal as after a power cut) and checked (tools/power-cut/run.mjs says how). No paid services.
+# A second job runs the plain-rule judge's Windows budget ledger (#701) through the same boots
+# (`--payload judge-budget`): every reservation acknowledged before a cut must still be counted,
+# or the ledger must refuse.
 #
 # The VM image is built unattended from Microsoft's evaluation ISO (tools/power-cut/build-image.mjs)
 # and cached per month; a cache miss rebuilds it in the same run.
@@ -23,6 +26,9 @@ on:
       - packages/protocol/src/first-run-windows.ts
       - packages/app/native/diagnostics/**
       - packages/app/scripts/build-power-cut-probe.js
+      - packages/daemon/src/judge-budget.ts
+      - packages/daemon/native-probe/judge-budget-power-cut-probe.ts
+      - packages/agents/src/review-judge/judge-budget.ts
       - tools/power-cut/**
       - .github/workflows/windows-power-cut.yml
   schedule:
@@ -35,6 +41,11 @@ on:
       seed:
         description: Seed for the random cuts (empty for a new one)
         default: ""
+      payload:
+        description: What to cut the power under
+        type: choice
+        options: [both, carryover, judge-budget]
+        default: both
 
 permissions:
   contents: read
@@ -197,6 +208,7 @@ jobs:
   power-cut:
     name: carryover survives every power cut
     needs: [probe, image]
+    if: ${{ !inputs.payload || inputs.payload == 'both' || inputs.payload == 'carryover' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -245,3 +257,88 @@ jobs:
             /mnt/power-cut-work/run/*.serial.log
           if-no-files-found: ignore
           retention-days: 30
+
+  judge-budget:
+    name: judge budget survives every power cut
+    needs: [probe, image]
+    if: ${{ !inputs.payload || inputs.payload == 'both' || inputs.payload == 'judge-budget' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner
+        run: tools/power-cut/runner-setup.sh
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Restore the image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/power-cut-image
+          key: ${{ needs.image.outputs.key }}
+          fail-on-cache-miss: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: power-cut-probe
+          path: /mnt/power-cut-work/probe
+
+      - name: Cut the power at every flush and between them
+        timeout-minutes: 150
+        env:
+          CUTS: ${{ inputs.cuts || '64' }}
+          SEED: ${{ inputs.seed }}
+          POWER_CUT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          node tools/power-cut/run.mjs --payload judge-budget --image /mnt/power-cut-image \
+            --probe /mnt/power-cut-work/probe --work /mnt/power-cut-work/run --cuts "$CUTS" \
+            --reservations 16 --max-flush-points 120 --budget-minutes 120 ${SEED:+--seed "$SEED"}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: judge-budget-power-cut-report
+          path: |
+            /mnt/power-cut-work/run/report.json
+            /mnt/power-cut-work/run/summary.md
+            /mnt/power-cut-work/run/expected.json
+            /mnt/power-cut-work/run/screens
+            /mnt/power-cut-work/run/*.serial.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+  judge-budget-scoped:
+    # Reported only, never a gate or a replacement for the strict job above: the narrower scoped claim, evaluated from
+    # the strict job's report of this same run attempt (no second VM run). Runs after a strict failure too.
+    name: judge budget scoped receipt (reported)
+    needs: [judge-budget]
+    if: ${{ always() && needs.judge-budget.result != 'skipped' && needs.judge-budget.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true # A missing report fails the next step, never skips it.
+        with:
+          name: judge-budget-power-cut-report
+          path: ${{ runner.temp }}/judge-report
+
+      - name: Evaluate the scoped receipt from the same attempt's report
+        env:
+          POWER_CUT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          POWER_CUT_CHECKOUT=$(git rev-parse HEAD) node tools/power-cut/judge-scoped.mjs "$RUNNER_TEMP/judge-report/report.json"
