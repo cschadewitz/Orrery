@@ -14,13 +14,15 @@ import {
   observeFirstRunFence,
   acquireFirstRunFence,
 } from "@orrery/protocol/first-run-fence";
+import { RequestSchema } from "@orrery/core";
+import { fileStores, recordedStoreBackend, sqliteStores } from "@orrery/store";
 import type { HelloResult } from "@orrery/protocol";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import { startBundledDaemon, type BundledDaemon } from "../src/main/daemon-process.js";
 import { FirstRunRecovery } from "../src/main/first-run/recovery.js";
-import { Workspace } from "../src/main/workspace.js";
+import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
 import {
   inspectFirstRunOwnership,
@@ -210,18 +212,22 @@ it.skipIf(process.platform !== "linux")(
   },
   30000,
 );
-it("starts a new app workspace although another program took the first port (#2760)", async () => {
-  const f = await fixture();
+/** A port another program holds. */
+async function takenPort() {
   const other = createServer();
   servers.push(other);
   await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
-  const taken = (other.address() as AddressInfo).port;
+  return (other.address() as AddressInfo).port;
+}
+/** The app's own `Workspace` over a real daemon, given `ports` before any free one. */
+function app(f: Awaited<ReturnType<typeof fixture>>, ports: number[], deps: Partial<WorkspaceDeps> = {}) {
   const tokens: string[] = [];
-  const ports = [taken];
   const errors: unknown[] = [];
+  const lines: string[] = [];
   const workspace = new Workspace({
     findEntry: () => f.entry,
     start: async (options) => {
+      tokens.push(options.firstRunToken!);
       const daemon = await startBundledDaemon({
         ...options,
         renewFirstRun: (ended) => {
@@ -233,11 +239,9 @@ it("starts a new app workspace although another program took the first port (#27
         env: { PATH: process.env.PATH ?? "" },
         startTimeoutMs: 10000,
         stopTimeoutMs: 1000,
-        // As the app starts one.
-        attempts: 1,
+        onLog: (line) => lines.push(line),
         findPort: async (host) => ports.shift() ?? (await freePort(host)),
       });
-      tokens.unshift(options.firstRunToken!);
       daemons.push(daemon);
       return daemon;
     },
@@ -253,10 +257,21 @@ it("starts a new app workspace although another program took the first port (#27
     onError: (_, error) => errors.push(error),
     defaultPath: () => undefined,
     defaultUrl: "http://127.0.0.1:6722",
+    ...deps,
   });
-  const candidate = await workspace.prepareFirstRunConnection(f.path);
-  candidate.activate(await candidate.client.hello("fixture", false));
-  expect(workspace.currentFirstRun(f.path)).toBe(true);
+  const connect = async () => {
+    const candidate = await workspace.prepareFirstRunConnection(f.path);
+    const hello = await candidate.client.hello("fixture", false);
+    candidate.activate(hello);
+    expect(workspace.currentFirstRun(f.path)).toBe(true);
+    return hello;
+  };
+  return { workspace, connect, tokens, errors, lines };
+}
+it("starts a new app workspace although another program took the first port (#2760)", async () => {
+  const f = await fixture();
+  const { workspace, connect, tokens, errors } = app(f, [await takenPort()]);
+  await connect();
   expect(errors).toEqual([]);
   expect(tokens.length).toBeGreaterThanOrEqual(2);
   // The launch that lost its port is settled on its daemon's exit, and lets nobody in any more.
@@ -272,6 +287,67 @@ it("starts a new app workspace although another program took the first port (#27
   for (const token of tokens)
     await expect(enterFirstRunWriter(f.path, join(f.path, ".orrery"), token)).rejects.toThrow("no longer authorized");
 }, 30000);
+it.skipIf(process.platform === "win32")(
+  "switches the store once although the daemon that switched it lost its port (#2760)",
+  async () => {
+    const f = await fixture();
+    const store = join(f.path, ".orrery");
+    const before = app(f, []);
+    const first = await before.connect();
+    await before.workspace.close();
+    await fileStores(store).requests.put(
+      RequestSchema.parse({
+        id: "req_1",
+        title: "Kept",
+        body: "",
+        createdAt: "2026-11-23T00:00:00.000Z",
+        updatedAt: "2026-11-23T00:00:00.000Z",
+      }),
+    );
+    expect(recordedStoreBackend(store) ?? "file").toBe("file");
+    const backups = async () => (await readdir(join(store, "format-backups")).catch(() => [] as string[])).sort();
+    const backupsBefore = await backups();
+    // What the store is right after the launch that lost its port, before the next one starts.
+    const lost: { backend: unknown; backups: string[] }[] = [];
+    const ports = [await takenPort()];
+    const after = app(f, ports, {
+      takeStoreSwitch: (_, ownership) => ({ to: "sqlite", after: ownership.previous! }),
+      reserveFirstRunOwnership: (path) => {
+        if (!ports.length)
+          lost.push({
+            backend: recordedStoreBackend(store),
+            backups: readdirSync(join(store, "format-backups")).sort(),
+          });
+        return reserveFirstRunOwnership(path);
+      },
+    });
+    const hello = await after.connect();
+    expect(after.errors).toEqual([]);
+    expect(after.tokens.length).toBeGreaterThanOrEqual(2);
+    // The lost launch switched, and its one backup is the only one; the next launch found it done.
+    expect(lost[0]!.backend).toBe("sqlite");
+    expect(lost[0]!.backups.length).toBe(backupsBefore.length + 1);
+    expect(await backups()).toEqual(lost[0]!.backups);
+    expect(after.lines.filter((line) => line.includes("store switched to SQLite metadata"))).toHaveLength(1);
+    expect(after.lines.join("\n")).not.toContain("not switched to SQLite");
+    expect(hello.store).toMatchObject({ backend: "sqlite" });
+    expect(hello.identity!.workspaceId).toBe(first.identity!.workspaceId);
+    await after.workspace.close();
+    expect(inspectFirstRunOwnership(f.path).latest!.settled).toBe(true);
+    const sqlite = sqliteStores(store);
+    try {
+      expect((await sqlite.requests.list()).map((request) => request.id)).toEqual(["req_1"]);
+    } finally {
+      sqlite.close?.();
+    }
+    // And an ordinary start afterwards signs in with the workspace's own credential and stays on SQLite.
+    const later = app(f, []);
+    expect((await later.connect()).store).toMatchObject({ backend: "sqlite" });
+    await later.workspace.close();
+    expect(await backups()).toEqual(lost[0]!.backups);
+  },
+  60000,
+);
 it("does not renew a launch for a daemon that is not its recorded writer", async () => {
   const f = await fixture();
   const owner = reserveFirstRunOwnership(f.path);

@@ -281,6 +281,52 @@ it.each([
     await f.workspace.close();
   },
 );
+it.each(["nothing", "the app closes", "the app moves to another daemon"])(
+  "renews a launch that lost its port only while the connection still wants it: %s (#2760)",
+  async (meanwhile) => {
+    const ended = { pid: 123, exited: true } as const;
+    const attach = vi.fn();
+    const complete = vi.fn(() => true);
+    let reserved = 0;
+    const reserve = vi.fn<NonNullable<WorkspaceDeps["reserveFirstRunOwnership"]>>(() => ({
+      reservationId: STOPPED.reservationId,
+      claimHash: String(++reserved).repeat(64),
+      check: () => {},
+      launchToken: () => `token ${reserved}`,
+      attach,
+      verify: () => {},
+      complete,
+    }));
+    const onError = vi.fn();
+    const f = rig({ savedUrl: "http://remote:6722", reserveFirstRunOwnership: reserve, onError });
+    await f.workspace.connect();
+    f.workspace.observeHello(f.workspace.client, hello());
+    let renewed: unknown;
+    f.start.mockImplementationOnce(async (options) => {
+      expect(options.firstRunToken).toBe("token 1");
+      if (meanwhile === "the app closes") await f.workspace.close();
+      if (meanwhile === "the app moves to another daemon")
+        f.workspace.observeHello(f.workspace.client, {
+          ...hello(),
+          identity: { ...identity, instanceId: "33333333-3333-4333-8333-333333333333" },
+        });
+      renewed = options.renewFirstRun!(ended);
+      throw new DaemonStartError("the bundled daemon exited with code 1 before it answered hello", "");
+    });
+    await expect(f.workspace.prepareFirstRunConnection(selectedPath)).rejects.toThrow("did not finish starting");
+    if (meanwhile === "nothing") {
+      expect(renewed).toEqual({ token: "token 2", after: "1".repeat(64) });
+      expect(attach).toHaveBeenCalledExactlyOnceWith(ended);
+    } else {
+      // Nothing is settled and nothing reserved: the launch stays as its daemon left it.
+      expect(renewed).toBeUndefined();
+      expect(attach).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+      expect(reserve).toHaveBeenCalledOnce();
+    }
+    await f.workspace.close();
+  },
+);
 it("tells setup that ORRERY_DAEMON_URL, not the selected folders, stopped Connect", async () => {
   const f = rig({ explicitUrl: "http://127.0.0.1:6722" });
   const refusal = await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error);

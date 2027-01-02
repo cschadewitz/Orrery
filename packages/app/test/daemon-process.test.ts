@@ -329,7 +329,11 @@ describe("starting the bundled daemon", () => {
       child.exit(1);
       return false;
     };
-    const firstRun = (h: ReturnType<typeof harness>, renewFirstRun: BundledDaemonOptions["renewFirstRun"]) => {
+    const firstRun = (
+      h: ReturnType<typeof harness>,
+      renewFirstRun?: BundledDaemonOptions["renewFirstRun"],
+      extra: Partial<BundledDaemonOptions> = {},
+    ) => {
       // A first-run daemon is believed once it has named its credential file.
       const spawn: SpawnDaemon = (...args) => {
         const child = h.seams.spawn!(...args);
@@ -343,10 +347,10 @@ describe("starting the bundled daemon", () => {
       };
       return start(h.seams, {
         spawn,
-        attempts: 1,
         env: {},
         firstRunToken: "one",
         ...(renewFirstRun && { renewFirstRun }),
+        ...extra,
       });
     };
 
@@ -362,16 +366,19 @@ describe("starting the bundled daemon", () => {
       ]);
     });
 
-    it("gives up after three ports and tells of the first and the last", async () => {
-      const h = harness({ ports: [7001, 7002, 7003], probes: [loses(7001), loses(7002), loses(7003)] });
-      const renew = vi.fn(() => ({ token: "next", after: "b".repeat(64) }));
-      const failure = (await firstRun(h, renew).catch((e: unknown) => e)) as DaemonStartError;
-      expect(failure).toBeInstanceOf(DaemonStartError);
-      expect(failure.message).toContain("127.0.0.1:7001");
-      expect(failure.message).toContain("127.0.0.1:7003");
-      expect(h.calls).toHaveLength(3);
-      expect(renew).toHaveBeenCalledTimes(2);
-    });
+    it.each([{}, { attempts: 1 }, { attempts: 9 }])(
+      "gives up after three ports with %o, and tells of the first and the last",
+      async (extra) => {
+        const h = harness({ ports: [7001, 7002, 7003], probes: [loses(7001), loses(7002), loses(7003)] });
+        const renew = vi.fn(() => ({ token: "next", after: "b".repeat(64) }));
+        const failure = (await firstRun(h, renew, extra).catch((e: unknown) => e)) as DaemonStartError;
+        expect(failure).toBeInstanceOf(DaemonStartError);
+        expect(failure.message).toContain("127.0.0.1:7001");
+        expect(failure.message).toContain("127.0.0.1:7003");
+        expect(h.calls).toHaveLength(3);
+        expect(renew).toHaveBeenCalledTimes(2);
+      },
+    );
 
     it.each([
       [
@@ -395,17 +402,32 @@ describe("starting the bundled daemon", () => {
       expect(h.calls).toHaveLength(1);
     });
 
+    it.each([{}, { attempts: 9 }])("never starts a launch again that was not renewed, with %o", async (extra) => {
+      const ended = (said: string) => (child: FakeChild) => {
+        child.say("stderr", said);
+        child.exit(1);
+        return false;
+      };
+      const taken = harness({ probes: [loses(7001)] });
+      await expect(firstRun(taken, undefined, extra)).rejects.toThrow("EADDRINUSE");
+      const refused = harness({ probes: [loses(7001)] });
+      await expect(firstRun(refused, () => undefined, extra)).rejects.toThrow("EADDRINUSE");
+      const silent = harness({ probes: [false] });
+      await expect(firstRun(silent, undefined, extra)).rejects.toThrow("did not answer hello");
+      const other = harness({ probes: [ended("error: no\n")] });
+      await expect(firstRun(other, undefined, extra)).rejects.toThrow("error: no");
+      for (const h of [taken, refused, silent, other]) expect(h.calls).toHaveLength(1);
+      // Any other start still tries again.
+      const ordinary = harness({ probes: [ended("error: no\n")] });
+      await expect(start(ordinary.seams, extra)).rejects.toThrow("error: no");
+      expect(ordinary.calls).toHaveLength(extra.attempts ?? 3);
+    });
+
     it("asks for no new launch while its daemon may still live", async () => {
       const h = harness({ probes: [false] });
       const renew = vi.fn(() => ({ token: "two", after: "b".repeat(64) }));
       await expect(firstRun(h, renew)).rejects.toThrow("did not answer hello");
       expect(renew).not.toHaveBeenCalled();
-    });
-
-    it("lets the failure stand when no new launch is given", async () => {
-      const h = harness({ probes: [loses(7001)] });
-      await expect(firstRun(h, () => undefined)).rejects.toThrow("EADDRINUSE");
-      expect(h.calls).toHaveLength(1);
     });
   });
 

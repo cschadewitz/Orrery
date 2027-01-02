@@ -121,7 +121,7 @@ export interface BundledDaemonOptions {
    * A first-run launch that lost its port: its daemon entered as the workspace's writer, which uses
    * the launch up, and then ended because another program held the port (#2760). Settles that
    * launch on its proven exit and returns the next one, with the settled launch's claim, or
-   * undefined to let the failure stand. Asked at most twice, whatever `attempts` says.
+   * undefined to let the failure stand. Asked at most twice; `attempts` does not count for a first-run launch.
    */
   renewFirstRun?: (ended: EndedDaemon) => { token: string; after: string } | undefined;
   /** Closed replacement child keeps its ownership on failed/late startup; never force-killed. */
@@ -305,13 +305,14 @@ class OutputTail {
  * race is rare, real, and indistinguishable from the daemon being broken until the second
  * attempt fails the same way.
  *
- * A first-run launch admits one writer, so a fresh port alone does not help it once its daemon got
- * that far: `renewFirstRun` gives the next attempt a launch of its own.
+ * A first-run launch is spent on one daemon, so it is never started a second time, whatever
+ * `attempts` says: only a launch of its own from `renewFirstRun` gives a first-run start another port.
  */
 export async function startBundledDaemon(options: BundledDaemonOptions): Promise<BundledDaemon> {
   if (options.closedUpdate && (!options.args?.includes("--read-only") || !options.args.includes("--no-resume")))
     throw new DaemonStartError("Closed validation requires read-only startup without resume", "");
-  const attempts = options.closedUpdate ? 1 : (options.attempts ?? 3);
+  const firstRun = options.firstRunToken !== undefined;
+  const attempts = options.closedUpdate || firstRun ? 1 : (options.attempts ?? 3);
   if (attempts < 1) throw new DaemonStartError(`the bundled daemon was never started (attempts: ${attempts})`, "");
   let launch = options;
   let first: DaemonStartError | undefined;
@@ -322,7 +323,7 @@ export async function startBundledDaemon(options: BundledDaemonOptions): Promise
       if (!(e instanceof DaemonStartError)) throw e;
       first ??= e;
       const renewed =
-        e.lostPort && launch.firstRunToken && attempt < FIRST_RUN_PORTS
+        firstRun && !options.closedUpdate && e.lostPort && attempt < FIRST_RUN_PORTS
           ? options.renewFirstRun?.(e.lostPort)
           : undefined;
       if (renewed)
