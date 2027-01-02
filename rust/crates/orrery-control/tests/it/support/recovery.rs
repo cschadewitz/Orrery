@@ -274,7 +274,7 @@ pub async fn fixture(principal: &str) -> Fixture {
         orchestrator: runs.clone(),
         execute,
         check_resume_authority: None,
-        execution_failed: Rc::new(|_| {}),
+        execution_failed: Rc::new(|_, _| {}),
     });
     let start = StartRunOptions {
         workflow_id: Some("flow".to_owned()),

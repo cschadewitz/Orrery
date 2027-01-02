@@ -270,6 +270,8 @@ impl SubmissionReceipts for Requests {
 
 type Execute = dyn Fn(String) -> LocalBoxFuture<'static, Result<()>>;
 
+pub type Failed = Rc<RefCell<Vec<(String, String)>>>;
+
 pub struct Scene {
     _dir: TempWorkspace,
     pub orchestrator: Rc<Orchestrator>,
@@ -287,7 +289,8 @@ pub struct Scene {
     pub activity: RuntimeActivity,
     execute: ExecuteRun,
     pub executed: Rc<RefCell<Vec<String>>>,
-    pub failed: Rc<RefCell<Vec<String>>>,
+    /// The runs whose dispatch failed, each with the error's message.
+    pub failed: Failed,
     pub model: AdmissionRetryModel,
 }
 
@@ -385,7 +388,7 @@ impl Scene {
                 }
             }
         });
-        let failed = Rc::new(RefCell::new(Vec::new()));
+        let failed = Failed::default();
         let parts = Parts {
             orchestrator: &orchestrator,
             registered: &registered,
@@ -499,7 +502,7 @@ struct Parts<'a> {
     direct: &'a Rc<DirectAdmissionService>,
     activity: &'a RuntimeActivity,
     execute: &'a ExecuteRun,
-    failed: &'a Rc<RefCell<Vec<String>>>,
+    failed: &'a Failed,
 }
 
 impl Parts<'_> {
@@ -514,7 +517,9 @@ impl Parts<'_> {
             orchestrator: self.orchestrator.clone(),
             execute: self.execute.clone(),
             check_resume_authority: None,
-            execution_failed: Rc::new(move |run_id: &str| told.borrow_mut().push(run_id.to_owned())),
+            execution_failed: Rc::new(move |run_id, error| {
+                told.borrow_mut().push((run_id.to_owned(), error.message().to_owned()));
+            }),
         }
     }
 }

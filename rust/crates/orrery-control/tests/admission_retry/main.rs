@@ -189,7 +189,7 @@ fn drives_an_accepted_run_once_after_it_was_answered() {
         assert_eq!((f.executed.borrow().len(), f.effects.get()), (0, 0));
         f.idle().await;
         assert_eq!(*f.executed.borrow(), std::slice::from_ref(&run_id));
-        assert_eq!(*f.failed.borrow(), Vec::<String>::new());
+        assert_eq!(*f.failed.borrow(), []);
         let state = f.orchestrator.get_state(&run_id).await.unwrap();
         assert_eq!((f.effects.get(), state.run.status), (1, RunStatus::Paused));
         // The replay of an admission whose run was attached verifies it, and attaches nothing.

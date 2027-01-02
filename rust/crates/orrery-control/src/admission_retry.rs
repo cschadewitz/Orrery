@@ -259,7 +259,7 @@ pub struct AdmissionRetryOptions {
     pub orchestrator: Rc<dyn OrchestratorControl>,
     pub execute: ExecuteRun,
     pub check_resume_authority: Option<ExecuteRun>,
-    pub execution_failed: Rc<dyn Fn(&str)>,
+    pub execution_failed: Rc<dyn Fn(&str, &OrreryError)>,
 }
 
 /// An admission's receipt with the id of its operation.
@@ -642,8 +642,8 @@ impl AdmissionRetryModel {
             let verified = own.verify(&run_id, still_accepted, execution).await;
             drop(dispatch);
             own.0.verifying.borrow_mut().remove(&id);
-            if verified.is_err() {
-                (own.0.options.execution_failed)(&run_id);
+            if let Err(error) = verified {
+                (own.0.options.execution_failed)(&run_id, &error);
             }
             settled.resolve(());
         });
@@ -669,8 +669,8 @@ impl AdmissionRetryModel {
         let (own, run_id) = (self.clone(), run_id.to_owned());
         spawn(async move {
             let options = &own.0.options;
-            if (options.execute)(run_id.clone(), execution).await.is_err() {
-                (options.execution_failed)(&run_id);
+            if let Err(error) = (options.execute)(run_id.clone(), execution).await {
+                (options.execution_failed)(&run_id, &error);
             }
             drop(running);
         });

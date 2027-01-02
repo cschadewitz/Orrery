@@ -30,7 +30,13 @@ fn shutdown_settles_an_active_background_receipt_read_before_returning() {
             closing.await;
             assert!(f.claims.settled.get());
             assert_eq!(*f.executed.borrow(), Vec::<String>::new());
-            assert_eq!(f.failed.borrow().len(), usize::from(rejects));
+            let why: Vec<_> = f.failed.borrow().iter().map(|(_, message)| message.clone()).collect();
+            let expected: &[&str] = if rejects {
+                &["original verification failure"]
+            } else {
+                &[]
+            };
+            assert_eq!(why, expected);
             let replay = f.admit_undriven().await;
             let RetryResult::Resolved {
                 operation_id, result, ..
@@ -60,7 +66,7 @@ fn fences_verification_that_is_still_queued_without_attaching_an_admitted_run() 
         f.idle().await;
         assert_eq!(f.claims.reads.get(), reads);
         assert_eq!(*f.executed.borrow(), Vec::<String>::new());
-        assert_eq!(*f.failed.borrow(), Vec::<String>::new());
+        assert_eq!(*f.failed.borrow(), []);
         // Nothing is attached any more, and the admission is still answered.
         run_of(&f.admit().await);
         f.idle().await;
@@ -88,11 +94,12 @@ fn shutdown_does_not_await_or_cancel_separately_started_workflow_execution() {
         entered.await;
         f.model.close().await;
         assert_eq!(f.executed.borrow().len(), 1);
-        assert_eq!(*f.failed.borrow(), Vec::<String>::new());
+        assert_eq!(*f.failed.borrow(), []);
         assert_eq!(f.activity.snapshot().active, [RuntimeActivityReason::Execution]);
         release.resolve(());
         f.idle().await;
-        assert_eq!(*f.failed.borrow(), *f.executed.borrow());
+        let run_id = f.executed.borrow()[0].clone();
+        assert_eq!(*f.failed.borrow(), [(run_id, "original execution failure".to_owned())]);
         assert!(f.activity.snapshot().active.is_empty());
     });
 }

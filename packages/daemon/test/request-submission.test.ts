@@ -118,5 +118,7 @@ it("the daemon worker also refuses authority revoked during acceptance", async (
   const result = await model.submit(command, f.authority);
   expect(result.state).toBe("accepted");
   await vi.waitFor(() => expect(executionFailed).toHaveBeenCalledOnce());
+  const why = expect.objectContaining({ message: "revoked after acceptance" }) as Error;
+  expect(executionFailed).toHaveBeenCalledWith(expect.any(String), why);
   expect(execute).not.toHaveBeenCalled();
 });

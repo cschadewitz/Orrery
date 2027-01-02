@@ -181,7 +181,7 @@ fn admission_retries() -> Rc<AdmissionRetryModel> {
         orchestrator,
         execute: Rc::new(|_, _| unreachable!("{UNUSED}")),
         check_resume_authority: None,
-        execution_failed: Rc::new(|_| unreachable!("{UNUSED}")),
+        execution_failed: Rc::new(|_, _| unreachable!("{UNUSED}")),
     }))
 }
 

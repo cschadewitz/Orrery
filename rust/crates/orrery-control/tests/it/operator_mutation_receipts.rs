@@ -88,7 +88,7 @@ async fn fixture(kind: Kind) -> Fixture {
         })
     });
     let failures = failed.clone();
-    let execution_failed: Rc<dyn Fn(&str)> = Rc::new(move |_| failures.set(failures.get() + 1));
+    let execution_failed: Rc<dyn Fn(&str, &OrreryError)> = Rc::new(move |_, _| failures.set(failures.get() + 1));
     let unattached = runs.clone();
     let request_model = RequestSubmissionModel::new(RequestSubmissionOptions {
         runtime_activity: None,
@@ -388,7 +388,7 @@ fn keeps_legacy_request_services_constructible_and_truthfully_refuses_unavailabl
                 Box::pin(async { Ok(()) })
             }),
             check_resume_authority: None,
-            execution_failed: Rc::new(|_| {}),
+            execution_failed: Rc::new(|_, _| {}),
             should_dispatch: None,
         });
         assert!(!model.can_submit_retry());

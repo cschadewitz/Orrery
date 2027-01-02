@@ -151,6 +151,7 @@ import {
   loadTemplates,
   loadWorkflows,
   OrreryError,
+  describeError,
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
   featureEnabled,
@@ -1731,7 +1732,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               : await app.orchestrator.run(id);
             await app.program.settle(state);
           },
-          executionFailed: (id) => app.logger.error("Request execution requires recovery", { runId: id }),
+          executionFailed: (id, error) =>
+            app.logger.error("Request execution requires recovery", { runId: id, error: describeError(error) }),
         })
       : undefined;
   const admissionRetries =
@@ -1748,7 +1750,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             if (liveRuntime) await liveRuntime.withResumeAuthority(id, authority, () => app.orchestrator.run(id));
             else await app.orchestrator.run(id);
           },
-          executionFailed: (id) => app.logger.error("Run admission requires recovery", { runId: id }),
+          executionFailed: (id, error) =>
+            app.logger.error("Run admission requires recovery", { runId: id, error: describeError(error) }),
         })
       : undefined;
   const continuationAdmissions =

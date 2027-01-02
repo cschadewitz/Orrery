@@ -206,7 +206,7 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
             })
         }),
         check_resume_authority: None,
-        execution_failed: Rc::new(|_| {}),
+        execution_failed: Rc::new(|_, _| {}),
     }));
     let admissions = Rc::new(AdmissionRetryModel::new(AdmissionRetryOptions {
         runtime_activity: activity.clone(),
@@ -217,7 +217,7 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
         orchestrator: engine.clone(),
         execute: drive,
         check_resume_authority: None,
-        execution_failed: Rc::new(|_| {}),
+        execution_failed: Rc::new(|_, _| {}),
     }));
     let discovered = Rc::new(Cell::new(0));
     let locators = Locators {

@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use orrery_admission::admission_execution::{AdmissionExecutionStatus, read_admission_execution_status};
-use orrery_base::{Result, json};
+use orrery_base::{Result, describe_error, json};
 use orrery_control::admission_retry::{AdmissionRetryModel, AdmissionRetryOptions, never_attached};
 use orrery_control::continuation_admission::{ContinuationAdmissionModel, ContinuationAdmissionOptions};
 use orrery_control::execution_runtime::DaemonExecutionRuntime;
@@ -33,8 +33,11 @@ pub fn admission_retries(app: &App, live: &Rc<DaemonExecutionRuntime>) -> Option
         orchestrator: app.orchestrator.clone(),
         execute: execute(app, live),
         check_resume_authority: Some(check_resume_authority(live)),
-        execution_failed: Rc::new(move |run_id| {
-            logger.error("Run admission requires recovery", json!({ "runId": run_id }));
+        execution_failed: Rc::new(move |run_id, error| {
+            logger.error(
+                "Run admission requires recovery",
+                json!({ "runId": run_id, "error": describe_error(error) }),
+            );
         }),
     }))
 }
@@ -54,8 +57,11 @@ pub fn request_submissions(app: &App, live: &Rc<DaemonExecutionRuntime>) -> Opti
         })),
         execute: execute_program(app, live),
         check_resume_authority: Some(check_resume_authority(live)),
-        execution_failed: Rc::new(move |run_id| {
-            logger.error("Request execution requires recovery", json!({ "runId": run_id }));
+        execution_failed: Rc::new(move |run_id, error| {
+            logger.error(
+                "Request execution requires recovery",
+                json!({ "runId": run_id, "error": describe_error(error) }),
+            );
         }),
     }))
 }

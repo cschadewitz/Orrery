@@ -82,7 +82,7 @@ export class RequestSubmissionModel {
       /** Read-only renewal preflight. The worker rechecks when it attaches under the lease. */
       checkResumeAuthority?: (runId: string, authority?: ExecutionResumeAuthority) => Promise<void>;
       /** Report background infrastructure failures; run execution failures are already events. */
-      executionFailed: (runId: string) => void;
+      executionFailed: (runId: string, error: unknown) => void;
       /** Production retry wiring restricts automatic dispatch to never-attached runs. */
       shouldDispatch?: (runId: string) => Promise<boolean>;
     },
@@ -155,7 +155,7 @@ export class RequestSubmissionModel {
               await this.opts.execute(runId, executionAuthority);
           },
         )
-          .catch(() => this.opts.executionFailed(result.runId))
+          .catch((error) => this.opts.executionFailed(result.runId, error))
           .finally(() => release?.());
       });
     }

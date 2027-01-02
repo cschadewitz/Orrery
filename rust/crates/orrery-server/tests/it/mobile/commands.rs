@@ -324,7 +324,7 @@ fn admissions(
             })
         }),
         check_resume_authority: None,
-        execution_failed: Rc::new(|_| {}),
+        execution_failed: Rc::new(|_, _| {}),
     })
 }
 
