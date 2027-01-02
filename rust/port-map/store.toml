@@ -61,7 +61,7 @@ rust = ["rust/crates/orrery-store/src/event_store.rs"]
 [[source]]
 ts = "packages/store/src/execution-store.ts"
 state = "ported"
-blob = "84b4b9291a5fb8ad7fef7d539a51ba1d78e065ec"
+blob = "30df0e18a6085947e171671241e23ed1a3265711"
 rust = ["rust/crates/orrery-store/src/execution_store.rs"]
 
 [[source]]
@@ -623,6 +623,12 @@ ts = "packages/store/test/plan-store.test.ts"
 state = "ported"
 blob = "f1c1671361b517c9fd2bc6393615a5748d92c1e0"
 rust = ["rust/crates/orrery-store/tests/store/plan_store.rs"]
+
+[[test]]
+ts = "packages/store/test/private-listing-408.test.ts"
+state = "ported"
+blob = "3ed67c684facc98ef9dd5c9b5d545b5397da1e50"
+rust = ["rust/crates/orrery-store/tests/store/private_listing_408.rs"]
 
 [[test]]
 ts = "packages/store/test/private-names-2683.test.ts"
