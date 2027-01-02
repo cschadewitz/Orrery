@@ -55,7 +55,9 @@ describe("the static and runtime jobs", () => {
     const { steps } = jobs.runtime;
     const suite = steps.find(({ name }) => name === "Test with coverage");
     expect(suite.env.ORRERY_MCP_REQUIRE_PRODUCTION).toBe("1");
-    expect(suite.run).toContain('pnpm run test:coverage --retry="$retry" --reporter=default --reporter=json');
+    expect(suite.run).toContain(
+      'pnpm run test:coverage --retry="$retry" --bail="$bail" --reporter=default --reporter=json',
+    );
     const retry = steps.find(({ name }) => name === "Retry admission acceptance (CLI and ACP)");
     expect(retry).toMatchObject({ if: CODE, "timeout-minutes": 3, env: { ORRERY_RETRY_INTEGRATION: "1" } });
     expect(steps.find(({ run }) => run === "node packages/cli/dist/main.js demo").if).toBe(CODE);

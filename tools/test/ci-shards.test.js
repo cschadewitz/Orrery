@@ -50,6 +50,7 @@ it("runs a shard like the suite: same worker bound and temp directory, built fir
   expect(test.steps.indexOf(named(test, "Build"))).toBeLessThan(test.steps.indexOf(step));
   expect(step.if).toBe(CODE);
   expect(step.env).toEqual({
+    DISPATCH_BAIL: "${{ inputs.bail }}",
     ORRERY_MCP_REQUIRE_PRODUCTION: "1",
     NODE_DISABLE_COMPILE_CACHE: "1",
     VITEST_SHARD_REPORT: "1",
@@ -89,7 +90,8 @@ it("proves the shards before the merge and the merged report after it, and keeps
 it("stops a shard as early as the whole suite, and says so", () => {
   const [whole, shard] = [named(jobs.runtime, "Test with coverage"), named(jobs.test, "Test this shard")];
   // The lines that choose the limit, which retry-report.test.js runs for each event.
-  const limit = ({ run }) => /^case "\$GITHUB_EVENT_NAME" in\n[^]*?^echo "bail=\$bail" >> "\$GITHUB_OUTPUT"$/m.exec(run)?.[0];
+  const limit = ({ run }) =>
+    /^case "\$GITHUB_EVENT_NAME" in\n[^]*?^echo "bail=\$bail" >> "\$GITHUB_OUTPUT"$/m.exec(run)?.[0];
   expect(limit(whole)).toContain("pull_request) bail=1 ;;");
   expect(limit(shard)).toBe(limit(whole));
   expect(shard.env.DISPATCH_BAIL).toBe(whole.env.DISPATCH_BAIL);

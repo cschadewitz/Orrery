@@ -84,8 +84,6 @@ it("after it", () => {});`,
     expect(text).not.toContain("hunter2");
     expect(describeRetries(file, dir).summary).toContain("this count is partial");
   });
-    expect(JSON.parse(readFileSync(join(temp, "ci-shadow-evidence/evidence.json"), "utf8")).suite).toBeNull();
-  });
 
   it("does not call a whole failed run partial, or a file that could not load", () => {
     write("c.test.mjs", `throw new Error("cannot load");`);
