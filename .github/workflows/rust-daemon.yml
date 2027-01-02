@@ -428,7 +428,7 @@ jobs:
             def shares(systems): of(systems) | map(.os as $os | .n as $n | range(1; $n + 1) | { os: $os, share: "\(.)/\($n)" });
             {
               build: (of([{ os: "ubuntu-24.04" }, { os: "windows-2025" }, { os: "macos-15" }]) | map(.os)),
-              scenarios: (if $all then shares([{ os: "ubuntu-24.04", n: 8 }, { os: "windows-2025", n: 10 }, { os: "macos-15", n: 4 }]) else [] end),
+              scenarios: (if $all then shares([{ os: "ubuntu-24.04", n: 8 }, { os: "windows-2025", n: 10 }, { os: "macos-15", n: 5 }]) else [] end),
               suites: shares([{ os: "ubuntu-24.04", n: 4 }, { os: "windows-2025", n: 4 }, { os: "macos-15", n: 2 }]),
               full: $all
             } | to_entries[] | "\(.key)=\(.value | tojson)"' | tee -a "$GITHUB_OUTPUT"
