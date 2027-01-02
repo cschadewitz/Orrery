@@ -103,10 +103,11 @@ screen, up to 25 MiB for a file and 200 MiB for a run. A workspace file is there
 - **Space for files from other machines** in Settings sets how much is kept, 1 GiB unless you choose. **None**
   keeps nothing and fetches nothing ahead. **Clear** deletes what is there.
 
-**Taking away a permission does not take back what is here.** While the app cannot reach the daemon, a file you
-were allowed to open before can still be opened and saved, even if you may no longer read it. When it is back, the
-app asks again: about a file on screen at once, about any other when you open it. What the daemon then refuses is
-closed and deleted here. A copy you saved stays.
+**Taking away a permission does not take back what is here.** While the app cannot reach the daemon, a file it
+still keeps, and that you were allowed to open before, can be opened and saved, even if you may no longer read it.
+When the daemon is back, the app asks again: about a file on screen at once, about any other when you open it. What
+the daemon then refuses is closed, and the app deletes the copy it kept for that connection. A copy you saved, or
+one that came over another connection too, stays.
 
 Removing a connection or signing out of it deletes the files that came only from it, but not the copies you
 saved.
