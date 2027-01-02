@@ -437,15 +437,41 @@ export const inOrder = (events) =>
   withDeliveriesEarly(withSettingsFirst(withNamesLate(withFilesSeenLate(withDecisions(withQuestionsLast(events))))));
 
 /**
+ * What to know an event by whose number the usage ledger holds. It is that number, but where notes of a run's log are
+ * kept apart (`withNotesApart`) their places are a matter of speed: then it is how many other events come before the
+ * event, and what the event is.
+ */
+function placeOfUsage(log) {
+  const events = log.filter(({ type }) => type);
+  if (!events.some(isApart)) return String;
+  const steady = events.filter((event) => !isApart(event));
+  return (number) =>
+    `${steady.filter(({ seq }) => seq < number).length} ${events.find(({ seq }) => seq === number)?.type}`;
+}
+
+/**
  * A file of the usage ledger, run by run in the order the runs began. A daemon that catches up records them in the
  * order of their ids, which are random. What is recorded of one run keeps its own order.
  */
 const USAGE = /^\.orrery\/usage\/[^/]+\.jsonl$/;
 function byRun(lines, logOf) {
   const runOf = (line) => line?.runId ?? line?.entry?.runId;
-  const began = new Map(lines.map((line) => [runOf(line), logOf(runOf(line))[0]?.at ?? ""]));
-  const at = (line) => began.get(runOf(line));
-  return lines.toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
+  const logs = new Map(lines.map(runOf).map((run) => [run, logOf(run)]));
+  const at = (line) => logs.get(runOf(line))[0]?.at ?? "";
+  const placed = (line) => {
+    const place = placeOfUsage(logs.get(runOf(line)));
+    const among = (value, name) => {
+      if (name === "throughSeq") return place(value);
+      // A turn is known by its run and the number of its start.
+      if (typeof value === "string")
+        return value.replace(/^(run_[\w-]+#)(\d+)$/, (_, run, n) => run + place(Number(n)));
+      if (Array.isArray(value)) return value.map((item) => among(item));
+      if (typeof value !== "object" || value === null) return value;
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, among(item, key)]));
+    };
+    return among(line);
+  };
+  return lines.toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).map(placed);
 }
 
 /** What the ledger reads of a run's log. */
