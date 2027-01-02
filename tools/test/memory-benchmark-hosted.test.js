@@ -391,7 +391,9 @@ describe("the gateway's backend for a hosted model", () => {
 
     const whole = await ask(call, { path: "/v1/responses", headers: { "openai-beta": "b", "anthropic-version": "x" } });
     expect(whole.status).toBe(200);
-    expect(upstream.seen[0].headers).toMatchObject({ authorization: `Bearer ${CANARY}`, "openai-beta": "b" });
+    expect(upstream.seen[0].headers).toMatchObject({ authorization: `Bearer ${CANARY}` });
+    // A beta header is not passed on: what it turns on has no price (and the proxy refuses a call with one).
+    expect(upstream.seen[0].headers["openai-beta"]).toBeUndefined();
     expect(upstream.seen[0].headers["anthropic-version"]).toBeUndefined();
     const streamed = await ask({ ...call, stream: true }, { path: "/v1/responses" });
     expect(eventsOf(streamed.text).map((each) => each.event)).toEqual(["response.created", "response.completed"]);

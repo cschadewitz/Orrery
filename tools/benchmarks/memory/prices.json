@@ -11,9 +11,16 @@
       "notes": "Standard tier, global inference, no long-prompt rates: the full context window is at the standard price. US-only inference (1.1x) and fast mode (2x) are refused by the proxy and stop it if an answer reports them."
     },
     "openai": {
-      "read": null,
-      "pages": [],
-      "notes": "No model yet: the provider's published prices and limits have not been read, so nothing is called through the OpenAI proxy."
+      "read": "2027-01-02",
+      "pages": [
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+        "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+        "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+        "https://developers.openai.com/api/docs/guides/prompt-caching"
+      ],
+      "notes": "The rates, the multipliers over 272,000 tokens and the 30-minute write rate were read on these pages by the reviewer of pull request 2787 on that day, and are the same in the public price list of the LiteLLM project. Standard tier, no regional processing (which is 10% dearer). A prompt over 272,000 tokens is billed whole at the rates under `above`. The input limit here is the whole context window of 1,050,000 tokens, which is more than a prompt may hold: gpt-6.2-sol takes 922,000 at most, so a call reserves $7.17 where $6.53 would do. gpt-6.2-sol is the model Codex is asked for; the others are the ones Codex 0.180.0 calls on the side (a session's title, its own memories). A cache write kept for 12 hours is dearer and has no price here, so it is refused."
     }
   },
   "anthropic": {
@@ -27,5 +34,66 @@
       "maxOutputTokens": 128000
     }
   },
-  "openai": {}
+  "openai": {
+    "gpt-6.2-sol": {
+      "input": 2000000,
+      "output": 10000000,
+      "cacheRead": 100000,
+      "cacheWrite30m": 2500000,
+      "above": {
+        "promptTokens": 272000,
+        "input": 4000000,
+        "output": 15000000,
+        "cacheRead": 200000,
+        "cacheWrite30m": 5000000
+      },
+      "maxInputTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    "gpt-6.1-terra": {
+      "input": 1000000,
+      "output": 5000000,
+      "cacheRead": 50000,
+      "cacheWrite30m": 1250000,
+      "above": {
+        "promptTokens": 272000,
+        "input": 2000000,
+        "output": 7500000,
+        "cacheRead": 100000,
+        "cacheWrite30m": 2500000
+      },
+      "maxInputTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    "gpt-5.6-luna": {
+      "input": 200000,
+      "output": 1200000,
+      "cacheRead": 20000,
+      "cacheWrite30m": 250000,
+      "above": {
+        "promptTokens": 272000,
+        "input": 400000,
+        "output": 1800000,
+        "cacheRead": 40000,
+        "cacheWrite30m": 500000
+      },
+      "maxInputTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    "gpt-6-luna": {
+      "input": 100000,
+      "output": 500000,
+      "cacheRead": 10000,
+      "cacheWrite30m": 125000,
+      "above": {
+        "promptTokens": 272000,
+        "input": 200000,
+        "output": 750000,
+        "cacheRead": 20000,
+        "cacheWrite30m": 250000
+      },
+      "maxInputTokens": 1050000,
+      "maxOutputTokens": 128000
+    }
+  }
 }

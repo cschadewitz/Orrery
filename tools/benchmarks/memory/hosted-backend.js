@@ -72,7 +72,7 @@ import { once } from "node:events";
 import { request } from "node:http";
 
 import { markOf } from "./mark.js";
-import { MARK_HEADER, PROVIDERS, UPSTREAM_IDLE_MS, isMark } from "./provider-proxy.js";
+import { MARK_HEADER, PROVIDERS, UPSTREAM_IDLE_MS, isMark, promptTokens } from "./provider-proxy.js";
 
 const MAX_ANSWER_BYTES = 64 * 1024 * 1024;
 /** The longest wait a timer holds; a longer one would end at once. */
@@ -111,7 +111,7 @@ export function eventsOf(text) {
 function metered(rules, usage) {
   const { tokens } = rules.usage(usage);
   if (!tokens) return undefined;
-  return { input: tokens.input + tokens.cacheRead + tokens.cacheWrite5m + tokens.cacheWrite1h, output: tokens.output };
+  return { input: promptTokens(tokens), output: tokens.output };
 }
 
 /** The model a whole answer names, and what it used: `{ model, usage }`, each possibly undefined. */

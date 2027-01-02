@@ -1,7 +1,7 @@
 {
   "id": "codex",
   "name": "Codex",
-  "description": "Codex, driven over ACP by its adapter. Both are installed from npm at the versions below (install-agents.js).",
+  "description": "Codex, driven over ACP by its adapter. Both are installed from npm at the versions below (install-agents.js). Its web search is off in every arm: the provider runs and bills it outside token usage.",
   "provider": "openai",
   "command": "{node}",
   "args": ["{agents}/node_modules/@agentclientprotocol/codex-acp/dist/index.js"],
@@ -18,6 +18,7 @@
             "env_key": "ORRERY_BENCH_MODEL_TOKEN"
           }
         },
+        "web_search": "disabled",
         "sandbox_mode": "danger-full-access",
         "approval_policy": "never"
       }
@@ -30,7 +31,7 @@
   "permissions": {
     "default": "allow"
   },
-  "model": "gpt-5.5",
+  "model": "gpt-6.2-sol",
   "packages": ["@agentclientprotocol/codex-acp@2.18.0", "@openai/codex@0.180.0"],
   "versions": {
     "agent": {
