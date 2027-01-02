@@ -295,6 +295,38 @@ it("counts request dispatch through post-execution settlement after its RPC has 
   expect(await f.prepare()).toMatchObject({ ok: true, result: { outcome: "held" } });
   await f.resume();
 });
+it("keeps request dispatch and execution counted while the run settles its own request (#2808)", async () => {
+  const f = await fixture();
+  const entered = barrier(),
+    finish = barrier();
+  const settle = f.app.program.settle.bind(f.app.program);
+  // The settlement the run makes as it ends, under its lease, before it lets its execution go.
+  vi.spyOn(f.app.program, "settle").mockImplementation(async (...args) => {
+    if (f.orc.attachedExecutionCount === 0) return settle(...args);
+    entered.release();
+    await finish.promise;
+    return settle(...args);
+  });
+  expect(await f.call("requests.submit", { title: "Request", body: "Task" })).toMatchObject({
+    ok: true,
+    result: { state: "accepted" },
+  });
+  try {
+    await entered.promise;
+    expect(f.orc.attachedExecutionCount).toBe(1);
+    // As in the Rust daemon: nothing may be updated until the Request is stored.
+    expect(await f.prepare()).toMatchObject({
+      ok: true,
+      result: { outcome: "blocked", active: ["dispatch", "renewal", "execution"] },
+    });
+  } finally {
+    finish.release();
+  }
+  await vi.waitFor(() => expect(f.runtime.activity.snapshot().active).toEqual([]));
+  expect(f.orc.attachedExecutionCount).toBe(0);
+  expect(await f.prepare()).toMatchObject({ ok: true, result: { outcome: "held" } });
+  await f.resume();
+});
 it("refuses acquisition while an application handler is already admitted and denies arrivals behind the fence", async () => {
   const f = await fixture();
   const entered = barrier(),

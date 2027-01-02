@@ -397,6 +397,21 @@ fn a_renewed_request_runs_under_the_authority_that_renews_it_and_is_done_once_it
 }
 
 #[test]
+fn a_closed_app_lets_its_engine_go() {
+    local(async {
+        let w = World::new().await;
+        assert!(w.app.orchestrator.request_run_finished.get().is_some());
+        let engine = Rc::downgrade(&w.app.orchestrator);
+        w.app.close().await;
+        assert!(w.app.orchestrator.request_run_finished.get().is_none());
+        drop(w);
+        orrery_testkit::settle().await;
+        // Nothing the request settlement hook held keeps the engine, its stores or its listeners (#2808).
+        assert!(engine.upgrade().is_none());
+    });
+}
+
+#[test]
 fn an_engine_without_submissions_takes_no_requests_and_no_admissions() {
     local(async {
         let mut w = World::new().await;

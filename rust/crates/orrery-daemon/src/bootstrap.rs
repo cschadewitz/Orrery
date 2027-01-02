@@ -115,6 +115,8 @@ impl App {
 
     /// End the plugin host, and give back what the stores hold open.
     pub async fn close(&self) {
+        // The hook holds the program service, which holds the orchestrator: let both go (#2808).
+        self.orchestrator.request_run_finished.set(None);
         if let Some(lifecycle) = &self.lifecycle {
             lifecycle.close();
         }
@@ -343,8 +345,8 @@ async fn compose(
         },
     )?;
     // However the daemon drives a program run to its end (answered and resumed included), its
-    // Request settles (#2808). The hook holds the service, which holds the orchestrator: both live
-    // as long as the daemon.
+    // Request settles (#2808). The hook holds the service, which holds the orchestrator: `close`
+    // clears it, so neither outlives the app.
     let settles = program.clone();
     orchestrator.request_run_finished.set(Some(Rc::new(move |state| {
         let settles = settles.clone();
