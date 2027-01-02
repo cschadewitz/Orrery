@@ -37,6 +37,10 @@ const HOME_ROOT = "run-home";
 const DELEGATED = "run-delegated";
 const limits = { maxBatchMessages: 16, maxBatchBytes: 65_536 };
 
+type Pairs = readonly (readonly [string, string])[];
+/** The copies as a remote before 0.12 lists them: without who has each. */
+const unnamed = (pairs: Pairs): Pairs => pairs.map(([copyId, copied]) => [copyId, copied.split(":")[0]!]);
+
 const closers: (() => Promise<void> | void)[] = [];
 beforeEach(() => {
   now = START;
@@ -390,10 +394,11 @@ describe("peers.bridge.* (2.102)", () => {
   });
 
   it.each([
-    ["<message>:<recipient>", { forwarded: 0, replayed: 2 }],
+    ["<message>:<recipient>", (pairs: Pairs) => pairs, { forwarded: 0, replayed: 2 }],
     // That release could not copy it for the second agent: this one does.
-    ["<message>, as a release before 0.12 wrote it", { forwarded: 1, replayed: 1 }],
-  ])("forwards a message once to each when the confirmations were lost, under the key %s", async (key, then) => {
+    ["<message>, as a release before 0.12 wrote it", (pairs: Pairs) => pairs, { forwarded: 1, replayed: 1 }],
+    ["<message>, and at a remote before 0.12", unnamed, { forwarded: 1, replayed: 1 }],
+  ])("forwards a message once to each when the confirmations were lost, under the key %s", async (key, lists, then) => {
     const remote = await remoteDaemon();
     const home = await homeSide();
     const tester = await join(remote, "tester");
@@ -415,10 +420,46 @@ describe("peers.bridge.* (2.102)", () => {
       await expect(cut.pump()).resolves.toMatchObject({ forwarded: 0, interrupted: "the connection dropped" });
     }
     now += 10_000;
-    await expect(bridgeOf(home, remote).pump()).resolves.toMatchObject({ ...then, refused: 0 });
+    const after = bridgeOf(home, remote, (end) => ({ counterparts: async () => lists(await end.counterparts!()) }));
+    await expect(after.pump()).resolves.toMatchObject({ ...then, refused: 0 });
     for (const agent of [remote.worker, tester])
       expect((await inbox(remote.service, agent)).map((m) => m.body)).toEqual(["once"]);
     expect(await inbox(home.service, home.lead)).toEqual([]);
+  });
+
+  it.each([
+    ["the remote says who has it", (pairs: Pairs) => pairs, { replayed: 1, refused: 0 }, []],
+    // Which of them has it is not known then, so nobody gets it again, and the sender hears of it.
+    [
+      "a remote before 0.12 does not say who has it",
+      unnamed,
+      { replayed: 0, refused: 1 },
+      [expect.stringContaining("PEER_IDEMPOTENCY_CONFLICT")],
+    ],
+  ])("sends no second copy when the first had another reference: %s", async (_, lists, then, heard) => {
+    const remote = await remoteDaemon();
+    const home = await homeSide();
+    const bridge = bridgeOf(home, remote);
+    await bridge.pump();
+    const worker = (await mirrorOf(home.service, home.scope.scopeId, remote.worker.participantId)).participantId;
+    const first = await send(home.service, home.lead, worker, "first");
+    await bridge.pump();
+    await send(home.service, home.lead, worker, "second", { inReplyTo: first.messageId });
+    // A release before 0.12 had no copy to name for that reference, and was replaced before it was answered.
+    const before = bridgeOf(home, remote, (end) => ({
+      send: async (as, { inReplyTo: _, ...input }) => {
+        await end.send(as, { ...input, idempotencyKey: input.idempotencyKey.replace(/:[^:]*$/, "") });
+        throw new Error("the connection dropped");
+      },
+    }));
+    await expect(before.pump()).resolves.toMatchObject({ forwarded: 0, interrupted: "the connection dropped" });
+    now += 10_000;
+    const after = bridgeOf(home, remote, (end) => ({ counterparts: async () => lists(await end.counterparts!()) }));
+    await expect(after.pump()).resolves.toMatchObject({ ...then, forwarded: 0 });
+    expect((await inbox(remote.service, remote.worker)).map((m) => m.body)).toEqual(["first", "second"]);
+    await after.pump();
+    expect((await inbox(home.service, home.lead)).map((m) => m.body)).toEqual(heard);
+    expect(await inbox(remote.service, remote.worker)).toEqual([]);
   });
 
   it("lets the caller act only as a registered mirror, as an unknown participant otherwise", async () => {
