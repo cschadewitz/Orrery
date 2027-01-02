@@ -1359,7 +1359,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/peers-live-five-1856.test.ts"
 state = "covered"
-blob = "7fde85fc6a244010e53bb61044325f38e4ffbd00"
+blob = "e4c59084f0532efb1ad0a8b5b5321e2880fa5f97"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
