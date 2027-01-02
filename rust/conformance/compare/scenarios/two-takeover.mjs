@@ -1,7 +1,7 @@
 /** A daemon that dies with work in its hands, and the one beside it that takes the work over. */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { atWork, clearDeadWriters, lockHolder, steady, trapLock } from "../../mixed/hands.mjs";
+import { atWork, clearDeadWriters, lockHolder, prompted, steady, trapLock } from "../../mixed/hands.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "a daemon killed in a turn, at a gate and in the middle of an answer; the other goes on";
@@ -49,9 +49,7 @@ export async function session({ workspace, transcript, record, start, cli }) {
   hangs(workspace, true);
   const working = await begin("working");
   await until("runs.events", { runId: working }, atWork);
-  // The log has the turn a moment before the agent does, which writes down what it is asked.
-  const prompts = join(workspace, ".orrery-demo/prompts.jsonl");
-  while (!readFileSync(prompts, "utf8").includes("the working one")) await new Promise((next) => setTimeout(next, 20));
+  await prompted(workspace, working);
   const logLock = trapLock(`${log(torn)}.lock`);
   const answered = first.call("inputs.answer", { requestId: tornGate, optionId: "approve" }, { ...owner, quiet: true });
   await logLock.reached();
