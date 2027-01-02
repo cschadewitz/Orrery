@@ -657,7 +657,7 @@ rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 [[test]]
 ts = "packages/store/test/run-memo-2683.test.ts"
 state = "ported"
-blob = "be810afab472c5ff8e30a294712d68f565cd59d9"
+blob = "1a09ac28b182e035124e091be53bf658268f0edf"
 rust = ["rust/crates/orrery-store/tests/store/run_memo.rs"]
 
 [[test]]
