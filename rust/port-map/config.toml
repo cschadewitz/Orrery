@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
 state = "ported"
-blob = "bcce02a5f38f79f4a8e744b02df4d09ae13273ce"
+blob = "96e7d615ab0c1f95cd2144b99935989abb54d080"
 rust = ["rust/crates/orrery-config/src/config_model.rs"]
 
 [[source]]
@@ -267,7 +267,7 @@ rust = ["rust/crates/orrery-server/tests/it/activations.rs", "rust/crates/orrery
 [[test]]
 ts = "packages/daemon/test/config-methods.test.ts"
 state = "ported"
-blob = "d25c78368ae4335c896e85cde3657d5e8ed79239"
+blob = "f101a283234ff3cc815149f2d90943e91f7e3ea8"
 rust = ["rust/crates/orrery-config/tests/it/config_model.rs", "rust/crates/orrery-config/tests/it/config_model_writes.rs", "rust/crates/orrery-config/tests/it/config_schema.rs", "rust/crates/orrery-server/tests/it/configuration.rs", "rust/crates/orrery-server/tests/it/sockets.rs"]
 
 [[test]]
