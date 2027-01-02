@@ -65,7 +65,7 @@ result**. The text to be kept named the test's own temporary directory, the chec
 a leak, and the test stopped before it kept or judged anything. The test now writes that directory as
 `<temp>` and prints its counts first.
 
-**With the format as it is now: again six of six on the first try.** One run on 2027-01-02 with Claude Haiku
+**With the format as it was then: again six of six on the first try.** One run on 2027-01-02 with Claude Haiku
 5.5 on Claude Code 2.1.358, at main `083f880a`
 ([run 53231885298](https://github.com/cschadewitz/orrery/actions/runs/53231885298)). It took 12 model calls,
 an estimated $0.37 at the same rates. The check reported no problems and no warnings. Read by
@@ -94,7 +94,16 @@ that the second agent is sent the first one's file. The check reads each prompt 
 This is a check of how the graph is written. It is no assurance that every agent saw the whole file when the
 graph ran.
 
-**The format changed with this, and no real model has been asked since.**
+**With the format and the check as they are now: six of six on the first try, and every file is shown.** One run
+on 2027-01-02 with Claude Haiku 5.5 on Claude Code 2.1.358, at main `3fbc82d6`
+([run 53281210157](https://github.com/cschadewitz/orrery/actions/runs/53281210157)). It took 12 model calls,
+an estimated $0.39 at the same rates. The check reported no problems and no warnings. Read by hand:
+
+- Seven steps list eight files between them, and each prompt shows each of its files whole, with
+  `{{ inputs['NAME'].content }}`. In the run before, no step did.
+- No prompt names another step's file by its path. Both steps after the decision now show the verdict.
+- The gate shows the plan itself, and the review loop stops after four rounds, as asked.
+- Nothing else was found wrong in the six.
 
 What this does not show:
 
