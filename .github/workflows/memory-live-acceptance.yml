@@ -351,7 +351,7 @@ jobs:
       - name: Hand the key to the test
         shell: bash
         env:
-          LIVE_KEY: ${{ secrets.ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY }}
+          LIVE_KEY: ${{ secrets.ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY }}
         run: |
           set -euo pipefail
           [[ -n "${LIVE_KEY:-}" ]] || { echo "the environment has no Anthropic key"; exit 1; }

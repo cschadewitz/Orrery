@@ -70,8 +70,6 @@ const SUMMARIZE = "Summarize";
 
 const PROVIDER_NAMES = Object.keys(PROVIDERS);
 const KEY = Object.fromEntries(PROVIDER_NAMES.map((name) => [name, PROVIDERS[name].keyEnv]));
-/** The Actions secret each key is stored as: secrets keep their names across the Orrery rename. */
-const STORED = (key) => key.replace(/^ORRERY_/, "ORCA_"); // rename-keep: Actions secret names are not renamed
 /** Made-up keys, of no provider's shape. */
 const SECRET = { anthropic: "a-made-up-key-of-the-first", openai: "a-made-up-key-of-the-second" };
 const KEYS = { [KEY.anthropic]: SECRET.anthropic, [KEY.openai]: SECRET.openai };
@@ -156,14 +154,14 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     expect(job.keys(START)).toEqual([
       "        shell: bash",
       "        env:",
-      ...PROVIDER_NAMES.map((name) => `          ${KEY[name]}: \${{ secrets.${STORED(KEY[name])} }}`),
+      ...PROVIDER_NAMES.map((name) => `          ${KEY[name]}: \${{ secrets.${KEY[name]} }}`),
       "          CEILING_MICRO_USD: ${{ vars.ORRERY_MEMORY_BENCH_CEILING_MICRO_USD }}",
       "          SMOKE: ${{ inputs.smoke == true }}",
       "          BASELINES: ${{ inputs.baselines == true }}",
     ]);
     // Those two lines are every place a secret is named, and the third every variable.
     expect(text.split("\n").filter((line) => /secrets/i.test(line))).toEqual(
-      PROVIDER_NAMES.map((name) => `          ${KEY[name]}: \${{ secrets.${STORED(KEY[name])} }}`),
+      PROVIDER_NAMES.map((name) => `          ${KEY[name]}: \${{ secrets.${KEY[name]} }}`),
     );
     expect(text.split("\n").filter((line) => /\bvars\b/.test(line))).toHaveLength(1);
     // No environment of the workflow's or the job's, and no other step is handed a value of the run's.
