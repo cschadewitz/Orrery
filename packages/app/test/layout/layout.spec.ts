@@ -899,6 +899,34 @@ async function expectEachMarkReached(list: string, name: string): Promise<{ mark
   return found;
 }
 
+test("#2840 the run tree is never painted with its status gutter unmeasured", async () => {
+  await frame(560, 380, 1);
+  await surface("Attention");
+  const gutter = ".orrery-minimap[aria-label='Run tree, status gutter']";
+  // Looks at every frame from before the list is there to ten frames after its marks are.
+  const painted = page.evaluate(
+    (selector) =>
+      new Promise<{ frames: number; unmeasured: number }>((done) => {
+        let frames = 0;
+        let unmeasured = 0;
+        const look = () => {
+          const el = document.querySelector(selector);
+          if (el?.querySelector(".orrery-minimap__mark")) {
+            frames += 1;
+            unmeasured += el.querySelector(".orrery-minimap__tick--unmeasured") ? 1 : 0;
+          }
+          if (frames < 10) requestAnimationFrame(look);
+          else done({ frames, unmeasured });
+        };
+        requestAnimationFrame(look);
+      }),
+    gutter,
+  );
+  await surface("Runs");
+  expect(await painted).toEqual({ frames: 10, unmeasured: 0 });
+  await frame(...LARGE);
+});
+
 test("#2774 each mark in a status gutter can be reached: the run tree, the timeline and the Plan schedule, in small and zoomed windows", async () => {
   test.setTimeout(120_000);
   const crowds = { "Run tree": 0, "Event timeline": 0, Schedule: 0 };

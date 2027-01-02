@@ -23,7 +23,7 @@
  * also means it works where there is no layout to scroll: unmeasured, `reveal` moves the
  * anchor index instead and the same row appears.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DENSITY_ATTRIBUTE, SURFACE_ATTRIBUTE } from "../density.js";
 import {
   hasContentBeneath,
@@ -135,7 +135,9 @@ export function useListViewport(
     );
   }, [scroller, rowSpan, lead, header]);
 
-  useEffect(() => {
+  /* Before the first paint, not after it: a list drawn unmeasured has its gutter's targets on top
+     of each other for that frame (#2840). */
+  useLayoutEffect(() => {
     if (!scroller) return;
     measure();
 
