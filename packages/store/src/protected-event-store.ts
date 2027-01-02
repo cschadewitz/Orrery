@@ -76,7 +76,7 @@ export class ProtectedEventStore implements EventStore {
     if (!first || first.inputsStored) return;
     // A parent promoted after a sensitive child has a private input record and protected
     // suffix, despite its originally ordinary run.created. The integrity guard checks it.
-    if (await this.execution.getInputs(runId)) return;
+    if (await this.hasInputs(runId)) return;
     const seen = new Set<string>();
     const refuse = () =>
       new OrreryError("RUN_STATE", "legacy sensitive execution requires explicit migration before reading or resuming");
@@ -98,11 +98,20 @@ export class ProtectedEventStore implements EventStore {
   private async requireIntegrity(runId: string, observed?: Ends): Promise<void> {
     const { sealed } = observed ?? endsOf(undefined, await this.last(runId));
     if (sealed) {
-      await this.execution.getPayload(runId, sealed.ref, sealed.type);
+      await this.checkPayload(runId, sealed.ref, sealed.type);
       return;
     }
     const created = observed ? observed.created : await this.creation(runId);
-    if (created?.inputsStored && !(await this.execution.getInputs(runId))) throw unavailable();
+    if (created?.inputsStored && !(await this.hasInputs(runId))) throw unavailable();
+  }
+
+  private async checkPayload(runId: string, ref: string, type: string): Promise<void> {
+    if (this.execution.checkPayload) await this.execution.checkPayload(runId, ref, type);
+    else await this.execution.getPayload(runId, ref, type);
+  }
+  private async hasInputs(runId: string): Promise<boolean> {
+    if (this.execution.hasInputs) return this.execution.hasInputs(runId);
+    return (await this.execution.getInputs(runId)) !== undefined;
   }
 
   private async creation(runId: string): Promise<Creation | undefined> {
@@ -289,8 +298,9 @@ export class ProtectedEventStore implements EventStore {
     }
     this.publicOnlyRuns.delete(input.runId);
     const previous = (await this.publicEvents.readRange(input.runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 }))[0];
+    // Every overlay there is was read with the inputs above.
     if (previous?.executionPayloadRef)
-      await this.execution.getPayload(input.runId, previous.executionPayloadRef, previous.type);
+      await this.checkPayload(input.runId, previous.executionPayloadRef, previous.type);
     const payload = redactExecutionValue(input.payload, inputs.secrets);
     // Structural identifiers, enum tags and counters are runtime metadata, not free-form
     // values. Coincidental matches (a secret of "a", true or 1) must not corrupt replay.

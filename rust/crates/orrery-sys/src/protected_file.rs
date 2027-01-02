@@ -212,6 +212,11 @@ fn observing() -> Option<std::rc::Rc<PrivateObservation>> {
     PRIVATE_OBSERVATION.with(AsyncLocal::get)
 }
 
+/// Whether what is read now is noted, to be looked at again later.
+pub fn observing_private_reads() -> bool {
+    observing().is_some()
+}
+
 /// The error to give for `error`: made new here, so that nothing of `error` gets out. It also fails the
 /// observation that is under way, whatever its work does with the error.
 fn observation_error(error: &OrreryError) -> OrreryError {
@@ -706,11 +711,34 @@ fn key_for_writing(dir: &str) -> Checked<Key> {
     let key = Key::of(key.ok_or(Refused)?)?;
     // A same-length but replaced key is corrupt too. Authenticate an existing record before accepting any
     // further writes, instead of creating a mixed-key, partially readable store.
+    if authenticates_last_written(dir, &key) {
+        return Ok(key);
+    }
     if let Some(existing) = first_record(dir)? {
         let bytes = private_bytes(dir, &existing)?.ok_or(Refused)?;
         decode_record(dir, &existing, &bytes, &key)?;
     }
     Ok(key)
+}
+
+/// The record each directory was last given by this process: one to authenticate that is found without a list of
+/// them all, which every write would take (#408). Only its name is kept. Its bytes are read again each time,
+/// and where it does not vouch for the key, another record is looked for as before.
+static LAST_WRITTEN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+fn authenticates_last_written(dir: &str, key: &Key) -> bool {
+    let last = LAST_WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(name) = last.as_ref().and_then(|last| last.get(dir).cloned()) else {
+        return false;
+    };
+    drop(last);
+    let bytes = private_bytes(dir, &name).ok().flatten();
+    bytes.is_some_and(|bytes| decode_record(dir, &name, &bytes, key).is_ok())
+}
+
+fn wrote(dir: &str, name: &str) {
+    let mut last = LAST_WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+    last.get_or_insert_default().insert(dir.to_owned(), name.to_owned());
 }
 
 /// Binds ciphertext to its record's identity, while permitting a complete backup to move directories.
@@ -910,7 +938,11 @@ pub async fn write_private_json(dir: &str, name: &str, value: &impl Serialize) -
         make_private_directory(&dir)?;
         let key = key_for_writing(&dir)?;
         let record = encode_record(&dir, &name, &text, &key)?;
-        Ok(publish(&dir, &name, record.as_bytes())?)
+        let published = publish(&dir, &name, record.as_bytes())?;
+        if published {
+            wrote(&dir, &name);
+        }
+        Ok(published)
     });
     written.await.map_err(|_| failed())
 }

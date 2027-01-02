@@ -29,6 +29,10 @@ sensitivity overlays. Already-created logger scopes consult the updated sensitiv
 at log time. Each authenticated private payload binds the overlays required at its
 append. Public reads validate the latest such reference, so missing protection
 records cannot silently weaken redaction of related artifact content.
+They read the payload, the run's inputs and each sensitivity record the payload
+names. They don't look for one that no payload names yet, because that takes a list
+of every record in the store (#408). Writes, replay and every reader of the run's
+secrets still do, and refuse one that is damaged.
 
 The interpreter replays private payloads and initial vars, then applies later
 `vars.set` events exactly. A separate state reduced only from public events serves
