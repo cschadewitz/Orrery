@@ -16,13 +16,18 @@ export function kept({ readings, again }) {
   });
 }
 
+/** For so long a daemon warms up: its memory grows, and a new one has less, with no leak. */
+const WARM_MINUTES = 60;
+
+export const verdictOf = ({ readings, again, minutes }) =>
+  minutes < WARM_MINUTES
+    ? { status: "not measured", why: `${minutes} minutes are too short to find a leak` }
+    : { status: "completed", kept: kept({ readings, again }) };
+
 const shown = (key, value) => {
   if (value === undefined) return "-";
   return key === "memory" || key === "helpers" ? `${(value / 1_048_576).toFixed(1)} MB` : String(value);
 };
-
-/** For so long a daemon warms up: its memory grows, and a new one has less, with no leak. */
-const WARM_MINUTES = 60;
 
 export function longMarkdown(results, { minutes }) {
   const rows = [];
@@ -34,12 +39,12 @@ export function longMarkdown(results, { minutes }) {
         ...[readings[0], readings[readings.length >> 1], readings.at(-1), again].map((one) => shown(key, one?.[key])),
       ]);
   const head = ["at rest", "", "first", "half-way", "last", "a new daemon on that store"];
-  const verdicts = Object.entries(results).map(([name, { status, why, kept: held, perHour }]) => {
+  const verdicts = Object.entries(results).map(([name, { status, why, verdict, perHour }]) => {
     if (status !== "completed") return `**${name} did not get to the end, so nothing is said about leaks.** ${why}`;
-    if (minutes < WARM_MINUTES) return `${name} got to the end. ${minutes} minutes are too short to find a leak.`;
+    if (verdict.status !== "completed") return `${name} got to the end. Leaks were not measured: ${verdict.why}.`;
     const memory = `Its memory changed by ${perHour.toFixed(1)} MB an hour.`;
-    return held.length > 0
-      ? `**${name} keeps ${held.join(", ")}.** ${memory}`
+    return verdict.kept.length > 0
+      ? `**${name} keeps ${verdict.kept.join(", ")}.** ${memory}`
       : `No leak was found in ${name} under this work. ${memory}`;
   });
   return [

@@ -28,13 +28,13 @@ export function fromPs(text) {
 const PS = (pid) => ["-o", "rss=,time=", "-p", String(pid)];
 
 /**
- * The daemon's part of all `processes`, as Windows lists them. `launcher` (launcher.mjs) started the command line, which
- * is the TypeScript daemon or waits for the Rust one that it started. That wait is part of what the Rust one costs.
+ * The daemon's part of all `processes`, as Windows lists them. `pid` is the command line, which is the TypeScript daemon
+ * or waits for the Rust one that it started. That wait is part of what the Rust one costs.
  * The agents that a daemon started are not.
  */
-export function fromWindows(processes, launcher) {
+export function fromWindows(processes, pid) {
   const all = [processes].flat();
-  const cli = all.find((one) => one.ParentProcessId === launcher && /^node/i.test(one.Name));
+  const cli = all.find((one) => one.ProcessId === pid);
   if (!cli) return undefined;
   const rust = all.filter((one) => one.ParentProcessId === cli.ProcessId && /^orrery-daemon/i.test(one.Name));
   const sum = (of) => [cli, ...rust].reduce((total, one) => total + of(one), 0);

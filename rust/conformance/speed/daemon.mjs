@@ -1,5 +1,5 @@
 /** Starts the daemons that are measured, and says what they use. */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homeEnv } from "../compare/workspace.mjs";
@@ -17,22 +17,38 @@ export const RELEASE = fileURLToPath(
   new URL(`../../target/release/orrery-daemon${WINDOWS ? ".exe" : ""}`, import.meta.url),
 );
 
-/** On Windows something has to stand between that can be ended, to tell the daemon to close (launcher.mjs). */
-const LAUNCHER = fileURLToPath(new URL("./launcher.mjs", import.meta.url));
-
 /**
- * End the daemon at once. On Windows that is each process `of` the daemon with all that it started: once the launcher
- * was told to end, the daemon is no longer found below it.
+ * What ends the daemon `child`, which `exited` says has ended, with its exit code. Only the process that was started is
+ * ever acted on, by the handle that Node holds of it: a process id could be another program's by then.
+ *
+ * Windows has no signals. There the daemon is told to close by the end of its standard input, as the desktop app does
+ * (ORRERY_STOP_WITH_OWNER, packages/cli/src/launcher-watch.ts), and ends itself with a failure if that takes it
+ * more than five seconds. A Rust daemon ends with the command line that started it, and the pipe ends with this program.
  */
-function killed(child, of = []) {
-  if (WINDOWS)
-    for (const pid of [child.pid, ...of]) spawnSync("taskkill", ["/t", "/f", "/pid", String(pid)], { stdio: "ignore" });
-  return child.kill("SIGKILL");
+export function endsOf(child, { exited, patience, windows = WINDOWS }) {
+  return {
+    /** Tell it to close. Gives how long that took, and whether it was `forced` in the end. */
+    async stop() {
+      const since = performance.now();
+      let forced = false;
+      const timer = setTimeout(() => (forced = child.kill("SIGKILL")), patience * 1000);
+      if (windows) child.stdin.end();
+      else child.kill("SIGTERM");
+      const code = await exited;
+      clearTimeout(timer);
+      return { ms: performance.now() - since, forced: forced || (windows && code !== 0) };
+    },
+    /** End it in the middle of its work. Its store is not used again. */
+    async kill() {
+      child.kill("SIGKILL");
+      await exited;
+    },
+  };
 }
 
 const running = new Set();
 process.once("exit", () => {
-  for (const child of running) killed(child);
+  for (const child of running) child.kill("SIGKILL");
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
 
@@ -45,7 +61,7 @@ export const serveWith =
   async ({ workspace, home }, impl) => {
     const began = performance.now();
     const args = [CLI, "serve", "--port", "0", "--cwd", workspace];
-    const child = spawn(process.execPath, WINDOWS ? [LAUNCHER, ...args] : args, {
+    const child = spawn(process.execPath, args, {
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
@@ -54,23 +70,24 @@ export const serveWith =
         ...homeEnv(home),
         // On macOS and Windows the TypeScript daemon creates files with this addon, as in a release.
         ...(process.env.ORRERY_OWNED_FS_ADDON && { ORRERY_OWNED_FS_ADDON: process.env.ORRERY_OWNED_FS_ADDON }),
-        ...(WINDOWS && { ORRERY_STOP_WITH_LAUNCHER: "1" }),
+        ...(WINDOWS && { ORRERY_STOP_WITH_OWNER: "1" }),
         ...(impl !== "node" && {
           ORRERY_INCUBATING: "rust-daemon",
           ORRERY_DAEMON_IMPL: "rust",
           ORRERY_DAEMON_BIN: impl,
         }),
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [WINDOWS ? "pipe" : "ignore", "pipe", "pipe"],
     });
     running.add(child);
     let output = "";
-    const launched = () => [/^launched (\d+)$/m.exec(output)?.[1]].filter(Boolean);
+    // It may end before it reads that it is to.
+    child.stdin?.on("error", () => {});
     const exited = new Promise((end) => child.once("close", end)).finally(() => running.delete(child));
     const until = began + patience * 1000;
     await new Promise((ready, reject) => {
       const timer = setTimeout(() => {
-        killed(child, launched());
+        child.kill("SIGKILL");
         reject(new Error(`the daemon did not start in ${patience} s:\n${output}`));
       }, patience * 1000);
       exited.finally(() => clearTimeout(timer));
@@ -91,6 +108,7 @@ export const serveWith =
     const client = clientOf({ hostname, port, headers, atOnce });
     await client.must("hello", HELLO, until);
     const start = performance.now() - began;
+    const ends = endsOf(child, { exited, patience });
     const { usage, end } = usageOf(child.pid);
     exited.finally(end);
     return {
@@ -98,25 +116,13 @@ export const serveWith =
       start,
       pid: child.pid,
       usage,
-      /** Gives how long it took to end, or nothing if it had to be killed. */
       async stop() {
         client.close();
-        const since = performance.now();
-        child.kill("SIGTERM");
-        let late = false;
-        const timer = setTimeout(() => {
-          late = true;
-          killed(child, launched());
-        }, patience * 1000);
-        await exited;
-        clearTimeout(timer);
-        return late ? undefined : performance.now() - since;
+        return ends.stop();
       },
-      /** End it in the middle of its work. Its store is not used again. */
       async kill() {
         client.close();
-        killed(child, launched());
-        await exited;
+        await ends.kill();
       },
     };
   };

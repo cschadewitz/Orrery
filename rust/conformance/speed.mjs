@@ -141,6 +141,17 @@ async function makeHistory(dir, store, history) {
   renameSync(parts, kept);
 }
 
+/** The reading of its end. One that is not `idle` is ended at once. */
+async function stopping(daemon, idle) {
+  if (!idle) {
+    await daemon.kill();
+    return { status: "not measured", why: "it was ended with work under way" };
+  }
+  const { ms, forced } = await daemon.stop();
+  if (!forced) return { status: "completed", values: { ms } };
+  return { status: "timeout", why: "it did not close when it was told to, and was forced", atLeast: { ms } };
+}
+
 /** One round of one daemon: a reading (speed/reads.mjs) for each figure. */
 async function measure(store, impl) {
   store.restore();
@@ -209,10 +220,7 @@ async function measure(store, impl) {
   memory("memory after the runs");
   // Daemons that did not do the same work did not need their memory for the same.
   if (before) note(MOST, { status: same ? "completed" : "timeout", values: { MB: most } });
-  const stopped = all ? await daemon.stop() : await daemon.kill();
-  if (stopped !== undefined) note("stop", { status: "completed", values: { ms: stopped } });
-  else if (all) note("stop", { status: "timeout", done: 0, atLeast: { ms: patience * 1000 } });
-  else note("stop", { status: "not measured", why: "it was killed with runs under way" });
+  note("stop", await stopping(daemon, all));
   return figures;
 }
 
@@ -233,7 +241,7 @@ async function measureLoad(store, impl) {
     const complete = Object.values(readings).every(({ status }) => status === "completed");
     const status = complete ? "completed" : "timeout";
     if (used) figures[`${name}: ${MOST}`] = { status, values: { MB: used.peak } };
-    await (complete ? daemon.stop() : daemon.kill());
+    figures[`${name}: stop`] = await stopping(daemon, complete);
   }
   return figures;
 }

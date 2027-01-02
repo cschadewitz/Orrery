@@ -6,11 +6,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { work } from "./apps.mjs";
 import { clientOf, patiently } from "./client.mjs";
+import { endsOf } from "./daemon.mjs";
 import { kept, longMarkdown } from "./long-report.mjs";
 import { longRun } from "./long-run.mjs";
 import { measureReads } from "./reads.mjs";
@@ -342,23 +343,28 @@ test("what macOS and Windows print is read as megabytes and milliseconds", () =>
     ...{ Name, ProcessId, ParentProcessId, WorkingSetSize: megabytes * 1_048_576 },
     ...{ PeakWorkingSetSize: megabytes * 2048, KernelModeTime: 10_000, UserModeTime: 20_000 },
   });
-  const launcher = one("node.exe", 10, 1, 30);
   const cli = one("node.exe", 20, 10, 40);
   const agent = one("node.exe", 40, 30, 60);
   // The agents and other programs do not count. The command line that waits for the Rust daemon does.
-  const rust = [one("node.exe", 7, 1, 500), launcher, cli, one("orrery-daemon.exe", 30, 20, 50), agent];
-  assert.deepEqual(fromWindows(rust, 10), { memory: 90, peak: 180, processor: 6 });
+  const rust = [one("node.exe", 7, 1, 500), cli, one("orrery-daemon.exe", 30, 20, 50), agent];
+  assert.deepEqual(fromWindows(rust, 20), { memory: 90, peak: 180, processor: 6 });
   // One process alone is no list.
-  assert.deepEqual(fromWindows(cli, 10), { memory: 40, peak: 80, processor: 3 });
-  assert.equal(fromWindows([agent], 10), undefined);
+  assert.deepEqual(fromWindows(cli, 20), { memory: 40, peak: 80, processor: 3 });
+  assert.equal(fromWindows([agent], 20), undefined);
 });
 
 /** Six short minutes on daemons that are none. `starts(nth)` and `stops(nth)` say how the nth daemon does. */
-async function steady({ starts = () => true, stops = () => 1, rests = () => {}, refuses = () => false }) {
+async function steady({
+  starts = () => true,
+  stops = () => true,
+  rests = () => {},
+  refuses = () => false,
+  minutes = 6,
+}) {
   let served = 0;
   const killed = [];
   const result = await longRun({
-    ...{ minutes: 6, every: 2, apps: 2, patience: 0.3, minuteMs: 20, save() {} },
+    ...{ minutes, every: 2, apps: 2, patience: 0.3, minuteMs: 20, save() {} },
     rest: async (_, minute) => (rests(minute), { minute, ...fresh(50) }),
     async serve() {
       const nth = ++served;
@@ -374,32 +380,37 @@ async function steady({ starts = () => true, stops = () => 1, rests = () => {}, 
           setTimeout(() => apps.forEach((seen) => seen("run.changed", { runId, event: "run.completed" })), 10);
           return JSON.stringify({ result: { runId } });
         },
-        stop: async () => stops(nth),
+        stop: async () => ({ ms: 1, forced: !stops(nth) }),
         kill: async () => killed.push(nth),
       };
     },
   });
-  return { result, killed, text: longMarkdown({ Rust: result }, { minutes: 240 }) };
+  return { result, killed, text: longMarkdown({ Rust: result }, { minutes }) };
 }
 
 test("a long run that got to its end says whether there was a leak", async () => {
-  const { result, killed, text } = await steady({});
+  const { result, killed, text } = await steady({ minutes: 60 });
   assert.equal(result.status, "completed");
-  assert.deepEqual(
-    result.readings.map(({ minute }) => minute),
-    [2, 4, 6],
-  );
+  assert.equal(result.readings.at(-1).minute, 60);
+  assert.deepEqual(result.verdict, { status: "completed", kept: [] });
   assert.deepEqual(killed, []);
   assert.match(text, /No leak was found in Rust under this work/);
-  // A daemon that is still warming up has grown.
-  assert.match(longMarkdown({ Rust: { ...result, kept: ["memory"] } }, { minutes: 6 }), /too short to find a leak/);
+});
+
+test("a long run in which the daemons still warm up has no verdict, in the file neither", async () => {
+  const { result, text } = await steady({ minutes: 6 });
+  assert.equal(result.status, "completed");
+  assert.equal(result.verdict.status, "not measured");
+  assert.equal("kept" in result.verdict, false);
+  assert.match(text, /Leaks were not measured/);
+  assert.doesNotMatch(text, /No leak|keeps/);
 });
 
 test("a long run that did not get to its end says why, and nothing about leaks", async () => {
   const wrong = {
     "the new daemon on the same store: no port": { starts: (nth) => nth === 1 },
-    "the new daemon on the same store: it did not stop": { stops: (nth) => (nth === 1 ? 1 : undefined) },
-    "the end: it did not stop": { stops: () => undefined },
+    "the new daemon on the same store: it did not stop": { stops: (nth) => nth === 1 },
+    "the end: it did not stop": { stops: () => false },
     "minute 4: no /proc": {
       rests(minute) {
         if (minute === 4) throw new Error("no /proc");
@@ -425,30 +436,53 @@ test("a long run whose last reading would not be at its end is refused", () => {
   assert.match(stderr, /the last reading is at the end/);
 });
 
-test("the launcher passes each argument on as it is, and the program outlives it", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "speed launcher & (1) %PATH% ^ '"));
-  try {
-    const script = join(dir, "say & echo.mjs");
-    writeFileSync(
-      script,
-      "console.log(JSON.stringify(process.argv.slice(2)));" +
-        "setInterval(() => { try { process.kill(process.ppid, 0); } catch { said(); } if (process.ppid !== first) said(); }, 50);" +
-        "const first = process.ppid; function said() { console.log('closing'); process.exit(); }",
-    );
-    const given = ["a b", "c & echo d", "%PATH%", "^", '"quoted"', "$(e)", dir];
-    const launcher = fileURLToPath(new URL("./launcher.mjs", import.meta.url));
-    const child = spawn(process.execPath, [launcher, script, ...given], { stdio: ["ignore", "pipe", "inherit"] });
-    let output = "";
-    const closed = new Promise((end) => child.once("close", end));
-    child.stdout.setEncoding("utf8").on("data", (text) => (output += text));
-    while (!output.includes("]\n")) await sleep(20);
-    const [first, said] = output.split("\n");
-    assert.match(first, /^launched \d+$/);
-    assert.deepEqual(JSON.parse(said), given);
-    child.kill();
-    await closed; // Its output ends with the program, not with the launcher.
-    assert.match(output, /closing/);
-  } finally {
-    rmSync(dir, { recursive: true, maxRetries: 10 });
+/** A program in the place of a daemon, started as `serve` starts one, and what ends it (daemon.mjs). */
+function disposable(script, { windows, patience }) {
+  const child = spawn(process.execPath, ["-e", script], { stdio: ["pipe", "pipe", "inherit"] });
+  const exited = new Promise((end) => child.once("close", end));
+  const ready = new Promise((said) => child.stdout.once("data", said));
+  return { child, exited, ready, ...endsOf(child, { exited, patience, windows }) };
+}
+const STAYS = "setInterval(() => {}, 1000); console.log('ready');";
+
+test("a daemon on Windows closes when its input ends, and says so if it had to end itself", async () => {
+  for (const [code, forced] of [
+    [0, false],
+    [1, true],
+  ]) {
+    const one = disposable(`${STAYS} process.stdin.resume().on("end", () => process.exit(${code}))`, {
+      windows: true,
+      patience: 20,
+    });
+    await one.ready;
+    const stopped = await one.stop();
+    assert.equal(stopped.forced, forced);
+    assert.ok(stopped.ms < 15_000);
   }
+});
+
+test("a daemon that does not close is ended when time is up, and that is said", async () => {
+  const one = disposable(STAYS, { windows: true, patience: 0.3 });
+  await one.ready;
+  const { ms, forced } = await one.stop();
+  assert.equal(forced, true);
+  assert.ok(ms >= 250);
+});
+
+test("once a daemon has ended by itself nothing is ended, whoever has its process id now", async () => {
+  const one = disposable("console.log('ready')", { windows: true, patience: 0.2 });
+  await one.exited;
+  const kill = process.kill;
+  const signalled = [];
+  process.kill = (...given) => signalled.push(given);
+  try {
+    // Node holds the process, not its number, and knows that it is over.
+    assert.equal((await one.stop()).forced, false);
+    await one.kill();
+    assert.equal(one.child.kill("SIGKILL"), false);
+    await sleep(300);
+  } finally {
+    process.kill = kill;
+  }
+  assert.deepEqual(signalled, []);
 });

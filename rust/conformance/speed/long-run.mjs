@@ -2,7 +2,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { slope } from "../growth/readings.mjs";
 import { patiently } from "./client.mjs";
-import { kept } from "./long-report.mjs";
+import { verdictOf } from "./long-report.mjs";
 
 const WATCHED = ["run.changed", "step.changed", "agent.update", "event.appended", "agent.changed"];
 const ENDS = ["run.completed", "run.failed", "run.cancelled"];
@@ -53,7 +53,7 @@ function working(daemon, { apps, patience, minuteMs }) {
 
 /**
  * Work for `minutes`, with a reading by `rest` after every `every` of them, the last at the very end. Then have a new
- * daemon work on the same store until its first reading. Gives `{ status, readings, … }`: only a `completed` one says what was kept.
+ * daemon work on the same store until its first reading. Gives `{ status, readings, … }`: only a `completed` one has a `verdict` on what was kept.
  * Of one that is `incomplete`, `why` says what went wrong. `serve` starts a daemon, `save` gets the result so far.
  */
 export async function longRun({ serve, rest, save, minutes, every, apps, patience, minuteMs = 60_000 }) {
@@ -68,7 +68,7 @@ export async function longRun({ serve, rest, save, minutes, every, apps, patienc
       await work(daemon, on);
       on.leave();
       stopped = true;
-      if ((await daemon.stop()) === undefined) throw new Error("it did not stop when it was told to");
+      if ((await daemon.stop()).forced) throw new Error("it did not stop when it was told to");
     } finally {
       on.leave();
       if (!stopped) await daemon.kill();
@@ -100,7 +100,7 @@ export async function longRun({ serve, rest, save, minutes, every, apps, patienc
       readings.map(({ minute }) => minute / 60),
       readings.map(({ memory }) => memory / 1_048_576),
     );
-    return { status: "completed", readings, again, perHour, kept: kept({ readings, again }) };
+    return { status: "completed", readings, again, perHour, verdict: verdictOf({ readings, again, minutes }) };
   } catch (error) {
     return { ...result, why: `${stage}: ${error.message}` };
   }
