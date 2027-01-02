@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { onlyAsides, onlyOpenings } from "./asides.mjs";
+import { onlyAsides, onlyOpenings, openingsIn } from "./asides.mjs";
 import { besideInOrder } from "./beside.mjs";
 import { half } from "./cuts.mjs";
 import { receiptOf } from "./receipts.mjs";
@@ -269,25 +269,69 @@ test("an aside that a daemon itself tells in two ways is no reason to play again
     }
 });
 
-/** `told()`, where the first step begins with opening its agent's session. */
-function opened(...how) {
+/**
+ * `told()`, where each step opens a session of its own and begins a turn in it, as OpenCode's do. `change` may change what
+ * the first step says of its session and of its turn.
+ */
+function opened(how = [], change = () => {}) {
   const play = told(...how);
-  everywhere(
-    play,
-    ({ type }) => type === "step.started",
-    (event) => (event.type = "agent.session.opened"),
-  );
+  const [runId, begun] = [logged(play)[0].runId, logged(play).filter(({ type }) => type === "step.started")];
+  for (const [i, { id, payload }] of begun.entries()) {
+    const { stepRunId } = payload;
+    const session = { stepRunId, sessionId: `ses_${randomUUID()}`, agentId: "opencode" };
+    const opening = { type: "agent.session.opened", payload: { ...session, continuity: { mode: "fresh" } } };
+    const turn = { type: "agent.turn.started", payload: { ...session, followUp: 0 } };
+    delete turn.payload.agentId;
+    if (i === 0) change(opening, turn, session);
+    const added = [opening, turn].map((event) => ({
+      ...{ id: `evt_${randomUUID()}`, seq: 0, runId, ...event },
+      executionPayloadRef: randomUUID(),
+    }));
+    for (const list of [answered(play), logged(play)])
+      list.splice(list.findIndex((event) => event.id === id) + 1, 0, ...structuredClone(added));
+    for (const { type, payload: says, executionPayloadRef } of added)
+      play.files.splice(1, 0, {
+        step: `store: .orrery/private-execution/${executionPayloadRef}.payload.json`,
+        value: { sealed: { ciphertext: [{ type, payload: says, runId }] } },
+      });
+    for (const event of logged(play).filter(
+      (one) => one.type === "agent.update" && one.payload.stepRunId === stepRunId,
+    ))
+      everywhere(
+        play,
+        ({ id }) => id === event.id,
+        (one) => (one.payload.sessionId = session.sessionId),
+      );
+  }
+  const numbers = new Map(logged(play).map(({ id }, seq) => [id, seq]));
+  for (const list of [answered(play), asked(play), logged(play)])
+    for (const event of list) event.seq = numbers.get(event.id);
+  play.transcript[0].value.result.lastSeq = numbers.size - 1;
   return play;
 }
 const LISTED = [COMMANDS, SETTINGS, TITLE, USAGE];
+const isCommands = isKind("available_commands_update");
+const excused = (left, right) => onlyOpenings(left, right, differ, ["opencode", "opencode-pooled"]);
+/** That nothing excuses a play that has one list more, `right`, whichever daemon it is of. */
+function refused(right, what, left = opened()) {
+  assert.equal(differ(left, right), true, what);
+  assert.equal(excused(left, right), undefined, what);
+  assert.equal(excused(right, left), undefined, what);
+}
 
-test("a list of commands that one daemon alone heard as its agent opened a session is all that may differ in the end", () => {
-  assert.equal(differ(opened(), opened(LISTED)), true);
-  assert.deepEqual(onlyOpenings(opened(), opened(LISTED), differ), [0, 1]);
-  assert.deepEqual(onlyOpenings(opened(LISTED), opened(), differ), [1, 0]);
+test("a list of commands that one daemon alone heard as OpenCode opened a session is told apart, and is no match", () => {
+  assert.equal(differ(opened(), opened()), false);
+  assert.deepEqual(excused(opened(), opened()), [0, 0]);
+  assert.equal(differ(opened(), opened([LISTED])), true);
+  assert.deepEqual(excused(opened(), opened([LISTED])), [0, 1]);
+  assert.deepEqual(excused(opened([LISTED]), opened()), [1, 0]);
+  assert.deepEqual(excused(opened([LISTED]), opened([undefined, [COMMANDS, USAGE]])), [1, 1]);
+  assert.equal(onlyAsides(opened(), opened([LISTED]), differ), true, "first a daemon plays again");
+});
+
+test("a list of commands at any other place than where a session opens is a difference", () => {
   const others = {
     "it is not the first that the agent said": [[SETTINGS, COMMANDS, TITLE, USAGE]],
-    "it came in a step that opened no session": [undefined, [COMMANDS, USAGE]],
     "there are two": [[COMMANDS, ...LISTED]],
     "the one more is something else, and it is the first": [
       [["session_info_update", "No title"], SETTINGS, TITLE, USAGE],
@@ -300,17 +344,52 @@ test("a list of commands that one daemon alone heard as its agent opened a sessi
     "only another aside is there": [[SETTINGS, TITLE, USAGE, MORE_USAGE]],
     "only the order of the asides differs": [[TITLE, SETTINGS, USAGE]],
   };
-  for (const [what, how] of Object.entries(others)) {
-    assert.equal(onlyOpenings(opened(), opened(...how), differ), undefined, what);
-    assert.equal(onlyOpenings(opened(...how), opened(), differ), undefined, what);
-  }
-  const fewer = opened([["available_commands_update", "1 command"], SETTINGS, TITLE, USAGE]);
-  assert.equal(onlyOpenings(opened(LISTED), fewer, differ), undefined, "both have one, and they say two things");
-  assert.equal(onlyOpenings(told(), told(LISTED), differ), undefined, "no session was opened");
+  for (const [what, how] of Object.entries(others)) refused(opened(how), what);
+  const fewer = opened([[["available_commands_update", "1 command"], SETTINGS, TITLE, USAGE]]);
+  refused(fewer, "both have one, and they say two things", opened([LISTED]));
+});
+
+test("a list of commands is excused for the session that was opened, and for OpenCode's alone", () => {
+  // Both daemons say the same of the session, so that the list alone differs.
+  const sessions = {
+    "another agent's": (opening) => (opening.payload.agentId = "copilot-cli"),
+    "one that was loaded": (opening) => (opening.payload.continuity = { mode: "loaded", reason: "load-supported" }),
+    "one with no turn": (_, turn) => (turn.type = "agent.turn.completed"),
+    "one whose turn is another session's": (_, turn) => (turn.payload.sessionId = "ses_other"),
+    "one whose turn is another step's": (_, turn) => (turn.payload.stepRunId = "step_other"),
+    "the list is another session's": (_, __, session) => (session.sessionId = "ses_other"),
+  };
+  for (const [what, change] of Object.entries(sessions)) refused(opened([LISTED], change), what, opened([], change));
+  // One step goes on with the session of the step before it, and hears a list as it does.
+  const again = (how) => {
+    const play = opened(how);
+    const [first, second] = logged(play).filter(({ type }) => type === "agent.session.opened");
+    for (const event of logged(play).filter(({ payload }) => payload.sessionId === second.payload.sessionId))
+      everywhere(
+        play,
+        ({ id }) => id === event.id,
+        (one) => (one.payload.sessionId = first.payload.sessionId),
+      );
+    return play;
+  };
+  refused(again([undefined, [COMMANDS, USAGE]]), "one that was opened before", again());
+  assert.deepEqual(excused(again(), again([LISTED])), [0, 1]);
+});
+
+test("more lists of commands than chance gives are a difference", () => {
+  const both = (plays) => ({
+    transcript: plays.flatMap(({ transcript }) => transcript),
+    files: plays.flatMap(({ files }, i) =>
+      files.map((file) => ({ ...file, step: file.step.replace("yes", `yes-${i}`) })),
+    ),
+    troubles: [],
+  });
+  const all = [LISTED, [COMMANDS, USAGE]];
+  assert.deepEqual(excused(both([opened(), opened()]), both([opened(all), opened([LISTED])])), [0, 3]);
+  refused(both([opened(all), opened(all)]), "every session has one", both([opened(), opened()]));
 });
 
 test("a list of commands that one daemon alone heard excuses nothing else", () => {
-  const isCommands = isKind("available_commands_update");
   const faults = {
     ...FAULTS,
     "the list is not in the answer": (play) => lose(answered(play), isCommands),
@@ -320,15 +399,29 @@ test("a list of commands that one daemon alone heard excuses nothing else", () =
       play.files.splice(payloadOf(play, logged(play).find(isCommands)), 1),
     "the list came after the agent's first call": (play) =>
       [answered(play), logged(play)].forEach((list) => {
-        for (let at = list.findIndex(isCommands) - list.length; !isCommands(list.at(-7)); at++) swap(list, at);
+        const call = list.findIndex(isKind("tool_call")) - list.length;
+        for (let at = list.findIndex(isCommands) - list.length; at < call; at++) swap(list, at);
       }),
+    "the list came before the turn": (play) =>
+      [answered(play), logged(play)].forEach((list) => swap(list, list.findIndex(isCommands) - 1 - list.length)),
   };
   for (const [what, fault] of Object.entries(faults)) {
-    const right = opened(LISTED);
+    const right = opened([LISTED]);
     fault(right);
-    assert.equal(onlyOpenings(opened(), right, differ), undefined, what);
-    assert.equal(onlyOpenings(right, opened(), differ), undefined, what);
+    refused(right, what);
   }
+});
+
+test("the lists of a run's events that count as its openings are the first thing heard of a new session", () => {
+  const events = logged(opened([LISTED]));
+  assert.deepEqual(
+    openingsIn(events).map(({ agentId, event }) => [agentId, event.id]),
+    [["opencode", events.find(isCommands).id]],
+  );
+  assert.deepEqual(openingsIn(logged(opened())), []);
+  assert.deepEqual(openingsIn([]), []);
+  // The log ends as the session opens, or as its turn begins.
+  for (const end of [3, 4]) assert.deepEqual(openingsIn(events.slice(0, end)), []);
 });
 
 test("a part of a run's events is as good as the whole, but where nothing tells how many asides came before it", () => {
