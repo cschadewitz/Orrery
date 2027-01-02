@@ -1,6 +1,6 @@
 //! Stopping a session's Claude Code (#1120, #1951), on this machine or another (#1130).
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
@@ -21,6 +21,14 @@ async fn within(time: Duration, work: impl Future) -> bool {
     tokio::time::timeout(time, work).await.is_ok()
 }
 
+/// One stop on the other machine: its outcome is evidence only for what that stop took.
+#[derive(Clone)]
+pub(super) struct RemoteStop {
+    /// Whether it takes what Claude Code started too.
+    everything: bool,
+    outcome: Promise<Result<()>>,
+}
+
 /// One Claude Code process and what stopping it takes.
 pub(super) struct Stopping {
     pub(super) agent_id: String,
@@ -30,13 +38,17 @@ pub(super) struct Stopping {
     pub(super) logger: Rc<dyn Logger>,
     /// Whether stopping this session stops everything Claude Code started, not only Claude Code (#1951,
     /// `kill_tree`). A normal close does not: what Claude started (a dev server, a watcher) keeps running. A
-    /// stuck or failed session and a revoked host grant do. On another machine the local process is ssh, whose
-    /// group always goes, as before (#1952). On Windows every stop ends Claude Code's own process only
+    /// stuck or failed session and a revoked host grant do. On another machine this is about what runs there
+    /// (#1952): the local process is ssh, whose group always goes. On Windows every stop ends Claude Code's own process only
     /// (`process`).
     tree: Cell<bool>,
+    /// Whether Orrery ends this session. On another machine, a Claude Code that ended before that takes
+    /// everything.
+    closing: Cell<bool>,
     /// Set once teardown is past its kills: a later ask for everything kills it there and then.
     kills_done: Cell<bool>,
-    remote_stopped: OnceCell<Promise<Result<()>>>,
+    /// The last stop on the other machine.
+    remote_stopped: RefCell<Option<RemoteStop>>,
     terminated: OnceCell<Promise<Result<()>>>,
 }
 
@@ -50,11 +62,12 @@ impl Stopping {
         Self {
             agent_id: agent_id.to_owned(),
             process,
-            tree: Cell::new(remote.is_some()),
+            tree: Cell::new(false),
+            closing: Cell::new(false),
             remote,
             logger,
             kills_done: Cell::new(false),
-            remote_stopped: OnceCell::new(),
+            remote_stopped: RefCell::new(None),
             terminated: OnceCell::new(),
         }
     }
@@ -63,19 +76,42 @@ impl Stopping {
     pub(super) fn take_everything(&self) {
         if !self.tree.replace(true) && self.kills_done.get() && self.process.spawned() {
             self.process.kill_tree();
+            self.stop_remote();
         }
     }
 
-    /// On another machine, what this launch started there is stopped there too, over a connection of its own
-    /// (#1130). A stop that cannot be confirmed is no evidence the process is gone: `terminated` fails and so
+    /// Orrery ends this session from here on. The other machine is told whether that is a normal close, which
+    /// goes ahead of the input's end.
+    pub(super) fn close(&self) {
+        self.closing.set(true);
+        if let Some(remote) = &self.remote {
+            (remote.leave_on_end)(!self.tree.get());
+        }
+    }
+
+    /// Whether Orrery's own process goes with its group: what Claude started goes too, or it is ssh.
+    fn takes_group(&self) -> bool {
+        self.tree.get() || self.remote.is_some()
+    }
+
+    /// On another machine, Claude Code is stopped there too, over a connection of its own (#1130), with what it
+    /// started unless this is a normal close. A stop that cannot be confirmed is no evidence the process is gone: `terminated` fails and so
     /// does `close`, with reason `remote-cleanup-unconfirmed`.
-    pub(super) fn stop_remote(&self) -> Promise<Result<()>> {
+    pub(super) fn stop_remote(&self) -> RemoteStop {
         let Some(remote) = &self.remote else {
-            return Promise::resolved(Ok(()));
+            return RemoteStop {
+                everything: true,
+                outcome: Promise::resolved(Ok(())),
+            };
         };
-        let start = || {
+        let everything = self.tree.get() || !self.closing.get();
+        let mut stopped = self.remote_stopped.borrow_mut();
+        if let Some(asked) = stopped.as_ref().filter(|asked| asked.everything || !everything) {
+            return asked.clone();
+        }
+        let outcome = {
             let (stop, host, agent_id, logger) = (
-                (remote.stop)(),
+                (remote.stop)(everything),
                 remote.host_id.clone(),
                 self.agent_id.clone(),
                 self.logger.clone(),
@@ -90,7 +126,9 @@ impl Stopping {
                 })
             })
         };
-        self.remote_stopped.get_or_init(start).clone()
+        let stop = RemoteStop { everything, outcome };
+        *stopped = Some(stop.clone());
+        stop
     }
 
     /// Settles once the process is gone, and so is what this launch started on another machine, and what it
@@ -100,7 +138,7 @@ impl Stopping {
             let stopping = self.clone();
             Promise::spawn(async move {
                 stopping.process.exited().await;
-                if stopping.tree.get() {
+                if stopping.takes_group() {
                     stopping.process.kill_tree();
                 }
                 stopping.confirmed().await
@@ -109,12 +147,19 @@ impl Stopping {
         self.terminated.get_or_init(watch).clone()
     }
 
-    /// The other machine's evidence that nothing of a started Claude Code runs there.
+    /// The other machine's evidence that Claude Code, and after any but a normal close also what it started,
+    /// does not run there.
     pub(super) async fn confirmed(&self) -> Result<()> {
-        if self.process.spawned() {
-            self.stop_remote().await
-        } else {
-            Ok(())
+        if !self.process.spawned() {
+            return Ok(());
+        }
+        loop {
+            let asked = self.stop_remote();
+            let outcome = asked.outcome.await;
+            // Everything was asked for meanwhile: that stop is the one that counts, not this one.
+            if asked.everything || !self.tree.get() {
+                return outcome;
+            }
         }
     }
 
@@ -124,7 +169,8 @@ impl Stopping {
     pub(super) async fn see_out(&self, exit_grace: Duration, abort: &AbortController) {
         let process = &self.process;
         if process.spawned() && !within(exit_grace, process.exited()).await {
-            if !self.tree.get() {
+            // On another machine the local process is ssh: it goes, and the stop there asks Claude Code first.
+            if !self.takes_group() {
                 self.logger.warn(
                     "claude did not exit after its input ended; stopping it",
                     json!({ "agentId": self.agent_id }),
@@ -137,7 +183,7 @@ impl Stopping {
                     "claude did not exit; killing it",
                     json!({ "agentId": self.agent_id, "everything": self.tree.get() }),
                 );
-                if self.tree.get() {
+                if self.takes_group() {
                     process.kill_tree();
                 } else {
                     process.kill(Signal::KILL);
@@ -147,7 +193,7 @@ impl Stopping {
             }
         }
         // What Claude started goes too only when this stop takes everything.
-        if process.spawned() && self.tree.get() {
+        if process.spawned() && self.takes_group() {
             process.kill_tree();
         }
         self.kills_done.set(true);

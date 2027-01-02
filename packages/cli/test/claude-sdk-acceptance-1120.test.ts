@@ -892,7 +892,7 @@ edges: [{from: s, to: work}, {from: work, to: end}]
           `CALL:${JSON.stringify({
             name: "Bash",
             input: {
-              command: `echo orrery-1150 >> ${ran}; env -u no_proxy -u NO_PROXY curl -s -m 10 http://127.0.0.1:${port}/${tag} || true`,
+              command: `echo orrery-1150-${tag} >> ${ran}; env -u no_proxy -u NO_PROXY curl -s -m 10 http://127.0.0.1:${port}/${tag} || true`,
               description: "m",
             },
           })}`,
@@ -934,7 +934,8 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         expect(session.id).toBe(id);
         expect(session.acpSessionId).toBe(acpSessionId);
         expect(asked).toHaveLength(1);
-        expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
+        const commands = (await readFile(ran, "utf8")).split("\n").filter(Boolean);
+        expect(commands).toEqual(["orrery-1150-granted", "orrery-1150-kept", "orrery-1150-after"]);
       } finally {
         await session.close();
         target.close();

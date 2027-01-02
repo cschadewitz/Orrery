@@ -32,7 +32,14 @@ export default {
       { name: "no timeout", input: { ...LAUNCH, heartbeat: { intervalMs: 100, timeoutS: 0, graceS: 0 } } },
     ],
   },
-  stop: { run: claudeSdkRemoteStopScript, cases: [{ input: TOKEN }, { input: TOKEN.toUpperCase() }] },
+  stop: {
+    run: ({ token, everything }) => claudeSdkRemoteStopScript(token, { everything }),
+    cases: [
+      { name: "everything", input: { token: TOKEN, everything: true } },
+      { name: "claude alone", input: { token: TOKEN, everything: false } },
+      { name: "no token", input: { token: TOKEN.toUpperCase(), everything: true } },
+    ],
+  },
   environment: {
     run: claudeSdkRemoteEnvInput,
     cases: [{ input: {} }, { input: { A: "", B: "two words\nand a line", C: "é" } }],

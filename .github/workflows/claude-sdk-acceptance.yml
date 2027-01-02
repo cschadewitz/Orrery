@@ -113,8 +113,14 @@ jobs:
       - name: Build the daemon
         run: pnpm exec tsc -b tsconfig.build.json
 
+      # What Claude Code leaves running on an SSH host (#1952), and the SSH host tests below.
+      - name: Install sshd
+        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+
       - name: Run the acceptance tests
         shell: bash
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
         run: |
           set -euo pipefail
           pnpm exec vitest run packages/cli/test/claude-sdk-acceptance-1120.test.ts \
@@ -130,10 +136,8 @@ jobs:
           ' "$RUNNER_TEMP/acceptance.json"
 
       # Claude Code on an SSH host (#1130) over a real loopback sshd: no environment value in any
-      # argument list on either side, and close, a lost connection and a cancelled open leave
-      # nothing running there. Required here, so a missing or broken sshd fails.
-      - name: Install sshd
-        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+      # argument list on either side, a close ends Claude Code there, and a lost connection and a
+      # cancelled open leave nothing running. Required here, so a missing or broken sshd fails.
       - name: Run the SSH host tests over a real sshd (#1130)
         shell: bash
         env:
