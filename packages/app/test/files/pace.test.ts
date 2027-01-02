@@ -164,6 +164,27 @@ describe("a piece in parts", () => {
     expect(offsets(line)).toEqual([0, 8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 7]);
   });
 
+  /** Three pieces, as urgent, hold every place: each is four parts long. */
+  it("lets in a question and another opened file at the next answer", async () => {
+    const line = new Line(100 * MB, 10);
+    const lane = new Lane();
+    const large = fetching(line, 6 * PIECE, small, lane).file.whole(never);
+    await vi.advanceTimersByTimeAsync(5);
+    expect(offsets(line)).toEqual([0, 4, 8]);
+    let asked = -1;
+    const question = lane.run("interactive", async () => void (asked = line.asked.length));
+    const opened = new Line(100 * MB, 10);
+    const picture = fetching(opened, PIECE / 4, small, lane).file.whole(never);
+    let calls = -1;
+    const read = opened.client.filesRead;
+    opened.client.filesRead = (params) => ((calls = line.asked.length), read(params));
+    await vi.advanceTimersByTimeAsync(20_000);
+    await Promise.all([large, question, picture]);
+    expect(asked).toBe(3);
+    expect(calls).toBeLessThanOrEqual(4);
+    expect(line.asked).toHaveLength(24);
+  });
+
   it("keeps the parts that are here when nobody wants it for a while, and counts them", async () => {
     const line = new Line(100 * MB, 10);
     const { file, written } = fetching(line, PIECE, small);

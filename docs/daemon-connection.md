@@ -582,7 +582,10 @@ the run finishes or stops to ask a person, so that they open at once and after t
   in the places that are free. That one call still shares the line's bandwidth while it is on its way.
 - **On a slow line** every file, also one somebody opened, comes in parts of less than 1 MiB, as large as
   keeps other calls waiting behind it for about 0.3 seconds. The app measures that on each connection
-  anew (`packages/app/src/main/files/pace.ts`).
+  anew (`packages/app/src/main/files/pace.ts`). Files take turns after each part, so one that is opened
+  during a long download starts at its next answer. When an answer is lost, only that part is asked for
+  again. When the app connects anew, or to something else, a file that was not complete starts from the
+  beginning, and its parts are removed.
 - **Not on battery.** Electron tells the app that the computer runs on battery, but neither the charge
   nor a battery saver, so the app waits for as long as it is unplugged. **A metered connection is not
   noticed:** Electron offers nothing that says so. Choose **None** under **Space for files from other

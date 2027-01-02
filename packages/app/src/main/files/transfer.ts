@@ -5,6 +5,7 @@
  * - **Pieces.** A file is read in `FILE_PIECE_MAX_BYTES` pieces, and only the ones something asked
  *   for: a jump to the end of a video fetches the end and nothing between.
  * - **Parts.** On a slow line a piece comes in parts (`pace.ts`), and is here when all of them are.
+ *   The parts that arrived are kept as long as the transfer is: another connection starts anew.
  * - **Resume.** A part or piece that arrived is on disk and is never asked for again. When the connection
  *   drops, only what was under way is asked for again, waiting longer each time.
  * - **One version.** Every request names the hash `files.stat` gave, and every answer has to name
@@ -238,7 +239,7 @@ export class FileTransfer {
       wants: new Set(),
       state: "waiting",
       failures: 0,
-      job: { priority, start: () => this.fetch(piece) },
+      job: { priority, of: this, start: () => this.fetch(piece) },
     };
     this.pieces.set(index, piece);
     // After the caller has added its want: the lane may start the job at once.
