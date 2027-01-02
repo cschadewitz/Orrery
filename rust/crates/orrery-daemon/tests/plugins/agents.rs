@@ -43,7 +43,6 @@ let ends = 0;
 const answers = {
   "prompt.pre": () => ({ context: "Mind the freeze." }),
   "step.completing": () => (++ends === 1 ? { decision: "retry", reason: "Say who wrote it." } : undefined),
-  "tool.pre": () => ({ decision: "deny" }),
 };
 export default {
   name: "test",
@@ -57,6 +56,11 @@ export default {
     });
     for (const [name, answer] of Object.entries(answers))
       api.lifecycle.gate(name, (event) => (tell("gates", event), answer()), { id: name.replace(".", "-") });
+    try {
+      api.lifecycle.gate("tool.pre", () => ({ decision: "deny" }));
+    } catch (error) {
+      tell("refused", error.message);
+    }
   },
 };
 "#;
@@ -121,8 +125,9 @@ fn a_plugins_host_port_and_gates_serve_the_agent_of_a_run() {
         let decided = Vec::from_iter(decided.map(|event| &event["payload"]["decision"]));
         assert_eq!(decided, ["ask:allow_once", "ask:allow_once"]);
 
-        // Its gate at `tool.pre` may be registered, but as in the TypeScript nothing asks it: a tool call
-        // is decided with the owner's configured hooks only.
+        // A tool call is decided with the owner's configured hooks only, and the plugin was told so.
+        let refused = "a plugin's gate is not asked at tool.pre: configure a hook there (docs/hooks.md)";
+        assert_eq!(files.told("refused"), [json!(refused)]);
         let gates = files.told("gates");
         assert!(gates.iter().all(|event| event["runId"] == json!(id)));
         let gates = Vec::from_iter(gates.iter().map(|event| &event["name"]));

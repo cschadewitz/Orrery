@@ -38,5 +38,5 @@ impl Deliverable {
 }
 
 /// `DeliverableSchema`
-pub static DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1748);
+pub static DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1751);
 orrery_schema::parsed!(Deliverable, DELIVERABLE_SCHEMA);

@@ -44,6 +44,7 @@ export async function session({ workspace, attempt }) {
     ["names no such workflow", good.replace(/^workflows:\n/m, "workflows:\n  - nowhere/*.yaml\n")],
     ["has a tab", good.replace("  - id: local", "\t- id: local")],
     ["is a later version", good.replace("version: 1", "version: 2")],
+    ["has an agent called __proto__", good.replace("agents:\n", "agents:\n  - { id: __proto__, command: agent }\n")],
   ]) {
     writeFileSync(config, text);
     await attempt(`serve where the configuration ${step}`, here);

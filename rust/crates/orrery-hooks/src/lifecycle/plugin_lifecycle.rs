@@ -6,7 +6,9 @@
 //! publishes, after its record is durable, in log order per run. `gate(name, gate)` is asked at a
 //! decision point and may only make the decision there stricter (`gates.rs`). A gate name passed to
 //! `on`, an observe name passed to `gate`, a reserved or unknown name, are refused with the
-//! contract's message. There are no matchers here: a plugin filters in its own code.
+//! contract's message. So is a gate on a tool call (`tool.pre`, `permission.request`): only hooks are
+//! asked there, and a plugin that guards tool calls has to learn that it does not. There are no
+//! matchers here: a plugin filters in its own code.
 //!
 //! Observers and gates run with their event's default timeout (`hook_timeout_seconds`); a signal
 //! tells them when it ran out. An observer that throws or runs out is reported, by a fixed message
@@ -24,7 +26,8 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{AbortController, AbortSignal, Json, OrreryError, Result, json};
 use orrery_core::hooks::{
-    HOOK_LIMITS, HookDecisionValue, HookEventName, hook_event_name_problem, hook_timeout_seconds, is_hook_gate_event,
+    HOOK_LIMITS, HookDecisionValue, HookEventName, hook_event_name_problem, hook_timeout_seconds, is_hook_fixed_event,
+    is_hook_gate_event,
 };
 use orrery_js::string;
 
@@ -221,6 +224,11 @@ impl LifecycleRegistry {
                 hook_event_name_problem(Some(&json!(name)))
             }));
         };
+        if is_hook_fixed_event(event) {
+            return Err(OrreryError::plain(format!(
+                "a plugin's gate is not asked at {name}: configure a hook there (docs/hooks.md)"
+            )));
+        }
         let id = options.id.unwrap_or_else(|| {
             let count = self.0.gate_count.get() + 1;
             self.0.gate_count.set(count);

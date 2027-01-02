@@ -50,5 +50,5 @@ orrery_schema::string_enum! {
 }
 
 /// `TrackerMappingSchema`
-pub static TRACKER_MAPPING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2472);
+pub static TRACKER_MAPPING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2475);
 orrery_schema::parsed!(TrackerMapping, TRACKER_MAPPING_SCHEMA);

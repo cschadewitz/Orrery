@@ -123,13 +123,23 @@ fn answers_a_displayed_type_by_its_usual_name_and_passes_any_other_on_as_it_was_
     assert_eq!(served_media_type("audio/x-wav", &head("wav")), "audio/wav");
     for claimed in [
         "text/plain; charset=utf-8",
+        "text/plain \t; charset=utf-8",
         "image/svg+xml",
         "application/zip",
         "image/tiff",
     ] {
         assert_eq!(served_media_type(claimed, b"anything"), claimed);
     }
-    for broken in ["", "png", "text/html\r\nx-other: 1", "text/ html", "constructor"] {
+    for broken in [
+        "",
+        "png",
+        "text/html\r\nx-other: 1",
+        "text/html\r\n",
+        "text/html\n; charset=utf-8",
+        "text/html\u{2028}",
+        "text/ html",
+        "constructor",
+    ] {
         assert_eq!(served_media_type(broken, b"anything"), OPAQUE_MEDIA_TYPE);
     }
 }

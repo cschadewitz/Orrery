@@ -435,7 +435,7 @@ pub type MemoryUndoParams = MemoryGetParams;
 pub type MemoryDeclinePinParams = MemoryGetParams;
 
 /// `MemoryEntryViewSchema`
-pub static MEMORY_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 2219);
+pub static MEMORY_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 2222);
 /// `EntryId`
 pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2149);
 /// `MemoryListParamsSchema`

@@ -449,7 +449,7 @@ rust = ["rust/crates/orrery-guards/tests/rules/permission_rule_record.rs"]
 [[test]]
 ts = "packages/agents/test/permission-writer-compatibility.test.ts"
 state = "ported"
-blob = "6de5d7deb45abc09d16114dcefee49111974de00"
+blob = "787e4d1e05171f2890cb0e71b2b86b8d03376900"
 rust = ["rust/crates/orrery-guards/tests/rules/permission_writer_compatibility.rs"]
 
 [[test]]

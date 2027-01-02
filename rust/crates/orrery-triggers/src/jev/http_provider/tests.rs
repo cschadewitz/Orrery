@@ -109,6 +109,73 @@ fn treats_a_network_failure_as_retryable_and_a_body_that_is_not_json_as_not() {
 }
 
 #[test]
+fn refuses_a_key_that_no_header_can_carry_without_quoting_it() {
+    local(async {
+        for key in [
+            "sk-live\nSECRET",
+            "sk-live\r\nx-more: SECRET",
+            "sk-live\0SECRET",
+            "sk-live-SECRET\u{2026}",
+        ] {
+            let provider = JevHttpProvider::new(key, Some("http://127.0.0.1:9"));
+            let message = "the API key holds a character that an HTTP header cannot carry";
+            assert_eq!(error_of(&provider).await, JevProviderError::new(message, false, None));
+        }
+    });
+}
+
+#[test]
+fn takes_its_key_out_of_what_an_api_or_the_network_answers() {
+    local(async {
+        let refused = |body: String| {
+            let fetch = async move |_: Request| Ok(Response::new(401, orrery_fetch::Headers::new(), body.clone()));
+            JevHttpProvider::with_fetch("sk-live-SECRET", None, Rc::new(fetch))
+        };
+        let message = error_of(&refused("bad key sk-live-SECRET".to_owned())).await.message;
+        assert_eq!(message, "HTTP 401: bad key [REDACTED]");
+        // The key lies across the end of the excerpt: none of it is quoted.
+        let start = "x".repeat(395);
+        let message = error_of(&refused(format!("{start}sk-live-SECRET"))).await.message;
+        assert_eq!(message, format!("HTTP 401: {start}[REDA"));
+        let down = async |_: Request| Err(OrreryError::plain("no route for sk-live-SECRET"));
+        let down = JevHttpProvider::with_fetch("sk-live-SECRET", None, Rc::new(down));
+        assert_eq!(error_of(&down).await.message, "request failed: no route for [REDACTED]");
+    });
+}
+
+#[test]
+fn hands_a_good_answer_on_as_it_came_and_takes_its_key_out_of_a_text_for_whoever_quotes_it() {
+    local(async {
+        let answer = json!({ "model": "sk-SECRET", "answers": { "sk-SECRET": ["none"] } });
+        let body = answer.clone();
+        let fetch = async move |_: Request| Ok(Response::json_of(200, &body));
+        let provider = JevHttpProvider::with_fetch(" sk-SECRET\n", None, Rc::new(fetch));
+        let given = provider.evaluate(&request(), &AbortSignal::never()).await.unwrap();
+        assert_eq!(given, answer);
+        assert_eq!(
+            provider.without_key("sk-SECRET, and sk-SECRET"),
+            "[REDACTED], and [REDACTED]"
+        );
+        assert_eq!(JevHttpProvider::new(" ", None).without_key("a b"), "a b");
+    });
+}
+
+#[test]
+fn sends_a_key_that_ends_in_a_line_break_as_a_header_drops_it() {
+    local(async {
+        let seen = Rc::new(RefCell::new(None));
+        let kept = seen.clone();
+        let fetch = async move |request: Request| {
+            kept.replace(request.headers.get("authorization"));
+            Ok(Response::new(200, orrery_fetch::Headers::new(), r#"{"answers":{}}"#))
+        };
+        let provider = JevHttpProvider::with_fetch("k\n", None, Rc::new(fetch));
+        provider.evaluate(&request(), &AbortSignal::never()).await.unwrap();
+        assert_eq!(seen.take().as_deref(), Some("Bearer k"));
+    });
+}
+
+#[test]
 fn lets_the_callers_abort_through_untouched() {
     local(async {
         let controller = Rc::new(AbortController::new());

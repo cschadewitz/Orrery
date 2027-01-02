@@ -8,15 +8,27 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseOrreryConfig, silentLogger, type LifecycleEvent, type Logger, type OrreryEvent } from "@orrery/core";
-import { executionEvents } from "@orrery/store";
+import {
+  parseOrreryConfig,
+  sha256,
+  silentLogger,
+  type LifecycleEvent,
+  type Logger,
+  type OrreryEvent,
+} from "@orrery/core";
+import type { HookContainmentRefusal } from "@orrery/agents";
+import { gateEvent } from "@orrery/engine";
+import { executionEvents, HookTrustStore, InMemoryHookJournal } from "@orrery/store";
 import { bootstrap } from "../src/bootstrap.js";
+import { serveHookDispatch } from "../src/hook-dispatch-serve.js";
 
 interface Probe {
   hasLifecycle?: boolean;
   block: boolean;
   /** What the gate does when it blocks: answer with a reason, or throw. */
   mode: "reason" | "throw";
+  /** Another gate to register, which answers `hold`. */
+  also?: string;
   /** Register the gate with `retainReason`. */
   retain: boolean;
   reason: string;
@@ -53,6 +65,7 @@ const PLUGIN = `export default {
       },
       { id: "release-freeze", retainReason: probe.retain },
     );
+    if (probe.also) api.lifecycle.gate(probe.also, () => ({ decision: "hold" }), { id: "notes" });
   },
 };
 `;
@@ -175,6 +188,44 @@ describe("with the hooks flag on", () => {
     // The gate was asked before each step started, and let both run.
     expect(seen.asked.map((event) => event.name)).toEqual(["step.pre", "step.pre"]);
     expect(seen.asked[0]).toMatchObject({ runId, payload: { inputArtifactIds: [] } });
+  });
+
+  it.each(["tool.pre", "permission.request"])(
+    "refuses a plugin that gates %s, where only hooks are asked, rather than never asking it",
+    async (name) => {
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
+      probe().also = name;
+      await expect(daemon()).rejects.toThrow(
+        `a plugin's gate is not asked at ${name}: configure a hook there (docs/hooks.md)`,
+      );
+    },
+  );
+
+  it("asks a plugin's memory.admitting gate where orrery serve asks its hooks", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
+    probe().also = "memory.admitting";
+    const app = await daemon();
+    const dispatch = serveHookDispatch({
+      app,
+      storeDir: join(app.configDir, ".orrery"),
+      trust: new HookTrustStore(join(app.configDir, ".orrery")),
+      journal: new InMemoryHookJournal(),
+      daemon: { instanceId: "dmn_1", workspaceId: "w", orreryVersion: "0.0.0", protocol: "2.0" },
+      owner: { id: "local-owner", principals: () => [] },
+      // No hook runs here.
+      containment: { refusal: {} as HookContainmentRefusal },
+    })!;
+    try {
+      const gates = dispatch.admissionGates;
+      expect(gates.has("memory.admitting")).toBe(true);
+      const note = { kind: "convention", owner: "user", place: "repo", level: "L1" } as const;
+      const text = { length: 4, digest: sha256("text") };
+      const event = gateEvent("memory.admitting", new Date(0).toISOString(), {}, { noteId: "mem_1", ...note, text });
+      const verdict = await gates.decide(event, "continue");
+      expect(verdict).toMatchObject({ decision: "hold", decidedBy: { gateId: "notes", failed: false } });
+    } finally {
+      await dispatch.close();
+    }
   });
 
   it("lets a plugin gate step.pre: a block fails the step before it starts, not retried, naming the gate", async () => {

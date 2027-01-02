@@ -136,7 +136,7 @@ rust = ["rust/crates/orrery-acp/src/tool_only.rs"]
 [[source]]
 ts = "packages/core/src/model/agent.ts"
 state = "ported"
-blob = "05932ce465410a733ea16302972ec8b47b88c9a1"
+blob = "d28c3591501f6035555121488b5c56098f0baae5"
 rust = ["rust/crates/orrery-model/src/agent.rs", "rust/crates/orrery-model/src/refinements/agent.rs", "rust/crates/orrery-model/src/generated/model_agent.rs"]
 
 [[source]]
@@ -352,7 +352,7 @@ rust = ["rust/crates/orrery-acp/tests/it/providers/open_code_guard.rs"]
 [[test]]
 ts = "packages/agents/test/permission-sidecar-session.test.ts"
 state = "ported"
-blob = "a9e178c06fca7dcec1be8dd8efbbdcb1810189e1"
+blob = "61d040ec6ffffcb63189ee4d0938e0f95d7b07af"
 rust = ["rust/crates/orrery-acp/tests/it/probing.rs"]
 
 [[test]]

@@ -279,10 +279,10 @@ impl ConsolidationCandidateConfirm {
 }
 
 /// `ConsolidationCitationSchema`
-pub static CONSOLIDATION_CITATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2456);
+pub static CONSOLIDATION_CITATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2459);
 /// `citations`
-pub static CITATIONS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2457);
+pub static CITATIONS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2460);
 /// `ConsolidationCandidateSchema`
-pub static CONSOLIDATION_CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2468);
+pub static CONSOLIDATION_CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2471);
 orrery_schema::parsed!(ConsolidationCitation, CONSOLIDATION_CITATION_SCHEMA);
 orrery_schema::parsed!(ConsolidationCandidate, CONSOLIDATION_CANDIDATE_SCHEMA);

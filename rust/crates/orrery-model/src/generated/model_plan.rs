@@ -961,69 +961,69 @@ pub type DependencyRef = StoredDependencyRef;
 pub type DecisionMatrixArtifact = DecisionInput;
 
 /// `PlanOriginSchema`
-pub static PLAN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 267);
+pub static PLAN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 270);
 /// `RiskLevelSchema`
-pub static RISK_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 268);
+pub static RISK_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 271);
 /// `RiskThresholdsSchema`
-pub static RISK_THRESHOLDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 269);
+pub static RISK_THRESHOLDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 272);
 /// `RiskMatrixInputSchema`
-pub static RISK_MATRIX_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 274);
+pub static RISK_MATRIX_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 277);
 /// `RiskMatrixConfigSchema`
-pub static RISK_MATRIX_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 278);
+pub static RISK_MATRIX_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 281);
 /// `RiskCategorySchema`
-pub static RISK_CATEGORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 279);
+pub static RISK_CATEGORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 282);
 /// `RiskStatusSchema`
-pub static RISK_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 280);
+pub static RISK_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 283);
 /// `PlanKeySchema`
-pub static PLAN_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 281);
+pub static PLAN_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 284);
 /// `RiskSchema`
-pub static RISK_SCHEMA: Schema = Schema::at(&super::GRAPH, 285);
+pub static RISK_SCHEMA: Schema = Schema::at(&super::GRAPH, 288);
 /// `DecisionStatusSchema`
-pub static DECISION_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 286);
+pub static DECISION_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 289);
 /// `DecisionCriterionSchema`
-pub static DECISION_CRITERION_SCHEMA: Schema = Schema::at(&super::GRAPH, 290);
+pub static DECISION_CRITERION_SCHEMA: Schema = Schema::at(&super::GRAPH, 293);
 /// `DecisionOptionSchema`
-pub static DECISION_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 294);
+pub static DECISION_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 297);
 /// `DecisionRankingEntrySchema`
-pub static DECISION_RANKING_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 295);
+pub static DECISION_RANKING_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 298);
 /// `DecisionMatrixResultSchema`
-pub static DECISION_MATRIX_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 298);
+pub static DECISION_MATRIX_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 301);
 /// `DecisionSchema`
-pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 309);
+pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 312);
 /// `DependencyTargetSchema`
-pub static DEPENDENCY_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 316);
+pub static DEPENDENCY_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 319);
 /// `DependencyTypeSchema`
-pub static DEPENDENCY_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 317);
+pub static DEPENDENCY_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 320);
 /// `DependencyStatusSchema`
-pub static DEPENDENCY_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 318);
+pub static DEPENDENCY_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 321);
 /// `DependencySchema`
-pub static DEPENDENCY_SCHEMA: Schema = Schema::at(&super::GRAPH, 322);
+pub static DEPENDENCY_SCHEMA: Schema = Schema::at(&super::GRAPH, 325);
 /// `SchedulingStrategySchema`
-pub static SCHEDULING_STRATEGY_SCHEMA: Schema = Schema::at(&super::GRAPH, 323);
+pub static SCHEDULING_STRATEGY_SCHEMA: Schema = Schema::at(&super::GRAPH, 326);
 /// `PriorityWeightsSchema`
-pub static PRIORITY_WEIGHTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 328);
+pub static PRIORITY_WEIGHTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 331);
 /// `SchedulingPolicySchema`
-pub static SCHEDULING_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 339);
+pub static SCHEDULING_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 342);
 /// `PlanStatusSchema`
-pub static PLAN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 340);
+pub static PLAN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 343);
 /// `PlanSchema`
-pub static PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 346);
+pub static PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 349);
 /// `DependencyRefObjectSchema`
-pub static DEPENDENCY_REF_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 348);
+pub static DEPENDENCY_REF_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 351);
 /// `StoredDependencyRefSchema`
-pub static STORED_DEPENDENCY_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 349);
+pub static STORED_DEPENDENCY_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 352);
 /// `DependencyRefSchema`
-pub static DEPENDENCY_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 350);
+pub static DEPENDENCY_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 353);
 /// `RiskInputSchema`
-pub static RISK_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 353);
+pub static RISK_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 356);
 /// `DecisionInputSchema`
-pub static DECISION_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 354);
+pub static DECISION_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 357);
 /// `RiskRegisterSchema`
-pub static RISK_REGISTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 357);
+pub static RISK_REGISTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 360);
 /// `DecisionMatrixArtifactSchema`
-pub static DECISION_MATRIX_ARTIFACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 354);
+pub static DECISION_MATRIX_ARTIFACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 357);
 /// `WorkItemPrioritySchema`
-pub static WORK_ITEM_PRIORITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 358);
+pub static WORK_ITEM_PRIORITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 361);
 orrery_schema::parsed!(PlanOrigin, PLAN_ORIGIN_SCHEMA);
 orrery_schema::parsed!(RiskThresholds, RISK_THRESHOLDS_SCHEMA);
 orrery_schema::parsed!(RiskMatrixInput, RISK_MATRIX_INPUT_SCHEMA);

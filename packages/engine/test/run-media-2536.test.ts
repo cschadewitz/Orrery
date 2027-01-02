@@ -182,6 +182,15 @@ describe("with remote-files on", () => {
     expect(log).not.toContain(token);
   });
 
+  it("leaves out a picture that holds a value with half of a surrogate pair, as the bytes it is written with", async () => {
+    // Node's own search for such a string ends the process.
+    const token = "tok-\ud83d-sentinel";
+    const holds = Buffer.concat([PNG, Buffer.from(`tEXt${token}`)]);
+    const { logged } = await run([returned(image(holds), image(PNG))], { vars: { token } });
+    expect(logged[0]!.mediaOmitted).toMatchObject([{ reason: "protected" }]);
+    expect(mediaOf(logged).map((m) => m.contentHash)).toEqual([sha256(PNG)]);
+  });
+
   it("does not take a short protected value for one found by chance", async () => {
     const { logged } = await run([returned(image(PNG))], { vars: { token: "PNG" } });
     expect(mediaOf(logged)).toHaveLength(1);

@@ -33,7 +33,7 @@ pub struct UsageSource {
 }
 
 /// `UsageAvailabilitySchema`
-pub static USAGE_AVAILABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2454);
+pub static USAGE_AVAILABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2457);
 /// `UsageSourceSchema`
-pub static USAGE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2455);
+pub static USAGE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2458);
 orrery_schema::parsed!(UsageSource, USAGE_SOURCE_SCHEMA);

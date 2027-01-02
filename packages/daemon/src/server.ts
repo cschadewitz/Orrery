@@ -71,7 +71,7 @@ import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
 import { createServer as createTlsServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
   DASHBOARD_SIGNIN_LIMITS,
@@ -2510,6 +2510,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // when the mount resolved one (the flag on, `lan` listed and its settings checked). No socket
   // is attached to it, and its handler answers nothing outside `/dashboard/`.
   let lanServer: Server | undefined;
+  // `closeAllConnections` knows a connection only once its TLS handshake is done. One that says
+  // nothing would hold up the daemon's end until Node gives the handshake up, two minutes later.
+  const lanSockets = new Set<Socket>();
+  const endLanSockets = () => {
+    for (const socket of lanSockets) socket.destroy();
+  };
   const lan = dashboard?.lan;
   if (lan) {
     try {
@@ -2522,6 +2528,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         handlerFor(lanGate, "lan"),
       );
       const listening = lanServer;
+      listening.on("connection", (socket: Socket) => {
+        lanSockets.add(socket);
+        socket.once("close", () => lanSockets.delete(socket));
+      });
       await new Promise<void>((resolve, reject) => {
         listening.once("error", reject);
         lan.platform.listen(listening, lan.bindHost, lan.port, () => resolve());
@@ -2535,6 +2545,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               listener.closeAllConnections();
             })
           : undefined;
+      endLanSockets();
       await Promise.allSettled([
         stop(server),
         stop(ingress?.server),
@@ -2617,6 +2628,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ? new Promise<void>((resolve, reject) => {
               lanServer.close((e) => (e ? reject(e) : resolve()));
               lanServer.closeAllConnections();
+              endLanSockets();
             })
           : undefined;
         await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.(), lanStopped]);

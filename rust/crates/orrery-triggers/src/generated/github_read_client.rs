@@ -377,7 +377,7 @@ pub struct IssueWireSubIssuesSummary {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1336);
+pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1339);
 /// `Text`
 pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 60);
 /// `Time`

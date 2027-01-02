@@ -791,7 +791,16 @@ export const PERMISSION_JUDGED_VERSION = 4;
 export type PermissionPolicyFileVersion = 1 | typeof PERMISSION_LIFETIME_VERSION | typeof PERMISSION_JUDGED_VERSION;
 
 /**
- * The sidecar document, keyed by agent id.
+ * The one name that no agent can have. What is kept for each agent, such as its saved rules, is an
+ * object keyed by the agent's id, and there this name is no key like another: reading such an object
+ * drops it, and setting it makes no entry. A deny saved for that agent would be lost without a word.
+ */
+export const RESERVED_AGENT_ID = "__proto__";
+
+/**
+ * The sidecar document, keyed by agent id. `RESERVED_AGENT_ID` is looked for before the record is
+ * read, which would drop it: a file with rules under that name is refused, so that every later
+ * `allow` becomes an `ask`, and no writer leaves those rules out of what it writes.
  *
  * There is deliberately no `default` here. A layer can only ever add rules: answering one
  * prompt with "always" never changes what happens to every *other* request, and leaving the
@@ -803,7 +812,20 @@ const PermissionPolicyDocumentSchema = z.object({
   version: z
     .union([z.literal(1), z.literal(PERMISSION_LIFETIME_VERSION), z.literal(PERMISSION_JUDGED_VERSION)])
     .default(1),
-  agents: z.record(z.string(), z.object({ rules: z.array(SidecarPermissionRuleSchema).default([]) })).default({}),
+  agents: z
+    .preprocess(
+      (agents, ctx) => {
+        if (typeof agents === "object" && agents !== null && Object.hasOwn(agents, RESERVED_AGENT_ID))
+          ctx.addIssue({
+            code: "custom",
+            path: [RESERVED_AGENT_ID],
+            message: `no agent can be called '${RESERVED_AGENT_ID}': move these rules to the name the agent has now, or remove them`,
+          });
+        return agents;
+      },
+      z.record(z.string(), z.object({ rules: z.array(SidecarPermissionRuleSchema).default([]) })),
+    )
+    .default({}),
 });
 
 /**
@@ -1312,7 +1334,10 @@ export type ClaudeSandboxRules = z.infer<typeof ClaudeSandboxRulesSchema>;
 
 export const AgentSpecSchema = z
   .object({
-    id: z.string().min(1),
+    id: z
+      .string()
+      .min(1)
+      .refine((id) => id !== RESERVED_AGENT_ID, `an agent cannot be called '${RESERVED_AGENT_ID}': give it another id`),
     name: z.string().optional(),
     type: AgentTypeSchema.default("acp"),
     /**

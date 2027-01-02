@@ -1,4 +1,4 @@
-{"names":{"DelegationBindingSchema":3,"DelegationReceiptSchema":15,"PeerCollaborationAdmitSchema":[0,681],"EnrolledRouteSchema":22,"EnrollmentSchema":30},"functions":{"daemon/src/delegation/enrollment.ts#coherent":"1ef75e687b15e727","daemon/src/delegation/enrollment.ts#coherent.2":"412a8f67cda5dd12","daemon/src/delegation/remote-media.ts#NamedMediaSchema":"b4d738fb1cad7cef"}}
+{"names":{"DelegationBindingSchema":3,"DelegationReceiptSchema":15,"PeerCollaborationAdmitSchema":[0,684],"EnrolledRouteSchema":22,"EnrollmentSchema":30},"functions":{"daemon/src/delegation/enrollment.ts#coherent":"1ef75e687b15e727","daemon/src/delegation/enrollment.ts#coherent.2":"412a8f67cda5dd12","daemon/src/delegation/remote-media.ts#NamedMediaSchema":"b4d738fb1cad7cef"}}
 {"k":"object","shape":[["id",[0,3]],["mediaType",[0,3]],["size",[0,59]],["contentHash",[0,3]],["name",[0,14]]],"checks":[{"c":"is","f":"daemon/src/delegation/remote-media.ts#NamedMediaSchema"}]}
 {"k":"string","checks":[{"c":"min","n":1}]}
 {"k":"object","shape":[["workspaceId",2],["principalId",2],["credentialId",2],["workflowId",2],["configGeneration",2],["enrollment",2],["target",2]],"strict":1}
@@ -6,8 +6,8 @@
 {"k":"number","checks":[{"c":"int"},{"c":"gte","n":0}]}
 {"k":"optional","of":2,"oi":"optional","oo":1}
 {"k":"enum","v":["reserved","submitting","admitted","cancel-pending","settled"]}
-{"k":"optional","of":[0,676],"oi":"optional","oo":1}
-{"k":"optional","of":[0,681],"oi":"optional","oo":1}
+{"k":"optional","of":[0,679],"oi":"optional","oo":1}
+{"k":"optional","of":[0,684],"oi":"optional","oo":1}
 {"k":"enum","v":["succeeded","failed","cancelled","never-admitted"]}
 {"k":"optional","of":10,"oi":"optional","oo":1}
 {"k":"object","shape":[["generation",5],["key",2],["remoteRunId",6],["outcome",10],["origin",8],["collaboration",9]],"strict":1}

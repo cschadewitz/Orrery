@@ -267,7 +267,7 @@ rust = ["rust/crates/orrery-server/tests/it/activations.rs", "rust/crates/orrery
 [[test]]
 ts = "packages/daemon/test/config-methods.test.ts"
 state = "ported"
-blob = "6d5b349f018c37fadd2bcb3047d1aa011e63729f"
+blob = "f101a283234ff3cc815149f2d90943e91f7e3ea8"
 rust = ["rust/crates/orrery-config/tests/it/config_model.rs", "rust/crates/orrery-config/tests/it/config_model_writes.rs", "rust/crates/orrery-config/tests/it/config_schema.rs", "rust/crates/orrery-server/tests/it/configuration.rs", "rust/crates/orrery-server/tests/it/sockets.rs"]
 
 [[test]]
