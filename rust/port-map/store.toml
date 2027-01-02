@@ -37,7 +37,7 @@ rust = ["rust/crates/orrery-store/src/coordinator_store.rs"]
 [[source]]
 ts = "packages/store/src/document-store.ts"
 state = "ported"
-blob = "fa6d77e83ba4d7fd9903885dd08263c5319531ab"
+blob = "ea338ecf201e1b65907f9f6ca90801413b3fe44e"
 rust = ["rust/crates/orrery-store/src/document_store.rs"]
 
 [[source]]
@@ -55,7 +55,7 @@ rust = ["rust/crates/orrery-store/src/effect_outbox.rs"]
 [[source]]
 ts = "packages/store/src/event-store.ts"
 state = "ported"
-blob = "4bcdc6d62f4dea24b4f7520626e0fe468d74daa5"
+blob = "919fb8c9f891d7b352a5c93d1a6462101676a601"
 rust = ["rust/crates/orrery-store/src/event_store.rs"]
 
 [[source]]
@@ -97,25 +97,25 @@ rust = ["rust/crates/orrery-store/src/hook_interpreter.rs"]
 [[source]]
 ts = "packages/store/src/hook-journal.ts"
 state = "ported"
-blob = "aa727c4f6c048396c6b26493b72c7003e2f0d9b5"
+blob = "bb03c5eda2375d434d2ede6cda23206da7947b5b"
 rust = ["rust/crates/orrery-store/src/hook_journal.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-pinned-program.ts"
 state = "ported"
-blob = "61b0ff3b3af30b23718ff171a1b200d7f70fc480"
+blob = "ca5f16c6a7ffbdfadcdee12c6ceefb03923ce6fa"
 rust = ["rust/crates/orrery-store/src/hook_pinned_program.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-trust-store.ts"
 state = "ported"
-blob = "8620c8b999c1d7bebf005eba8f50cc1a622a9f45"
+blob = "4c7f74cf5632917f9852cb0e1e674853e7b06ea7"
 rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "c3122bc9bc3d608cefd223955c2dc281abdb9722"
+blob = "53e54fd6c438eb44758b40362280f66e62c8e58e"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
@@ -133,13 +133,13 @@ rust = ["rust/crates/orrery-store/src/intake_payloads.rs"]
 [[source]]
 ts = "packages/store/src/jsonl-event-store.ts"
 state = "ported"
-blob = "11626c0067eaeade88bcb132de86e04e2f86770f"
+blob = "64c3c5065ec4ae44446f04ea0b38b9a1c94e6fa1"
 rust = ["rust/crates/orrery-store/src/jsonl_event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/jsonl-log.ts"
 state = "ported"
-blob = "61a519b4eb1cbd23090c745c3f5bab65fb34551e"
+blob = "dba5c66aa1a3876931e7adc61c76cb17324ac268"
 rust = ["rust/crates/orrery-store/src/jsonl_log.rs"]
 
 [[source]]
@@ -153,6 +153,12 @@ ts = "packages/store/src/mailbox-store.ts"
 state = "ported"
 blob = "99671dde31ad749e3ed628f4522b5cf8a4416e22"
 rust = ["rust/crates/orrery-store/src/mailbox_store.rs"]
+
+[[source]]
+ts = "packages/store/src/media-store.ts"
+state = "ported"
+blob = "d345865a65ac2a96aea058bc797b0227adef5085"
+rust = ["rust/crates/orrery-store/src/media_store.rs"]
 
 [[source]]
 ts = "packages/store/src/memory-store.ts"
@@ -173,6 +179,12 @@ blob = "d45215020e787625e089c44ce52ed2dbe2da9dec"
 rust = ["rust/crates/orrery-store/src/plan_store.rs", "rust/crates/orrery-store/src/event_log.rs"]
 
 [[source]]
+ts = "packages/store/src/run-memo.ts"
+state = "ported"
+blob = "bc43967de280af06d14b87bb66228ef82bf6e85e"
+rust = ["rust/crates/orrery-store/src/run_memo.rs"]
+
+[[source]]
 ts = "packages/store/src/store-agent-areas.ts"
 state = "ported"
 blob = "ddf49f4a35cc4404890815b4554fc0f648269ee3"
@@ -191,10 +203,22 @@ blob = "4dca53d54b1b7866225039293b16fbb7791ae654"
 rust = ["rust/crates/orrery-store/src/tool_telemetry_store.rs"]
 
 [[source]]
+ts = "packages/store/src/tracker-source-store.ts"
+state = "not-needed"
+blob = "f2058cd858e43b4f3ca6be98ff99a60fcbaae178"
+note = "Only `orrery trackers` uses it."
+
+[[source]]
 ts = "packages/store/src/ui-view-store.ts"
 state = "ported"
 blob = "d19a845a897426e0a8161735a069b7b1a39fcd10"
 rust = ["rust/crates/orrery-store/src/ui_view_store.rs"]
+
+[[source]]
+ts = "packages/store/src/usage-ledger-store.ts"
+state = "not-needed"
+blob = "6b555bba1692fe5c892db4a65e55c36575886a1a"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[source]]
 ts = "packages/store/src/workflow-store.ts"
@@ -404,7 +428,7 @@ rust = ["rust/crates/orrery-store/tests/store/event_observation.rs", "rust/crate
 [[test]]
 ts = "packages/store/test/event-range.test.ts"
 state = "ported"
-blob = "27989621073bc4aeb9f8bcb6bb5f1916fc24cab6"
+blob = "579ce0991b6c77e8d06d8a85a7ddb960ab121757"
 rust = ["rust/crates/orrery-store/tests/store/event_range.rs"]
 
 [[test]]
@@ -516,9 +540,15 @@ blob = "d5003a13aabc1631ac41d3f711ed8e949c909177"
 note = "crates/orrery-store/tests/store/hook_journal.rs; the SQLite variant is the same files beside a database"
 
 [[test]]
+ts = "packages/store/test/hook-pinned-extension-2073.test.ts"
+state = "ported"
+blob = "651362b287c143223cda22b7ce20e985b2a2c0bf"
+rust = ["rust/crates/orrery-store/tests/store/hook_pinned_extension.rs"]
+
+[[test]]
 ts = "packages/store/test/hook-trust-store-1934.test.ts"
 state = "covered"
-blob = "8d216dbf22462185f6ebf7d5af47e523ea44b415"
+blob = "d04392c2784934b0b89242ad05cf4a8379e51578"
 note = "crates/orrery-store/tests/store/hook_trust_store.rs"
 
 [[test]]
@@ -558,6 +588,12 @@ blob = "7fde65be730159be91b5b65e60f10cd002b54a3a"
 rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
+ts = "packages/store/test/media-store-2536.test.ts"
+state = "ported"
+blob = "b4546d33e78c1fe201125a2afc42b5fbda144ad8"
+rust = ["rust/crates/orrery-store/tests/store/media_store.rs"]
+
+[[test]]
 ts = "packages/store/test/memory-held-fence-1941.test.ts"
 state = "ported"
 blob = "ec13fcbc4f761808c85ec55bb2cfa8f49310aa26"
@@ -589,6 +625,12 @@ blob = "f1c1671361b517c9fd2bc6393615a5748d92c1e0"
 rust = ["rust/crates/orrery-store/tests/store/plan_store.rs"]
 
 [[test]]
+ts = "packages/store/test/private-names-2683.test.ts"
+state = "ported"
+blob = "bcdc2721ab5ba14bfbe7e56b9741b560f649d92a"
+rust = ["rust/crates/orrery-sys/src/protected_file_tests.rs"]
+
+[[test]]
 ts = "packages/store/test/private-observation.test.ts"
 state = "ported"
 blob = "79888736dee3808da17cb1ce3f384b89b9d54598"
@@ -605,6 +647,12 @@ ts = "packages/store/test/run-actor-protection-365.test.ts"
 state = "ported"
 blob = "44a7c6ed2d043bc49a5c67a8a8e0fe3a8a4af8ab"
 rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
+
+[[test]]
+ts = "packages/store/test/run-memo-2683.test.ts"
+state = "ported"
+blob = "be810afab472c5ff8e30a294712d68f565cd59d9"
+rust = ["rust/crates/orrery-store/tests/store/run_memo.rs"]
 
 [[test]]
 ts = "packages/store/test/run-origin-protection.test.ts"
@@ -644,10 +692,22 @@ blob = "b0946b12ac983503967bdcffc2bc3811b7eda156"
 rust = ["rust/crates/orrery-store/tests/store/tool_telemetry_store.rs"]
 
 [[test]]
+ts = "packages/store/test/tracker-source-store-349.test.ts"
+state = "not-needed"
+blob = "93af73030b5efccfef4e207327ca9bb50684608f"
+note = "Tests only tracker-source-store.ts, which the daemon never reaches."
+
+[[test]]
 ts = "packages/store/test/ui-view-store.test.ts"
 state = "ported"
 blob = "4ce7170497c1e9bec40f6b6523f463bbd5fdaea2"
 rust = ["rust/crates/orrery-store/tests/store/ui_view_store.rs"]
+
+[[test]]
+ts = "packages/store/test/usage-ledger-345.test.ts"
+state = "not-needed"
+blob = "bc3447c03ca2c1c4379fe1957bd01f2339cf0f2d"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[test]]
 ts = "packages/store/test/user-memory-home.test.ts"

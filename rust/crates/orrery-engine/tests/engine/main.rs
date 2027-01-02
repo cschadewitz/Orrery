@@ -16,6 +16,7 @@ mod artifact_watcher;
 mod binary_deliverable;
 mod builtin_node_validation;
 mod builtin_node_validation_runtime;
+mod cancel_child_2665;
 mod cancel_guard_474;
 mod capability_sessions;
 mod checkpoint_attempt_e2e;
@@ -24,6 +25,8 @@ mod claude_audit_trail;
 mod claude_sdk;
 #[cfg(unix)]
 mod claude_sdk_fork;
+#[cfg(unix)]
+mod claude_sdk_peers;
 #[cfg(unix)]
 mod claude_sdk_subagents;
 mod code_review_step;
@@ -89,6 +92,7 @@ mod released_work_item;
 mod request_submission_correlation_integration;
 mod requests;
 mod run_lease;
+mod run_media;
 mod run_overrides;
 mod runtime_foundation_contract;
 mod scripted;
@@ -105,6 +109,7 @@ mod sessions;
 mod sibling_visibility;
 mod start;
 mod step_caps;
+mod step_output_placeholder;
 mod stopped_writes_2597;
 mod streaming_append_failure;
 mod support;

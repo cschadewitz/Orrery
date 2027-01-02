@@ -11,7 +11,7 @@ use orrery_schema::Parse;
 
 use super::actions::CallAnswer;
 use super::calls::{Withheld, withheld};
-use super::grants::{admitted_run, granted_first, mandate_approver};
+use super::grants::{admitted_run, granted_first};
 use super::{CoordinatorService, Live, RunningTurn, SessionBinding, by_daemon, by_person, clip, short_code};
 use crate::gateway::{
     AnswerAuthority, ExecutedAnswer, ExecutedOutcome, GatedCall, MandateRefusalReason, coordinator_digest,
@@ -40,6 +40,14 @@ impl Refusal {
 }
 
 impl CoordinatorService {
+    /// The actor a mandate's calls are made as: its approver, as the credential that stands for the one they
+    /// granted it with (#2675). What it may do is asked as it stands now, each time.
+    pub(super) fn mandate_approver(&self, mandate: &CoordinatorMandate) -> MutationActor {
+        let mut approver = MutationActor::new(mandate.approver.clone());
+        approver.credential_id = Some(self.gateway().carried_on(&mandate.credential_id));
+        approver
+    }
+
     /// `mandate.ended`, by the person `by` or the daemon. Whether this call ended it.
     async fn end_mandate(
         &self,
@@ -122,7 +130,7 @@ impl CoordinatorService {
             if miss.is_some() || mandate.approver != thread.owner {
                 continue;
             }
-            let approver = mandate_approver(mandate);
+            let approver = self.mandate_approver(mandate);
             // The approver's credential as it stands now, and the approvals in force: else a card.
             if !self.gateway().may_use_mandate(&approver, &action.tool) {
                 continue;

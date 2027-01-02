@@ -35,7 +35,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.9, 2.10 | dry runs: `workflowDrafts.dryRun`, `runs.dryRunReport`, `RunSummaryView.dryRun` and the `runs.list` `dryRuns` filter (2.9, #183); `capabilities` on the `setWorkflow` draft operation (2.10, #335) |
 | 2.13, 2.18, 2.19, 2.21 | delegation remotes: `remotes.list`, `remotes.enroll` (2.13, #1206), `remotes.binding` (2.18, #1229); behind the `tailnet-hosts` flag, remote pools on `agents.list` (2.19, #1237) and `remotes.tailnetBinding` (2.21, #1229) |
 | 2.14 | `startedBy` and `cancelledBy` on `RunSummaryView` (#365) |
-| 2.15, 2.16, 2.17, 2.20 | project memory, behind the `project-memory` flag: the `memory.*` methods and the `memory.changed` notification (2.15, #1397), the `agent.memory.marked` event (2.16), the digest and proposal answers (2.17), pin suggestions and `memory.declinePin` (2.20) |
+| 2.15, 2.16, 2.17, 2.20, 2.190 | project memory, behind the `project-memory` flag: the `memory.*` methods and the `memory.changed` notification (2.15, #1397), the `agent.memory.marked` event (2.16), the digest and proposal answers (2.17), pin suggestions and `memory.declinePin` (2.20), `memory.history` (2.190, #1407) |
 | 2.30–2.41 | authoring, numbered on the held configuration branch: `workflowDrafts.create` and `listNew` (2.30), starters (2.31), dry-run prompts (2.32), `templates.create` (2.33), agent card fields (2.34), settings presentation (2.35), `agents.detect` (2.36), `templates.delete` (2.37), launch inputs on `setWorkflow` (2.38), `workflowDrafts.deleteWorkflow` (2.39) and `renameWorkflow` (2.40), `templates.rename` (2.41) |
 | 2.61–2.74 | agent sessions, numbered on the held Claude Agent SDK (2.60 up) and Codex app-server (2.70 up) branches: judge `networkHosts` and advice kinds (2.61, 2.64, 2.72, 2.74), `runs.restoreFiles` and its events (2.63), step `forkedFrom` (2.66), live sessions `runs.liveSession` and `runs.controlSession` with the `agent.session.controlled` event (2.70 on main; 2.67 on the Claude branch), `AgentView.usageLimits` (2.73) |
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
@@ -82,16 +82,26 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.166 | peer collaboration, behind the `peer-collaboration` flag: live presence on `peers.participants.list` (the values the schema always had, where an open participant read `unknown`); `peers.changed` also sent for presence-only changes, coalesced per scope, with the optional `reason: "presence"` and a `mailboxSeq` that may repeat; and a `peers.messages.list` cursor that names the last message handed out rather than a row count, so a write between pages neither repeats nor skips one (#2254). Landed after 2.168 |
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
+| 2.172 | mobile companion, behind the `mobile-companion` flag: phone gates. A `gate` marked `phone: continue-or-stop` whose graph proves one option continues past it and the other stops the run gains an optional `phoneGate` (`shape`, `workflowId`, `stepName`, `continueOptionId`, `stopOptionId`) on `OpenInputView`, and on the mobile attention item and answer presentation for a device that may answer it; `ANSWER_CONTINUE` and `ANSWER_STOP` join `MOBILE_CONSEQUENCES`. Clients detect it by the member, not by the minor (#476). Landed after higher minors (2.179 and later), so a daemon at 2.173 or later does not by that alone have it |
 | 2.173 | evals, behind the `evals` flag: `RunSummaryView.evalTrial`, which marks a run as part of an eval trial, and the `evalTrials` filter on `runs.list` and `inputs.list`, which leave trials out unless asked (#2465). 2.172 is assigned to #476. Landed after 2.179 |
 | 2.174 | evals, behind the `evals` flag: the reads `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get` (with the report) and `evals.trials.list`, under `runs.read` (#2474). Landed after 2.200 |
 | 2.175 | evals, behind the `evals` flag: `evals.plan`, `evals.start` and `evals.regrade` under `runs.start`, and `evals.cancel` under `runs.control`; absent on `--read-only`, and a person's alone (#2474). Landed after 2.200 |
 | 2.176 | evals, behind the `evals` flag: the `evals.changed` notification (#2474). Landed after 2.200 |
+| 2.177 | evals, behind the `evals` flag: `evals.suites.get`, `evals.suites.choices`, `evals.suites.check` and `evals.suites.save` under `config.write`, and `evals.cases.fromRun` under `runs.read` and `artifacts.read`; absent on `--read-only`, and a person's alone (#2476). Landed after 2.200 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.180 | feedback triggers, behind the `feedback-triggers` flag: `triggers.settleEffect` (`triggers.manage`), which stops a push or comment whose outcome Orrery cannot decide, so its pull request can take new feedback, and the effect reason `settled-by-person` (#454). Landed after 2.201, so ask `hello.methods` for it. |
+| 2.181 | live sessions: optional `tasksUnavailable: true` in the diagnostics of `runs.liveSession`, when the agent did not list its background tasks. A Codex app-server session reports its background terminals as `tasks` and takes the `stop-task` control (#1652). Landed after 2.200, so ask for the field, never the minor |
 | 2.182 | a new source for `workflowDrafts.create`: `from: { kind: "run", runId }` makes a draft of the graph a one-off run recorded, and `workflowDrafts.listNew` answers the optional `sources`, the kinds of `from` the daemon takes (#2446). A client offers a run only where `sources` has it: 2.183, 2.193 and 2.200 landed first, so the version does not say |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
+| 2.185 | an optional `tokens` on the `usage` of a `runs.get`'s `operations` (`RunTokensViewSchema`): the input, cached input and output tokens the run's own agent sessions reported, how many sessions that counts and how many of those leave work out; and `tokens` beside `cost` on an `agent.update` (#345). 2.172-2.178, 2.180-2.182 and 2.184 are assigned to other changes |
+| 2.187 | the daemon dashboard, behind the `daemon-dashboard` flag: optional `configuredMembers` in a hub's `dashboard.fleet` packet (dashboard schema minor 4), the member ids its saved configuration lists while they are not the ones the running daemon reads, so a restart is pending (#2331). 2.184-2.186 are assigned to other changes. It landed after 2.200, so ask for the field, never the minor |
 | 2.188 | agent-designed UI, behind the `agent-ui` flag: an optional `subject` (`{ idKind, id, workflowId? }`) on the `rows` of a `ui.data.query` answer, the one object every row belongs to. Sent for `run.steps` (the run, with the workflow it ran) and `workflow.nodes` (the workflow), so a client can open the step or the node a row names (#2253). The view spec stays 1.1. 2.180-2.182 and 2.184-2.187 are assigned to other changes. Landed after 2.200 |
+| 2.189 | what answers in a coordinator thread, behind the `coordinator` flag: the optional `host` (`agentId`, `model`) on an open thread's view, and on `coordinator.threads.list` with the agent alone. The agent is the one configured now and the model the one the thread's session last reported; a `host` without `agentId` means no coordinator agent is configured, and no `host` an older daemon (#2255). 2.172–2.178, 2.180–2.182 and 2.184–2.188 are assigned to other changes |
+| 2.192 | removes `templates.assign`, which rewrote a workflow file outside its draft (#1810); a client reads `hello.methods`, where it was already absent on a read-only daemon. `inputs.answer`'s recorded-but-not-continued refusal gains `details.executionDenied: "AUTH_FORBIDDEN"`, for the run's own principal, when the credential running the run was narrowed rather than revoked (#409). 2.180-2.191 are assigned to other changes |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
+| 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
+| 2.201 | hooks, behind the `hooks` flag: `hooks.test` may answer `containment: "job-object"`, the Windows route, and its answer, a delivery of `hooks.deliveries.list` and `hook.ran` may carry `assurance: "job"` beside `completion: "observed"` (the hook's Job Object was shown empty; accepted, but not `verified`). The two answers' schemas are strict, so both values go only to a client that sends the new optional `assurance: true`; anyone else, and any `hook.ran` reader without the field, sees the bare `observed`. A daemon without the parameter refuses it, so a client sends it only to one whose `hello.hookFields` lists `assurance`, whatever its minor (#2073). 2.172–2.178, 2.180–2.182 and 2.184–2.199 are assigned to other work |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -404,7 +414,7 @@ The conditions use these words:
 | `inputs.revisionPending` | `runs.read` | writable, token, identity, the revision services |
 | `inputs.revise`, `inputs.replaceRevision` | `inputs.answer` and `runs.control` | writable, token, identity, the revision services |
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
-| `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
+| `templates.create`, `templates.variant`, `templates.save`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
 | `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow`, `workflowDrafts.renameWorkflow` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.dryRun` | `config.write`, `config.read` and `runs.start` | writable, generations, identity |
@@ -413,7 +423,7 @@ The conditions use these words:
 | `remotes.list`, `remotes.binding` | `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `remotes.tailnetBinding` | `config.read` | a remotes source, flag `tailnet-hosts` |
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
-| `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
+| `memory.list`, `memory.get`, `memory.digest`, `memory.history` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` | `devices.manage` | a devices source, which `orrery serve` builds only with flag `mobile-companion` on a token daemon |
 | `devices.pairClaim`, `devices.pairStatus` | the mobile grant `mobile.pair`, which only a device's pairing credential holds | a devices source (flag `mobile-companion`) |
 | `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention`, `mobile.artifact` | the mobile grant `mobile.read`, which only an enrolled device's credential holds | a devices source (flag `mobile-companion`) and the operator read sources with a lease store |
@@ -427,11 +437,14 @@ The conditions use these words:
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
 | `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
-| `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
-| `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
+| `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
+| `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
+| `triggers.settleEffect` | `triggers.manage` | as `triggers.setEnabled`, on a daemon that runs the triggers (2.180) |
 | `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get`, `evals.trials.list` | `runs.read` | an evals source, flag `evals` |
 | `evals.plan`, `evals.start`, `evals.regrade` | `runs.start`, and a person | writable, an evals source, flag `evals` |
 | `evals.cancel` | `runs.control`, and a person | writable, an evals source, flag `evals` |
+| `evals.suites.get`, `evals.suites.choices`, `evals.suites.check`, `evals.suites.save` | `config.write` and `config.read`, and a person | writable, a configuration directory, flag `evals` |
+| `evals.cases.fromRun` | `runs.read` and `artifacts.read`, and a person | writable, a configuration directory, flag `evals` |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
@@ -509,7 +522,7 @@ params: { client: string; protocol: { major, minor }; fallback?: { major, minor 
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[];
           sessionSlots?; deployment?; admitFields?: string[]; hostReadingMethods?: string[];
-          store? }
+          hookFields?: string[]; store? }
 ```
 
 The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
@@ -519,7 +532,9 @@ the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists 
 `runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
 #339) is the store's metadata backend and whether the app may switch it;
 `hostReadingMethods` (2.200, #1819) lists which of `operator.hostResources` and
-`dashboard.overview` take the optional `protocol`, for a caller that may call them.
+`dashboard.overview` take the optional `protocol`, for a caller that may call them;
+`hookFields` (2.201, #2073) lists the optional `hooks.test` and `hooks.deliveries.list`
+parameters it takes, present when it serves hooks.
 
 **The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before
 the rename as well ([`legacy-wire.ts`](src/legacy-wire.ts)), and a reader takes either name.
@@ -1778,7 +1793,8 @@ Workflow launch authority alone does not make those workspace documents accessib
 `workflows.validateInputs` returned; a stale revision is `WORKFLOW_INVALID`.
 `expectedConfigGeneration` names the active configuration generation the caller reviewed.
 If another one is active the launch is refused with `CONFIG_STALE` ("active configuration
-changed; refresh before launching"), and a daemon without configuration generations
+changed; refresh before launching"), unless the two record the same configuration, as they do on
+either side of a restart that changed nothing (#2677); and a daemon without configuration generations
 refuses the guard with `NOT_SUPPORTED`.
 
 **Under default `orrery serve`, `runs.start` is a durable admission.** Where retry admission
@@ -2645,9 +2661,6 @@ templates.create    { target; expectedCatalogRevision; expectedConfigGeneration;
                                                           → { key; path; text }   // 2.33
 templates.save      { candidate: TemplateCandidate; candidateRevision }
                                                           → { status: "saved"; candidateRevision; snapshot: TemplateCatalog }
-templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration; key;
-                      expectedSourceRevision; templateId; version; validateOnly?; candidateRevision? }
-                                                          → { written; candidateRevision; snapshot: TemplateCatalog }
 templates.publish   { target; expectedCatalogRevision; expectedConfigRevision;
                       expectedConfigGeneration; validateOnly? }
                                                           → ConfigApplyResult
@@ -2668,8 +2681,11 @@ TemplateCatalog: { target; catalogRevision; contextRevision; configRevision; gen
 Saving and activating stay apart, as `config.set` and `config.apply` do. `templates.save`
 writes one exact reviewed source and activates nothing. `templates.publish` validates the
 saved catalog and applies it as a new configuration generation, returning `config.apply`'s
-result; generations already admitted keep their instructions. `templates.assign` points a
-workflow node at a template, which changes that workflow's version. Every write is fenced by
+result; generations already admitted keep their instructions. None of these methods chooses
+the template a workflow step uses. `templates.assign`, which wrote the workflow file directly, was
+removed in 2.192. In its place, edit the workflow's draft: `workflowDrafts.open`, then
+`workflowDrafts.apply` with `{ op: "updateNode", id, set: { template }, unset: ["prompt"] }`,
+then `review` and `publish`, which bumps the workflow's version and applies it. Every write is fenced by
 the config, catalog, source and generation revisions it names, and a moved one is
 `CONFIG_STALE`. An asset's `source` is `{ state: "available", text }` or
 `{ state: "withheld" }`. Preview renders only the fixture values and artifact bodies it is
@@ -3169,7 +3185,19 @@ can have been charged and be missing here, and that judge is asked again, and ch
 experiment goes on. The suite's cost limit is checked against the recorded sum before each trial, so
 it is not a hard cap either.
 
-**Who.** The four writes are a person's. The coordinator, a hook, a dashboard session, and a
+**Writing suites.** Added in **2.177** (#2476); `eval-suites.ts` has the schemas. A *document* is a
+suite as its file says it, with no default filled in, and may be unfinished. `evals.suites.get`
+answers one with the `revision` of the file's bytes. `evals.suites.check` says what is wrong with a
+document, by the path of the field, and what the workflows it names take, ask and make, so a client
+can check while a person types. `evals.suites.save` sends the whole document back with the revision
+it was read at, or `null` to make a new file. The daemon changes only what differs, so comments,
+order and layout stay; `REVISION_STALE` means someone else changed the file, and nothing was
+written. A document that is a suite is saved even when it has problems that stop it from running,
+which the answer's `view` lists, except that a value for a protected input is always refused.
+`evals.cases.fromRun` gives a finished run as an item for a document's `cases`, with the inputs it
+could not copy and why.
+
+**Who.** The writes, `evals.plan` and the methods of 2.177 are a person's. The coordinator, a hook, a dashboard session, and a
 credential that sees only the runs it started (the `client` preset: a bot, a trigger, another
 daemon) get `AUTH_FORBIDDEN`, whatever they hold. A phone's credential reaches none of `evals.*`.
 

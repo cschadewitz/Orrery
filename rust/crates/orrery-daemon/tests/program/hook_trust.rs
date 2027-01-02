@@ -100,7 +100,7 @@ impl Host {
                 assert_eq!(r#ref, hook.r#ref);
                 reason
             }
-            HookTrustCheck::Trusted(trusted) => panic!("trusted: {trusted:?}"),
+            HookTrustCheck::Trusted(_) => panic!("{} may run", hook.r#ref),
         }
     }
 
@@ -204,6 +204,7 @@ fn lets_it_go_on() -> HookCommandResult {
         exit_code: Some(0),
         signal: None,
         completion: HookCompletion::Verified,
+        assurance: None,
         completion_reason: None,
         containment: None,
         refusal: None,
@@ -393,6 +394,7 @@ fn a_forged_record_is_not_trusted_without_a_private_pinned_copy() {
             definition: &hook.definition,
             program_digest: Some(&digest),
             interpreter_path: Some(&shell),
+            server_definition: None,
         });
         let record = json!({
             "ref": hook.r#ref,

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{OrreryError, Result, finish};
 use orrery_core::memory::{
-    BriefOptions, MemoryBrief, MemoryCounts, MemoryEntryRef, MemoryHold, MemoryRankCount, MemoryReader,
+    BriefOptions, MemoryBrief, MemoryCounts, MemoryEntryRef, MemoryHold, MemoryMove, MemoryRankCount, MemoryReader,
     MemorySearchOptions, MemorySearchResult, MemorySessionPlace, MemoryState, ScopedMemory, compose_brief,
-    memory_confirmations, memory_entries, search_memory, select_memory,
+    memory_confirmations, memory_entries, memory_moves, search_memory, select_memory,
 };
 use orrery_js::{date, string};
 use orrery_model::{MemoryEntry, MemoryEventPayload, MemoryOriginKind, MemoryOwner, MemoryStatus, MutationActor};
@@ -329,6 +329,24 @@ impl MemoryService {
         let entries = self.list(actor).await?;
         let found = entries.into_iter().find(|entry| entry.id == entry_id);
         found.ok_or_else(|| entry_refusal("not-found", format!("no memory entry {entry_id}"), entry_id))
+    }
+
+    /// The moves an entry `actor` may see has made, oldest first (#1407), or `not-found` exactly as
+    /// [`get`](Self::get) answers. Whether it is still there is decided by the same read of the journal
+    /// its moves come from, so a forget that lands after `get` ends the history too, its purge done or
+    /// not. Whose it is never changes, so that is `get`'s to decide.
+    pub async fn history(&self, actor: &MutationActor, entry_id: &str) -> Result<Vec<MemoryMove>> {
+        self.get(actor, entry_id).await?;
+        let kept = self.find(entry_id, false).await?.kept;
+        let moves = memory_moves(&self.journal_events(kept).await?, entry_id);
+        if moves.is_empty() {
+            return Err(entry_refusal(
+                "not-found",
+                format!("no memory entry {entry_id}"),
+                entry_id,
+            ));
+        }
+        Ok(moves)
     }
 
     /// What was learned for `actor` in a period (#1403): the notes the admission policy made active,

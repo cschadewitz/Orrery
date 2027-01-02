@@ -155,7 +155,10 @@
 //! fire is asked once more, synchronously, with no await before the prompt: the credential in force
 //! with the very grant its run was read under at wake (`watch_grant_holds`). A fire that fails either
 //! check is recorded withheld (`watch.withheld`), its watch ends (`authority`, `unreadable`), and no
-//! prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). That turn may only read, call
+//! prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). No turn starts for a fire
+//! while every coordinator session is answering in another thread: it waits for one to be free. A turn that
+//! failed, or that a restart or the daemon's close cut off, before it notified or proposed anything told
+//! nothing, and its fires get another turn, `COORDINATOR_WATCH_TELLS_MAX` at most (#2676). That turn may only read, call
 //! `notify_user` and turn a watch off: anything else is refused before the gateway, and a change a
 //! mandate can cover is decided by an active mandate under the action lock or refused, with nothing
 //! left waiting as a card (`action.withdrawn` if the mandate stopped covering it while it was
@@ -177,9 +180,9 @@
 //! grant and the link's ownership before it is recorded, at wake (with the thread's approval of the
 //! daemon and its store), and synchronously at dispatch (`linked_watch_refusal`).
 //!
-//! The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
-//! token does not exist yet, so the method refuses every caller (`session-credential-required`):
-//! no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
+//! The wire `coordinator.tools.call` refuses every caller (`session-credential-required`): the
+//! coordinator's session reaches the gateway in process, no other host serves its tools (ADR 0014),
+//! and no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
 //! thread's owner with what the gateway offers them.
 //!
 //! From packages/daemon/src/coordinator/service.ts.
@@ -226,7 +229,7 @@ use crate::coordinator_model::{
     revoke_coordinator_mandate,
 };
 use crate::gateway::{CoordinatorMandateLimits, CoordinatorTools};
-use crate::host::{CoordinatorHost, CoordinatorHostConfig, HostedSession};
+use crate::host::{CoordinatorHost, CoordinatorHostConfig, HostedSession, ReservedSession};
 use crate::memory::CoordinatorMemory;
 use crate::watches::{CoordinatorWatchSource, LINKED_WATCH_POLL_MS};
 
@@ -413,9 +416,17 @@ struct Live {
     session_key: RefCell<String>,
     /// The agent's own id for the thread's last session, asked for again on the next open.
     resume_id: RefCell<Option<String>>,
+    /// The model the thread's last session reported when it ended.
+    model: RefCell<Option<String>>,
+    /// The agent of the thread's last session.
+    model_of: RefCell<Option<String>>,
     idle: RefCell<Option<Timeout>>,
     last_used: Cell<i64>,
     turn: RefCell<Option<Rc<RunningTurn>>>,
+    /// A watch's turn is being started (#2676): its session is not idle, though no turn runs yet.
+    waking: Cell<bool>,
+    /// The slot a watch's turn took before it started, for the session that turn opens (#2676).
+    reserved: RefCell<Option<ReservedSession>>,
     /// Serializes send, cancel and close on the thread.
     lock: Mutex<()>,
 }
@@ -523,6 +534,8 @@ struct Service {
     linked_polls: RefCell<HashMap<String, Rc<LinkedPoll>>>,
     /// A thread's next wake-up, once its wake-up rate allows one.
     wake_timers: RefCell<HashMap<String, Timeout>>,
+    /// The threads whose fires wait for a coordinator slot (#2676), the longest waiting first.
+    slot_waiters: RefCell<IndexSet<String>>,
     watching: RefCell<Option<Subscription>>,
 }
 
@@ -578,6 +591,7 @@ impl CoordinatorService {
             watch_queued: RefCell::default(),
             linked_polls: RefCell::default(),
             wake_timers: RefCell::default(),
+            slot_waiters: RefCell::default(),
             watching: RefCell::default(),
         }));
         let me = service.clone();
@@ -751,7 +765,7 @@ impl CoordinatorService {
             service.linked_polls.take();
             service.wake_timers.take();
             me.ready().await;
-            me.close_all("daemon-closing", None).await;
+            me.close_all(COORDINATOR_DAEMON_CLOSING, None).await;
             // A call in flight records how it came out before the daemon goes.
             service.action_locks.idle().await;
         })
@@ -882,7 +896,15 @@ impl CoordinatorModel for CoordinatorService {
         actor: Option<&MutationActor>,
     ) -> Result<CoordinatorThreadsListResult> {
         self.ready().await;
-        self.0.threads.list(params, actor).await
+        let host = CoordinatorHostView {
+            agent_id: self.config().and_then(|config| config.host.agent),
+            model: None,
+        };
+        let listed = self.0.threads.list(params, actor).await?;
+        Ok(CoordinatorThreadsListResult {
+            host: Some(host),
+            ..listed
+        })
     }
 
     async fn get(
@@ -891,7 +913,7 @@ impl CoordinatorModel for CoordinatorService {
         actor: Option<&MutationActor>,
     ) -> Result<CoordinatorThreadResult> {
         self.ready().await;
-        self.0.threads.get(params, actor).await
+        Ok(self.with_host(self.0.threads.get(params, actor).await?))
     }
 
     async fn open(
@@ -900,7 +922,7 @@ impl CoordinatorModel for CoordinatorService {
         actor: Option<&MutationActor>,
     ) -> Result<CoordinatorThreadResult> {
         self.ready().await;
-        self.0.threads.open(params, actor).await
+        Ok(self.with_host(self.0.threads.open(params, actor).await?))
     }
 
     async fn close(
@@ -960,10 +982,11 @@ impl CoordinatorModel for CoordinatorService {
     ) -> Result<CoordinatorToolsCallResult> {
         self.ready().await;
         self.owned(&params.thread_id, required(actor)?).await?;
-        // TODO(#1855): answer the stdio host's per-session token here, for its own thread only.
+        // No route serves the coordinator's tools over the wire (ADR 0014, "The host route"), so no
+        // credential that could make this call exists.
         Err(OrreryError::new(
             orrery_base::ErrorCode::NotSupported,
-            "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue yet; its session reaches the gateway in process",
+            "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue; its session reaches the gateway in process",
         )
         .with_details(json!({ "threadId": params.thread_id, "reason": "session-credential-required" })))
     }

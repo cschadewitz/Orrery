@@ -34,7 +34,7 @@
  * one that closed them is not seen. An empty leaf and closed pipes therefore show only what stayed
  * observable, not that every descendant stopped: membership of the leaf is not enforced
  * independently of the hook's account. So this route's best is `completion: observed`, with
- * `HOOK_CGROUP_OBSERVED_REASON`, which `requireVerifiedCompletion` refuses; it is chosen only on a
+ * `HOOK_CGROUP_OBSERVED_REASON`, which `requireAcceptedCompletion` refuses; it is chosen only on a
  * host without the pid namespace (`HOOK_CONTAINMENT_ORDER`), which has no such exit and is the
  * only route that gives `verified`. docs/hooks.md "Containment" says so.
  */
@@ -59,7 +59,7 @@ import { parseMountInfo } from "../codex-exec-isolation.js";
 import type { HookCommandLine } from "./command-line.js";
 import { HOOK_CGROUP_OBSERVED_REASON, hookEndCompletion, type HookCompletion } from "./completion.js";
 import type { HookContainment, HookContainmentProbe, HookLaunch, HookLaunchSettled } from "./containment.js";
-import { HOOK_HOLDER, hookHolderChannel } from "./holder.js";
+import { HOOK_HOLDER, HOOK_HOLDER_ENV, hookHolderChannel } from "./holder.js";
 import { HOOK_STOP_GRACE_MS } from "./process-tree.js";
 
 /** Leaves are named so; never anything else in the daemon's cgroup. */
@@ -230,7 +230,7 @@ function launchInCgroup(
   }
   const child = spawn(process.execPath, ["-e", HOOK_HOLDER], {
     cwd: "/",
-    env: {},
+    env: HOOK_HOLDER_ENV,
     stdio: ["pipe", "pipe", "pipe", "pipe"],
     shell: false,
     detached: true,

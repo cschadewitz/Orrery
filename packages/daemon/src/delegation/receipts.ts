@@ -43,6 +43,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeSync,
 } from "node:fs";
 import { hostname } from "node:os";
@@ -185,7 +186,13 @@ function breakIfAbandoned(file: string): void {
   rmSync(aside, { force: true });
 }
 
+/** Whether a parent run is still going on (running, waiting or paused): it may yet use its delegations. */
+export type ParentActive = (parentRunId: string) => Promise<boolean>;
+
 export class DelegationReceipts {
+  /** The files `open` saw settled, by name, with what tells one version of a file from the next. */
+  private readonly settledFiles = new Map<string, string>();
+
   constructor(readonly dir: string) {}
 
   private file(parentRunId: string, delegationId: string): string {
@@ -280,7 +287,7 @@ export class DelegationReceipts {
         const receipt = DelegationReceiptSchema.parse(JSON.parse(readFileSync(join(this.dir, name), "utf8")));
         if (receipt.profile === profile && receipt.state === "reserved") this.unreserve(receipt);
       } catch {
-        // Unreadable, or moved on meanwhile: `unsettled` counts what is left.
+        // Unreadable, or moved on meanwhile: `inUse` counts what is left.
       }
     }
   }
@@ -385,31 +392,50 @@ export class DelegationReceipts {
   }
 
   /**
-   * How many delegations to `profile` (under `credentialId`, when given) are not settled yet:
-   * still submitting, running or being cancelled. A receipt that cannot be read counts, so an
-   * enrollment never strands what it cannot see.
+   * Every receipt that is not settled yet, and how many cannot be read. A file seen settled is
+   * not read again until it is replaced, so the daemon's clean-up can look often.
    */
-  unsettled(profile: string, credentialId?: string): number {
+  open(): { receipts: DelegationReceipt[]; unreadable: number } {
     let names: string[];
     try {
       names = readdirSync(this.dir).filter((n) => n.endsWith(".json"));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { receipts: [], unreadable: 0 };
       throw error;
     }
-    let count = 0;
+    const receipts: DelegationReceipt[] = [];
+    let unreadable = 0;
     for (const name of names) {
       try {
-        const receipt = DelegationReceiptSchema.parse(JSON.parse(readFileSync(join(this.dir, name), "utf8")));
-        if (
-          receipt.profile === profile &&
-          receipt.state !== "settled" &&
-          (credentialId === undefined || receipt.binding.credentialId === credentialId)
-        )
-          count++;
+        const file = join(this.dir, name);
+        const { ino, size, mtimeMs } = statSync(file);
+        const version = `${ino}:${size}:${mtimeMs}`;
+        if (this.settledFiles.get(name) === version) continue;
+        const receipt = DelegationReceiptSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+        if (receipt.state === "settled") this.settledFiles.set(name, version);
+        else receipts.push(receipt);
       } catch {
-        count++;
+        unreadable++;
       }
+    }
+    return { receipts, unreadable };
+  }
+
+  /**
+   * How many delegations to `profile` (under `credentialId`, when given) still matter to their
+   * parent: not settled, and of a parent run that `parentActive` says has not ended (#2606; left
+   * out, every parent counts as active). What an ended parent left behind is not in use: the
+   * daemon's clean-up settles it, under a later enrollment too where that one may (`cleanup.ts`).
+   * A receipt that cannot be read
+   * counts, so an enrollment never strands what it cannot see.
+   */
+  async inUse(profile: string, parentActive?: ParentActive, credentialId?: string): Promise<number> {
+    const { receipts, unreadable } = this.open();
+    let count = unreadable;
+    for (const receipt of receipts) {
+      if (receipt.profile !== profile) continue;
+      if (credentialId !== undefined && receipt.binding.credentialId !== credentialId) continue;
+      if (!parentActive || (await parentActive(receipt.parentRunId))) count++;
     }
     return count;
   }

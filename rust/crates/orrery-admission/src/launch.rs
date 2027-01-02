@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::Result;
+use orrery_model::{RunCoordinator, RunCoordinatorAttribution};
 use orrery_run::generation::WorkflowIdentity;
 use orrery_run::orchestrator::StartRunOptions;
 
@@ -23,6 +24,10 @@ pub struct LaunchSelection {
     pub workflow_version: Option<String>,
     pub expected_workflow_revision: Option<String>,
     pub expected_config_generation: Option<String>,
+    /// `expected_config_generation` may be from before a restart of this daemon, when nothing it recorded
+    /// changed (#2677). Only for a start the coordinator proposed and a person approved: anyone else names
+    /// the generation they read from this daemon, and is refused one that is not in use.
+    pub across_restart: bool,
 }
 
 impl LaunchSelection {
@@ -44,8 +49,15 @@ impl LaunchSelection {
             workflow_version: None,
             expected_workflow_revision: None,
             expected_config_generation: None,
+            across_restart: false,
         }
     }
+}
+
+/// Whether this daemon's own coordinator makes a start, for an action a person approved: what
+/// `LaunchSelection::across_restart` is for. Only the daemon records `verified`, never a caller.
+pub(crate) fn by_own_coordinator(coordinator: Option<&RunCoordinator>) -> bool {
+    coordinator.is_some_and(|by| by.attribution == RunCoordinatorAttribution::Verified)
 }
 
 /// What the check of a launch pinned.

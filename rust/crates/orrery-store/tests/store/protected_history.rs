@@ -14,7 +14,7 @@ use orrery_model::{OrreryEvent, OrreryEventInput};
 use orrery_store::{
     EventFilter, EventListener, EventObservation, EventRange, EventStore, EventSync, ExecutionStore,
     FileExecutionStore, InMemoryEventStore, InMemoryWorkflowVersionStore, JsonlEventStore, ObservationLimits,
-    ProtectedEventStore, WorkflowVersionStore,
+    ProtectedEventStore, RunMemo, WorkflowVersionStore,
 };
 use orrery_sys::fs::faults;
 use pretty_assertions::assert_eq;
@@ -80,6 +80,9 @@ impl EventStore for Interposed {
     async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
         self.pages.set(self.pages.get() + 1);
         self.log.read_range(run_id, range).await
+    }
+    async fn revision(&self, run_id: &str) -> Result<Option<String>> {
+        self.log.revision(run_id).await
     }
     async fn list_runs(&self) -> Result<Vec<String>> {
         self.log.list_runs().await
@@ -223,6 +226,46 @@ async fn refuses_tampered_or_missing_private_material_before_synchronizing() {
         f.public.after_sync.replace(Some(Box::new(|| panic!("synchronized"))));
         assert_code(synchronize(&f.events, &f.created).await, ErrorCode::RunState);
         assert_eq!(snapshot(&f.file), before, "{what}");
+    }
+}
+
+/// What `RunMemo` keeps of a run (#2683) is not given while a read of the run would be refused.
+#[tokio::test(flavor = "local")]
+async fn gives_no_kept_answer_for_a_run_whose_private_records_are_gone_or_damaged() {
+    for what in ["inputs", "key", "payload"] {
+        let f = fixture(true).await;
+        let file = match what {
+            "inputs" => format!("{}/run.inputs.json", f.private),
+            "key" => format!("{}/.execution-key", f.private),
+            _ => {
+                let set = json!({ "runId": "run", "type": "vars.set", "payload": { "vars": { "echoed": SECRET } } });
+                f.original(&f.events.append(typed(set)).await.unwrap())
+            }
+        };
+        let (memo, reads) = (RunMemo::<usize>::default(), Cell::new(0));
+        let read = async || {
+            reads.set(reads.get() + 1);
+            Ok(f.events.read("run").await?.len())
+        };
+        let length = memo.get(&f.events, "run", read).await.unwrap();
+        f.public.pages.set(0);
+        assert_eq!(memo.get(&f.events, "run", read).await.unwrap(), length);
+        // The kept answer cost no look into the log.
+        assert_eq!((reads.get(), f.public.pages.get()), (1, 0));
+        let sealed = std::fs::read(&file).unwrap();
+        tamper(&file);
+        assert_code(memo.get(&f.events, "run", read).await, ErrorCode::RunState);
+        std::fs::remove_file(&file).unwrap();
+        assert_code(memo.get(&f.events, "run", read).await, ErrorCode::RunState);
+        // Put back, it is the run it was.
+        write(&file, sealed);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        assert_eq!(memo.get(&f.events, "run", read).await.unwrap(), length, "{what}");
+        assert_eq!(reads.get(), 1);
     }
 }
 

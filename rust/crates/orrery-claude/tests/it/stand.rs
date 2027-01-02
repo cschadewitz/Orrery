@@ -54,7 +54,7 @@ impl Stand {
         let preflight = ClaudeSdkPreflight {
             executable: stand_in(),
             probe: ClaudeProbe {
-                version: "2.1.357".into(),
+                version: "2.1.358".into(),
                 auth_method: "claude.ai".into(),
                 api_provider: "firstParty".into(),
             },

@@ -111,26 +111,26 @@
 {"case":"111","input":"dashboard","output":{"presentation":{"label":"Dashboard","tier":"hidden","group":"remotes"},"needsOwn":true}}
 {"case":"112","input":"dashboard.members","output":{"presentation":{"label":"Dashboard hub members","tier":"hidden","group":"remotes"},"needsOwn":false}}
 {"case":"113","input":"mobile","output":{"presentation":{"label":"Mobile companion","tier":"hidden","group":"internals"},"needsOwn":true}}
-{"case":"114","input":"memory","output":{"presentation":{"label":"Project memory","tier":"hidden","group":"internals"},"needsOwn":true}}
-{"case":"115","input":"memory.privateEntries","output":{"presentation":{"label":"Private entries","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"116","input":"memory.repo","output":{"presentation":{"label":"Repository memory","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"117","input":"memory.briefTokens","output":{"presentation":{"label":"Brief size","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"118","input":"memory.search","output":{"presentation":{"label":"Memory search","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"119","input":"memory.marks","output":{"presentation":{"label":"Memory marks","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"120","input":"memory.learningPaused","output":{"presentation":{"label":"Learning paused","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"121","input":"memory.admission","output":{"presentation":{"label":"Memory admission","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"122","input":"memory.consolidate","output":{"presentation":{"label":"Consolidation","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"123","input":"memory.consolidate.enabled","output":{"presentation":{"label":"Consolidation on","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"124","input":"memory.consolidate.workflow","output":{"presentation":{"label":"Consolidation workflow","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"125","input":"memory.consolidate.agent","output":{"presentation":{"label":"Consolidation agent","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"126","input":"memory.consolidate.model","output":{"presentation":{"label":"Consolidation model","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"127","input":"memory.consolidate.evidenceChars","output":{"presentation":{"label":"Evidence size","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"128","input":"memory.consolidate.maxBudgetUsd","output":{"presentation":{"label":"Spend cap per request","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"129","input":"memory.promotion","output":{"presentation":{"label":"Promotion","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"130","input":"memory.promotion.pinKinds","output":{"presentation":{"label":"Kinds pinned","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"131","input":"memory.promotion.pinConfirmations","output":{"presentation":{"label":"Confirmations to pin","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"132","input":"memory.promotion.pinReads","output":{"presentation":{"label":"Reads to pin","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"133","input":"memory.promotion.fadeDays","output":{"presentation":{"label":"Days to fade","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"114","input":"memory","output":{"presentation":{"label":"Project memory","tier":"advanced","group":"memory","help":"Experimental. Used only while the project-memory feature is on in this daemon."},"needsOwn":true}}
+{"case":"115","input":"memory.privateEntries","output":{"presentation":{"label":"Private notes in sessions","tier":"advanced","group":"memory","help":"Agent sessions here may be told notes marked private. Off, they are told shareable notes only."},"needsOwn":true}}
+{"case":"116","input":"memory.repo","output":{"presentation":{"label":"Repository","tier":"advanced","group":"memory","help":"The remote that names this repository, for notes that apply to it. Without one, no note is kept for a repository here."},"needsOwn":true}}
+{"case":"117","input":"memory.briefTokens","output":{"presentation":{"label":"Brief size","tier":"advanced","group":"memory","help":"The most a step is told from memory, in tokens, pinned notes included."},"needsOwn":true}}
+{"case":"118","input":"memory.search","output":{"presentation":{"label":"Search during a step","tier":"advanced","group":"memory","help":"Agents may search memory while they work."},"needsOwn":true}}
+{"case":"119","input":"memory.marks","output":{"presentation":{"label":"Marks and proposals","tier":"advanced","group":"memory","help":"Agents may mark what matters and propose notes."},"needsOwn":true}}
+{"case":"120","input":"memory.learningPaused","output":{"presentation":{"label":"Pause learning","tier":"advanced","group":"memory","help":"Nothing new is learned or made active on its own. What memory holds is still used."},"needsOwn":true}}
+{"case":"121","input":"memory.admission","output":{"presentation":{"label":"Learned notes","tier":"advanced","group":"memory","help":"ask: a person accepts each one. auto: a note its owner said word for word in two different actions becomes active on its own, and can be undone."},"needsOwn":true}}
+{"case":"122","input":"memory.consolidate","output":{"presentation":{"label":"Learning from finished requests","tier":"advanced","group":"memory"},"needsOwn":true}}
+{"case":"123","input":"memory.consolidate.enabled","output":{"presentation":{"label":"Learn from finished requests","tier":"advanced","group":"memory","help":"After a request ends, an agent reads its record and proposes notes. It spends an agent turn per request."},"needsOwn":true}}
+{"case":"124","input":"memory.consolidate.workflow","output":{"presentation":{"label":"Learning workflow","tier":"advanced","group":"memory"},"needsOwn":true}}
+{"case":"125","input":"memory.consolidate.agent","output":{"presentation":{"label":"Learning agent","tier":"advanced","group":"memory","help":"The configured reviewer when not set."},"needsOwn":true}}
+{"case":"126","input":"memory.consolidate.model","output":{"presentation":{"label":"Learning model","tier":"advanced","group":"memory"},"needsOwn":true}}
+{"case":"127","input":"memory.consolidate.evidenceChars","output":{"presentation":{"label":"Record size","tier":"advanced","group":"memory","help":"The most of a request's record the agent is shown, in characters. It does not limit what the turn costs."},"needsOwn":true}}
+{"case":"128","input":"memory.consolidate.maxBudgetUsd","output":{"presentation":{"label":"Spend cap per request","tier":"advanced","group":"memory","help":"In US dollars. Needs an agent on the Claude Agent SDK; any other agent is refused. No cap when not set."},"needsOwn":true}}
+{"case":"129","input":"memory.promotion","output":{"presentation":{"label":"Pinning and fading","tier":"advanced","group":"memory"},"needsOwn":true}}
+{"case":"130","input":"memory.promotion.pinKinds","output":{"presentation":{"label":"Kinds pinned without asking","tier":"advanced","group":"memory","help":"Empty: Orrery only suggests a pin and a person decides."},"needsOwn":true}}
+{"case":"131","input":"memory.promotion.pinConfirmations","output":{"presentation":{"label":"Confirmations before a pin","tier":"advanced","group":"memory"},"needsOwn":true}}
+{"case":"132","input":"memory.promotion.pinReads","output":{"presentation":{"label":"Reads before a pin","tier":"advanced","group":"memory"},"needsOwn":true}}
+{"case":"133","input":"memory.promotion.fadeDays","output":{"presentation":{"label":"Days before a note fades","tier":"advanced","group":"memory","help":"A learned note nobody confirmed and nothing read for this many days is marked stale."},"needsOwn":true}}
 {"case":"134","input":"feedbackTriggers","output":{"presentation":{"label":"Feedback triggers","tier":"hidden","group":"internals"},"needsOwn":true}}
 {"case":"135","input":"feedbackTriggers.verifyIsolation","output":{"presentation":{"label":"Sealed verify","tier":"hidden","group":"internals"},"needsOwn":false}}
 {"case":"136","input":"feedbackTriggers.verifyIsolation.toolchain","output":{"presentation":{"label":"Verify toolchain directories","tier":"hidden","group":"internals"},"needsOwn":false}}

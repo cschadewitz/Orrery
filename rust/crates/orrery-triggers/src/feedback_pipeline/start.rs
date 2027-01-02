@@ -18,6 +18,7 @@ use orrery_store::{
 use super::{
     FeedbackPipeline, FeedbackPipelineOptions, FeedbackPipelineWiring, FeedbackProfileDigest, create_feedback_pipeline,
 };
+use crate::feedback_control::FeedbackControl;
 use crate::feedback_intake::{FeedbackIntakeWiring, create_feedback_intake};
 use crate::feedback_reads::FeedbackReads;
 use crate::feedback_sealed_verify::{
@@ -44,6 +45,8 @@ pub struct FeedbackTriggersWiring {
     pub admissions: Option<Rc<dyn TriggerAdmissions>>,
     pub authorizer: Rc<Authorizer>,
     pub profile_digest: FeedbackProfileDigest,
+    /// Given the pipeline's settlement once it exists.
+    pub control: Option<FeedbackControl>,
     /// The trigger reads `serve` answers: given the poller's health and the pipeline's changes.
     pub reads: Option<FeedbackReads>,
     /// Tests: the host asked for sealed verify ([`feedback_sealed_verify`]); this system's by default.
@@ -153,6 +156,9 @@ pub async fn start_feedback_triggers(wiring: FeedbackTriggersWiring) -> Result<O
     if let Some(reads) = &wiring.reads {
         let polling = intake.clone();
         reads.attach_health(Rc::new(move || polling.health()));
+    }
+    if let (Some(control), Some(pipeline)) = (&wiring.control, &pipeline) {
+        control.attach_settle(pipeline);
     }
     intake.start();
     if let Some(pipeline) = &pipeline {

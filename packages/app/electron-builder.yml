@@ -68,6 +68,8 @@ extraResources:
       # `"type": "module"` manifest that makes it ESM (scripts/build-daemon.js).
       - "native-io-worker.js"
       - "package.json"
+      # The agent `orrery demo` runs instead of a model (#2687).
+      - "scripted-agent/main.js"
   # The Rust daemon (incubating, #2519), only where scripts/build-daemon.js was given one for this
   # platform and architecture. No release is: the directory is then missing, and nothing is copied.
   - from: "dist/rust-daemon/${os}-${arch}"
@@ -75,10 +77,11 @@ extraResources:
   # Starters (#1377): the standard workflows New workflow can start from, and the prompt
   # templates they use. This build's own files, read by the main process (workflow-starters.ts).
   # `address-feedback.yaml` is not a starter: it ships for feedback triggers (experimental, #1852),
-  # whose workspace config names it (docs/feedback-triggers.md, "Setting up a host"; #2325).
+  # whose workspace config names it (docs/feedback-triggers.md, "Setting up a host"; #2325). Nor is
+  # `memory-consolidate.yaml`, which `memory.consolidate` runs (docs/PROJECT-MEMORY.md; #2688).
   - from: ../../workflows
     to: starters/workflows
-    filter: ["ai-sdlc.yaml", "program.yaml", "plan-resume.yaml", "address-feedback.yaml"]
+    filter: ["ai-sdlc.yaml", "program.yaml", "plan-resume.yaml", "address-feedback.yaml", "memory-consolidate.yaml"]
   - from: ../../templates
     to: starters/templates
     filter: ["**/*.md"]
@@ -230,6 +233,7 @@ win:
           "diagnostics_clock.node",
           "diagnostics_storage.node",
           "first_run_windows.node",
+          "hook_job.node",
           "owned_fs.node",
           "manifest.json",
         ]

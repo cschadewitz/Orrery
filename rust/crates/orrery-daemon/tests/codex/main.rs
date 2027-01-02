@@ -27,6 +27,8 @@ mod questions;
 mod recovery;
 mod review;
 #[cfg(target_os = "linux")]
+mod sandbox_leftovers;
+#[cfg(target_os = "linux")]
 mod secrets_ssh;
 mod session;
 #[cfg(target_os = "linux")]

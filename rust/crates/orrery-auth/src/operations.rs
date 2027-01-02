@@ -323,7 +323,6 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("templates.delete", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.rename", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.save", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
-    ("templates.assign", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.publish", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     // Workflow drafts (#180) edit workflow files under the configuration directory: reading one
     // is a configuration read, and opening, editing and publishing one are configuration writes.
@@ -386,6 +385,7 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     // see; these grants are workspace-wide and only an unrestricted scope holds them.
     ("memory.list", needs(P::MemoryRead, R::Nothing)),
     ("memory.get", needs(P::MemoryRead, R::Nothing)),
+    ("memory.history", needs(P::MemoryRead, R::Nothing)),
     ("memory.add", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.supersede", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.pin", needs(P::MemoryWrite, R::Nothing).mutation()),
@@ -396,7 +396,7 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("memory.reject", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.undo", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.declinePin", needs(P::MemoryWrite, R::Nothing).mutation()),
-    // Mobile devices (#472, incubating flag `mobile-companion`): answered only with the flag on.
+    // Mobile devices (#472, experimental flag `mobile-companion`): answered only with the flag on.
     // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
     // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).
     ("devices.pairBegin", needs(P::DevicesManage, R::Nothing).mutation()),
@@ -514,6 +514,7 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("intake.get", needs(P::TriggersRead, R::Nothing)),
     // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
     ("triggers.setEnabled", needs(P::TriggersManage, R::Nothing).mutation()),
+    ("triggers.settleEffect", needs(P::TriggersManage, R::Nothing).mutation()),
     // Evals (#2474, incubating flag `evals`): answered only with the flag on. The service holds each
     // call to the workflows an experiment runs and to who started it (orrery-control's evals/access.rs),
     // and refuses the writes to anyone but a person, whatever grants they hold.
@@ -525,6 +526,12 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("evals.start", needs(P::RunsStart, R::Nothing).mutation()),
     ("evals.cancel", needs(P::RunsControl, R::Nothing).mutation()),
     ("evals.regrade", needs(P::RunsStart, R::Nothing).mutation()),
+    // Writing a suite (#2476, 2.177), which is a file of the workspace's configuration.
+    ("evals.suites.get", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.choices", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.check", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.save", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
+    ("evals.cases.fromRun", needs(P::RunsRead, R::Run).and(&[P::ArtifactsRead])),
     // The hook reads (#1938, experimental flag `hooks`): answered only with the flag on. Workspace
     // configuration, like `config.get`; a view never carries a command, an address or hook output.
     ("hooks.list", needs(P::ConfigRead, R::Nothing)),

@@ -144,7 +144,133 @@ fn waiting(source: &str, run_id: &str) -> MobileSourceAttention {
         owner: SourceOwner::Available,
         opened_at: "2026-01-01T00:00:00Z".to_owned(),
         artifact_ids: None,
+        phone_gate: None,
     }
+}
+
+// ------------------------------------------------------------------ phone gates
+
+/// A source of exactly these rows.
+struct Rows(Vec<MobileSourceAttention>);
+
+#[async_trait(?Send)]
+impl MobileAttentionProjection for Rows {
+    async fn read(&self, _: &Principal) -> Result<MobileAttention> {
+        Ok(MobileAttention {
+            items: self.0.clone(),
+            waiting: 0,
+        })
+    }
+}
+
+fn phone_gate(step_name: &str, stop_option_id: &str) -> MobilePhoneGate {
+    MobilePhoneGate {
+        shape: "continue-or-stop".to_owned(),
+        workflow_id: "release".to_owned(),
+        step_name: step_name.to_owned(),
+        continue_option_id: "ship".to_owned(),
+        stop_option_id: stop_option_id.to_owned(),
+    }
+}
+
+/// What `mobile.attention` sends of these rows.
+async fn attention_of(rows: Vec<MobileSourceAttention>, phone_gates: Option<MobilePhoneGates>) -> Result<Json> {
+    let source = MobileProjectionSource {
+        attention: vec![Rc::new(Rows(rows))],
+        ..leaky("w")
+    };
+    let mut options = MobileFacadeOptions::new(identity(), source, Rc::new(Anyone));
+    options.phone_gates = phone_gates;
+    let answer = MobileFacade::new(options).attention(&json!({}), &*owner()).await;
+    answer.map(|answer| answer["data"]["items"].clone())
+}
+
+#[test]
+fn sends_a_phone_gates_marker_only_where_the_device_may_answer_it() {
+    local(async {
+        let marked = |source: &str, run_id: &str| MobileSourceAttention {
+            phone_gate: Some(phone_gate("deploy", "halt")),
+            ..waiting(source, run_id)
+        };
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let phone_gates: MobilePhoneGates = {
+            let asked = asked.clone();
+            Rc::new(move |viewer, run_id| {
+                asked.borrow_mut().push(format!("{} {run_id}", viewer.enrollment_id));
+                Box::pin(async move { Ok(run_id != "other") })
+            })
+        };
+        let live = MobileSourceAttention {
+            lifetime: SourceLifetime::Live,
+            ..marked("gate", "live")
+        };
+        let rows = vec![
+            marked("gate", "mine"),
+            marked("gate", "other"),
+            waiting("gate", "unmarked"),
+            live,
+            marked("permission", "ask"),
+            marked("coordinator", "unknown"),
+        ];
+        let with_marker = |items: &Json| {
+            let items = items.as_array().unwrap().iter();
+            let marked = items.filter(|item| item.get("phoneGate").is_some());
+            marked.cloned().collect::<Vec<_>>()
+        };
+        let items = attention_of(rows.clone(), Some(phone_gates)).await.unwrap();
+        assert_eq!(items.as_array().map(Vec::len), Some(rows.len()));
+        let gate = json!({
+            "shape": "continue-or-stop",
+            "workflowId": "release",
+            "stepName": "deploy",
+            "continueOptionId": "ship",
+            "stopOptionId": "halt",
+        });
+        let [sent] = &with_marker(&items)[..] else {
+            panic!("one marker: {items}")
+        };
+        assert_includes(sent, json!({ "source": "gate", "runId": "mine", "phoneGate": gate }));
+        // Asked about each row that has a marker, and about no other.
+        let device = owner().current().unwrap().enrollment_id;
+        let expected = ["mine", "other", "live", "ask", "unknown"].map(|run_id| format!("{device} {run_id}"));
+        assert_eq!(asked.take(), expected);
+        // A daemon that serves no answers sends none.
+        let items = attention_of(rows, None).await.unwrap();
+        assert_eq!(with_marker(&items), Vec::<Json>::new());
+    });
+}
+
+#[test]
+fn leaves_off_a_marker_that_does_not_hold_to_the_contract_and_never_the_row() {
+    local(async {
+        let anyone: MobilePhoneGates = Rc::new(|_, _| Box::pin(async { Ok(true) }));
+        // Eighty code points are a step's name, however many UTF-16 units they take.
+        let (longest, longer) = ("\u{1F6F0}".repeat(80), "a".repeat(81));
+        for (gate, sent) in [
+            (phone_gate(&longest, "halt"), true),
+            (phone_gate(&longer, "halt"), false),
+            (phone_gate("", "halt"), false),
+            (phone_gate("deploy", "ship"), false),
+        ] {
+            let row = MobileSourceAttention {
+                phone_gate: Some(gate),
+                ..waiting("gate", "r")
+            };
+            let items = attention_of(vec![row], Some(anyone.clone())).await.unwrap();
+            assert_eq!(items.as_array().map(Vec::len), Some(1));
+            assert_eq!(items[0].get("phoneGate").is_some(), sent, "{items}");
+        }
+        // What cannot be found out is not a no: the whole read fails, in the fixed words.
+        let broken: MobilePhoneGates = Rc::new(|_, _| Box::pin(async { Err(OrreryError::plain(CANARY_OUTPUT)) }));
+        let row = MobileSourceAttention {
+            phone_gate: Some(phone_gate("deploy", "halt")),
+            ..waiting("gate", "r")
+        };
+        assert_fixed_error(
+            attention_of(vec![row], Some(broken)).await,
+            MobileErrorCode::MobileUnavailable,
+        );
+    });
 }
 
 // ------------------------------------------------------------------ mobile.artifact

@@ -21,7 +21,7 @@ use std::rc::Rc;
 
 use orrery_base::{Clock, Logger, Result, node_path, system_clock};
 use orrery_store::{
-    FileClaimStore, FileExecutionStore, FileLeaseStore, FileWorkflowVersionStore, JsonlMailboxJournal,
+    FileClaimStore, FileExecutionStore, FileLeaseStore, FileMediaStore, FileWorkflowVersionStore, JsonlMailboxJournal,
     JsonlMemoryJournal, PlanStores, ProtectedEventStore, SQLITE_STORE_CAPABILITIES, StoreBackend, Stores,
     file_tool_telemetry_store, recorded_sqlite_binding, recorded_store_backend, refuse_other_backend,
 };
@@ -139,6 +139,7 @@ pub fn sqlite_stores(dir: &str, options: SqliteStoresOptions) -> Result<Stores> 
         ))),
         // Files too: the peer mailbox is a journal of its own, beside the database.
         peers: Some(Rc::new(JsonlMailboxJournal::new(dir, clock, options.logger))),
+        media: Some(Rc::new(FileMediaStore::new(dir))),
         capabilities: Some(SQLITE_STORE_CAPABILITIES),
         unit_of_work: Some(Rc::new(unit_of_work)),
         close: Some(Rc::new(move || db.close())),

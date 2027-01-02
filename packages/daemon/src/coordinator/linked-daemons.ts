@@ -633,7 +633,8 @@ export class LinkedDaemons {
       );
     }
     const file = enrollmentFile(this.options.configDir, id, "coordinator");
-    if (enrollmentInProgress(file))
+    // The remote's one enrollment lock stands beside its delegation record, whatever the purpose.
+    if (enrollmentInProgress(enrollmentFile(this.options.configDir, id)))
       throw new Refused("not-enrolled", `Remote ${id} is being enrolled for the coordinator now; nothing was sent.`);
     let record: Enrollment | undefined;
     try {

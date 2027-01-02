@@ -34,6 +34,9 @@ vi.mock("electron", async () => {
     },
     ipcMain: Object.assign(shell.events, { handle: vi.fn() }),
     nativeTheme: { on: vi.fn() },
+    // Used with the `remote-files` flag on (#2537).
+    protocol: { registerSchemesAsPrivileged: vi.fn() },
+    session: { defaultSession: { protocol: { handle: vi.fn() }, webRequest: { onBeforeSendHeaders: vi.fn() } } },
     dialog: {},
     Menu: {},
     Notification: {},

@@ -2,10 +2,12 @@
 //! schemas: a test result and a delivery view hold ids, codes and numbers, never anything a hook wrote.
 
 use orrery_base::{Json, json};
+use orrery_js::json::{from_value, to_value};
 use orrery_protocol::{
     HOOK_ACT_METHODS, HOOK_DELIVERY_VIEW_SCHEMA, HOOK_ERROR_CODES, HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA,
     HOOKS_TEST_PARAMS_SCHEMA, HOOKS_TEST_RESULT_SCHEMA, HOOKS_TRUST_PARAMS_SCHEMA, HOOKS_TRUST_RESULT_SCHEMA,
-    PROTOCOL_VERSION, ProtocolVersion, is_compatible,
+    HookDeliveryView, HooksTestResult, PROTOCOL_VERSION, ProtocolVersion, hook_delivery_for_reader,
+    hooks_test_for_reader, is_compatible,
 };
 
 use super::{accepts, with};
@@ -92,4 +94,79 @@ fn a_result_or_a_delivery_has_no_room_for_what_a_hook_wrote() {
     let whole = with(&delivery, json!({ "lifecycle": {} }));
     assert!(!accepts(&HOOK_DELIVERY_VIEW_SCHEMA, &whole));
     assert!(!accepts(&HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA, &json!({ "limit": 501 })));
+}
+
+/// #2073.
+#[test]
+fn names_the_windows_route_and_its_assurance_only_to_a_client_that_asks_with_assurance() {
+    let result = json!({
+        "hookRef": "daemon/notify",
+        "deliveryId": "hd_1",
+        "event": "daemon.started",
+        "matched": true,
+        "outcome": "ok",
+        "completion": "observed",
+        "containment": "job-object",
+        "assurance": "job",
+        "exitCode": 0,
+        "durationMs": 1,
+        "asOf": "t",
+    });
+    assert!(accepts(&HOOKS_TEST_RESULT_SCHEMA, &result));
+    let sent = |result: &Json, assurance| {
+        let result: HooksTestResult = from_value(result.clone()).unwrap();
+        to_value(&hooks_test_for_reader(result, assurance))
+    };
+    assert_eq!(sent(&result, true), result);
+    let mut without = result.clone();
+    let fields = without.as_object_mut().unwrap();
+    fields.shift_remove("containment");
+    fields.shift_remove("assurance");
+    assert_eq!(without["completion"], json!("observed"));
+    assert_eq!(sent(&result, false), without);
+    let linux = with(&without, json!({ "containment": "cgroup" }));
+    assert_eq!(sent(&linux, false), linux);
+
+    let event = json!({ "version": 1, "name": "daemon.started", "at": "2026-12-11T00:00:00.000Z", "payload": {} });
+    let ask = json!({ "hookRef": "daemon/notify", "fixture": { "event": event } });
+    let asks = |assurance: Json| {
+        accepts(
+            &HOOKS_TEST_PARAMS_SCHEMA,
+            &with(&ask, json!({ "assurance": assurance })),
+        )
+    };
+    assert!(asks(json!(true)));
+    assert!(!asks(json!("job")));
+    assert!(!asks(json!(false)));
+}
+
+/// #2073.
+#[test]
+fn sends_a_deliverys_assurance_only_to_a_client_that_asks_with_assurance() {
+    let delivery = json!({
+        "deliveryId": "hd_1",
+        "hookRef": "daemon/notify",
+        "hookId": "notify",
+        "event": "daemon.started",
+        "source": "daemon",
+        "state": "succeeded",
+        "attempts": 1,
+        "openedAt": "t",
+        "updatedAt": "t",
+        "completion": "observed",
+        "assurance": "job",
+    });
+    assert!(accepts(&HOOK_DELIVERY_VIEW_SCHEMA, &delivery));
+    let sent = |assurance| {
+        let delivery: HookDeliveryView = from_value(delivery.clone()).unwrap();
+        to_value(&hook_delivery_for_reader(delivery, assurance))
+    };
+    assert_eq!(sent(true), delivery);
+    let mut without = delivery.clone();
+    without.as_object_mut().unwrap().shift_remove("assurance");
+    assert_eq!(sent(false), without);
+    assert!(accepts(
+        &HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA,
+        &json!({ "assurance": true })
+    ));
 }

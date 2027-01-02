@@ -224,6 +224,30 @@ for secrets.
 `validate` refuses a suite whose case leaves out a value or an artifact the prompt would show. A
 template that reads the run's request cannot be tested this way: test its workflow.
 
+## In the app
+
+**Evals** is in the app's sidebar while the daemon it is connected to runs with the flag on
+(`ORRERY_INCUBATING=evals` where `orrery serve` starts). The app calls variants *versions*.
+
+- **Make a suite.** Choose **New suite…** beside the list of suites, or **Edit** on one you have. Fill
+  in what is tested, the versions, the cases, the graders, and how it runs. The number of trials stays
+  at the top, and a problem is shown beside its field. A suite can be saved before it can run.
+- **Save it.** **Save** writes `evals/<id>.yaml` and changes only what you edited, so comments in the
+  file stay. A new suite never replaces a file that is there. If someone else changed the file since
+  you opened it, nothing is saved: **Reload** puts your changes on the new file for you to check and
+  save. The form does not show the `artifacts` of a [prompt's case](#test-one-prompt). Saving keeps
+  them; edit them in the file.
+- **Make a case from a run.** On a finished run's page, choose **Make an eval case…** and the suite it
+  belongs in, or start a new one with it. The suite opens with the case added and not yet saved.
+  Correct what the case expects first: the run it came from may have been wrong.
+- **Run it.** **Start an experiment…** shows the versions, limits, warnings and what each judge is sent.
+  Nothing starts until you choose **Start 24 trials**, or however many it is. On the experiment's page,
+  **Cancel experiment…** ends it for good, and **Continue** goes on with one that stopped part way.
+- **Read it.** The page starts with whether each version is better, worse or not clear, then shows the
+  versions side by side and every case by version. Open a cell for its trials, their grades and the
+  reasons. From there, **Open run** shows a trial's run and **Compare…** puts two trials next to each
+  other.
+
 ## Limits
 
 - Checkouts for each trial need Linux, a `git-worktree` workspace on Orrery's own computer, and
@@ -244,12 +268,12 @@ For maintainers: the evidence the promotion pull request needs (#2463).
 
 | What | Evidence |
 | --- | --- |
-| With a real model, a weaker prompt is found worse and an identical one is not | **not yet run**; `evals-acceptance.yml` with `live`, on main |
-| What that run cost | **not yet known** |
+| With a real model, a weaker prompt is found worse and an identical one is not | [run 52666600581](https://github.com/cschadewitz/Orrery/actions/runs/52666600581) on Claude Haiku 5.5, 2026-12-30: 3 of 12 against 12 of 12, "worse"; the identical one 12 of 12, "not clear"; all 18 judge answers agreed with the fixed checks. One suite of four cases, through the CLI on Linux, with the same model as reviewer and judge: it says nothing about another model or the app |
+| What that run cost | the agents reported about $0.10, of which $0.02 for the judge. The proxy counted $3.81 for the same 144 calls, at dearer prices on purpose; none was refused, over its reservation or left open. Both are estimates: neither is the provider's bill, or a limit on what another run costs |
 | The same path in CI, without a model | `evals-acceptance.yml`, `stand-in` |
 | Someone new to evals reaches a finished experiment with this page alone | **not yet done** |
 | A stop in the middle, a cancel, and the cost limit each end as this page says | tests of the runner (#2471) and the commands (#2473) |
-| A suite can be written, run and read in the app | #2475, #2476; **not on `main` yet**, and this page needs a section on it |
+| A suite can be written, run and read in the app | built and driven in the real app (#2475, #2476). [In the app](#in-the-app) was checked against the app's source; **nobody has followed it yet** |
 | No open bug in the main path | issues labelled `ship-group:evals` |
 
 The flag needs this `warning` when it is promoted, since turning it on is what makes the risk real:

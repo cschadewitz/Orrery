@@ -75,6 +75,7 @@ fn each_ended_delivery_is_told_once_with_its_handler_in_ids_and_codes_only() {
                 told[1].delivery.outcome,
                 Some(HookAttemptOutcome {
                     completion: Some(HookAttemptOutcomeCompletion::Observed),
+                    assurance: None,
                     exit_code: Some(Some(0)),
                     duration_ms: Some(7),
                     http_status: None,

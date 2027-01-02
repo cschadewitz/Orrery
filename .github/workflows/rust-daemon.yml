@@ -187,7 +187,7 @@ jobs:
           # With the whole workspace, as the tests above were built.
           cargo test --locked --workspace --test claude
         env:
-          CLAUDE_CODE_VERSION: 2.1.357
+          CLAUDE_CODE_VERSION: 2.1.358
           ORRERY_REQUIRE_INSTALLED_AGENTS: 1
 
   agents:
@@ -199,7 +199,7 @@ jobs:
       CODEX_VERSION: 0.180.0
       CODEX_ADAPTER_VERSION: 2.18.0
       OTHER_CODEX_VERSION: 0.170.0
-      CLAUDE_CODE_VERSION: 2.1.357
+      CLAUDE_CODE_VERSION: 2.1.358
       CLAUDE_ADAPTER_VERSION: 0.109.1
       # The one of peers-native.yml, which offers no MCP over ACP.
       PEERS_ADAPTER_VERSION: 0.107.3
@@ -298,6 +298,7 @@ jobs:
         run: |
           set -euo pipefail
           node rust/conformance/run.mjs run --bin rust/target/debug/orrery-daemon \
+            packages/cli/test/claude-sdk-left-running-real-1954.test.ts \
             packages/cli/test/memory-tools-in-process-real-1815.test.ts \
             packages/cli/test/peers-live-1856.test.ts \
             packages/cli/test/peers-live-five-1856.test.ts \
@@ -565,6 +566,25 @@ jobs:
           program=$(ls "$RUNNER_TEMP"/daemon/orrery-daemon*)
           chmod +x "$program"
           node rust/conformance/compare.mjs --bin "$program" --share "$SHARE"
+      # A hub with members bound to a tailnet node, which wants the stand-in above, and with one on a published
+      # release: the server bundle of two-daemons.yml, by its digest. The shares of `suites` leave it out.
+      - name: A hub and members unlike itself
+        if: ${{ !cancelled() && runner.os == 'Linux' && startsWith(matrix.share, '1/') }}
+        env:
+          BUNDLE: orrery-server-0.10.0-linux-x64
+          DIGEST: ddc563f539ffb7bab4a933f6cd24d6aaf8162ca221f8b76c70b5e0156451459b
+          ORRERY_REQUIRE_SSHD: 1
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/older-server"
+          mkdir "$dir"
+          curl -fsSL --retry 3 -o "$dir/$BUNDLE.tar.xz" \
+            "https://github.com/cschadewitz/orrery/releases/download/v0.10.0/$BUNDLE.tar.xz"
+          echo "$DIGEST  $dir/$BUNDLE.tar.xz" | sha256sum --check --strict
+          tar -xJf "$dir/$BUNDLE.tar.xz" -C "$dir" --no-same-owner
+          ORRERY_OLDER_SERVER_BUNDLE="$dir/$BUNDLE" node rust/conformance/run.mjs run \
+            --bin "$(ls "$RUNNER_TEMP"/daemon/orrery-daemon*)" \
+            packages/cli/test/dashboard-member-kinds-2014.test.ts
 
   handover:
     name: one daemon goes on where the other stopped

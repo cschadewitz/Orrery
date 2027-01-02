@@ -9,13 +9,12 @@ works if the model can write a valid graph in one piece, so this is measured fir
 - **Six plain tasks** (`packages/cli/test/one-off-graph-tasks.ts`): a straight run, a review loop,
   parallel branches, a gate, a decision and a call to a published workflow. The words of a task never
   name the step type it needs.
-- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/core/src/model/one-off.ts`): about 3,400
+- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/core/src/model/one-off.ts`): about 3,600
   characters, limited to the steps a one-off graph may use. The model reads it
   as the description of the tool's `graph` argument. The coordinator's own `check_one_off_workflow`
   carries the same text in its tool description, followed by where the names in a graph come from.
   The result below is for the original text: the sentence on `{{ artifacts.NAME.content }}` was added
-  after that run, and that sentence and the coordinator's ending have not been tried with a real
-  model.
+  after that run, and the six tasks have not been measured with it or with the coordinator's ending.
 - **One tool**, `check_one_off_workflow`, over Orrery's own check of a one-off graph
   (`checkOneOffWorkflow`, #2442) with no daemon behind it. It takes a complete graph and returns
   every problem with its place. Each task gets a fresh session and two tries.
@@ -59,6 +58,14 @@ says "show it to me", and its question only names the plan's file. The format sa
 hold an expression, but not that `{{ artifacts.NAME.content }}` shows a file's text. #2442 should add
 that when it takes the format over.
 
+The format has changed twice since: #2442 added that sentence, and what #2447's run showed (below) made
+it say how a file is named and where it is kept. The six tasks were run again on 2027-01-01 with Claude
+Haiku 5.5 on Claude Code 2.1.358
+([run 53113392686](https://github.com/cschadewitz/orrery/actions/runs/53113392686)), and **that run has no
+result**. The text to be kept named the test's own temporary directory, the check for secrets took that for
+a leak, and the test stopped before it kept or judged anything. The test now writes that directory as
+`<temp>` and prints its counts first. So the six tasks are still unmeasured with the format as it is now.
+
 What this does not show:
 
 - **A correction after a problem.** No graph had one, so no real model has used the second try.
@@ -96,7 +103,43 @@ The worker may read and edit files in the workspace and nothing else.
 
 ### Result of the whole path
 
-**With a scripted model it passes. No real model has run it yet.** The scripted model writes a fixed
+**With a real model it passes, on the second run.** One run on 2027-01-01 with Claude Haiku 5.5 on Claude
+Code 2.1.358, at main `b414acbf`
+([run 53112591314](https://github.com/cschadewitz/orrery/actions/runs/53112591314)). It took 9 model calls,
+an estimated $0.38 at the proxy's rates, which are Claude Opus 5.5's list prices.
+
+- The request led to one card, and nothing had started before it. After that one approval the run
+  succeeded in 10 seconds and 2 turns, within the card's limit of 30
+  (`orrery://run/run_57a542f5-94a2-43e4-a207-6c55d134f7ab`, on a daemon that lived only for the test).
+- The first step read the notes and wrote `summary.md`. The second read both and changed nothing.
+- Read by hand, the summary is right: "The release moves from the 4th to the 11th because the installer
+  test is not done. Sam writes the upgrade guide by Friday. The old settings page will be dropped, and
+  nobody objected."
+- The Workflows list, the configuration and its files were unchanged.
+
+This time the graph passed the file through the workspace and used no `produces`, as the format now says. So
+the check had nothing to refuse, and no real model has yet corrected a graph after a refusal. The second
+step had nothing to fix either. It is one run of one request with one model.
+
+**The first run failed.** One run on 2026-12-31 with Claude Haiku 5.5 on Claude Code 2.1.357, at
+main `07d3d3dc` ([run 53019154611](https://github.com/cschadewitz/orrery/actions/runs/53019154611)). It
+took 8 model calls, an estimated $0.35 at the proxy's rates, which are Claude Opus 5.5's list prices.
+
+What went right: the request led to one card and nothing ran before it. The graph had the two steps that
+were asked for, the writer then the checker, and a turn limit of 4. The configuration was unchanged.
+
+The run stopped after the first step with `ARTIFACT_MISSING`. The first step `produces` a file named
+`summary`, and the second needs one named `summary.md`. The check had not said so. Two things came of it:
+
+- **The check refuses such a graph.** A file that a step needs, or that a decision reads, has to have the
+  name or kind some step gives it. The message lists the first few there are, so the model can correct it
+  before the person sees a card. Which step comes first is not checked. A graph that runs a published workflow is
+  left out, since that workflow's files can be read too.
+- **The format says where a produced file is kept.** Orrery keeps it with the run, in a folder of its own
+  beside `path`, for later steps. The graph used `produces` for the very file the person wanted in the
+  workspace, so `summary.md` would not have been there even with the right name.
+
+**With a scripted model it passes.** The scripted model writes a fixed
 graph whose first step gets a date wrong, and the second step corrects it. This shows that the path works
 and not that Claude takes it.
 

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
+import { besideInOrder } from "./beside.mjs";
 import { letGo } from "./stores.mjs";
 import { homeEnv, inOrder } from "./workspace.mjs";
 
@@ -116,7 +117,9 @@ function logged(line) {
 
 /** That a judge's session is ready is such a line too: it begins while the run goes on. A step's names its run. */
 const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
-const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
+/** So is what is said of the work that ended runs left on a remote: it is looked for every five seconds (#2606). */
+const CLEAN_UP = /work left on a remote by ended runs/;
+const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line) || CLEAN_UP.test(line);
 
 /** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
 const STOPPED_TOGETHER =
@@ -278,8 +281,7 @@ export function openSession(options) {
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter(isBeside).map(logged);
-    const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
-    beside.sort((a, b) => said(a).localeCompare(said(b)));
+    besideInOrder(beside);
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
     const rest = stoppedInOrder(stderr.filter((line) => !isBeside(line)).map(logged));
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
@@ -546,6 +548,13 @@ function connect(options) {
           return last;
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    },
+    /** Until the daemon has said `what` so many `times`. One that is killed says no more of what it finds out beside. */
+    async says(what, times = 1) {
+      for (const end = Date.now() + ANSWER_MS; output.stderr.split(what).length <= times;) {
+        if (Date.now() > end) throw new Error(`the daemon never said ${times} times: ${what}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
       }
     },
     socket: (step, options) => openSocket(step, options),

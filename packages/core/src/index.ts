@@ -49,6 +49,9 @@ export * from "./model/continuation-admission.js";
 
 export * from "./events/event-payload.js";
 export * from "./events/run-usage.js";
+export * from "./model/usage-ledger.js";
+export * from "./usage/ledger.js";
+export * from "./usage/run-entries.js";
 
 // Shared #700/#702 vocabulary only; no runtime registration or activation.
 export type * from "./model/tool-execution-guards.js";

@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/core/src/config.ts"
 state = "ported"
-blob = "27c310f4a899f924d1ce4403e7126c597a939bb4"
+blob = "b00afed6d5144750a1309b5452e5d6dda73bcb7b"
 rust = ["rust/crates/orrery-model/src/config.rs"]
 
 [[source]]
@@ -18,9 +18,10 @@ rust = ["rust/crates/orrery-core/src/evals/artifacts.rs"]
 
 [[source]]
 ts = "packages/core/src/evals/from-run.ts"
-state = "not-needed"
+state = "ported"
 blob = "f8d4d104af42079b5f218eba1b0ebf84b311d41b"
-note = "The daemon never reaches it (unreached.txt)."
+rust = ["rust/crates/orrery-core/src/evals/from_run.rs"]
+note = "Without the text of the case, which is the CLI's alone."
 
 [[source]]
 ts = "packages/core/src/evals/grade.ts"
@@ -85,7 +86,7 @@ rust = ["rust/crates/orrery-core/src/evals/statistics.rs"]
 [[source]]
 ts = "packages/core/src/evals/validate.ts"
 state = "ported"
-blob = "0bbe2a0f37bb4e52fa588ec0bd231635437b43d4"
+blob = "6d5c02973809cdc795cad832fda5fe2a57e6594e"
 rust = ["rust/crates/orrery-core/src/evals/validate.rs"]
 
 [[source]]
@@ -103,7 +104,7 @@ rust = ["rust/crates/orrery-core/src/events/event_payload.rs"]
 [[source]]
 ts = "packages/core/src/events/events.ts"
 state = "ported"
-blob = "bccdd5259cd9be5e77dbf28c7fe885ac31944f26"
+blob = "3634495b570e5e2fc7bdf9b07728d0ec4f186328"
 rust = ["rust/crates/orrery-core/src/events/actors.rs", "rust/crates/orrery-core/src/events/tool_body.rs"]
 
 [[source]]
@@ -120,7 +121,7 @@ rust = ["rust/crates/orrery-core/src/events/reduce.rs"]
 [[source]]
 ts = "packages/core/src/events/run-usage.ts"
 state = "ported"
-blob = "93609c0b555a00ada641f7020fc8e462b3836516"
+blob = "db936aedd226b24f563c32e9400ea6c86c520e41"
 rust = ["rust/crates/orrery-core/src/events/run_usage.rs"]
 
 [[source]]
@@ -162,7 +163,7 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 [[source]]
 ts = "packages/core/src/features.ts"
 state = "ported"
-blob = "70be70824b4b246962eb2d0f6a9014ba35353987"
+blob = "39ae8b88e9da66ed38c17352343805fb25e7b3c0"
 rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]
@@ -174,20 +175,26 @@ rust = ["rust/crates/orrery-model/src/hooks/older_releases.rs"]
 [[source]]
 ts = "packages/core/src/hooks/secret-refs.ts"
 state = "ported"
-blob = "a66a96052031964c9b9920288850a7ac708c7de5"
+blob = "e2a6e88752f2e519abc2c91b49dd6d401847e5e8"
 rust = ["rust/crates/orrery-model/src/hooks/secret_refs.rs"]
 
 [[source]]
 ts = "packages/core/src/ids.ts"
 state = "ported"
-blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
+blob = "14ef07980188234dc1a2b66119587fc0aa54ea25"
 rust = ["rust/crates/orrery-core/src/ids.rs"]
 
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "ported"
-blob = "4baeeda559e7e9576459fb8c50c7defdc3e89cad"
+blob = "9bd194c62f5c2f5f01d4872a6ff02f5503a5fe78"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
+
+[[source]]
+ts = "packages/core/src/model/agent-media.ts"
+state = "ported"
+blob = "12f3b5e2f354d9eae90f3df689c029fc5a128d6a"
+rust = ["rust/crates/orrery-model/src/agent_media.rs", "rust/crates/orrery-model/src/generated/model_agent_media.rs"]
 
 [[source]]
 ts = "packages/core/src/model/artifact.ts"
@@ -216,7 +223,7 @@ rust = ["rust/crates/orrery-model/src/media_types.rs"]
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
 state = "ported"
-blob = "616def5aeb5d8e093b2e1a68dc24f5a2dac81003"
+blob = "85465182b8b390e4e29748b97d439e790ebcdb3f"
 rust = ["rust/crates/orrery-model/src/one_off.rs", "rust/crates/orrery-model/src/generated/model_one_off.rs"]
 
 [[source]]
@@ -234,14 +241,20 @@ rust = ["rust/crates/orrery-model/src/generated/model_plan.rs", "rust/crates/orr
 [[source]]
 ts = "packages/core/src/model/run.ts"
 state = "ported"
-blob = "c2c58aa73fa196007d9be7d63178dc1efe3dc7c2"
+blob = "5885e0bd6f812ddab1cbdbbb1b604b455ede111c"
 rust = ["rust/crates/orrery-model/src/run.rs"]
 
 [[source]]
 ts = "packages/core/src/model/trackers.ts"
 state = "not-needed"
-blob = "4f04ac0f1ced1a22f27121b0845b20d0bedecd62"
+blob = "92a537db3e4db9180d7bda8e2fbd49a5a8a5ea53"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/model/usage-ledger.ts"
+state = "ported"
+blob = "88483ce49696442dcfe419a4da56b6340041963d"
+rust = ["rust/crates/orrery-model/src/generated/model_usage_ledger.rs", "rust/crates/orrery-model/src/refinements/model.rs"]
 
 [[source]]
 ts = "packages/core/src/model/workflow-inputs.ts"
@@ -252,7 +265,7 @@ rust = ["rust/crates/orrery-model/src/workflow_inputs.rs"]
 [[source]]
 ts = "packages/core/src/model/workflow.ts"
 state = "ported"
-blob = "49cf6af49cc3f1704eb7fde7948dbb9eeaa8763a"
+blob = "275c41f1035edbbe85cc1c50cd66a06e32d71f2c"
 rust = ["rust/crates/orrery-model/src/workflow.rs"]
 
 [[source]]
@@ -348,13 +361,13 @@ rust = ["rust/crates/orrery-core/src/template/render.rs"]
 [[source]]
 ts = "packages/core/src/trackers/import.ts"
 state = "not-needed"
-blob = "f70c24647221c197446d3c50a40737e78051ee7f"
+blob = "4ac849dc567d1ff54ee71cee78f332fd44423505"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/trackers/index.ts"
 state = "not-needed"
-blob = "353e5624e34a8ecadfddea7da1131cdf073171cf"
+blob = "5b806229b3710991c49b8d5e3e94e1e2168f1637"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
@@ -364,10 +377,28 @@ blob = "08fcf5e533b7130d7f95eb8f436211ab23f2ae7a"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
+ts = "packages/core/src/trackers/sync.ts"
+state = "not-needed"
+blob = "890d762fcca49a39f01dc9261679f31f81390245"
+note = "Only `orrery trackers` uses it."
+
+[[source]]
 ts = "packages/core/src/trackers/write.ts"
 state = "not-needed"
 blob = "d5ed57ae6291f29ddee00b678c53060ab6842ae2"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/usage/ledger.ts"
+state = "not-needed"
+blob = "447c3846875b9bb28c0e46e02ef21865bfd08892"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+
+[[source]]
+ts = "packages/core/src/usage/run-entries.ts"
+state = "not-needed"
+blob = "2de483fc419be902af575a07d2f109857acc679a"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
@@ -420,7 +451,7 @@ rust = ["rust/crates/orrery-core/src/workflow/graph.rs"]
 [[source]]
 ts = "packages/core/src/workflow/index.ts"
 state = "ported"
-blob = "7a14fa92040c1926eb5b4d7e2d368c653f600b55"
+blob = "b815f3f35753cbacf7a7479a7dcb7429d430f827"
 rust = ["rust/crates/orrery-core/src/workflow/mod.rs"]
 
 [[source]]
@@ -438,8 +469,14 @@ rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 [[source]]
 ts = "packages/core/src/workflow/one-off.ts"
 state = "ported"
-blob = "3e29defed4cd9a51a656d7cc5d03f653b3f0d008"
+blob = "1b4961ef6915eabf5c69addc7ed6715575bba8da"
 rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/phone-gate.ts"
+state = "ported"
+blob = "1787c723a474f4ff8f43d5a6ec05a7a285f5e930"
+rust = ["rust/crates/orrery-core/src/workflow/phone_gate.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/unlisted.ts"
@@ -450,7 +487,7 @@ rust = ["rust/crates/orrery-core/src/workflow/unlisted.rs"]
 [[source]]
 ts = "packages/core/src/workflow/validate.ts"
 state = "ported"
-blob = "da681ef6ed60e815764a0ac4eb5e7efc00abb7b9"
+blob = "5f7ff8212eb9ae3c8665a4468efe2720d259699b"
 rust = ["rust/crates/orrery-core/src/workflow/validate.rs"]
 
 [[source]]
@@ -474,7 +511,7 @@ rust = ["rust/crates/orrery-reads/src/plan_model/mod.rs", "rust/crates/orrery-re
 [[source]]
 ts = "packages/engine/src/plan/executors.ts"
 state = "ported"
-blob = "d4c6fa087e8142b0c6b058f6b29f2e9735dc4813"
+blob = "1a8a3cea0571de6e220e8afddb33672ae0d6175b"
 rust = ["rust/crates/orrery-plan/src/executors/mod.rs", "rust/crates/orrery-plan/src/executors/register.rs", "rust/crates/orrery-plan/src/executors/decision_matrix.rs", "rust/crates/orrery-plan/src/executors/schedule.rs", "rust/crates/orrery-plan/src/executors/dispatch.rs", "rust/crates/orrery-plan/src/executors/await_dependencies.rs"]
 
 [[source]]
@@ -492,8 +529,14 @@ rust = ["rust/crates/orrery-plan/src/generated/plan_nodes.rs", "rust/crates/orre
 [[source]]
 ts = "packages/engine/src/plan/service.ts"
 state = "ported"
-blob = "eb41c876f6ce046c159eb3f735b9ce5ca71304a4"
+blob = "22174f6767b34f747ed0dd80924a1b857da4d89e"
 rust = ["rust/crates/orrery-plan/src/service/mod.rs", "rust/crates/orrery-plan/src/service/items.rs", "rust/crates/orrery-plan/src/service/dependencies.rs", "rust/crates/orrery-plan/src/service/risks.rs", "rust/crates/orrery-plan/src/service/decisions.rs", "rust/crates/orrery-plan/src/service/schedule.rs", "rust/crates/orrery-plan/src/service/intake.rs"]
+
+[[source]]
+ts = "packages/engine/src/plan/tracker-items.ts"
+state = "not-needed"
+blob = "e916d50efc27f53a5ae5136066ebf55e84d3dd73"
+note = "Only `orrery trackers` uses it."
 
 [[source]]
 ts = "packages/engine/src/program/executors.ts"
@@ -516,7 +559,7 @@ rust = ["rust/crates/orrery-admission/src/program/request_admission_event.rs"]
 [[source]]
 ts = "packages/engine/src/program/request-submission.ts"
 state = "ported"
-blob = "2ed1a9129c44506416367c1d1eac20258d014093"
+blob = "864ceaf0a65a4644ae858cf467f5e2db95a56120"
 rust = ["rust/crates/orrery-admission/src/program/request_submission.rs"]
 
 [[source]]
@@ -544,6 +587,12 @@ blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
 rust = ["rust/crates/orrery-protocol/src/generated/plan.rs"]
 
 [[test]]
+ts = "packages/core/test/agent-media-2536.test.ts"
+state = "ported"
+blob = "83d89be52d86b1fec9ee73a62b805b4cd34a6bb3"
+rust = ["rust/crates/orrery-model/src/agent_media.rs"]
+
+[[test]]
 ts = "packages/core/test/capabilities.test.ts"
 state = "ported"
 blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
@@ -557,9 +606,10 @@ rust = ["rust/crates/orrery-core/tests/core/credential_text.rs"]
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"
-state = "not-needed"
+state = "ported"
 blob = "ee1fc7bdc80cf1ba49d07670ee7602941e5834b7"
-note = "The daemon never reaches evals (unreached.txt)."
+rust = ["rust/crates/orrery-core/tests/core/evals_from_run.rs"]
+note = "Without the text of the case, which is the CLI's alone."
 
 [[test]]
 ts = "packages/core/test/evals-graders-2467.test.ts"
@@ -594,7 +644,7 @@ rust = ["rust/crates/orrery-core/tests/core/evals_report.rs"]
 [[test]]
 ts = "packages/core/test/evals-suite-2464.test.ts"
 state = "ported"
-blob = "56462131211ba1adb90f64b296f76af96b03760b"
+blob = "6cb4b48e217217a4f81637dca038e750cfc5074a"
 rust = ["rust/crates/orrery-core/tests/core/evals_suite.rs"]
 
 [[test]]
@@ -654,13 +704,19 @@ rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 [[test]]
 ts = "packages/core/test/one-off-2442.test.ts"
 state = "ported"
-blob = "714a45ecf50a702fbe671ca424547bfa34afbc0c"
+blob = "73602b508273d65721243ba6e2508ee5f915c6f8"
 rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
 
 [[test]]
 ts = "packages/core/test/owned-fs-executions.test.ts"
 state = "todo"
 blob = "1e770c7bb2dbe892cd28859d25981178d1c3149d"
+
+[[test]]
+ts = "packages/core/test/phone-gate-476.test.ts"
+state = "ported"
+blob = "ae314ac868d206c54d3eca5d7319780a45bcde23"
+rust = ["rust/crates/orrery-core/tests/core/phone_gate.rs"]
 
 [[test]]
 ts = "packages/core/test/plan.test.ts"
@@ -755,7 +811,7 @@ rust = ["rust/crates/orrery-plan/src/service/intake_tests.rs"]
 [[test]]
 ts = "packages/engine/test/plan-dispatch.test.ts"
 state = "ported"
-blob = "e83ddfcd3a9085aabba6513bf1dc8931b4395709"
+blob = "901772ecd58d00578490bea45df71fa5f819f597"
 rust = ["rust/crates/orrery-engine/tests/engine/plan_dispatch.rs"]
 
 [[test]]
@@ -763,6 +819,12 @@ ts = "packages/engine/test/plan-service-multiprocess.test.ts"
 state = "ported"
 blob = "3354adc2284469f67f91f67096a1cde436040515"
 rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
+
+[[test]]
+ts = "packages/engine/test/plan-tracker-items-349.test.ts"
+state = "not-needed"
+blob = "8d3073ae52b542055f68ed11b182bb56db780d26"
+note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]
 ts = "packages/engine/test/plan.e2e.test.ts"

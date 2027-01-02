@@ -432,7 +432,7 @@ fn open_stores(store_dir: &str, store: &StoreOpening, logger: &Rc<dyn Logger>) -
     }
 }
 
-fn component(logger: &Rc<dyn Logger>, name: &str) -> Rc<dyn Logger> {
+pub(crate) fn component(logger: &Rc<dyn Logger>, name: &str) -> Rc<dyn Logger> {
     logger.child(orrery_base::JsonObject::from_iter([(
         "component".to_owned(),
         name.into(),

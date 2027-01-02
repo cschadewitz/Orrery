@@ -11,6 +11,7 @@ mod events;
 mod generation;
 mod preflight;
 
+use std::fmt;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -281,9 +282,30 @@ pub fn keyed_digest(key: &[u8], text: &str) -> String {
     buffer::to_base64url(&hmac(key, text))
 }
 
-/// A digest of what a revision covers. `label` keeps the revisions of different collections apart.
-pub fn revision_digest<T: Serialize + ?Sized>(label: &str, value: &T) -> String {
-    hex::encode(hmac(label.as_bytes(), &stringify(value)))
+/// What a revision is of. The digest takes its label, such as `operator-run-revision`, so that the revisions of
+/// different collections stay apart. The label is public: a revision is no signature.
+#[derive(Clone, Copy)]
+pub enum RevisionOf {
+    Document,
+    Input,
+    Run,
+    Workspace,
+}
+
+impl fmt::Display for RevisionOf {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Document => "operator-document-revision",
+            Self::Input => "operator-input-revision",
+            Self::Run => "operator-run-revision",
+            Self::Workspace => "operator-workspace-revision",
+        })
+    }
+}
+
+/// A digest of what a revision covers.
+pub fn revision_digest<T: Serialize + ?Sized>(of: RevisionOf, value: &T) -> String {
+    hex::encode(hmac(of.to_string().as_bytes(), &stringify(value)))
 }
 
 #[derive(Serialize, Deserialize)]

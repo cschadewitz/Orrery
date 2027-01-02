@@ -440,40 +440,209 @@ fn takes_one_enrollment_of_a_remote_at_a_time_whatever_the_purpose() {
 
 #[cfg(unix)]
 #[test]
-fn a_lock_whose_process_is_gone_is_taken_over_and_a_live_ones_is_not() {
+fn a_lock_is_taken_over_only_when_its_process_on_this_host_is_gone() {
     local(async {
         let (hub, member) = (Hub::new(), Member::start());
         hub.enroll(&member, Delegation).await.unwrap();
-        let lock = hub.file("member.json.lock");
-        let held = |pid: u32, host: &str| {
-            let owner = json!({ "pid": pid, "host": host, "since": "", "nonce": "" });
-            std::fs::write(&lock, owner.to_string()).unwrap();
-        };
+        let (lock, record) = (hub.file("member.json.lock"), hub.file("member.json"));
         let host = orrery_sys::os::hostname();
-        // Another host's process cannot be judged, and this one's own is alive.
-        for (pid, host) in [(1, "elsewhere"), (std::process::id(), host.as_str())] {
-            held(pid, host);
-            assert!(enrollment_in_progress(&hub.file("member.json")));
-            let (_, reason, _) = refusal(hub.enroll(&member, Delegation).await);
-            assert_eq!(reason, json!("enrollment-in-progress"));
-            assert!(hub.has("member.json.lock"));
-        }
+        let owner = |pid: u32, host: &str| json!({ "pid": pid, "host": host, "since": "", "nonce": "" }).to_string();
         let mut gone = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--list")
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
         gone.wait().unwrap();
-        held(gone.id(), &host);
-        if cfg!(unix) {
-            assert!(!enrollment_in_progress(&hub.file("member.json")));
-            hub.enroll(&member, Delegation).await.unwrap();
-            // Neither the lock nor the claim on the dead one is left.
-            assert!(
-                !hub.files().iter().any(|name| name.contains(".lock")),
-                "{:?}",
-                hub.files()
-            );
+        member.forget();
+        for held in [
+            // Whoever made one that names nobody may only be suspended, however old it is.
+            String::new(),
+            "{\"pid\":12".to_owned(),
+            owner(orrery_sys::process::parent(), &host),
+            // This process's own id: another container with the same host name can have it too.
+            owner(std::process::id(), &host),
+            owner(gone.id(), "elsewhere"),
+        ] {
+            std::fs::write(&lock, &held).unwrap();
+            let day = std::time::Duration::from_millis(DAY as u64);
+            let old = std::fs::File::options().write(true).open(&lock).unwrap();
+            old.set_modified(std::time::SystemTime::now() - day).unwrap();
+            assert!(enrollment_in_progress(&record), "{held}");
+            let (_, reason, message) = refusal(hub.enroll(&member, Delegation).await);
+            assert_eq!(reason, json!("enrollment-in-progress"), "{held}");
+            assert!(message.contains(&format!("remove {lock}")), "{message}");
+            assert_eq!(std::fs::read_to_string(&lock).unwrap(), held);
+        }
+        assert!(member.reached_by_nothing());
+        std::fs::write(&lock, owner(gone.id(), &host)).unwrap();
+        assert!(!enrollment_in_progress(&record));
+        hub.enroll(&member, Delegation).await.unwrap();
+        // Neither the lock, nor the claim on the dead one, nor what was written aside is left.
+        assert!(
+            !hub.files().iter().any(|name| name.contains(".lock")),
+            "{:?}",
+            hub.files()
+        );
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn counts_a_lock_it_cannot_read_as_held_and_sends_nothing() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        let record = hub.file("member.json");
+        assert!(!enrollment_in_progress(&record));
+        std::fs::create_dir_all(format!("{record}.lock")).unwrap();
+        assert!(enrollment_in_progress(&record));
+        let (_, reason, _) = refusal(hub.enroll(&member, Delegation).await);
+        assert_eq!(reason, json!("enrollment-in-progress"));
+        assert!(member.reached_by_nothing());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_an_enrollment_held_up_before_it_published_its_lock_which_never_lacks_its_owner() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        let lock = hub.file("member.json.lock");
+        let owner = |pid: u32| json!({ "pid": pid, "host": orrery_sys::os::hostname(), "since": "" }).to_string();
+        let other = owner(orrery_sys::process::parent());
+        let (at, theirs) = (lock.clone(), other.clone());
+        let _held_up = orrery_sys::fs::faults::on(move |call| {
+            if call.syscall == "link" && call.dest == Some(&at) {
+                // Its lock is written but not in place yet, and another process's enrollment starts.
+                assert!(!std::fs::exists(&at).unwrap());
+                let aside = std::fs::read_to_string(call.path).unwrap();
+                assert!(aside.contains(&format!("\"pid\":{},", std::process::id())), "{aside}");
+                std::fs::write(&at, &theirs).unwrap();
+            }
+            None
+        });
+        let (_, reason, _) = refusal(hub.enroll(&member, Delegation).await);
+        assert_eq!(reason, json!("enrollment-in-progress"));
+        // Refused before any credential work, and the other's lock is untouched.
+        assert!(member.reached_by_nothing());
+        assert_eq!(hub.files(), ["member.json.lock"]);
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), other);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn locks_just_as_exclusively_where_the_file_system_has_no_hard_links() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        let lock = hub.file("member.json.lock");
+        let at = lock.clone();
+        let _none = orrery_sys::fs::faults::on(move |call| {
+            (call.syscall == "link" && call.dest == Some(&at)).then(|| orrery_sys::NodeError::of("EPERM", "link"))
+        });
+        hub.enroll(&member, Delegation).await.unwrap();
+        let lacks = |hub: &Hub| !hub.files().iter().any(|name| name.contains(".lock"));
+        assert!(lacks(&hub), "{:?}", hub.files());
+        let owner = json!({ "pid": orrery_sys::process::parent(), "host": orrery_sys::os::hostname() });
+        std::fs::write(&lock, owner.to_string()).unwrap();
+        let (_, reason, _) = refusal(hub.enroll(&member, Dashboard).await);
+        assert_eq!(reason, json!("enrollment-in-progress"));
+        std::fs::remove_file(&lock).unwrap();
+        assert!(lacks(&hub), "{:?}", hub.files());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn leaves_a_live_lock_it_could_not_even_open_and_sends_nothing() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        let lock = hub.file("member.json.lock");
+        let owner = json!({ "pid": orrery_sys::process::parent(), "host": orrery_sys::os::hostname() }).to_string();
+        std::fs::create_dir_all(hub.file("")).unwrap();
+        std::fs::write(&lock, &owner).unwrap();
+        let at = lock.clone();
+        // No hard links, and the exclusive create fails with something else than that the lock is there.
+        let _failing = orrery_sys::fs::faults::on(move |call| match call.syscall {
+            "link" if call.dest == Some(&at) => Some(orrery_sys::NodeError::of("EPERM", "link")),
+            "open" if call.path == at => Some(orrery_sys::NodeError::of("EIO", "open")),
+            _ => None,
+        });
+        hub.enroll(&member, Delegation).await.unwrap_err();
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), owner);
+        assert!(member.reached_by_nothing());
+        assert!(member.credentials.list().is_empty());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn clears_what_a_killed_enrollment_wrote_aside_for_this_remote_only() {
+    const ASIDE: &str = "3f2b8a52-6f0e-4c4e-9f7b-0d6f1c1e2a3b.tmp";
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        hub.enroll(&member, Delegation).await.unwrap();
+        let left = [
+            "member.AAAAAAAAAAAA.token",
+            "member.dashboard.json",
+            "member.json.pending-revoke",
+            // A credential id may begin like a purpose.
+            "member.dashboardABC.token",
+            "member.delegationAB.token",
+            "member.dashboard.delegationAB.token",
+        ];
+        let left = left.map(|name| format!("{name}.{ASIDE}"));
+        // Another remote's, one that is no such file, and a lock that another enrollment is about to publish.
+        let kept = [
+            format!("member-2.AAAAAAAAAAAA.token.{ASIDE}"),
+            "member.notes.tmp".to_owned(),
+            format!("member.dashboardABC.json.{ASIDE}"),
+            format!("member.json.lock.{ASIDE}"),
+        ];
+        for name in left.iter().chain(&kept) {
+            std::fs::write(hub.file(name), "secret").unwrap();
+        }
+        hub.enroll_again(&member, Delegation, |_| {}).await.unwrap();
+        assert!(!left.iter().any(|name| hub.has(name)), "{:?}", hub.files());
+        assert!(kept.iter().all(|name| hub.has(name)), "{:?}", hub.files());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn holds_no_copy_of_what_could_not_be_put_in_place() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        // The rename that publishes the record fails: a folder stands where the record goes by then.
+        let record = hub.file("member.dashboard.json");
+        let mut options = hub.options(&member, Dashboard);
+        options.before_commit = Some(Box::new(move || {
+            std::fs::create_dir_all(format!("{record}/in-the-way")).unwrap();
+            Ok(())
+        }));
+        enroll_remote(options).await.unwrap_err();
+        assert!(
+            !hub.files().iter().any(|name| name.ends_with(".tmp")),
+            "{:?}",
+            hub.files()
+        );
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn takes_back_what_it_issued_when_the_shell_prints_text_around_the_answer() {
+    local(async {
+        for purpose in [Delegation, Dashboard] {
+            let (hub, member) = (Hub::new(), Member::start());
+            member.shell_noise.set("Welcome\n");
+            let (_, reason, message) = refusal(hub.enroll(&member, purpose).await);
+            assert_eq!(reason, json!("credential-missing"));
+            assert!(message.contains("not a credential"), "{message}");
+            let issued = member.credentials.list();
+            assert_eq!(issued.len(), 1);
+            assert!(member.revoked(&issued[0].id));
+            let left = |name: &String| name.ends_with(".lock") || name.ends_with(".tmp") || name.contains("pending");
+            assert!(!hub.files().iter().any(left), "{:?}", hub.files());
         }
     });
 }
@@ -695,5 +864,67 @@ fn reuses_the_credential_on_file_once_the_daemon_has_proved_it_is_the_enrolled_w
         hub.enroll_again(&member, Delegation, |_| {}).await.unwrap();
         hub.enroll_again(&member, Delegation, |_| {}).await.unwrap();
         assert!(member.received().iter().all(|(path, _)| path == "/rpc"));
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn keeps_looking_for_a_credential_whose_issue_was_lost_as_the_member_may_still_issue_it() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        let journal = || read_pending_revokes(&hub.file("member.dashboard.json"), Dashboard).unwrap();
+        member.loses_issue.set(true);
+        let (_, _, message) = refusal(hub.enroll(&member, Dashboard).await);
+        assert!(message.contains("exited 255"), "{message}");
+        let lost = journal();
+        assert_eq!(lost.len(), 1);
+        assert!(
+            hub.warned().contains("holds nothing under its label"),
+            "{}",
+            hub.warned()
+        );
+        // The command there goes on, and ends after the member's list was read.
+        let late = IssueOptions {
+            principal: lost[0].principal.clone(),
+            preset: Some(PresetName::Dashboard),
+            label: Some(lost[0].label.clone()),
+            ..Default::default()
+        };
+        let late = member.credentials.issue(late).await.unwrap();
+        member.loses_issue.set(false);
+        let enrolled = hub.enroll(&member, Dashboard).await.unwrap();
+        assert!(member.revoked(&late.credential.id));
+        assert!(!member.revoked(&enrolled.credential_id));
+        assert!(journal().is_empty());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn sends_the_credential_on_file_only_on_the_connection_that_proved_the_workspace() {
+    local(async {
+        let (hub, member, taker) = (Hub::new(), Member::start(), Member::start());
+        let dashboard = hub.enroll(&member, Dashboard).await.unwrap();
+        let again = async || {
+            member.forget();
+            let mut options = hub.options(&member, Dashboard);
+            options.host_keys.clear();
+            let (to, taker) = (member.clone(), taker.clone());
+            options.tunnel = Some(Rc::new(move |pin_file, pinned_only| {
+                let mut tunnel = TunnelTo::new(&to, pin_file, pinned_only);
+                tunnel.taker = Some(taker.clone());
+                Rc::new(tunnel)
+            }));
+            enroll_remote(options).await
+        };
+        assert_eq!(again().await.unwrap().credential_id, dashboard.credential_id);
+        assert!(taker.reached_by_nothing());
+        let connection = member.requests.borrow()[0].connection;
+        assert!(member.requests.borrow().iter().all(|r| r.connection == connection));
+        // And when the connection that proved closes, the credential is sent nowhere.
+        member.proof.set(Proof::Closes);
+        again().await.unwrap_err();
+        assert!(taker.reached_by_nothing());
+        assert_eq!(member.received(), [("/link/proof".to_owned(), None)]);
     });
 }

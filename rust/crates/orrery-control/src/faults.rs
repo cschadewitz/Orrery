@@ -20,6 +20,15 @@ pub(crate) fn refused(message: &str) -> OrreryError {
     ProtocolFault::new(ProtocolOnlyErrorCode::ProtocolMessage, message).into()
 }
 
+/// `error.code`, whether the error is the protocol's own or the engine's; empty for one that has none.
+pub(crate) fn code_of(error: &OrreryError) -> &str {
+    match ProtocolFault::of(error) {
+        Some(fault) => fault.code.as_str(),
+        None if error.is_orrery() => error.code().as_str(),
+        None => "",
+    }
+}
+
 /// `value` with more fields. A field that is there already is replaced.
 pub(crate) fn merged(value: Json, more: Option<&JsonObject>) -> Json {
     match value {

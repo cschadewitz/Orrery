@@ -19,7 +19,7 @@ use orrery_model::{HookSource, HooksConfig, OrreryConfig};
 use orrery_run::generation::GenerationMaterial;
 use orrery_run::orchestrator::Orchestrator as _;
 
-use super::admitted_generations::AdmittedGenerations;
+use super::admitted_generations::{AdmittedGenerations, unavailable};
 use super::session_roots::{SessionRoots, union_writable_roots};
 use super::test_source::HookTestRuns;
 use crate::bootstrap::App;
@@ -90,13 +90,36 @@ impl HookContexts {
     /// `every_run`, the roots of every generation a live or admitting run was admitted under as well,
     /// for a test, which is outside any run (#1944).
     pub fn writable_roots(&self, admitted: Option<Rc<GenerationMaterial>>, every_run: bool) -> Vec<HookRefusedRoot> {
-        let mut generations = vec![self.current()];
+        self.writable_roots_with(self.current(), admitted, every_run)
+    }
+
+    fn writable_roots_with(
+        &self,
+        active: Rc<GenerationMaterial>,
+        admitted: Option<Rc<GenerationMaterial>>,
+        every_run: bool,
+    ) -> Vec<HookRefusedRoot> {
+        let mut generations = vec![active];
         generations.extend(admitted);
         if every_run {
             generations.extend(self.orchestrator.hook_generations());
         }
         let roots_of = |generation: &GenerationMaterial| self.roots_of(generation);
         union_writable_roots(generations, roots_of, &self.sessions.directories())
+    }
+
+    /// Every directory agents can write now, with `active`'s configuration: what an `mcp` hook's server
+    /// must lie outside. For a run's event, under its admitted generation too.
+    pub async fn server_roots(
+        &self,
+        active: Rc<GenerationMaterial>,
+        run_id: Option<&str>,
+    ) -> Result<Vec<HookRefusedRoot>> {
+        let admitted = match run_id {
+            Some(run_id) => Some(self.scopes.run(run_id).await.ok_or_else(unavailable)?.generation),
+            None => None,
+        };
+        Ok(self.writable_roots_with(active, admitted, false))
     }
 
     /// The hooks and context of the event's run, with the step's when the event names one and a hook

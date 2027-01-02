@@ -28,7 +28,8 @@ export async function makeHookScratch(root: string): Promise<string> {
 /** Remove `dir` and everything in it; whether that succeeded. */
 export async function removeHookScratch(dir: string): Promise<boolean> {
   try {
-    await rm(dir, { recursive: true, force: true });
+    // Windows may hold an ended process's working directory a moment longer.
+    await rm(dir, { recursive: true, force: true, ...(process.platform === "win32" ? { maxRetries: 10 } : {}) });
     return true;
   } catch {
     return false;

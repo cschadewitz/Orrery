@@ -5,7 +5,7 @@
 
 use orrery_model::{FeedbackTriggersConfig, FeedbackTriggersConfigVerifyIsolation};
 use orrery_schema::Parse as _;
-use orrery_store::{InMemoryLeaseStore, JsonlDurableInboxOptions, jsonl_intake_journal};
+use orrery_store::{InMemoryLeaseStore, JsonlDurableInboxOptions, ProtectedIntakePayloadStore, jsonl_intake_journal};
 use orrery_testkit::Lines;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
@@ -104,6 +104,7 @@ async fn wiring(
         admissions: Some(Rc::new(FakeAdmissions::default())),
         authorizer: world::authorizer().await,
         profile_digest: Rc::new(|_| Box::pin(async { Ok(None) })),
+        control: None,
         reads: None,
         sealed_verify_host: host.map(|host| -> Rc<dyn FeedbackSealedVerifyHost> { host }),
     }
@@ -277,6 +278,7 @@ async fn gives_the_reads_the_health_its_poller_records() {
             &wiring.store_dir,
             JsonlDurableInboxOptions::default(),
         )),
+        payloads: Rc::new(ProtectedIntakePayloadStore::new(&wiring.store_dir)),
     });
     wiring.reads = Some(reads.clone());
     let source = reads.source();

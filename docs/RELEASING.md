@@ -369,9 +369,10 @@ with `runtime/node.exe`, Node's own Windows x64 build of the same Node version, 
 nodejs.org's `SHASUMS256.txt`, and `native/diagnostics/win32-x64/`), its `.manifest.json` (`platform: win-x64`) and its
 `.manifest.json.sigstore.json`.
 
-The bundle's two native addons are the ones a headless daemon loads on Windows (#2413):
+The bundle's three native addons are the ones a headless daemon loads on Windows (#2413):
 `first_run_windows.node` (the boot identity that clears a lock left by an earlier start, and
-owner-only private files) and `owned_fs.node` (new files bound to their directory). The
+owner-only private files), `hook_job.node` (a command hook's Job Object, #2073) and `owned_fs.node`
+(new files bound to their directory). The
 `native` job builds them from the release commit on a Windows runner; like the desktop app's,
 they carry no Authenticode signature of their own, and the signed manifest covers them through
 the archive's digest. `server-bundle.py` refuses a Windows bundle without them. A release line
@@ -386,7 +387,8 @@ machine: the pinned cosign for Windows (`cosign-windows-amd64.exe`, checked agai
 verifies the signature, the archive must match the signed manifest, Windows' `Expand-Archive`
 unpacks it, and `tools/deploy/server-bundle-smoke.mjs` runs it with its own `node.exe` (version,
 demo, `validate` and a temporary daemon's hello), then `tools/deploy/server-bundle-native-check.ps1`
-shows, as a standard user, that the daemon uses its native addons. Its record is
+shows, as a standard user, that the daemon uses its native addons. A release whose source has no
+`hook_job.node`, as on `release/0.11`, is checked without command hooks (`-NoHooks`). Its record is
 `<!-- orrery-server-win-x64-run: RUN archive manifest signature -->`, and its receipt job is named
 `windows server bundle receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
 `orrery-server-receipt/1 platform=win-x64 release=ID version=X.Y.Z sha=SHA files=A M S`. The

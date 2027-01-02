@@ -10,7 +10,7 @@
  */
 import type * as acp from "@agentclientprotocol/sdk";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   type AgentSession,
   type LocalMcpToolResult,
   type OpenSessionOptions,
@@ -56,6 +56,8 @@ export interface ScriptedCoordinatorOptions {
   onOpen?: (record: ScriptedCoordinatorRecord) => void;
   /** Report a `session/load` as loaded when `resumeSessionId` names a session this factory opened. */
   loads?: boolean;
+  /** The model each session says it runs, in its `model` option; absent: it names none. */
+  model?: string;
 }
 
 /** A session factory that opens scripted coordinator sessions. */
@@ -78,12 +80,7 @@ export function scriptedCoordinatorFactory(
     script.onOpen?.(record);
     const listeners = new Set<(e: SessionUpdateEvent) => void>();
     const emit = (update: acp.SessionUpdate) => {
-      const event: SessionUpdateEvent = {
-        sessionId: acpSessionId,
-        raw: update,
-        summary: summarizeUpdate(update),
-        at: Date.now(),
-      };
+      const event = sessionUpdateEvent(acpSessionId, update, Date.now());
       for (const listener of listeners) listener(event);
     };
     let resolveClosed!: () => void;
@@ -98,7 +95,19 @@ export function scriptedCoordinatorFactory(
       acpSessionId,
       closed,
       terminated: closed,
-      configOptions: [],
+      configOptions:
+        script.model === undefined
+          ? []
+          : [
+              {
+                type: "select",
+                id: "model",
+                name: "Model",
+                category: "model",
+                currentValue: script.model,
+                options: [{ value: script.model, name: script.model }],
+              },
+            ],
       ...(script.ownTools === "kept" ? {} : { ownTools: "none" as const }),
       onUpdate(listener) {
         listeners.add(listener);

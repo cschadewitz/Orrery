@@ -44,6 +44,9 @@ url.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 orrery-guards.workspace = true
 
+[target.'cfg(windows)'.dev-dependencies]
+futures-util.workspace = true
+
 [dev-dependencies]
 orrery-guards.workspace = true
 orrery-testkit.workspace = true

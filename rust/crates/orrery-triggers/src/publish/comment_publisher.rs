@@ -242,6 +242,10 @@ pub fn render_feedback_comment(report: &FeedbackCommentReport) -> Result<String>
         FeedbackCommentPublication::Pushed { commit, branch } => {
             format!("Pushed `{commit}` to `{}`.", branch.replace('`', ""))
         }
+        // Stopped while its outcome was unknown: neither pushed nor not pushed can be claimed.
+        FeedbackCommentPublication::NotPushed {
+            reason: reason @ FeedbackReasonCode::SettledByPerson,
+        } => format!("A push was stopped before Orrery could confirm it (`{reason}`)."),
         FeedbackCommentPublication::NotPushed { reason } => format!("No commit was pushed (`{reason}`)."),
     });
     if !report.verify.is_empty() {

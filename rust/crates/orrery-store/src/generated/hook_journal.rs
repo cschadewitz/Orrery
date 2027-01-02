@@ -9,6 +9,7 @@ use serde::Serializer;
 use serde::ser::SerializeMap;
 use serde_json::Value;
 
+use orrery_model::generated::events_hook_ran::HookAssurance;
 use orrery_model::generated::hooks_events::HookEventName;
 use orrery_model::generated::hooks_lifecycle_event::LifecycleEvent;
 
@@ -95,6 +96,9 @@ pub struct HookJournalCursor {
 pub struct HookAttemptOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion: Option<HookAttemptOutcomeCompletion>,
+    /// What an `observed` end still assures: `job`, a Windows Job Object shown empty (#2073).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assurance: Option<HookAssurance>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -605,25 +609,25 @@ pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 93);
 /// `HookJournalCursorSchema`
 pub static HOOK_JOURNAL_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 95);
 /// `HookAttemptOutcomeSchema`
-pub static HOOK_ATTEMPT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
+pub static HOOK_ATTEMPT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 104);
 /// `ObserveEventSchema`
-pub static OBSERVE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 104);
+pub static OBSERVE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 105);
 /// `deliveryId`
-pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 105);
+pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 106);
 /// `attempt`
-pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 106);
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 107);
 /// `OpenedSchema`
-pub static OPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 112);
+pub static OPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
 /// `StartedSchema`
-pub static STARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 115);
+pub static STARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 116);
 /// `RetriedSchema`
-pub static RETRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 119);
+pub static RETRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 120);
 /// `SettledSchema`
-pub static SETTLED_SCHEMA: Schema = Schema::at(&super::GRAPH, 125);
+pub static SETTLED_SCHEMA: Schema = Schema::at(&super::GRAPH, 126);
 /// `ReopenedSchema`
-pub static REOPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 128);
+pub static REOPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 129);
 /// `HookJournalRecordSchema`
-pub static HOOK_JOURNAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 129);
+pub static HOOK_JOURNAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 130);
 orrery_schema::parsed!(HookJournalCursor, HOOK_JOURNAL_CURSOR_SCHEMA);
 orrery_schema::parsed!(HookAttemptOutcome, HOOK_ATTEMPT_OUTCOME_SCHEMA);
 orrery_schema::parsed!(Opened, OPENED_SCHEMA);

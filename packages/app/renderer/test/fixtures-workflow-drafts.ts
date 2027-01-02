@@ -53,12 +53,15 @@ export function draftBridge(
     base?: Doc;
     /** `workflowDrafts.dryRun`'s answer, given the revision and the call's params (#183). */
     dryRun?: (revision: number, params: Record<string, unknown>) => unknown;
+    /** `workflowDrafts.get` answers with the draft once it is open, as the daemon does. */
+    kept?: boolean;
   } = {},
 ) {
   const BASE_DOC = options.base ?? BASE;
   let doc: Doc = structuredClone(BASE_DOC);
   let layout: DraftLayout = { graphs: {} };
   let revision = 0;
+  let opened = false;
   const undo: { doc: Doc; layout: DraftLayout }[] = [];
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   const you = (options.owner ?? "local") === "local";
@@ -126,8 +129,12 @@ export function draftBridge(
   const answer = async (method: string, params: Record<string, unknown>) => {
     switch (method) {
       case "workflowDrafts.get":
-        return { ok: true, result: { draft: null, layout: { graphs: {} }, editable: true } };
+        return {
+          ok: true,
+          result: { draft: options.kept && opened ? view() : null, layout: { graphs: {} }, editable: true },
+        };
       case "workflowDrafts.open":
+        opened = true;
         return { ok: true, result: view() };
       case "workflowDrafts.apply":
         undo.push({ doc: structuredClone(doc), layout });

@@ -80,6 +80,7 @@ impl OperatorReadModel {
                 workflow_version: given(&params.workflow_version),
                 expected_workflow_revision: given(&params.expected_workflow_revision),
                 expected_config_generation: expected_generation.or_else(|| Some(material.snapshot.id.clone())),
+                across_restart: false,
             })
             .await?;
         let definition = captured_definition(&material, &*launch)?;

@@ -4,12 +4,11 @@ use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// 2.182 (#2446) lets `workflowDrafts.create` start from a one-off run: `from: { kind: "run", runId }`
-/// makes a draft of the graph that run recorded, for a caller who may read the run. The optional
-/// `sources` of `workflowDrafts.listNew` names the kinds of `from` the daemon takes, so a client asks
-/// that and not the version: 2.183, 2.193 and 2.200 landed before this and do not have it. The
-/// coordinator's `create_workflow_draft` does not take a run. An addition.
-pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 200 };
+/// 2.190 (#1407, project memory; experimental flag `project-memory`) adds `memory.history`
+/// (`memory.read`): the moves one note the caller may see has made, read from the memory journal.
+/// Landed after 2.201, so a daemon at 2.190 or above may not have it: a client reads
+/// `hello.methods` and never the minor. An addition.
+pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 201 };
 
 /// The oldest daemon this build's clients work with on the current major, which is what they
 /// offer in `hello` instead of `PROTOCOL_VERSION`. The minor rule refuses a daemon older in

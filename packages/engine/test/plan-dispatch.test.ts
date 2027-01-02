@@ -434,6 +434,36 @@ describe("plan-dispatch: onWaiting wait", () => {
   }, 10_000);
 });
 
+describe("plan-dispatch: items added while it runs", () => {
+  it("never takes an item for work of its own that came with children", async () => {
+    const ran: string[] = [];
+    const { plan, planId, stores, run } = await setup(
+      "concurrency: 1",
+      [{ slug: "first", title: "First" }],
+      async (ctx) => {
+        ran.push(slugOf(ctx));
+        if (slugOf(ctx) === "first")
+          await plan.registerWorkItems(
+            planId,
+            {
+              requestId: "req_1",
+              items: [
+                { slug: "epic", title: "Epic", kind: "epic" },
+                { slug: "part", title: "Part", parent: "epic" },
+              ],
+            },
+            { kind: "human", actor: "test" },
+          );
+        return completed();
+      },
+    );
+    const state = await run();
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    expect(ran).toEqual(["first", "part"]);
+    expect(await statuses(stores)).toEqual({ first: "done", epic: "pending", part: "done" });
+  });
+});
+
 describe("plan-dispatch: items stay apart", () => {
   it("never hands an item the artifacts of an item dispatched before it", async () => {
     const resolved: Record<string, string | undefined> = {};

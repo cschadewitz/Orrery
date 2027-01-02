@@ -8,6 +8,7 @@
 pub mod generated;
 
 pub mod capacity;
+pub mod cleanup;
 pub mod daemon_session;
 pub mod enrollment;
 pub mod factory;

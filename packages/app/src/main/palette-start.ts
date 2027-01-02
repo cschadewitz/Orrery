@@ -6,9 +6,10 @@ import {
   type AdmissionRetryResult,
 } from "@orrery/protocol";
 import { DaemonClientError } from "../client/daemon-client.js";
+import { finalRefusal } from "../launch-refusal.js";
 import type { IntentRecord } from "./admission-intents.js";
 
-/** The daemon fenced the key: nothing was admitted under it, and nothing ever can be. */
+/** The daemon fenced the key, or refused the start for good (#2682): nothing was admitted under it, and nothing ever can be. */
 export const NEVER_ADMITTED = Symbol("never admitted");
 type Call = (
   method: typeof ADMISSIONS_FENCE_METHOD,
@@ -46,6 +47,7 @@ export async function fencePaletteStart(
   }
   if (receipt.state !== "resolved") return undefined;
   if ((receipt.result as { state?: unknown } | null)?.state === "fenced") return NEVER_ADMITTED;
+  if (finalRefusal(receipt.result)) return NEVER_ADMITTED;
   const admitted = RunsAdmitResultSchema.safeParse({ ...Object(receipt.result), operationId: receipt.operationId });
   return admitted.success && admitted.data.state === "accepted" ? admitted.data.runId : undefined;
 }

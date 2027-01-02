@@ -44,6 +44,13 @@ export interface GateCardProps {
   cardRef?: Ref<HTMLElement> | undefined;
 }
 
+/**
+ * Said on a gate a paired phone may answer (#476, protocol 2.172): its workflow marked it
+ * `phone: continue-or-stop` and the daemon verified what each of its two options does. The card is
+ * otherwise unchanged: the desktop shows the author's own words, the phone only Orrery's.
+ */
+export const PHONE_GATE_NOTE = "Can be answered from your phone";
+
 export function GateCard({ input, artifactsReady, revisions, ...rest }: GateCardProps): JSX.Element {
   const ready = artifactsReady ?? artifactsAreReady(input);
   return (
@@ -66,6 +73,7 @@ export function GateCard({ input, artifactsReady, revisions, ...rest }: GateCard
             {input.nodeId ? ` · ${input.nodeId}` : ""}
           </>
         }
+        reachNote={input.phoneGate ? PHONE_GATE_NOTE : undefined}
         options={input.options}
         excludedOptionId={input.revisionActionId ?? input.revision?.capability.actionId}
         artifactsReady={ready}

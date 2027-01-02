@@ -19,6 +19,9 @@ export const escalated = (cmd) => ({
   args: { cmd, sandbox_permissions: "require_escalated", justification: "for the comparison" },
 });
 
+/** A command that the model no longer waits for after half a second, and that goes on. */
+export const leaving = (cmd) => ({ tool: "exec_command", args: { cmd, yield_time_ms: 500 } });
+
 /** What Codex asks a person itself. */
 export const QUESTION = {
   tool: "request_user_input",
@@ -41,7 +44,10 @@ const LATE_MS = 300;
 
 /** What Codex measured or drew by lot in what its tools came back with. */
 const unmeasured = (text) =>
-  text.replace(/Chunk ID: [0-9a-f]{6}\b/g, "Chunk ID: *").replace(/Wall time: [\d.]+ seconds/g, "Wall time: *");
+  text
+    .replace(/Chunk ID: [0-9a-f]{6}\b/g, "Chunk ID: *")
+    .replace(/Wall time: [\d.]+ seconds/g, "Wall time: *")
+    .replace(/(session ID|<command_sessions>running) \d+/g, "$1 *");
 
 /** What the model was sent, with the text of the tools that are not Codex's own. */
 function sent(body) {

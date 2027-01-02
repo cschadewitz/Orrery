@@ -205,7 +205,7 @@ left as it is.
 ## Tracker item and mapping (`model/trackers.ts`)
 
 Incubating behind the `planning-trackers` flag (#348); the design is
-[ADR 0018](adr/0018-tracker-contract.md). Nothing stores these yet.
+[ADR 0018](adr/0018-tracker-contract.md).
 
 - A `TrackerItem` is an issue as an adapter read it. Its identity is provider, installation,
   namespace and the provider's own id (`trackerItemKey`). `unread` lists the fields the read says
@@ -213,6 +213,40 @@ Incubating behind the `planning-trackers` flag (#348); the design is
 - A `TrackerMapping` (`trackers/import.ts`) links one item to one plan item, by a `slug` that never
   changes. `planTrackerImport` folds what was read into the mappings and returns the changes, as
   `PlanItemProposal`s, without making them.
+- A `TrackerSourceRecord` (`trackers/sync.ts`) is one repository this workspace reads: its links, how
+  far it is read, whether it is on, and the id of the secret its token comes from. It is one file,
+  `<store>/trackers/<id>.json` (`FileTrackerSourceStore`), replaced whole, so links and position are
+  never apart. Only `orrery trackers` writes it. A save names the `creation` and `revision` it was
+  read at. A slug is unique across sources.
+  `orrery trackers pick` makes a plan item from a link, under a Request with source `issue`.
+
+## Usage ledger (`model/usage-ledger.ts`)
+
+Incubating behind the `usage-ledger` flag (#345). One entry for each agent turn, with the id
+`<runId>#<seq>` of its `agent.turn.started`, so reading a run again or an event delivered twice names
+the same entry. `runUsageEntries` (`usage/run-entries.ts`) makes them from a run's log by the rule the
+run board's figure uses, so the entries of a run add up to it. Each of `tokens` and `cost` has a state:
+
+| state | meaning |
+| --- | --- |
+| `reported` (tokens) | the agent's own count; `partial` when it says it did work these leave out |
+| `estimated` (cost) | worked out by the agent, or by Orrery from a named price list |
+| `actual` (cost) | what the provider says it charged. Nothing collects this yet |
+| `carried` | the turn ended without a report, and a later turn's figure includes it (`to`) |
+| `unknown` | no figure, and why: `not-reported`, or `fork-unsettled`. It is never counted as zero |
+
+A corrected entry is written again with the next `revision`; the old one stays as the trace, and sums
+use the last. An older reading of a log never replaces a newer one, also when the newer one changed no
+figure: it is then written again at the same revision with its later `throughSeq`. An estimate never
+replaces an actual charge. What turn an entry is of never changes (its `at`, run, workflow, step, session,
+agent, host and project), and an entry that says otherwise is refused, in whichever month. `summarizeUsage` sums a window (`from` included, `to` not) by the time each turn
+started, for each agent, model, project, account, workflow or step, and keeps currencies, estimates
+and actual charges apart. Turns whose figure is in a later turn's are counted as `carried`, because that
+turn can be in another window or group: a sum with some is not all its turns used. An entry holds no prompt, output, credential or provider payload.
+
+`packages/store/src/usage-ledger-store.ts` keeps `usage/<YYYY-MM>.jsonl`, a file for each UTC month
+turns started in, on every backend. A damaged file is refused with `USAGE_INVALID`; the run logs still
+hold what it did, so moving it away and recording the runs again writes it anew.
 
 ## Artifact (`model/artifact.ts`)
 
@@ -291,6 +325,33 @@ locations, args, result, plan entries) rather than the raw ACP payload; text chu
 A tool call's `args` and `result` are each capped at `TOOL_BODY_MAX_CHARS` (2,000) when the event
 is written, and stored as `{ text, length }` where `length` is what the body measured before the
 cap — so a tool call that reads a large file leaves the size in the log, not the file.
+
+An agent also returns pictures and audio, encoded in its update (#2536). They are taken out before
+anything is logged, on every route: the summary has the note `[image]`, `[audio]` or `[file]` where
+the encoded bytes were. What counts is a block that says it holds encoded bytes, or a value that is
+wholly an image or audio `data:` URL; base64 that a command printed as text is text. A picture given
+by address, file id or path is never fetched or read.
+
+With the incubating flag `remote-files` on, the pictures and audio the agent returned (not those a tool was
+called with) are kept, and the `agent.update` names them:
+
+- `media: [{ id, mediaType, size, contentHash, name? }]`. The bytes are in the store's `media/`
+  folder under their SHA-256, once however often they are returned, and durable before the event is
+  appended. `mediaType` is what the agent declared if the first bytes agree (PNG, JPEG, GIF, WebP,
+  MP3, WAV, Ogg), else `application/octet-stream`. `name` is the agent's, without folders: untrusted text.
+- `mediaOmitted: [{ reason, detail }]` for each one left out: over 20 MiB (`tooLarge`), past 200 MiB
+  for the run (`runLimit`), past 32 in one update (`tooMany`), not base64 (`malformed`), holding a
+  value the run protects (`protected`), or not written by the store (`notStored`). The step goes on.
+
+The check for protected values looks for each value the run knows at that moment, of four bytes or more, as plain
+text in the bytes. It does not see text drawn in a picture, spoken in a recording, or compressed or
+encoded inside the file, and a picture cannot be redacted: treat kept media as able to show whatever
+the agent could see.
+
+`readRunMedia` (`daemon/src/run-media.ts`) reads one back by run and media id, only if that run's
+events name it. Bytes that no log names, after a crash or once run logs are removed, are harmless;
+`collectUnnamedMedia` (`store/src/media-store.ts`) removes those stored more than a day ago. Nothing
+calls it yet. A delegated run's media stays with the daemon that ran it (#2543).
 
 `human.requested.options` is a list of `{ id, label, consequence?, destructive? }`. `human.answered`
 carries the chosen option's `id`, never its label, so rewording a label cannot orphan an answer
@@ -396,6 +457,11 @@ answer, and only that answer, returns it as `simulatedPrompts` (`{ prompts: [{ r
 text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most 64 KiB as
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
+
+A step's `output`, `review` or `command` records its artifact in a dry run too (#1809), in the
+shape a live step stores, from a fixture or a placeholder: see
+[dry runs of agent steps](WORKFLOWS.md#dry-runs-of-agent-steps). A review or command step sends no
+prompt, so it has no `promptHash` and no entry in `simulatedPrompts`.
 
 ### Store format: eval trials
 

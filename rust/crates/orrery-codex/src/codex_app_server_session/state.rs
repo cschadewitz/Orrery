@@ -13,7 +13,7 @@ use orrery_base::{
 use orrery_contracts::acp::SessionUpdate;
 use orrery_contracts::agents::{
     AgentProcessHandle, AgentReportInput, AgentSpec, JudgePermission, LiveControlScope, SessionConfigOption,
-    SessionSecretPlan, SessionUpdateEvent, SshTransport, TurnDeliverable, summarize_update,
+    SessionSecretPlan, SessionUpdateEvent, SshTransport, TurnDeliverable,
 };
 use orrery_guards::judged_lane::{JudgedAdvice, JudgedLane, ReloadPolicy};
 use orrery_guards::permissions::PermissionEvalContext;
@@ -392,7 +392,8 @@ pub(super) struct Setup {
     /// Whether the handshake asks for Codex's experimental API: the one session-level switch for
     /// every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
     /// tools without it in 0.180.0. So does the exec gate (#1171): environment/add,
-    /// environment/status and thread/start `environments` are experimental.
+    /// environment/status and thread/start `environments` are experimental. A session that asks for it
+    /// for either also lists and stops its background terminals (#1652); that alone does not ask for it.
     pub experimental_api: bool,
     pub image_target: String,
     pub secret_plan: SessionSecretPlan,
@@ -436,6 +437,8 @@ pub(super) struct Session {
     /// The subagent threads Codex started for this session's thread, or for one of them (#1183), by
     /// thread id. Only their notifications and asks are taken from another thread than the session's.
     pub subagents: RefCell<IndexMap<String, Rc<CodexSubagent>>>,
+    /// What Codex last said the thread has used, until a turn's end has put it in the log (#345).
+    pub token_usage: RefCell<Option<Value>>,
     /// Each subagent turn Orrery saw start, and the session thread's turn it was for.
     pub subagent_turns: RefCell<HashMap<String, Option<String>>>,
     /// Set once Codex reported a command it was asked to stop as completed (#1299): the person
@@ -446,6 +449,10 @@ pub(super) struct Session {
     pub checked_sandbox: RefCell<Option<Value>>,
     /// Whether a command step is running: at most one, and never beside a turn (#1180).
     pub running_command: Cell<bool>,
+    /// Whether Codex may have run a command in this session, whose sandbox can leave directories
+    /// behind (#1068). Set by a turn or a command step, not by a command Codex reports: Codex can
+    /// report one only after it runs, and a cancel and close can come first.
+    pub may_have_run: Cell<bool>,
     /// A person's reasons for declining that are known not to have reached the turn they were about
     /// (#1174): it ended first, or Codex answered the steer with an error. Each goes to the model
     /// ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
@@ -539,10 +546,12 @@ impl Session {
             command_news: Notify::new(),
             cancelled_turns: RefCell::default(),
             subagents: RefCell::default(),
+            token_usage: RefCell::default(),
             subagent_turns: RefCell::default(),
             cancel_not_carried_out: Cell::default(),
             checked_sandbox: RefCell::default(),
             running_command: Cell::default(),
+            may_have_run: Cell::default(),
             undelivered: RefCell::default(),
             turn_ids: RefCell::default(),
             rewinding: Cell::default(),
@@ -680,12 +689,7 @@ impl Session {
     }
 
     pub fn emit(&self, update: SessionUpdate) {
-        let event = SessionUpdateEvent {
-            session_id: self.thread_id(),
-            summary: summarize_update(&update),
-            raw: update,
-            at: self.now(),
-        };
+        let event = SessionUpdateEvent::new(self.thread_id(), update, self.now());
         self.listeners.emit(&event);
     }
 

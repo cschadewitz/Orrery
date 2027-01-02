@@ -155,6 +155,7 @@ import {
   MemoryUndoParamsSchema,
   MemoryDeclinePinParamsSchema,
   MEMORY_GET_METHOD,
+  MEMORY_HISTORY_METHOD,
   MEMORY_LIST_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_SUPERSEDE_METHOD,
@@ -162,6 +163,7 @@ import {
   MemoryAddParamsSchema,
   MemoryForgetParamsSchema,
   MemoryGetParamsSchema,
+  MemoryHistoryParamsSchema,
   MemoryLevelParamsSchema,
   MemoryListParamsSchema,
   MemorySupersedeParamsSchema,
@@ -223,6 +225,7 @@ import {
 import type { CoordinatorModel } from "./coordinator-model.js";
 import type { CoordinatorRelays } from "./coordinator/relay.js";
 import { relayCredential, type RelayCredentialSource } from "./coordinator/relay-credential.js";
+import { authForbidden } from "./auth/errors.js";
 import { principalOf } from "./auth/guard.js";
 import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principal.js";
 import type { DraftInstance } from "./workflow-drafts.js";
@@ -276,6 +279,8 @@ import {
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
+  TRIGGERS_SETTLE_EFFECT_METHOD,
+  TriggersSettleEffectParamsSchema,
   TriggersSetEnabledParamsSchema,
   TriggersGetParamsSchema,
   TriggersListParamsSchema,
@@ -285,6 +290,9 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
+  HOOK_FIELDS,
+  hookDeliveryForReader,
+  hooksTestForReader,
   HOOKS_TRUST_METHOD,
   HooksDeliveriesListParamsSchema,
   HooksDeliveriesRetryParamsSchema,
@@ -660,6 +668,8 @@ export interface MethodContext {
   intake?: IntakeModel | undefined;
   /** `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`. */
   triggersControl?: TriggersControl | undefined;
+  /** Whether the caller holds `triggers.manage` on its credential as it stands at this call; absent, nobody does. */
+  mayManageTriggers?: ((invocation: MethodContext) => boolean) | undefined;
   /** Evals (#2474), present only with the `evals` flag on and a source wired. */
   evals?: EvalsMethodsSource | undefined;
   /**
@@ -947,6 +957,7 @@ export const hello: Method<HelloParams, HelloResult> = {
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),
+      ...(ctx.hooks ? { hookFields: [...HOOK_FIELDS] } : {}),
     };
   },
 };
@@ -1025,6 +1036,7 @@ export const inputsList: Method<Parameters<ReadModel["inputsList"]>[0], InputsLi
       // Only authenticated projections may install these fields, never a legacy read model.
       delete input.revision;
       delete input.revisionActionId;
+      delete input.phoneGate;
       return input;
     });
     const restricted = ctx.inputRevisionRestrictions
@@ -1583,7 +1595,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
     table[HOOKS_DELIVERIES_LIST_METHOD] = {
       params: HooksDeliveriesListParamsSchema,
-      handle: (p: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => hooks.deliveries(p, call.planRunVisible),
+      handle: async ({ assurance, ...p }: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => {
+        const result = await hooks.deliveries(p, call.planRunVisible);
+        return { ...result, deliveries: result.deliveries.map((d) => hookDeliveryForReader(d, assurance)) };
+      },
     };
     // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
     if (ctx.control && hooks.acting && ctx.hookActor) {
@@ -1600,16 +1615,17 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       if (hooks.testing)
         table[HOOKS_TEST_METHOD] = {
           params: HooksTestParamsSchema,
-          handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+          handle: async (p: z.infer<typeof HooksTestParamsSchema>, call) => {
             actor(call);
-            return hooks.test(p, call.planRunVisible);
+            return hooksTestForReader(await hooks.test(p, call.planRunVisible), p.assurance);
           },
         };
       table[HOOKS_DELIVERIES_RETRY_METHOD] = {
         params: HooksDeliveriesRetryParamsSchema,
-        handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
+        handle: async (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
           actor(call);
-          return hooks.retry(p, call.planRunVisible);
+          const result = await hooks.retry(p, call.planRunVisible);
+          return { ...result, delivery: hookDeliveryForReader(result.delivery, undefined) };
         },
       };
     }
@@ -1627,6 +1643,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[MEMORY_DIGEST_METHOD] = {
       params: MemoryDigestParamsSchema,
       handle: (p: z.infer<typeof MemoryDigestParamsSchema>, call) => memory.digest(p, call.mutationActor),
+    };
+    table[MEMORY_HISTORY_METHOD] = {
+      params: MemoryHistoryParamsSchema,
+      handle: (p: z.infer<typeof MemoryHistoryParamsSchema>, call) => memory.history(p, call.mutationActor),
     };
     if (ctx.control) {
       table[MEMORY_ADD_METHOD] = {
@@ -1979,6 +1999,15 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: TriggersSetEnabledParamsSchema,
       handle: (p: z.infer<typeof TriggersSetEnabledParamsSchema>) => control.setEnabled(p),
     };
+    const settleEffect = control.settleEffect;
+    if (settleEffect)
+      table[TRIGGERS_SETTLE_EFFECT_METHOD] = {
+        params: TriggersSettleEffectParamsSchema,
+        handle: (p: z.infer<typeof TriggersSettleEffectParamsSchema>, call) =>
+          settleEffect(p, () => {
+            if (!ctx.mayManageTriggers?.(call)) throw authForbidden();
+          }),
+      };
   }
   if (ctx.intake) {
     const intake = ctx.intake;

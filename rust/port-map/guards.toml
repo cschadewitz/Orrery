@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 [[source]]
 ts = "packages/agents/src/index.ts"
 state = "not-needed"
-blob = "8204a688fe28a9ace065826f54eab5296785597e"
+blob = "73d3b9a2b61d388f5d72c46a83e2e20ad5b18561"
 note = "Only re-exports."
 
 [[source]]
@@ -179,6 +179,12 @@ rust = ["rust/crates/orrery-guards/src/tool_hooks.rs", "rust/crates/orrery-contr
 ts = "packages/agents/src/typed-sidecar.ts"
 state = "todo"
 blob = "1eee524d20b9ae8352f941df758c085eb4938aaa"
+
+[[source]]
+ts = "packages/agents/src/update-media.ts"
+state = "ported"
+blob = "9efd8b07e17238ea52cfa97ae3a5ccf57eaa4648"
+rust = ["rust/crates/orrery-contracts/src/agents/update_media.rs"]
 
 [[source]]
 ts = "packages/agents/src/verified-targets.ts"
@@ -538,6 +544,12 @@ ts = "packages/agents/test/typed-sidecar.test.ts"
 state = "not-needed"
 blob = "88a63347deb0fba33a61f9f6295c08fa0849f4dc"
 note = "Tests only code in unreached.txt."
+
+[[test]]
+ts = "packages/agents/test/update-media-2536.test.ts"
+state = "ported"
+blob = "f5c42a3fdfab499d57e1284155a0d2f010f7d522"
+rust = ["rust/crates/orrery-contracts/src/agents/update_media.rs", "rust/crates/orrery-claude/tests/it/session.rs", "rust/crates/orrery-codex/src/codex_app_server_session/pure_tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/verified-targets-701.test.ts"

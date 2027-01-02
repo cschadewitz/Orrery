@@ -80,6 +80,7 @@ import { startFakeGitHub, type FakeGitHub } from "@orrery/testing/fake-github";
 import { spawnGit } from "../../engine/src/triggers/publish/git-publisher.js";
 import { bootstrap } from "../src/bootstrap.js";
 import { createFeedbackIntake } from "../src/feedback-intake.js";
+import { feedbackControl } from "../src/feedback-control.js";
 import { feedbackReads } from "../src/feedback-reads.js";
 import {
   createFeedbackPipeline,
@@ -251,8 +252,11 @@ export async function readFeedbackWorld(root: string): Promise<FeedbackWorldFact
   return JSON.parse(await readFile(join(root, "world.json"), "utf8")) as FeedbackWorldFacts;
 }
 
-/** What the scripted agent does in the run's checkout: edit `src.txt` (`edit`), or a protected path too. */
-export type ScriptedEdit = "edit" | "protected-path" | "nothing";
+/**
+ * What the scripted agent does in the run's checkout: edit `src.txt` (`edit`), or a protected path
+ * too. `wait` edits nothing and stays in its turn until the turn is cancelled.
+ */
+export type ScriptedEdit = "edit" | "protected-path" | "nothing" | "wait";
 
 export interface FeedbackDaemonOptions {
   /**
@@ -268,6 +272,8 @@ export interface FeedbackDaemonOptions {
   profileDigest?: () => string;
   /** Added to the real time for the batcher's debounce, so a test seals without sleeping. */
   skewMs?: number;
+  /** Whether the next comment's post gets no answer, with nothing posted: its outcome is never known. */
+  loseComment?: () => boolean;
   /** Called at named points, so a child process can die exactly there. */
   at?: (point: string) => void;
   /**
@@ -427,8 +433,16 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   })!;
 
   // The trigger reads `serve` answers, over the same stores, with the poller's health.
-  const reads = feedbackReads({ storeDir, workspaceId: WORKSPACE_ID, bindings, journal });
+  const reads = feedbackReads({ storeDir, workspaceId: WORKSPACE_ID, bindings, journal, payloads });
   reads.attachHealth(() => intake.health());
+  // Pause, resume and cancel over the same stores, as `serve` composes them.
+  const control = feedbackControl({
+    workspaceId: WORKSPACE_ID,
+    bindings,
+    credentials: auth.credentials,
+    orchestrator: app.orchestrator,
+    reads,
+  });
   const changes: TriggerChange[] = [];
   reads.source.onChange!((change) => changes.push(change));
 
@@ -469,6 +483,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     comments: (port) => ({
       ...port,
       create: async (target, body) => {
+        if (options.loseComment?.()) return { status: "unknown" };
         const created = await port.create(target, body);
         at("after-comment");
         return created;
@@ -481,6 +496,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
       return result;
     },
   })!;
+  control.attachSettle(pipeline.settleEffect);
   const leased = await pipeline.hold();
 
   // The candidate node, stopped where a crash would leave its commit made and pinned, not recorded.
@@ -578,6 +594,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     events,
     /** The trigger reads over this daemon's stores, and the changes its pipeline announced. */
     reads,
+    control,
     changes,
     /** How many catalog values the secret-value gate has read. */
     catalogReads: () => catalogReads,
@@ -683,7 +700,16 @@ function scriptedSession(edit: ScriptedEdit, at: (point: string) => void) {
         };
       }
     },
-    prompt: async (input) => {
+    prompt: async (input, promptOptions) => {
+      if (edit === "wait") {
+        at("agent-waiting");
+        const { signal } = promptOptions!;
+        await new Promise<void>((resolve) => {
+          if (signal!.aborted) resolve();
+          else signal!.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { stopReason: "cancelled", durationMs: 1 };
+      }
       const prompt = input as string;
       const ids = [...prompt.matchAll(/^###\s+(\S+)\s+·/gm)].map((m) => m[1]!);
       if (edit !== "nothing") {

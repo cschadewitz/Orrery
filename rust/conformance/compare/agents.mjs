@@ -87,6 +87,8 @@ export function runs({ daemon, record, admission }) {
       events.push(...page.events);
     }
     record("runs.events", inOrder(events));
+    const { result } = await daemon().call("runs.get", { runId, operations: true }, { quiet: true });
+    record("what its agents say they used", result.run.operations.usage);
   };
   /** What a run asks: the first of it, or what it asks next. */
   const asked = async (runId, before) => {

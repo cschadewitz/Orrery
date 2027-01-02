@@ -13,7 +13,6 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - A number beyond a double's range in a request or in an agent's answer (`1e999`) is read as `null`.
 - `workflowDrafts.apply` on a container step whose body is `{ graph: null }` answers with a finding about
   that step. The TypeScript saves the draft and then fails to read it.
-- A secret id that every JavaScript object has (`constructor`) counts as one that is not configured.
 - In the report of a live Claude session's controls, a word of the report's own (`plan`, `connected`) stays
   readable when a secret has that very value. The TypeScript shows `[REDACTED]` there.
 - A tool that the model calls `constructor` or `__proto__` is recorded as kind `other`. The TypeScript fails
@@ -69,8 +68,6 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 
 - A turn limit above 24.8 days holds. `setTimeout` overflows there and ends the turn at once.
 - An `undefined` in a list that a `set` step made is `null` at once, not only after a restart.
-- A child run that is cancelled before its own start keeps the reason of the cancel. The TypeScript records
-  that or `RUN_LEASED`, whichever comes first.
 - A call that waits for one of the four connections to another machine ends at its own limit.
 - A real-time signal that ends a command hook counts as a failure. Node reports it as exit code 0.
 
@@ -131,14 +128,9 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
   The TypeScript logs an unhandled rejection.
 - When Codex exits while a prompt waits for the account to be read again, that prompt fails and the next one starts
   a new Codex. The TypeScript starts it at once, for the prompt that has failed, and nobody follows that turn.
-- A run stops when whoever began it may no longer have it run. A decision that Orrery made for an agent just before,
-  and whose record is still being written then, stays in the run's log. The TypeScript can refuse that write. The
-  log then never says that the agent was allowed to read a file, for one: only the daemon's own log has a line.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - The patterns of an eval suite are matched in a process of the daemon itself with a hidden argument, not in
   a worker thread. It is ended after the same time, and one that needs too much memory gives no grade.
-- An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
-  living daemon.
 - A switch of the store's format that finds a symbolic link undoes itself at once.
 - On Windows a journal whose last line a crash cut off is mended by the next write. In the TypeScript only an
   ordinary write can do that there. A durable write, and any write to an inbox or an experiment, may not cut the

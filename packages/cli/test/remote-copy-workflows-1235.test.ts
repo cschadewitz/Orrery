@@ -6,7 +6,7 @@
  *
  * Needs `pnpm run build` (it runs the compiled CLI), like the other two-daemon tests.
  */
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,20 +104,20 @@ async function exec(command: readonly string[]): Promise<RemoteResult> {
   assertRemoteCommand(command);
   commands.push([...command]);
   const cli = command[0] === "orrery";
-  const out = spawnSync(
-    cli ? process.execPath : command[0]!,
-    cli ? [CLI_ENTRY, ...command.slice(1)] : command.slice(1),
-    {
-      cwd: cli ? server.dir : home,
-      encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "", HOME: home },
-    },
-  );
-  return {
-    code: out.status ?? 1,
-    stdout: out.stdout ?? "",
-    serverLines: (out.stderr ?? "").split("\n").filter(Boolean),
-  };
+  // Not blocking, as over ssh: a blocked process misses that the daemon closed an idle connection.
+  return new Promise((done) => {
+    const child = execFile(
+      cli ? process.execPath : command[0]!,
+      cli ? [CLI_ENTRY, ...command.slice(1)] : command.slice(1),
+      {
+        cwd: cli ? server.dir : home,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", HOME: home },
+      },
+      (_error, stdout, stderr) =>
+        done({ code: child.exitCode ?? 1, stdout, serverLines: stderr.split("\n").filter(Boolean) }),
+    );
+  });
 }
 const transport: CourierTransport = {
   exec,

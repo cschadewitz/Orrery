@@ -21,7 +21,7 @@ allowBuilds:
   electron-winstaller: false
 
 patchedDependencies:
-  "@agentclientprotocol/sdk@2.8.0": patches/@agentclientprotocol__sdk@2.8.0.patch
+  "@agentclientprotocol/sdk@2.16.0": patches/@agentclientprotocol__sdk@2.16.0.patch
 
 # Security overrides. Remove each one once every parent in the lockfile already resolves a
 # patched version on its own.
@@ -31,8 +31,9 @@ patchedDependencies:
 #   the named `minimatch()` export and `Minimatch` objects (`.set`, `.negate`,
 #   `.match(path, partial)`); @electron/universal uses `minimatch()` with `matchBase`, and only
 #   when merging a mac `universal` arch, which electron-builder.yml does not build (x64/arm64).
-#   The floor is 11.0.10 since GHSA-3924-r96c-gp9w (proto key bypasses the shared matcher cache's
-#   cost weighting, 11.0.6-11.0.9).
+#   The floor is 11.0.25 since GHSA-p9q2-3w37-w9wr (superlinear compile time in mergeRows,
+#   11.0.0-11.0.24). It also covers GHSA-3924-r96c-gp9w (11.0.6-11.0.9), GHSA-2mvf-44v5-7m6v
+#   (11.0.6-11.0.10) and GHSA-49wm-jrhm-7jr8 (11.0.3-11.0.11), all in the shared matcher cache.
 # - plist < 5.0.1 (GHSA-rwwr-mcmf-whxp, recursion in the binary plist parser): app-builder-lib
 #   (pins 3.1.0), @electron/osx-sign (^3.0.5) and @electron/universal (^3.1.0) still ask for 3.
 #   3.1.0 has no binary parser, so the advisory's code is not in it, but nothing newer exists on
@@ -44,7 +45,7 @@ patchedDependencies:
 #   patch releases on each major line, pulled in by tiny-async-pool, @electron/get,
 #   app-builder-lib, electron-updater, node-abi and others.
 overrides:
-  "minimatch@>=7.0.0 <11.0.10": "^11.0.10"
+  "minimatch@>=7.0.0 <11.0.25": "^11.0.25"
   "plist@<5.0.1": "^5.2.2"
   "semver@>=5.0.0 <5.7.3": "^5.7.3"
   "semver@>=6.0.0 <6.3.2": "^6.3.2"

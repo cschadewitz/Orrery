@@ -9,6 +9,7 @@ use orrery_control::hooks_model::{HookActor, HooksModel};
 use orrery_protocol::{
     HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA, HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA, HOOKS_GET_PARAMS_SCHEMA,
     HOOKS_LIST_PARAMS_SCHEMA, HOOKS_REVOKE_PARAMS_SCHEMA, HOOKS_TEST_PARAMS_SCHEMA, HOOKS_TRUST_PARAMS_SCHEMA,
+    HooksDeliveriesListParams, HooksTestParams, hook_delivery_for_reader, hooks_test_for_reader,
 };
 
 use super::row;
@@ -42,7 +43,13 @@ pub fn add(table: &mut MethodTable, hooks: &HookMethods, writes: bool) {
     let schema = &HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA;
     row!(table, with schema, model, "hooks.deliveries.list", |hooks, params, ctx| {
         let visible = ctx.plan_run_visible.as_ref();
-        hooks.deliveries(params, visible).await
+        let params: HooksDeliveriesListParams = params;
+        let assurance = params.assurance;
+        let mut result = hooks.deliveries(params, visible).await?;
+        result.deliveries = (result.deliveries.into_iter())
+            .map(|delivery| hook_delivery_for_reader(delivery, assurance))
+            .collect();
+        Ok(result)
     });
     // 2.132-2.134: the owner's acts.
     let Some(actor) = actor.as_ref().filter(|_| writes && model.acting()) else {
@@ -64,12 +71,17 @@ pub fn add(table: &mut MethodTable, hooks: &HookMethods, writes: bool) {
         let schema = &HOOKS_TEST_PARAMS_SCHEMA;
         row!(table, with schema, acting, "hooks.test", |(hooks, actor), params, ctx| {
             actor(&ctx)?;
-            hooks.test(params, ctx.plan_run_visible.as_ref()).await
+            let params: HooksTestParams = params;
+            let assurance = params.assurance;
+            let result = hooks.test(params, ctx.plan_run_visible.as_ref()).await?;
+            Ok(hooks_test_for_reader(result, assurance))
         });
     }
     let schema = &HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA;
     row!(table, with schema, acting, "hooks.deliveries.retry", |(hooks, actor), params, ctx| {
         actor(&ctx)?;
-        hooks.retry(params, ctx.plan_run_visible.as_ref()).await
+        let mut result = hooks.retry(params, ctx.plan_run_visible.as_ref()).await?;
+        result.delivery = hook_delivery_for_reader(result.delivery, false);
+        Ok(result)
     });
 }

@@ -5,18 +5,19 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_auth::errors::code_of;
-use orrery_base::{ErrorCode, FakeClock, OrreryError, Result, json};
+use orrery_base::{AbortController, AbortSignal, ErrorCode, FakeClock, OrreryError, Promise, Result, json};
 use orrery_contracts::agents::TurnCollaborationLimits;
 use orrery_core::peers::{
     PeerCaller, PeerClaimOptions, PeerHandedMessage, PeerMessageFilter, PeerRegistration, PeerSendInput,
     PeerSendResult, PeerService, derived_peer_idempotency_key, peer_run_scope_id,
 };
 use orrery_delegation::peer_bridge::{
-    LocalPeerBridgeEnd, PeerBridge, PeerBridgeEnd, PeerBridgePass, bridged_idempotency_key, bridged_original,
-    collaboration_to_record, takes_collaboration,
+    BoundedPeerBridgeEnd, LocalPeerBridgeEnd, PeerBridge, PeerBridgeClosing, PeerBridgeEnd, PeerBridgePass,
+    bridged_idempotency_key, bridged_original, collaboration_to_record, takes_collaboration,
 };
 use orrery_model::{
     PeerAction, PeerArtifactRef, PeerAttempt, PeerBinding, PeerBindingStep, PeerCloseReason, PeerDeliveredVia,
@@ -238,6 +239,54 @@ impl Changed {
             on_send: Some(Box::new(on_send)),
             ..Changed::new(end)
         }
+    }
+}
+
+/// An end that is down: every operation is started, and fails with this or never answers.
+struct Down {
+    end: LocalPeerBridgeEnd,
+    fails: Option<&'static str>,
+    started: Rc<RefCell<Vec<&'static str>>>,
+}
+
+impl Down {
+    async fn start<T>(&self, operation: &'static str) -> Result<T> {
+        self.started.borrow_mut().push(operation);
+        match self.fails {
+            Some(message) => Err(OrreryError::plain(message)),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl PeerBridgeEnd for Down {
+    fn workspace_id(&self) -> &str {
+        self.end.workspace_id()
+    }
+    async fn participants(&self) -> Result<Vec<PeerBridgeParticipant>> {
+        self.start("participants").await
+    }
+    async fn mirror(&self, _: PeersBridgeMirrorParamsOf, _: &str) -> Result<PeerBridgeCaller> {
+        self.start("mirror").await
+    }
+    async fn close_mirror(&self, _: &PeerBridgeCaller) -> Result<()> {
+        self.start("closeMirror").await
+    }
+    async fn claim(&self, _: &PeerBridgeCaller, _: TurnCollaborationLimits) -> Result<PeersBridgeClaimResult> {
+        self.start("claim").await
+    }
+    async fn confirm(&self, _: &PeerBridgeCaller, _: &str) -> Result<()> {
+        self.start("confirm").await
+    }
+    async fn release(&self, _: &PeerBridgeCaller, _: &str, _: bool) -> Result<()> {
+        self.start("release").await
+    }
+    async fn send(&self, _: &PeerBridgeCaller, _: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult> {
+        self.start("send").await
+    }
+    async fn counterparts(&self) -> Result<Vec<(String, String)>> {
+        self.start("counterparts").await
     }
 }
 
@@ -652,6 +701,135 @@ fn settles_a_refused_forward_only_once_the_senders_status_message_is_written() {
         assert_eq!(t.home.delivery(&sent, &worker_here).await, PeerDeliveryState::Received);
         let notes: Vec<_> = t.home.inbox(&t.lead).await.iter().map(|note| note.kind).collect();
         assert_eq!(notes, [PeerMessageKind::Status]);
+    });
+}
+
+fn closing(closed: usize, failed: &[&str]) -> PeerBridgeClosing {
+    PeerBridgeClosing {
+        closed,
+        failed: failed.iter().map(|&failed| failed.to_owned()).collect(),
+    }
+}
+
+#[test]
+fn leaves_another_delegated_runs_mirrors_alone_on_the_same_remote_and_in_the_same_group() {
+    local(async {
+        let t = two_daemons().await;
+        // A second step delegated to the same remote daemon: another run there, so another scope.
+        let second = Daemon::new(peer_service(), "run_REMOTE", "remote-owner", "ws-remote");
+        let other = second.join("other").await;
+        let here = LocalPeerBridgeEnd {
+            binding: PeerBindingStep::new(t.home.root.clone(), "step_second".into(), "delegated".into()),
+            ..t.home.end()
+        };
+        let bridge = bridge(here, second.end());
+        for _ in 0..2 {
+            assert_eq!(t.bridge.pump().await.closed, 0);
+            assert_eq!(bridge.pump().await.closed, 0);
+        }
+        let states = async || {
+            let (mine, others) = (t.home.mirror_of(&t.worker).await, t.home.mirror_of(&other).await);
+            (mine.state, others.state)
+        };
+        let (open, closed) = (PeerParticipantState::Registered, PeerParticipantState::Closed);
+        assert_eq!(states().await, (open, open));
+        assert_eq!(bridge.close().await, closing(2, &[]));
+        assert_eq!(states().await, (open, closed));
+    });
+}
+
+#[test]
+fn closes_every_mirror_on_both_ends_once_the_delegated_run_ended_one_end_failing_or_not() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        let waiting = t.home.send(&t.lead, &worker_here, "too late").await;
+        let home_down = Down {
+            end: t.home.end(),
+            fails: Some("journal busy"),
+            started: Rc::default(),
+        };
+        let home_down = bridge(home_down, t.remote.end());
+        // The lead is still open at home: its mirror on the remote closes all the same.
+        assert_eq!(home_down.close().await, closing(1, &["home: journal busy"]));
+        assert_eq!(t.remote.mirror_of(&t.lead).await.state, PeerParticipantState::Closed);
+        assert_eq!(
+            t.home.mirror_of(&t.worker).await.state,
+            PeerParticipantState::Registered
+        );
+        assert_eq!(t.bridge.close().await, closing(1, &[]));
+        assert_eq!(t.bridge.close().await, closing(0, &[]));
+        assert_eq!(
+            t.home.delivery(&waiting, &worker_here).await,
+            PeerDeliveryState::Undeliverable
+        );
+    });
+}
+
+#[test]
+fn stops_a_pass_and_a_close_at_their_bound_when_an_end_hangs_starts_nothing_more_and_closes_the_other_end() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let soon = || AbortSignal::timeout(Duration::from_millis(50));
+        let signal = Rc::new(RefCell::new(soon()));
+        let bounded = |end: Rc<dyn PeerBridgeEnd>| BoundedPeerBridgeEnd {
+            end,
+            signal: {
+                let signal = signal.clone();
+                Rc::new(move || signal.borrow().clone())
+            },
+        };
+        // The parent's end once its journal hangs: every operation starts and never answers.
+        let started = Rc::default();
+        let hung = Down {
+            end: t.home.end(),
+            fails: None,
+            started: Rc::clone(&started),
+        };
+        let bridge = bridge(bounded(Rc::new(hung)), bounded(Rc::new(t.remote.end())));
+        assert_eq!(bridge.pump().await.interrupted, Some("out of time".into()));
+        *signal.borrow_mut() = soon();
+        assert_eq!(bridge.close().await, closing(1, &["home: out of time"]));
+        assert_eq!(t.remote.mirror_of(&t.lead).await.state, PeerParticipantState::Closed);
+        assert_eq!(*started.borrow(), ["participants", "participants"]);
+        // Past the bound nothing is even started.
+        assert_eq!(
+            bridge.close().await,
+            closing(0, &["home: out of time", "remote: out of time"])
+        );
+        assert_eq!(started.borrow().len(), 2);
+    });
+}
+
+#[test]
+fn an_operation_that_is_no_longer_waited_for_goes_on_by_itself() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        // The mirror's owner loses the time to wait while the close is written.
+        let stop = AbortController::new();
+        let end = BoundedPeerBridgeEnd {
+            end: Rc::new(Changed::on_send(t.remote.end(), || None)),
+            signal: Rc::new({
+                let signal = stop.signal();
+                move || signal.clone()
+            }),
+        };
+        let mirror = t.remote.mirror_of(&t.lead).await;
+        let mirror = PeerBridgeCaller {
+            scope_id: mirror.scope_id,
+            participant_id: mirror.participant_id,
+            generation: mirror.generation,
+        };
+        let closing = Promise::start(async move { end.close_mirror(&mirror).await });
+        stop.abort_default();
+        let _ = closing.await;
+        for _ in 0..200 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(t.remote.mirror_of(&t.lead).await.state, PeerParticipantState::Closed);
     });
 }
 

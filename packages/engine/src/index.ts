@@ -38,6 +38,7 @@ export * from "./program/work-items.js";
 export * from "./program/service.js";
 export * from "./plan/service.js";
 export * from "./plan/executors.js";
+export * from "./plan/tracker-items.js";
 export * from "./memory/service.js";
 export * from "./memory/memory-tools.js";
 export * from "./memory/consolidation.js";

@@ -3,13 +3,17 @@
 //! - a fork keeps the source's turns up to its fork point, and the fork and the source go on
 //!   independently of each other;
 //! - a rewind (`thread/revert`) drops the later turns from what the model sees next, and leaves the
-//!   files those turns wrote as they are: Codex restores no files.
+//!   files those turns wrote as they are: Codex restores no files;
+//! - a fork's token totals start from its source's at the fork point, which is what a run's usage takes
+//!   off so that nothing is counted twice (#345).
 //!
 //! From packages/cli/test/codex-app-server-fork-real-1175.test.ts.
 
+use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
 
+use orrery_base::Subscription;
 use orrery_codex::codex_app_server_session::options::{CodexFork, CodexForkBoundary};
 use orrery_contracts::agents::{AgentSession, ForkedFrom};
 use orrery_js::json::json;
@@ -40,6 +44,19 @@ async fn open_in(place: &Place, dir: &str, fork: Option<CodexFork>) -> Rc<dyn Ag
 /// The prompt the model was asked to play last, with a marker the test can look for.
 fn say(marker: &str, steps: &[Step]) -> String {
     format!("{}\n\n{marker}", script(steps))
+}
+
+/// The input tokens the session reports, turn by turn. The stand-in reports one input and one output
+/// token for each model call.
+fn calls(session: &dyn AgentSession) -> (Rc<RefCell<Vec<i64>>>, Subscription) {
+    let said: Rc<RefCell<Vec<i64>>> = Rc::default();
+    let heard = said.clone();
+    let listening = session.on_update(Box::new(move |event| {
+        heard
+            .borrow_mut()
+            .extend(event.summary.tokens.as_ref().map(|tokens| tokens.input));
+    }));
+    (said, listening)
 }
 
 fn last_request(place: &Place) -> String {
@@ -74,6 +91,7 @@ fn forks_a_thread_that_goes_on_independently_of_its_source() {
         let place = Place::new().await;
         fs::create_dir(place.join("fork")).expect("the fork's workspace");
         let source = open_in(&place, "work", None).await;
+        let (source_calls, _source) = calls(&*source);
         prompt(&source, &say("orrery-1175-shared", &[escalated("true")])).await;
         let point = source.fork_point().expect("a fork point");
         prompt(&source, &say("orrery-1175-source-only", &[])).await;
@@ -100,7 +118,11 @@ fn forks_a_thread_that_goes_on_independently_of_its_source() {
         };
         assert_eq!(fork.forked_from(), Some(&forked_from));
         assert_eq!(fork.workspace_roots(), Some(&[place.path("fork")][..]));
+        let (fork_calls, _fork) = calls(&*fork);
         prompt(&fork, &say("orrery-1175-fork-only", &[])).await;
+        // One call before the fork point (the marker keeps the script from playing), then one on each side.
+        assert_eq!(*source_calls.borrow(), [1, 2]);
+        assert_eq!(*fork_calls.borrow(), [2]);
         // The fork has the shared history up to its point, and not what the source did after it.
         assert!(last_request(&place).contains("orrery-1175-shared"));
         assert!(!last_request(&place).contains("orrery-1175-source-only"));

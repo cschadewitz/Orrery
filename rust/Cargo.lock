@@ -1384,6 +1384,7 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-sys",
  "pretty_assertions",
  "serde",
@@ -1425,6 +1426,8 @@ dependencies = [
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
+ "orrery-yaml",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -1623,6 +1626,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "futures-util",
  "http",
  "http-body-util",
  "hyper",
@@ -1663,6 +1667,7 @@ dependencies = [
  "orrery-auth",
  "orrery-base",
  "orrery-claude",
+ "orrery-codex",
  "orrery-contracts",
  "orrery-core",
  "orrery-guards",
@@ -1757,6 +1762,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "futures-util",
  "hmac",
  "http",
  "http-body-util",
@@ -1921,6 +1927,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sha2",
  "url",
 ]
 

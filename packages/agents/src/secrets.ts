@@ -27,6 +27,7 @@ import {
   type Logger,
   type SecretSource,
   type SecretsConfig,
+  secretDefinition,
 } from "@orrery/core";
 import { createHash } from "node:crypto";
 import type { HostSpec } from "@orrery/core";
@@ -201,7 +202,7 @@ export function planSessionSecrets(
   const use = (id: string): SecretDelivery => {
     const known = deliveries.get(id);
     if (known) return known;
-    const def = secrets?.[id];
+    const def = secretDefinition(secrets, id);
     if (!def) throw secretUnavailable(id, "undefined", "no such secret is configured", host.id);
     if (def.host !== host.id)
       throw secretUnavailable(

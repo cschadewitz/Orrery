@@ -61,6 +61,39 @@ pub struct RunProgressView {
     pub skipped: i64,
 }
 
+/// The tokens a run's agents reported using (2.185, #345), summed over its own sessions. Models do not
+/// count or price tokens alike, so a sum over different agents compares with nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunTokensView {
+    /// Every input token, cached ones included.
+    pub input: i64,
+    /// The part of `input` read from a provider's cache.
+    pub cached_input: i64,
+    /// The part of `input` written to one, over the sessions whose agent says. Absent when none did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<i64>,
+    pub output: i64,
+    /// How many of the run's `sessions` are in these sums, at least one. The rest did not report.
+    pub counted: i64,
+    /// How many of those said their own totals leave work out (a Codex session's subagents).
+    pub partial: i64,
+}
+
+impl RunTokensView {
+    /// The fields without a default. The others have theirs.
+    pub fn new(input: i64, cached_input: i64, output: i64, counted: i64, partial: i64) -> Self {
+        Self {
+            input,
+            cached_input,
+            cache_write: None,
+            output,
+            counted,
+            partial,
+        }
+    }
+}
+
 /// What a run's agents reported spending (2.165, #1820). Every figure is an agent's own estimate
 /// for its session, never a bill, and only the run's own sessions are in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -76,6 +109,22 @@ pub struct RunUsageView {
     pub counted: i64,
     /// Child runs this run started. Their sessions are in their own logs, not in `costs`.
     pub child_runs: i64,
+    /// Absent when no session's tokens are known, and from a daemon before 2.185: not zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<RunTokensView>,
+}
+
+impl RunUsageView {
+    /// The fields without a default. The others have theirs.
+    pub fn new(costs: Vec<RunUsageViewCosts>, sessions: i64, counted: i64, child_runs: i64) -> Self {
+        Self {
+            costs,
+            sessions,
+            counted,
+            child_runs,
+            tokens: None,
+        }
+    }
 }
 
 /// What an operations view needs on top of a row (protocol 2.3, #340). Sent only when the
@@ -1051,38 +1100,41 @@ pub struct RunsGetResultContinuation {
 pub static UNAVAILABLE_FACET_SCHEMA: Schema = Schema::at(&super::GRAPH, 17);
 /// `RunProgressViewSchema`
 pub static RUN_PROGRESS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 18);
+/// `RunTokensViewSchema`
+pub static RUN_TOKENS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 20);
 /// `RunUsageViewSchema`
-pub static RUN_USAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
+pub static RUN_USAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 25);
 /// `RunOperationsViewSchema`
-pub static RUN_OPERATIONS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 28);
+pub static RUN_OPERATIONS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 31);
 /// `RunSummaryViewSchema`
-pub static RUN_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 54);
+pub static RUN_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 56);
 /// `EvalTrialsFilterSchema`
-pub static EVAL_TRIALS_FILTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 55);
+pub static EVAL_TRIALS_FILTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 57);
 /// `RunsListParamsSchema`
-pub static RUNS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
+pub static RUNS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 75);
 /// `RunsListResultSchema`
-pub static RUNS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 75);
+pub static RUNS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 77);
 /// `ChildRunViewSchema`
-pub static CHILD_RUN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 76);
+pub static CHILD_RUN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
 /// `SkippedBranchViewSchema`
-pub static SKIPPED_BRANCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
+pub static SKIPPED_BRANCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 80);
 /// `StepViewSchema`
-pub static STEP_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 92);
+pub static STEP_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 94);
 /// `RunTraversalViewSchema`
-pub static RUN_TRAVERSAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 96);
+pub static RUN_TRAVERSAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 98);
 /// `RunsGetParamsSchema`
-pub static RUNS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 97);
+pub static RUNS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 99);
 /// `AdmissionExecutionViewSchema`
-pub static ADMISSION_EXECUTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+pub static ADMISSION_EXECUTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
 /// `RunsGetResultSchema`
-pub static RUNS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+pub static RUNS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 115);
 /// `RunsEventsParamsSchema`
-pub static RUNS_EVENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 118);
+pub static RUNS_EVENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 120);
 /// `RunsEventsResultSchema`
-pub static RUNS_EVENTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 120);
+pub static RUNS_EVENTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 122);
 orrery_schema::parsed!(UnavailableFacet, UNAVAILABLE_FACET_SCHEMA);
 orrery_schema::parsed!(RunProgressView, RUN_PROGRESS_VIEW_SCHEMA);
+orrery_schema::parsed!(RunTokensView, RUN_TOKENS_VIEW_SCHEMA);
 orrery_schema::parsed!(RunUsageView, RUN_USAGE_VIEW_SCHEMA);
 orrery_schema::parsed!(RunOperationsView, RUN_OPERATIONS_VIEW_SCHEMA);
 orrery_schema::parsed!(RunSummaryView, RUN_SUMMARY_VIEW_SCHEMA);

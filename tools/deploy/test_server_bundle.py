@@ -135,7 +135,8 @@ class ServerBundleTests(unittest.TestCase):
         self.assertIn(stem + "runtime/", names)
         self.assertNotIn(stem + "runtime/bin/node", names)
         for name in ("orrery-daemon.mjs", "native-io-worker.js", "claude-pre-tool-hook.mjs", "scripted-agent/main.js",
-                     "native/diagnostics/win32-x64/first_run_windows.node", "native/diagnostics/win32-x64/owned_fs.node",
+                     "native/diagnostics/win32-x64/first_run_windows.node", "native/diagnostics/win32-x64/hook_job.node",
+                     "native/diagnostics/win32-x64/owned_fs.node",
                      "workflows/ai-sdlc.yaml", "release-compatibility.json", "package.json", "LICENSE"):
             self.assertIn(stem + name, members)
         self.assertEqual(members[stem + "runtime/node.exe"].external_attr >> 16, 0o100755)

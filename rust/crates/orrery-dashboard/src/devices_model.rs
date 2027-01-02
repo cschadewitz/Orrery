@@ -1,4 +1,4 @@
-//! Device pairing, inventory and revocation (#472, protocol 2.120; incubating flag
+//! Device pairing, inventory and revocation (#472, protocol 2.120; experimental flag
 //! `mobile-companion`): the daemon's side of `devices.*` (orrery-protocol's devices.rs has the
 //! flow as a client sees it).
 //!

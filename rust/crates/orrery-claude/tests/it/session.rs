@@ -17,9 +17,10 @@ use orrery_claude::session::{claude_content, session_updates};
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::model::SessionConfigOption;
 use orrery_contracts::agents::{
-    AgentOwnMemoryMode, ConfigOptionValue, PromptInput, PromptOptions, ProtectedPaths, SessionPromptCapabilities,
-    startup_termination,
+    AgentMediaItem, AgentOwnMemoryMode, ConfigOptionValue, PromptInput, PromptOptions, ProtectedPaths,
+    SessionPromptCapabilities, SessionUpdateEvent, startup_termination,
 };
+use orrery_js::buffer::to_base64;
 use orrery_js::json::{from_value, to_value};
 use pretty_assertions::assert_eq;
 use serde_json::Value;
@@ -614,6 +615,27 @@ fn fails_the_open_with_nothing_left_running_when_claude_does_not_start_a_session
     });
 }
 
+/// On a busy machine the exit of a Claude Code that the SDK ended can be seen before the SDK's own word on it.
+#[test]
+fn a_refused_open_says_why_when_claude_is_gone_before_the_sdk_says_so() {
+    // The adapter itself, which waits before it sends an answer and whatever follows.
+    const LATE_ANSWERS: &str = "data:text/javascript,const write=process.stdout.write.bind(process.stdout);\
+         let late=Promise.resolve(),held=false;process.stdout.write=(chunk,...rest)=>{\
+         if(String(chunk).includes('\"op\":\"result\"')){held=true;\
+         late=late.then(()=>new Promise((go)=>setTimeout(go,500)));}\
+         if(!held)return write(chunk,...rest);late=late.then(()=>{write(chunk,...rest);});return true;};";
+    stand(async |s| {
+        let refused = s.refused(&[("STAND_IN_STARTUP", "old")], |o| {
+            o.program
+                .args
+                .splice(0..0, ["--import".to_owned(), LATE_ANSWERS.to_owned()]);
+        });
+        let refused = refused.await;
+        assert!(refused.message().contains("refused to start a session"), "{refused:?}");
+        startup_termination(&refused).unwrap().await.unwrap();
+    });
+}
+
 #[test]
 fn turns_orrery_prompt_blocks_into_claude_content_and_refuses_what_it_cannot_carry() {
     let content = |blocks: Value| claude_content(PromptInput::Blocks(from_value(blocks).unwrap()));
@@ -654,6 +676,108 @@ fn reports_a_tool_result_only_for_a_tool_call_it_saw() {
         "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "nope", "content": "x" }] },
     });
     assert_eq!(session_updates(&stray, &mut HashMap::new()), []);
+}
+
+#[test]
+fn hands_over_a_picture_a_tool_returned_beside_an_update_that_only_notes_it() {
+    // #2536
+    stand(async |s| {
+        let data = to_base64(b"a picture, told apart by nothing here");
+        let session = s.open(&[]).await;
+        let heard = Heard::of(&session);
+        let prompt = format!("picture {data}");
+        session.prompt(prompt.as_str().into(), plain()).await.unwrap();
+        let events = heard.events();
+        let done = events.iter().find(|event| event.summary.kind == "tool_call_update");
+        let done = done.unwrap();
+        assert_eq!(*done.media, [media(&data)]);
+        let result = &done.summary.result.as_ref().unwrap().text;
+        assert!(result.contains("the picture") && result.contains("[image]"), "{result}");
+        for event in &events {
+            assert!(!to_value(&event.summary).to_string().contains(&data));
+        }
+    });
+}
+
+fn media(data: &str) -> AgentMediaItem {
+    AgentMediaItem {
+        data: data.to_owned(),
+        media_type: "image/png".to_owned(),
+        name: None,
+    }
+}
+
+/// The update for one tool result with this content (packages/agents/test/update-media-2536.test.ts).
+fn of_result(content: Value) -> SessionUpdateEvent {
+    let result = json!({ "type": "tool_result", "tool_use_id": "t1", "content": content });
+    let message = json!({
+        "type": "user",
+        "parent_tool_use_id": null,
+        "session_id": "s",
+        "message": { "role": "user", "content": [result] },
+    });
+    let mut tools = HashMap::from([("t1".to_owned(), "Read".to_owned())]);
+    let mut updates = session_updates(&message, &mut tools);
+    assert_eq!(updates.len(), 1);
+    SessionUpdateEvent::new("s", updates.remove(0), 1)
+}
+
+fn text_blocks(texts: &[&str]) -> Value {
+    let block = |text: &&str| json!({ "type": "content", "content": { "type": "text", "text": text } });
+    texts.iter().map(block).collect()
+}
+
+#[test]
+fn keeps_a_tool_results_pictures_between_its_text_in_order() {
+    let source = |data: &str| json!({ "type": "base64", "media_type": "image/png", "data": data });
+    let event = of_result(json!([
+        { "type": "text", "text": "one" },
+        { "type": "text", "text": "two" },
+        { "type": "image", "source": source("cGljdHVyZQ==") },
+        { "type": "image", "source": source("b3RoZXI=") },
+        { "type": "text", "text": "three" },
+    ]));
+    assert_eq!(*event.media, [media("cGljdHVyZQ=="), media("b3RoZXI=")]);
+    let shown = text_blocks(&["one\ntwo", "[image]", "[image]", "three"]);
+    let kinds = to_value(&event.raw)["content"].clone();
+    let kinds = kinds.as_array().unwrap().iter();
+    let kinds: Vec<_> = kinds.map(|block| block["content"]["type"].clone()).collect();
+    assert_eq!(kinds, ["text", "image", "image", "text"]);
+    assert_eq!(to_value(&event.raw)["content"][0], shown[0]);
+    let result = event.summary.result.unwrap().text;
+    assert!(result.contains(r"one\ntwo"), "{result}");
+}
+
+#[test]
+fn leaves_a_note_for_a_picture_given_by_address_or_file_id_and_fetches_nothing() {
+    let event = of_result(json!([
+        { "type": "image", "source": { "type": "url", "url": "https://example.test/a.png" } },
+        { "type": "image", "source": { "type": "file", "file_id": "file_1" } },
+        { "type": "image" },
+    ]));
+    assert_eq!(
+        to_value(&event.raw)["content"],
+        text_blocks(&["[image]\n[image]\n[image]"])
+    );
+    assert_eq!(*event.media, []);
+}
+
+#[test]
+fn logs_a_result_that_is_only_text_exactly_as_before() {
+    assert_eq!(
+        to_value(&of_result(json!("plain")).raw)["content"],
+        text_blocks(&["plain"])
+    );
+    let two = json!([{ "type": "text", "text": "a" }, null, { "type": "text", "text": "b" }]);
+    assert_eq!(to_value(&of_result(two).raw)["content"], text_blocks(&["a\nb"]));
+    for none in [
+        json!(""),
+        json!([]),
+        json!([{ "type": "text", "text": "" }]),
+        Value::Null,
+    ] {
+        assert_eq!(to_value(&of_result(none).raw).get("content"), None);
+    }
 }
 
 #[test]

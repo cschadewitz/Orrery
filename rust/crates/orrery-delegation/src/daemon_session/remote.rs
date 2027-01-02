@@ -1,5 +1,6 @@
 //! The daemon at the other end, as a session calls it: every call bounded, every failure typed.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use orrery_base::{AbortSignal, Clock, ErrorCode, Json, OrreryError, Result, json
 use orrery_schema::Parse;
 
 use super::{DelegationRefusalReason as Reason, DelegationTransport, delegation_refusal};
-use crate::remote_client::{CallOptions, RemoteDaemonClient, RemoteFault, RemoteUnreachable};
+use crate::remote_client::{CallOptions, OneConnection, RemoteDaemonClient, RemoteFault, RemoteUnreachable};
 
 /// What a call is bounded by: the turn's signal, and the time the turn has left.
 #[derive(Clone)]
@@ -36,8 +37,16 @@ pub(super) async fn sleep(ms: i64) {
     tokio::time::sleep(Duration::from_millis(ms.max(0) as u64)).await;
 }
 
+/// One connection for everything that is said to a remote (#2606): once it is lost, nothing more is sent.
+pub(super) struct Single {
+    connection: OneConnection,
+    lost: Cell<bool>,
+}
+
 pub(super) struct Remote {
     pub client: RemoteDaemonClient,
+    /// Set where what one call proved of the daemon must hold for every later one.
+    pub single: Option<Single>,
     pub transport: Rc<dyn DelegationTransport>,
     pub clock: Rc<dyn Clock>,
     pub profile: String,
@@ -54,19 +63,54 @@ pub(super) fn busy(fault: &RemoteFault) -> bool {
 }
 
 impl Remote {
+    /// This remote, with every call on one connection of its own.
+    pub fn on_one_connection(self) -> Self {
+        let connection = self.client.one_connection();
+        Remote {
+            single: Some(Single {
+                connection,
+                lost: Cell::new(false),
+            }),
+            ..self
+        }
+    }
+
+    pub async fn call(&self, method: &str, params: Json, within: CallOptions) -> Result<Json> {
+        let Some(single) = &self.single else {
+            return self.client.call(method, params, within).await;
+        };
+        if single.lost.get() {
+            let gone = OrreryError::plain("the connection ended");
+            return Err(OrreryError::foreign(RemoteUnreachable::new(method, gone)));
+        }
+        let answer = single.connection.call_with(method, params, within).await;
+        if answer
+            .as_ref()
+            .is_err_and(|error| RemoteUnreachable::of(error).is_some())
+        {
+            single.lost.set(true);
+        }
+        answer
+    }
+
+    /// Whether nothing more can be sent: a cancel is then no longer waited for.
+    pub fn lost(&self) -> bool {
+        self.single.as_ref().is_some_and(|single| single.lost.get())
+    }
+
     pub fn refusal(&self, reason: Reason, message: impl AsRef<str>, more: Json) -> OrreryError {
         delegation_refusal(&self.profile, reason, message, more)
     }
 
     /// One call, its answer read as a `T`.
     pub async fn ask<T: Parse>(&self, method: &str, params: Json, within: CallOptions) -> Result<T> {
-        Ok(T::parse(&self.client.call(method, params, within).await?)?)
+        Ok(T::parse(&self.call(method, params, within).await?)?)
     }
 
     /// A read that may be repeated: retried across a lost connection until the deadline.
     pub async fn read<T: Parse>(&self, method: &str, params: Json, bound: &Bound) -> Result<T> {
         for attempt in 0.. {
-            match self.client.call(method, params.clone(), self.within(bound)).await {
+            match self.call(method, params.clone(), self.within(bound)).await {
                 Ok(answer) => return Ok(T::parse(&answer)?),
                 Err(error) => {
                     if RemoteFault::of(&error).is_some()

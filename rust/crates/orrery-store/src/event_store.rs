@@ -12,7 +12,9 @@ use indexmap::IndexMap;
 use orrery_base::{Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Result, Subscription, json, system_clock};
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_js::json as js;
-use orrery_model::{EventJournalCorrelation, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType};
+use orrery_model::{
+    AgentUpdateSummary, EventJournalCorrelation, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType,
+};
 use sha2::{Digest as _, Sha256};
 
 use crate::schemas::check;
@@ -53,9 +55,13 @@ pub struct EventRange {
     /// Only these event types. Plain strings because the caller is usually a client: a type this
     /// build's engine does not emit matches nothing rather than failing.
     pub types: Option<Vec<String>>,
-    /// Of the `agent.update` events, only those that carry a cost (#1820). A store skips the rest,
-    /// the bulk of a log, without parsing them.
-    pub cost_updates_only: bool,
+    /// Of the `agent.update` events, only those that carry a cost or token totals (#1820, #345). A store
+    /// skips the rest, the bulk of a log, without parsing them.
+    pub usage_updates_only: bool,
+    /// A text in the record of every event `matches` accepts, such as an id in its payload (#2536): a
+    /// store on disk skips the records without it unparsed. Only a hint, so give `matches` as well. It
+    /// must need no JSON escaping.
+    pub record_holds: Option<String>,
     /// A further test on the parsed event, for filters the store cannot see in a raw line, such as
     /// a step run id in a payload. Applied after `types`, and counted against `limit` like `types`
     /// is, so paging stays correct through it. A failure ends the read there, and is what the read
@@ -172,6 +178,12 @@ pub trait EventStore {
     async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
         Ok(self.read(run_id).await?.last().map(|event| event.seq))
     }
+    /// A stamp that changes whenever the run's log does, whoever wrote to it, found without reading
+    /// the log: what `RunMemo` keeps its answers by. `None` when the store has no such run or cannot
+    /// tell.
+    async fn revision(&self, _run_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// All run ids known to the store, oldest first.
     async fn list_runs(&self) -> Result<Vec<String>>;
     /// Dropping the subscription ends it.
@@ -216,8 +228,8 @@ pub fn matches_range(event: &OrreryEvent, range: &EventRange) -> Result<bool> {
     {
         return Ok(false);
     }
-    if range.cost_updates_only
-        && matches!(&event.payload, OrreryEventPayload::AgentUpdate(update) if update.update.cost.is_none())
+    if range.usage_updates_only
+        && matches!(&event.payload, OrreryEventPayload::AgentUpdate(update) if !has_usage(&update.update))
     {
         return Ok(false);
     }
@@ -227,9 +239,13 @@ pub fn matches_range(event: &OrreryEvent, range: &EventRange) -> Result<bool> {
     range.matches.as_ref().map_or(Ok(true), |matches| matches(event))
 }
 
-/// What the record of an `agent.update` with a cost always contains, for a store to pre-select on
-/// before it parses. Inside a string the quotes are escaped, so agent output cannot imitate it.
-pub const COST_NEEDLE: &str = r#""cost":{"#;
+fn has_usage(update: &AgentUpdateSummary) -> bool {
+    update.cost.is_some() || update.tokens.is_some()
+}
+
+/// One of these is in the record of every `agent.update` that carries usage, for a store to pre-select
+/// on before it parses. Inside a string the quotes are escaped, so agent output cannot imitate it.
+pub const USAGE_NEEDLES: [&str; 2] = [r#""cost":{"#, r#""tokens":{"#];
 
 /// What every event store does around the keeping of events: it stamps them and tells listeners.
 pub struct EventPublisher {
@@ -373,6 +389,12 @@ impl EventStore for InMemoryEventStore {
 
     async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
         Ok(self.0.runs.borrow().get(run_id).cloned().unwrap_or_default())
+    }
+
+    async fn revision(&self, run_id: &str) -> Result<Option<String>> {
+        let runs = self.0.runs.borrow();
+        let last = runs.get(run_id).and_then(|events| events.last());
+        Ok(last.map(|last| format!("{}:{}", last.seq, last.id)))
     }
 
     async fn list_runs(&self) -> Result<Vec<String>> {

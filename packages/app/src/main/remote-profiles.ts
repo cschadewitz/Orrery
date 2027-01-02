@@ -1831,6 +1831,15 @@ export class RemoteProfiles {
     };
   }
 
+  /**
+   * Stop opening a tunnel that one caller alone waits for (#2679): its open is refused. One that is
+   * open, or that somebody else shares, is left as it is.
+   */
+  async abandon(id: string): Promise<void> {
+    const shared = this.tunnels.get(id);
+    if (shared?.users === 1 && shared.tunnel.state.phase === "starting") await shared.tunnel.close();
+  }
+
   private async releaseTunnel(id: string, shared: SharedTunnel): Promise<void> {
     shared.users -= 1;
     if (shared.users > 0) return;

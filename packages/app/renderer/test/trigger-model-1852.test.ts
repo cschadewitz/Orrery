@@ -10,12 +10,16 @@ import {
   attentionLanes,
   attentionText,
   bindingStateText,
+  cancelOffer,
+  cancelReport,
   dispatchText,
   effectText,
   laneCountsText,
+  openEffectReason,
   pauseAction,
   reasonText,
   sourceCountsText,
+  stopReport,
   suspendedHint,
   triggersSupport,
 } from "../src/runs/triggers/trigger-model.js";
@@ -26,13 +30,31 @@ const AT = "2026-12-10T12:00:00.000Z";
 
 describe("the trigger model", () => {
   it("offers the view only with both reads, and pause only with setEnabled too", () => {
-    expect(triggersSupport(["triggers.list"])).toEqual({ read: false, manage: false });
-    expect(triggersSupport(["triggers.list", "triggers.get"])).toEqual({ read: true, manage: false });
-    expect(triggersSupport(["triggers.setEnabled"])).toEqual({ read: false, manage: false });
+    expect(triggersSupport(["triggers.list"])).toEqual({ read: false, manage: false, inspect: false, settle: false });
+    expect(triggersSupport(["triggers.list", "triggers.get"])).toEqual({
+      read: true,
+      manage: false,
+      inspect: false,
+      settle: false,
+    });
+    expect(triggersSupport(["triggers.setEnabled"])).toEqual({
+      read: false,
+      manage: false,
+      inspect: false,
+      settle: false,
+    });
     expect(triggersSupport(["triggers.list", "triggers.get", "triggers.setEnabled"])).toEqual({
       read: true,
       manage: true,
+      inspect: false,
+      settle: false,
     });
+    const reads = ["triggers.list", "triggers.get"];
+    expect(triggersSupport([...reads, "intake.list"]).inspect).toBe(false);
+    expect(triggersSupport([...reads, "intake.list", "intake.get"]).inspect).toBe(true);
+    expect(triggersSupport(["intake.list", "intake.get"]).inspect).toBe(false);
+    expect(triggersSupport([...reads, "triggers.settleEffect"]).settle).toBe(true);
+    expect(triggersSupport(["triggers.settleEffect"]).settle).toBe(false);
   });
 
   it("says a reason in words with its code, and a code it does not know as sent", () => {
@@ -52,6 +74,76 @@ describe("the trigger model", () => {
     expect(attentionText({ state: "enabled", lanes: { idle: 3 } })).toBeUndefined();
     expect(attentionText({ state: "suspended", lanes: { held: 2, uncertain: 1 } })).toBe(
       `suspended until you act · 2${NBSP}lanes held · 1${NBSP}lane uncertain`,
+    );
+  });
+
+  it("offers a cancel only for running runs of a binding that is on or paused, and says what it does", () => {
+    const of = (state: "enabled" | "disabled" | "suspended" | "enrolling", running?: number) =>
+      cancelOffer({ state, repositoryName: "acme/widgets", lanes: running === undefined ? {} : { running } });
+    expect(of("enabled")).toBeUndefined();
+    expect(of("suspended", 1)).toBeUndefined();
+    expect(of("enrolling", 1)).toBeUndefined();
+    expect(of("enabled", 2)).toMatchObject({
+      label: "Pause and cancel runs",
+      consequence: expect.stringContaining(`Pauses acme/widgets and cancels 2${NBSP}runs.`),
+    });
+    expect(of("disabled", 1)).toMatchObject({
+      label: "Cancel runs",
+      consequence: expect.stringContaining(`Cancels 1${NBSP}run.`),
+    });
+  });
+
+  it("reports what a cancel did and did not stop, with an unknown reason as sent", () => {
+    expect(cancelReport({ cancelled: [], notCancelled: [] })).toEqual({
+      message: "Paused. No run was cancelled.",
+      failed: false,
+    });
+    expect(cancelReport({ cancelled: ["a"], notCancelled: [{ runId: "b", reason: "run-ended" }] })).toEqual({
+      message: `Paused. Cancelled 1${NBSP}run. 1${NBSP}run not cancelled: it had already ended.`,
+      failed: false,
+    });
+    expect(cancelReport({ cancelled: [], notCancelled: [{ runId: "b", reason: "cancel-requested" }] })).toEqual({
+      message: `Paused. No run was cancelled. 1${NBSP}run not cancelled: it was asked to stop and has not finished stopping.`,
+      failed: false,
+    });
+    expect(
+      cancelReport({
+        cancelled: [],
+        notCancelled: [
+          { runId: "b", reason: "run-leased-elsewhere" },
+          { runId: "c", reason: "from-a-newer-daemon" },
+        ],
+      }),
+    ).toEqual({
+      message: `Paused. No run was cancelled. 2${NBSP}runs not cancelled: another process is driving it; from-a-newer-daemon.`,
+      failed: true,
+    });
+  });
+
+  it("names an effect as left open only on the batch its lane still publishes, and only until it settles", () => {
+    const lane = { state: "publishing" as const, reason: "effect-uncertain", activeBatchId: "b1" };
+    const effect: TriggerEffectView = { effectId: "push-1", kind: "push", runId: "run_1", createdAt: AT };
+    const uncertain = { ...effect, outcome: { outcome: "uncertain" as const, reason: "effect-uncertain", at: AT } };
+    expect(openEffectReason(lane, { batchId: "b1" }, effect)).toBe("effect-uncertain");
+    expect(openEffectReason(lane, { batchId: "b1" }, uncertain)).toBe("effect-uncertain");
+    expect(openEffectReason(lane, { batchId: "b0" }, uncertain)).toBeUndefined();
+    expect(openEffectReason({ ...lane, state: "held" }, { batchId: "b1" }, uncertain)).toBeUndefined();
+    const { reason: _reason, ...waiting } = lane;
+    expect(openEffectReason(waiting, { batchId: "b1" }, effect)).toBeUndefined();
+    const published = { ...effect, outcome: { outcome: "success" as const, at: AT } };
+    expect(openEffectReason(lane, { batchId: "b1" }, published)).toBeUndefined();
+  });
+
+  it("says who settled an effect: the person, or a last read of GitHub", () => {
+    const base = { bindingId: "fbd_1", effectId: "push-1", kind: "push" as const };
+    expect(stopReport({ ...base, settledBy: "person", outcome: "failed", reason: "settled-by-person" })).toBe(
+      "Stopped. Orrery will not send this push again.",
+    );
+    expect(stopReport({ ...base, settledBy: "read", outcome: "success" })).toBe(
+      "Orrery found this push on GitHub, so it is recorded as published.",
+    );
+    expect(stopReport({ ...base, settledBy: "read", outcome: "failed", reason: "head-moved" })).toBe(
+      "Orrery settled this push first: pull request head moved (head-moved).",
     );
   });
 

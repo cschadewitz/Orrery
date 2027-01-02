@@ -1,5 +1,6 @@
-//! The session factory that opens `type: orrery-daemon` agents on their remote daemon (#883). From
-//! packages/daemon/src/delegation/index.ts.
+//! The session factory that opens `type: orrery-daemon` agents on their remote daemon (#883). What
+//! each session asked the remote to run is recorded in `receipts`; what a parent run left there when it ended
+//! is settled by the daemon itself (`cleanup`). From packages/daemon/src/delegation/index.ts.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -7,7 +8,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, Json, LocalBoxFuture, OrreryError, Result, finish, json, silent_logger, system_clock};
+use orrery_base::{
+    AbortSignal, ErrorCode, Json, LocalBoxFuture, OrreryError, Result, finish, json, silent_logger, system_clock,
+};
 use orrery_codex::codex_app_server::{CodexAppServerBoundary, codex_app_server_refused};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
 use orrery_core::peers::PeerService;
@@ -22,6 +25,7 @@ use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use tokio::time::{Instant, sleep};
 
 use crate::capacity::RemoteCapacity;
+use crate::cleanup::DelegationActivity;
 use crate::daemon_session::{
     DelegationRefusalReason as Reason, DelegationTransport, EnrollmentGate, OpenDaemonSession, delegation_refusal,
     open_daemon_session,
@@ -114,6 +118,8 @@ pub struct DelegationOptions {
     /// This daemon's peer service (#376; experimental `peer-collaboration`), read at each open: a delegated
     /// step in a collaboration group bridges its remote run's participants into it.
     pub peers: Option<Rc<dyn Fn() -> Option<Rc<dyn PeerService>>>>,
+    /// Told of each session opened (#2606): the clean-up leaves its parent run's work alone until it ends.
+    pub activity: Option<Rc<DelegationActivity>>,
 }
 
 impl DelegationOptions {
@@ -133,6 +139,7 @@ impl DelegationOptions {
             capacity: None,
             on_remote_changed: None,
             peers: None,
+            activity: None,
         }
     }
 }
@@ -300,6 +307,66 @@ impl EnrollmentGate for BoundEnrollment {
     }
 }
 
+/// A connection to an enrolled remote.
+pub(crate) struct Connected {
+    pub enrollment: Enrollment,
+    pub token: String,
+    pub tunnel: Rc<dyn RemoteTunnel>,
+}
+
+/// Connect to an enrolled remote: its record, the credential it names and a tunnel over its pinned keys.
+/// Refuses before ssh starts when any of them is not what enrollment proved. `stop` gives up a tunnel
+/// that is still being opened.
+pub(crate) async fn connect_enrolled(
+    remote: &RemoteDaemonSpec,
+    profile: &ConnectionProfile,
+    files: &RemoteFiles,
+    tunnel: Option<&MakeTunnel>,
+    stop: Option<&AbortSignal>,
+) -> Result<Connected> {
+    let id = &remote.id;
+    let refuse = |reason, message: String| delegation_refusal(id, reason, message, json!({}));
+    // The record first: it names the credential generation (an issued one's own file), so a re-enrollment
+    // that has not committed yet never changes what this session sends.
+    let enrollment = enrolled(remote, files)?;
+    let token = read_remote_credential(remote, &enrolled_credential_file(files, &enrollment))?;
+    // The bearer goes only where enrollment proved it belongs: this route, these keys, this credential. Each
+    // is checked before ssh starts.
+    if route_of(profile) != enrollment.route {
+        let message = format!(
+            "Remote {id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run `orrery remote enroll {id}` to enroll the new route."
+        );
+        return Err(refuse(Reason::NotEnrolled, message));
+    }
+    if credential_id_of(&token) != enrollment.credential_id {
+        let message = format!(
+            "The credential for remote {id} is not the one it was enrolled with. Run `orrery remote enroll {id}` to enroll it."
+        );
+        return Err(refuse(Reason::NotEnrolled, message));
+    }
+    let tunnel: Rc<dyn RemoteTunnel> = match tunnel {
+        Some(make) => make(profile, files, &enrollment),
+        None => Rc::new(SshTunnel::new(enrolled_tunnel(
+            profile,
+            &files.known_hosts_file,
+            &enrollment,
+        ))),
+    };
+    let opened = match stop {
+        Some(stop) => (stop.race(tunnel.open()).await).unwrap_or_else(|_| Err(OrreryError::plain("stopped"))),
+        None => tunnel.open().await,
+    };
+    if let Err(error) = opened {
+        tunnel.close().await;
+        return Err(tunnel_not_opened(id, &error));
+    }
+    Ok(Connected {
+        enrollment,
+        token,
+        tunnel,
+    })
+}
+
 /// Opens one delegated session: the remote's profile, enrollment, credential, tunnel and session.
 async fn open_remote(
     receipts: DelegationReceipts,
@@ -326,6 +393,7 @@ async fn open_remote(
     }
     let id = agent.profile.clone().unwrap_or_default();
     let refuse = |reason, message: String| delegation_refusal(&id, reason, message, json!({}));
+    let run_id = origin.as_ref().map(|origin| origin.run_id.clone());
     let (generation_id, bound_remotes, picked) = match origin {
         Some(origin) => (
             origin.generation_id,
@@ -351,43 +419,19 @@ async fn open_remote(
     while enrollment_in_progress(&files.enrollment_file) {
         if since.elapsed() > wait {
             let message = format!(
-                "Remote {id} is being enrolled ({}.lock) and that has not finished. Nothing was sent.",
+                "Remote {id} is being enrolled and that has not finished. Nothing was sent. If none is running, remove {}.lock.",
                 files.enrollment_file
             );
             return Err(refuse(Reason::EnrollmentInProgress, message));
         }
         sleep(ENROLLMENT_POLL).await;
     }
-    // The record first: it names the credential generation (an issued one's own file), so a re-enrollment
-    // that has not committed yet never changes what this session sends.
-    let enrollment = enrolled(&remote, &files)?;
-    let token = read_remote_credential(&remote, &enrolled_credential_file(&files, &enrollment))?;
-    // The bearer goes only where enrollment proved it belongs: this route, these keys, this credential. Each
-    // is checked before ssh starts.
-    if route_of(&profile) != enrollment.route {
-        let message = format!(
-            "Remote {id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run `orrery remote enroll {id}` to enroll the new route."
-        );
-        return Err(refuse(Reason::NotEnrolled, message));
-    }
-    if credential_id_of(&token) != enrollment.credential_id {
-        let message = format!(
-            "The credential for remote {id} is not the one it was enrolled with. Run `orrery remote enroll {id}` to enroll it."
-        );
-        return Err(refuse(Reason::NotEnrolled, message));
-    }
-    let tunnel: Rc<dyn RemoteTunnel> = match &options.tunnel {
-        Some(make) => make(&profile, &files, &enrollment),
-        None => Rc::new(SshTunnel::new(enrolled_tunnel(
-            &profile,
-            &files.known_hosts_file,
-            &enrollment,
-        ))),
-    };
-    if let Err(error) = tunnel.open().await {
-        tunnel.close().await;
-        return Err(tunnel_not_opened(&id, &error));
-    }
+    let connected = connect_enrolled(&remote, &profile, &files, options.tunnel.as_ref(), None).await?;
+    let Connected {
+        enrollment,
+        token,
+        tunnel,
+    } = connected;
     // A workspace id that cannot be read leaves the origin out; the run is still delegated.
     let origin_workspace_id = match &options.workspace_id {
         Some(workspace_id) => workspace_id().await.ok().filter(|id| !id.is_empty()),
@@ -401,7 +445,8 @@ async fn open_remote(
         agent: agent.clone(),
         enrollment: binding.enrollment.clone(),
     };
-    open_daemon_session(OpenDaemonSession {
+    let remote_id = id.clone();
+    let session = open_daemon_session(OpenDaemonSession {
         require_workflow: picked.is_some(),
         before_admit: picked.flatten(),
         agent,
@@ -427,9 +472,14 @@ async fn open_remote(
             Rc::new(move |max| capacity.learn(&id, max)) as _
         }),
         peers: options.peers.as_ref().and_then(|peers| peers()),
+        bridge_finish_ms: None,
         profile: id,
     })
-    .await
+    .await?;
+    if let Some(activity) = &options.activity {
+        activity.opened(&remote_id, run_id, &session);
+    }
+    Ok(session)
 }
 
 /// Why ssh did not open the tunnel to a remote: refused for good, or worth another try.

@@ -47,6 +47,11 @@ export function workflowNotFound(workflowId: string): OrreryError {
   return new OrreryError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' not registered`);
 }
 
+/** What `files.*` say for a picture or recording that run's log does not name (#2536), or no such run. */
+export function mediaNotFound({ runId, mediaId }: { runId: string; mediaId: string }): OrreryError {
+  return new OrreryError("ARTIFACT_MISSING", `media ${mediaId} in run ${runId} not found`, { runId, mediaId });
+}
+
 /** What `artifacts.get` says for an address that names nothing - the same address, the same details. */
 export function artifactNotFound(params: {
   artifactId?: string | undefined;

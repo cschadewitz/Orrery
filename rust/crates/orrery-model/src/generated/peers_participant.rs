@@ -320,21 +320,21 @@ impl PeerBindingPrincipal {
 }
 
 /// `PeerBindingSchema`
-pub static PEER_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2253);
+pub static PEER_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2265);
 /// `PeerDeliveryModeSchema`
-pub static PEER_DELIVERY_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2254);
+pub static PEER_DELIVERY_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2266);
 /// `PeerPresenceSchema`
-pub static PEER_PRESENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2255);
+pub static PEER_PRESENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2267);
 /// `PeerCloseReasonSchema`
-pub static PEER_CLOSE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2256);
+pub static PEER_CLOSE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2268);
 /// `PeerAttemptSchema`
-pub static PEER_ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2257);
+pub static PEER_ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2269);
 /// `PeerBridgedOriginSchema`
-pub static PEER_BRIDGED_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2258);
+pub static PEER_BRIDGED_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
 /// `PeerParticipantStateSchema`
-pub static PEER_PARTICIPANT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2259);
+pub static PEER_PARTICIPANT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
 /// `PeerParticipantSchema`
-pub static PEER_PARTICIPANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2264);
+pub static PEER_PARTICIPANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2276);
 orrery_schema::parsed!(PeerBinding, PEER_BINDING_SCHEMA);
 orrery_schema::parsed!(PeerAttempt, PEER_ATTEMPT_SCHEMA);
 orrery_schema::parsed!(PeerBridgedOrigin, PEER_BRIDGED_ORIGIN_SCHEMA);

@@ -3,6 +3,7 @@
 pub mod graph;
 pub mod load;
 pub mod one_off;
+pub mod phone_gate;
 pub mod revision;
 pub mod unlisted;
 pub mod validate;
@@ -22,6 +23,7 @@ pub use orrery_model::workflow::{Graph, ValidationIssue, ValidationResult, is_co
 pub use orrery_model::workflow_inputs::{
     WorkflowInputsResult, redact_workflow_input_schema, sensitive_input_names, validate_workflow_inputs,
 };
+pub use phone_gate::{PHONE_GATE_SHAPE, PHONE_GATE_STEP_NAME_MAX, PhoneGate, phone_gate_of};
 pub use revision::{INLINE_SEP, inline_definition, inline_workflow_definition, workflow_revision};
 pub use unlisted::{UnlistedWorkflowKind, one_off_workflow_id, unlisted_workflow_id, unlisted_workflow_kind};
 pub use validate::{

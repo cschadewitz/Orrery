@@ -102,15 +102,19 @@ daemon accepts only a route that removes the agent's own tools at the agent and 
 
 | Route | Hosts the coordinator? |
 | --- | --- |
-| Claude Agent SDK (`driver: claude-agent-sdk`) | Yes, experimentally: with the `coordinator` flag and the route's experimental setting both on, and only for an agent on this daemon's own machine. Claude Code starts with no built-in tools, settings files, plugins or subagents. Its only tools are the coordinator's, served in process with no credential in its environment. Proven against a stand-in for Claude Code only, so not yet a qualified host. |
+| Claude Agent SDK (`driver: claude-agent-sdk`) | Yes, experimentally: with the `coordinator` flag and the route's experimental setting both on, and only for an agent on this daemon's own machine. Claude Code starts with no built-in tools, settings files, plugins or subagents. Its only tools are the coordinator's, served in process with no credential in its environment. Tested in CI against a stand-in for Claude Code, and once with a real model ([Prompt injection](#prompt-injection)). |
 | ACP agents (any `command`) | No. The agent runs its own tools in its own process. |
 | Codex app-server | No. Its shell and patch tools are built in; a sandbox narrows them but does not remove them. |
 | `type: orrery-daemon` | No. Its steps run on another daemon's agents. |
 | Any agent on a remote host | No. The coordinator's scratch directory is on this machine. |
 
 A refused agent fails the turn with the reason. A session that opens but does not confirm it has no
-tools of its own is closed. The stdio tool host (`orrery mcp --toolset coordinator`) the ADR names
-first is not on `main` yet (#1855): `coordinator.tools.call` refuses every caller until it is.
+tools of its own is closed. The tools are never served over stdio or the wire, so
+`coordinator.tools.call` refuses every caller (ADR 0014, "The host route").
+
+The panel's header names the agent that answers and the model its session last reported. The model
+is not known until a thread's first turn since the daemon started, and the header says so. A daemon
+before protocol 2.189 reports neither.
 
 The session runs with a deny-all permission profile, no judge, no secrets beyond the agent's own
 login, an empty scratch directory under the store, and nobody to ask. It does not count against
@@ -126,6 +130,9 @@ login, an empty scratch directory under the store, and nobody to ask. It does no
 - The journal is the record; the agent's transcript is a cache. An idle session closes. The next
   turn resumes it or primes a fresh one from the journal. A turn cut off by a restart is marked
   interrupted, and its reads are never repeated.
+- A turn that fails, or that the daemon stopped under, says so in the thread and why: the agent
+  stopped, or every session was answering in another thread. The app offers to send your last message
+  again from there. `orrery coordinator chat` prints how the turn ended.
 - A long thread gets a summary written by the model (`thread.summarized`), labelled as the model's
   notes, never as a record. A fresh session is primed from it and the messages after it.
 - A closed thread is purged after `retentionDays`, keeping only ids, owner, event types and times.
@@ -221,6 +228,13 @@ What it records:
 - **Expiry.** An undecided action expires after `actionExpiryMinutes` into `expired`, never a yes.
   An approval whose call has not started by its deadline is refused at dispatch with nothing
   attempted.
+- **Restart.** An action you approved whose call had not started when the daemon stopped is not made
+  after the restart. It lapses at its deadline with nothing done, because your credential is not in
+  the journal and the daemon does not act without it (#1885). Ask again for it.
+  A start you had not decided yet can still be approved after a restart while the configuration is the
+  same. Only the coordinator's own starts are: any other client reads the daemon's state again after a
+  restart. If it changed, the start is refused (`CONFIG_STALE`) and the app says to ask again.
+- **Failure.** When an approved call fails, Attention and the thread say so, never only "approved".
 - **Denial.** The agent gets your note as the tool's result, at the start of its next turn.
 
 ## Mandates
@@ -245,7 +259,11 @@ A mandate never covers: answering or revising an input (a permission ask least o
 that names a linked daemon. End one with **End** on its row at the top of the thread in the app
 (`coordinator.mandates.revoke`). A call it is already making finishes first, and another mandate that
 names the same targets still covers them. `coordinator.stop` (`orrery coordinator stop`) and
-closing the thread end them too.
+closing the thread end them too. Revoking the credential you granted it with leaves it covering
+nothing. A daemon restart does not: a mandate you granted in the app or the CLI on the daemon's own
+machine carries on, although that credential is a new one at each start; revoking the one you granted it with
+(`orrery auth list` shows it as revoked) still ends it
+([Local bootstrap](daemon-security.md#local-bootstrap)).
 
 ## Inputs and permission asks
 
@@ -370,11 +388,17 @@ holds; a larger one is refused before you see it.
 
 - `watch_run` asks the daemon to wake the coordinator when a run you can read finishes, needs
   attention or changes step. A watch is a subscription on the run's log, never model polling, and
-  it survives a restart. The agent can turn its own watch off (`off: true`).
+  it survives a restart. The agent can turn its own watch off (`off: true`). Revoking the credential
+  it was set under ends it at its next event.
 - A watch that fires starts a turn. That turn is told it was started by Orrery, not by you, and is
   given only the daemon's classification of the event, never run text. It may only read, call
   `notify_user` and turn watches off. A change runs only if a mandate granted earlier covers it;
   anything else is refused, never left as a card. It proposes no first use of a linked daemon.
+- News waits until a turn can tell it. While every coordinator session is answering in another thread,
+  no turn starts, and the news is told once one is free. A turn that fails, or that a restart cuts
+  off, before it notified you or proposed anything, is followed by another: at once after a restart, a
+  minute after the first failure and five minutes after the second. After three such turns the news is
+  dropped, and the watch's row says so.
 - `notify_user` reaches the thread's owner only, as a one-line title, an optional body and an
   optional link. It carries no question or approval: decisions stay cards.
 - The thread view lists its watches (by run and condition, with their state and latest fires) and its
@@ -454,7 +478,10 @@ is used by nobody until it is enrolled again.
 **First use.** The first call a thread makes on a linked daemon is a card naming the daemon and the
 store its discovery named. Approving it lets that thread use that store. Every later call opens its
 own pinned connection, checks the link, route, enrollment, credential and workspace again before
-sending anything, and is refused if the daemon now serves another store. Approval is per thread.
+sending anything. If the daemon now serves another store, or restarted (a restart is a new instance),
+the approval no longer covers it: nothing is asked of that daemon, and the call becomes a new card in
+the same thread, naming the store it serves now and the one approved before. A turn a watch started
+is refused instead (`TARGET_CHANGED`), since it asks for no approval. Approval is per thread.
 
 **Changes.** A change on a linked daemon would be an action with the daemon and its store bound into
 the approval, never covered by a mandate, and recorded `unknown` if the connection drops after it
@@ -503,8 +530,8 @@ limit:
 - **Remote coordinator, runs on a second remote.** As the SSH row, and server-to-server SSH must be
   allowed by your own network or tailnet policy.
 - **Remote coordinator, runs on this computer.** A standing local daemon enrolled as a linked daemon:
-  nothing wakes the machine, and after it restarts a thread that approved it is refused
-  (`TARGET_CHANGED`); a new thread asks again. Or the app relay: only while the app is open, read-only
+  nothing wakes the machine, and after its daemon restarts, a thread that approved it asks you again.
+  Or the app relay: only while the app is open, read-only
   but for a start you approve twice.
 - **Several run-holding daemons.** Only `list_runs` and `list_approvals` fan out; a change names
   exactly one daemon. At most 16 linked daemons.

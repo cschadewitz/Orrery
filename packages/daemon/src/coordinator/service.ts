@@ -156,7 +156,10 @@
  * fire is asked once more, synchronously, with no await before the prompt: the credential in force
  * with the very grant its run was read under at wake (`watchGrantHolds`). A fire that fails either
  * check is recorded withheld (`watch.withheld`), its watch ends (`authority`, `unreadable`), and no
- * prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). That turn may only read, call
+ * prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). No turn starts for a fire
+ * while every coordinator session is answering in another thread: it waits for one to be free. A turn that
+ * failed, or that a restart or the daemon's close cut off, before it notified or proposed anything told
+ * nothing, and its fires get another turn, `COORDINATOR_WATCH_TELLS_MAX` at most (#2676). That turn may only read, call
  * `notify_user` and turn a watch off: anything else is refused before the gateway, and a change a
  * mandate can cover is decided by an active mandate under the action lock or refused, with nothing
  * left waiting as a card (`action.withdrawn` if the mandate stopped covering it while it was
@@ -178,12 +181,13 @@
  * grant and the link's ownership before it is recorded, at wake (with the thread's approval of the
  * daemon and its store), and synchronously at dispatch (`linkedWatchRefusal`).
  *
- * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
- * token does not exist yet, so the method refuses every caller (`session-credential-required`):
- * no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
+ * The wire `coordinator.tools.call` refuses every caller (`session-credential-required`): the
+ * coordinator's session reaches the gateway in process, no other host serves its tools (ADR 0014),
+ * and no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
  * thread's owner with what the gateway offers them.
  */
 import {
+  COORDINATOR_DAEMON_CLOSING,
   COORDINATOR_MANDATE_NEVER_COVERS,
   COORDINATOR_MANDATE_TOOLS,
   COORDINATOR_MANDATE_WORKFLOW_TOOLS,
@@ -199,6 +203,7 @@ import {
   CoordinatorNotifyUserArgsSchema,
   CoordinatorWatchRunArgsSchema,
   coordinatorPendingFires,
+  coordinatorTellFailed,
   COORDINATOR_MESSAGE_MAX,
   COORDINATOR_REQUEST_MANDATE_TOOL,
   COORDINATOR_SUMMARY_MAX,
@@ -230,13 +235,16 @@ import {
   type OrreryEvent,
 } from "@orrery/core";
 import {
+  COORDINATOR_HOST_NAME_MAX,
   COORDINATOR_THREAD_NOT_FOUND,
   OPERATOR_TOOLS,
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsDecideResult,
+  type CoordinatorThreadResult,
   type CoordinatorToolsCallResult,
   type CoordinatorUpdateItem,
 } from "@orrery/protocol";
+import type { AgentSession } from "@orrery/agents";
 import type { CoordinatorActionEventInput, CoordinatorJournal } from "@orrery/store";
 import { authForbidden } from "../auth/errors.js";
 import {
@@ -273,7 +281,13 @@ import {
 import { parsePublishReceipt } from "./publish.js";
 import { PROPOSE_UI_VIEW_TOOL, parseViewReceipt, type CoordinatorViewGrant } from "./views.js";
 import { heldForNextPrompt, readHeldMessage, type HeldMessageResolution } from "./held-messages.js";
-import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type HostedSession } from "./host.js";
+import {
+  CoordinatorHost,
+  COORDINATOR_NO_SLOT,
+  type CoordinatorHostConfig,
+  type HostedSession,
+  type ReservedSession,
+} from "./host.js";
 import type { CoordinatorMemory, CoordinatorMemoryBrief } from "./memory.js";
 import type { GatewaySessionBinding } from "./transport.js";
 import { isCoordinatorMemoryTool } from "./memory.js";
@@ -341,6 +355,8 @@ export interface CoordinatorServiceOptions {
 
 const DEFAULT_UPDATE_MS = 100;
 const DEFAULT_CANCEL_GRACE_MS = 10_000;
+/** How long a fire waits for its next turn after the first, and after the second, that failed under it (#2676). */
+const RETELL_AFTER_MS: readonly number[] = [60_000, 5 * 60_000];
 const DEFAULT_ACTION_EXPIRY_MINUTES = 24 * 60;
 const DEFAULT_EXECUTE_WITHIN_MS = 5 * 60_000;
 const DEFAULT_SWEEP_MS = 60_000;
@@ -448,9 +464,16 @@ interface Live {
   sessionKey: string;
   /** The agent's own id for the thread's last session, asked for again on the next open. */
   resumeId?: string | undefined;
+  /** The model the thread's last session reported when it ended, and the agent that session was of. */
+  model?: string | undefined;
+  modelOf?: string | undefined;
   idle?: ReturnType<typeof setTimeout> | undefined;
   lastUsed: number;
   turn?: RunningTurn | undefined;
+  /** A watch's turn is being started (#2676): its session is not idle, though no turn runs yet. */
+  waking?: boolean;
+  /** The slot a watch's turn took before it started, for the session that turn opens (#2676). */
+  reserved?: ReservedSession | undefined;
   /** Serializes send, cancel and close on the thread. */
   lock: Promise<unknown>;
 }
@@ -468,6 +491,12 @@ const WITHHELD_CODES: ReadonlySet<string> = new Set(["turn-ended", "session-ende
 function produced(result: { outcome: string; code?: string }): boolean {
   if (result.outcome === "waiting") return false;
   return !(result.outcome === "error" && result.code !== undefined && WITHHELD_CODES.has(result.code));
+}
+
+/** The model a session says it runs, from its own `model` option; undefined when it names none. */
+function reportedModel(session: AgentSession): string | undefined {
+  const value = session.configOptions.find((option) => option.category === "model")?.currentValue;
+  return typeof value === "string" && value !== "" ? value.slice(0, COORDINATOR_HOST_NAME_MAX) : undefined;
 }
 
 /** Whether two stores are the same one (#1900). */
@@ -527,6 +556,8 @@ export class CoordinatorService implements CoordinatorModel {
   >();
   /** A thread's next wake-up, once its wake-up rate allows one. */
   private readonly wakeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The threads whose fires wait for a coordinator slot (#2676), the longest waiting first. */
+  private readonly slotWaiters = new Set<string>();
   private unsubscribeWatches: (() => void) | undefined;
 
   constructor(private readonly options: CoordinatorServiceOptions) {
@@ -547,17 +578,30 @@ export class CoordinatorService implements CoordinatorModel {
 
   async list(...args: Parameters<CoordinatorModel["list"]>) {
     await this.ready;
-    return this.threads.list(...args);
+    const agentId = this.options.config()?.agent;
+    return { ...(await this.threads.list(...args)), host: agentId === undefined ? {} : { agentId } };
   }
 
   async get(...args: Parameters<CoordinatorModel["get"]>) {
     await this.ready;
-    return this.threads.get(...args);
+    return this.withHost(await this.threads.get(...args));
   }
 
   async open(...args: Parameters<CoordinatorModel["open"]>) {
     await this.ready;
-    return this.threads.open(...args);
+    return this.withHost(await this.threads.open(...args));
+  }
+
+  /** `answer` with what answers in its thread now (#2255); a closed thread has nothing that does. */
+  private withHost(answer: CoordinatorThreadResult): CoordinatorThreadResult {
+    if (answer.thread.status !== "open") return answer;
+    const agentId = this.options.config()?.agent;
+    const live = this.live.get(answer.thread.id);
+    const model = live?.hosted ? (reportedModel(live.hosted.session) ?? live.model) : live?.model;
+    // A model is the agent's that reported it: a configuration that names another agent has none yet.
+    const known = agentId !== undefined && live?.modelOf === agentId ? model : undefined;
+    const host = { ...(agentId === undefined ? {} : { agentId }), ...(known === undefined ? {} : { model: known }) };
+    return { ...answer, thread: { ...answer.thread, host } };
   }
 
   async close(...[params, actor]: Parameters<CoordinatorModel["close"]>) {
@@ -779,10 +823,11 @@ export class CoordinatorService implements CoordinatorModel {
   async toolsCall(...[params, actor]: Parameters<CoordinatorModel["toolsCall"]>): Promise<CoordinatorToolsCallResult> {
     await this.ready;
     await this.owned(params.threadId, required(actor));
-    // TODO(#1855): answer the stdio host's per-session token here, for its own thread only.
+    // No route serves the coordinator's tools over the wire (ADR 0014, "The host route"), so no
+    // credential that could make this call exists.
     throw new OrreryError(
       "NOT_SUPPORTED",
-      "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue yet; its session reaches the gateway in process",
+      "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue; its session reaches the gateway in process",
       { threadId: params.threadId, reason: "session-credential-required" },
     );
   }
@@ -882,6 +927,8 @@ export class CoordinatorService implements CoordinatorModel {
       return;
     }
     for (const threadId of ids) await this.expireDue(threadId);
+    // A slot may also have come back with no turn or session of this service ending (#2676).
+    this.slotFreed();
   }
 
   changesFor(viewer: () => MutationActor | undefined) {
@@ -901,7 +948,7 @@ export class CoordinatorService implements CoordinatorModel {
     for (const timer of this.wakeTimers.values()) clearTimeout(timer);
     this.wakeTimers.clear();
     await this.ready.catch(() => undefined);
-    await this.closeAll("daemon-closing");
+    await this.closeAll(COORDINATOR_DAEMON_CLOSING);
     // A call in flight records how it came out before the daemon goes.
     await Promise.allSettled([...this.actionLocks.values()]);
   }
@@ -1216,7 +1263,10 @@ export class CoordinatorService implements CoordinatorModel {
     }
     live.turn = undefined;
     live.lastUsed = this.clock.now();
+    this.releaseReserved(live);
     this.scheduleIdle(live, config);
+    // This thread's session is idle or gone: one whose fires wait for a slot may have it (#2676).
+    this.slotFreed();
     // Fires that arrived while this turn ran wake the thread now (#1895).
     this.wakeSoon(live.threadId);
   }
@@ -1252,7 +1302,11 @@ export class CoordinatorService implements CoordinatorModel {
     if (!host) throw new OrreryError("NOT_SUPPORTED", "no coordinator host");
     live.opening ??= (async () => {
       const binding: SessionBinding = { revoked: false, sessionKey: live.sessionKey };
-      const open = () => host.open(live.threadId, config, this.bindingFor(live, binding), live.resumeId);
+      const open = () => {
+        const reserved = live.reserved;
+        live.reserved = undefined;
+        return host.open(live.threadId, config, this.bindingFor(live, binding), live.resumeId, reserved);
+      };
       let hosted: HostedSession;
       try {
         hosted = await open();
@@ -1262,6 +1316,8 @@ export class CoordinatorService implements CoordinatorModel {
       }
       live.binding = binding;
       live.hosted = hosted;
+      live.model = undefined;
+      live.modelOf = config.agent;
       live.resumeId = hosted.session.acpSessionId;
       // An agent that goes away on its own leaves the thread without a session, not with a dead one.
       void hosted.session.closed.then(
@@ -1718,7 +1774,7 @@ export class CoordinatorService implements CoordinatorModel {
   /** Close the least recently used idle session of another thread, to free a slot. */
   private async evictIdle(except: Live): Promise<boolean> {
     const idle = [...this.live.values()]
-      .filter((l) => l !== except && l.hosted && !l.turn && !l.opening)
+      .filter((l) => l !== except && l.hosted && !l.turn && !l.opening && !l.waking)
       .sort((a, b) => a.lastUsed - b.lastUsed)[0];
     if (!idle) return false;
     await this.closeSession(idle);
@@ -1728,6 +1784,7 @@ export class CoordinatorService implements CoordinatorModel {
   /** Drop `live`'s session: its binding is revoked, and the next session gets a new key. */
   private release(live: Live): void {
     if (live.binding) live.binding.revoked = true;
+    if (live.hosted) live.model = reportedModel(live.hosted.session) ?? live.model;
     live.hosted = undefined;
     live.binding = undefined;
     live.sessionKey = newId("sess", this.clock.now());
@@ -1736,7 +1793,7 @@ export class CoordinatorService implements CoordinatorModel {
   private forget(live: Live, hosted: HostedSession): void {
     if (live.hosted !== hosted) return;
     this.release(live);
-    void hosted.close();
+    void hosted.close().finally(() => this.slotFreed());
   }
 
   private async closeSession(live: Live): Promise<boolean> {
@@ -1745,7 +1802,42 @@ export class CoordinatorService implements CoordinatorModel {
     if (!hosted) return false;
     this.release(live);
     await hosted.close();
+    this.slotFreed();
     return true;
+  }
+
+  /**
+   * Whether a watch's turn in `live` has a session to run in (#2676): its own, or a slot, held for the
+   * session it will open. False, and the thread is woken again once one is free, when every slot is
+   * held by a thread that is answering. Any other reason there is no session is the turn's to report.
+   */
+  private async sessionAhead(live: Live, config: CoordinatorServiceConfig): Promise<boolean> {
+    const host = this.options.host;
+    if (live.hosted || live.opening || live.reserved || !host) return true;
+    for (let evicted = false; ; evicted = true) {
+      try {
+        live.reserved = host.reserve(config);
+        return true;
+      } catch (error) {
+        if (!isNoSlot(error)) return true;
+        if (!evicted && (await this.evictIdle(live))) continue;
+        this.slotWaiters.add(live.threadId);
+        return false;
+      }
+    }
+  }
+
+  /** Give back a slot held for a session that was not opened. */
+  private releaseReserved(live: Live): void {
+    live.reserved?.slot.release();
+    live.reserved = undefined;
+  }
+
+  /** Wake the threads whose fires wait for a slot (#2676); one that finds none waits again. */
+  private slotFreed(): void {
+    const waiting = [...this.slotWaiters];
+    this.slotWaiters.clear();
+    for (const threadId of waiting) this.wakeSoon(threadId);
   }
 
   /** End the turns and close the sessions of `owner`'s threads, or of every thread when no owner is named. */
@@ -1959,7 +2051,7 @@ export class CoordinatorService implements CoordinatorModel {
     for (const mandate of mandates) {
       if (coordinatorMandateCovers(mandate, action, now) !== undefined) continue;
       if (mandate.approver !== thread.owner) continue;
-      const approver = mandateApprover(mandate);
+      const approver = this.mandateApprover(mandate);
       // The approver's credential as it stands now, and the approvals in force: else a card.
       if (!this.options.gateway.mayUseMandate(approver, action.tool)) continue;
       const within = this.clock.now() + (this.options.executeWithinMs ?? DEFAULT_EXECUTE_WITHIN_MS);
@@ -2132,7 +2224,7 @@ export class CoordinatorService implements CoordinatorModel {
           !mandate ||
           mandate.status !== "active" ||
           mandate.approver !== approver.principalId ||
-          mandate.credentialId !== approver.credentialId ||
+          this.mandateApprover(mandate).credentialId !== approver.credentialId ||
           coordinatorDeadlinePassed(mandate.expiresAt, this.clock.isoNow()) ||
           !this.options.gateway.mayUseMandate(approver, action.tool)
         )
@@ -2859,7 +2951,7 @@ export class CoordinatorService implements CoordinatorModel {
             { tool: gated.tool, args: record, ...(gated.daemon !== undefined ? { daemon: gated.daemon } : {}) },
             now,
           ) === undefined &&
-          this.options.gateway.mayUseMandate(mandateApprover(m), gated.tool),
+          this.options.gateway.mayUseMandate(this.mandateApprover(m), gated.tool),
       );
       if (!covering) return "uncovered" as const;
       const actionId = newId("act", this.clock.now());
@@ -2928,6 +3020,19 @@ export class CoordinatorService implements CoordinatorModel {
     return this.deliverCovered(live, turn, binding, callId, outcome.actionId, gated, outcome.covered);
   }
 
+  /**
+   * A mandate's approver, as the credential that stands for the one they granted it with (#2675): what
+   * it may do is asked as it stands now, each time.
+   */
+  private mandateApprover(mandate: CoordinatorMandate): MutationActor {
+    return { principalId: mandate.approver, credentialId: this.options.gateway.carriedOn(mandate.credentialId) };
+  }
+
+  /** The owner of `watch`, as the credential that stands for the one it was set under (#2675). */
+  private watchOwner(watch: Pick<CoordinatorWatch, "owner" | "credentialId">): MutationActor {
+    return { principalId: watch.owner, credentialId: this.options.gateway.carriedOn(watch.credentialId) };
+  }
+
   /** Whether this daemon runs watches: it has a feed, and is not `--read-only`. */
   private watching(): boolean {
     return this.options.watches !== false && this.options.watchSource !== undefined && !this.closed;
@@ -2980,6 +3085,7 @@ export class CoordinatorService implements CoordinatorModel {
     const timer = this.wakeTimers.get(threadId);
     if (timer) clearTimeout(timer);
     this.wakeTimers.delete(threadId);
+    this.slotWaiters.delete(threadId);
     for (const [watchId, poll] of this.linkedPolls) if (poll.threadId === threadId) this.dropLinked(watchId);
   }
 
@@ -3019,7 +3125,7 @@ export class CoordinatorService implements CoordinatorModel {
       // A watch on a linked daemon (#1900) is never fired by this daemon's run of the same id.
       if (initial.status !== "active" || initial.runId !== runId || initial.daemon !== undefined) continue;
       let watch: CoordinatorWatch = initial;
-      const actor: MutationActor = { principalId: watch.owner, credentialId: watch.credentialId };
+      const actor: MutationActor = this.watchOwner(watch);
       let seen = Math.max(watch.cursor, this.watchSeen.get(watch.id) ?? -1);
       reading: for (;;) {
         if (coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow())) {
@@ -3162,7 +3268,7 @@ export class CoordinatorService implements CoordinatorModel {
       });
       return this.dropLinked(watchId);
     }
-    const actor: MutationActor = { principalId: set.owner, credentialId: set.credentialId };
+    const actor: MutationActor = this.watchOwner(set);
     const after = Math.max(set.cursor, this.watchSeen.get(watchId) ?? -1);
     const approved = daemonGrant(first, set.daemon);
     // Set once the watch's deadline passes while it is read: the read stops and the watch ends
@@ -3328,6 +3434,22 @@ export class CoordinatorService implements CoordinatorModel {
     );
   }
 
+  /** Wake `threadId` in `ms`, in place of any time it was to be woken at before. */
+  private wakeAfter(threadId: string, ms: number): void {
+    if (!this.watching()) return;
+    const before = this.wakeTimers.get(threadId);
+    if (before) clearTimeout(before);
+    const timer = setTimeout(
+      () => {
+        this.wakeTimers.delete(threadId);
+        this.wakeSoon(threadId);
+      },
+      Math.max(1_000, ms),
+    );
+    timer.unref?.();
+    this.wakeTimers.set(threadId, timer);
+  }
+
   /**
    * Start a turn for `threadId`'s fires that no turn answered yet (#1895), if none is running: the
    * daemon's own turn, from its own journal. It runs as the owner's credential the watches were set
@@ -3335,8 +3457,9 @@ export class CoordinatorService implements CoordinatorModel {
    * again as it stands); a fire that fails is withheld (`watch.withheld`) and its watch ends
    * (`authority`, `unreadable`). The turn's prompt is composed at dispatch (`runTurn`), after a last
    * synchronous check of each fire. Within the thread's
-   * wake-up rate: past it, the fires wait for the window to allow another turn. A turn already
-   * running takes them when it ends.
+   * wake-up rate: past it, the fires wait for the window to allow another turn. They wait too while
+   * every coordinator session is answering in another thread, and, after a turn that failed under
+   * them, for `RETELL_AFTER_MS` (#2676). A turn already running takes them when it ends.
    */
   private async wake(threadId: string): Promise<void> {
     const config = this.options.config();
@@ -3345,11 +3468,18 @@ export class CoordinatorService implements CoordinatorModel {
     if (!first || first.status !== "open") return;
     const live = this.liveFor(first);
     let again = false;
-    await this.locked(live, async () => {
+    const start = async () => {
       if (live.turn || this.closed) return;
       const thread = (await this.options.journal.state(threadId)).thread;
       if (!thread || thread.status !== "open" || thread.runningTurn !== undefined) return;
-      const pending = coordinatorPendingFires(thread);
+      const waiting = coordinatorPendingFires(thread);
+      if (!waiting.length) return;
+      // A fire whose turn failed waits before the next one (#2676); the others need not.
+      const due = new Map(waiting.map((p) => [p, retellAt(thread, p.fire.id)]));
+      const now = this.clock.now();
+      const pending = waiting.filter((p) => due.get(p)! <= now);
+      const later = waiting.length - pending.length;
+      if (later) this.wakeAfter(threadId, Math.min(...[...due.values()].filter((at) => at > now)) - now);
       if (!pending.length) return;
       // The wake-up rate: at most so many watch turns in the window; then wait for the oldest to leave it.
       const since = this.clock.now() - COORDINATOR_RATE_WINDOW_MS;
@@ -3361,22 +3491,13 @@ export class CoordinatorService implements CoordinatorModel {
       if (starts.length >= COORDINATOR_WAKEUPS_PER_HOUR) {
         const wait =
           starts[starts.length - COORDINATOR_WAKEUPS_PER_HOUR]! + COORDINATOR_RATE_WINDOW_MS - this.clock.now();
-        if (!this.wakeTimers.has(threadId)) {
-          const timer = setTimeout(
-            () => {
-              this.wakeTimers.delete(threadId);
-              this.wakeSoon(threadId);
-            },
-            Math.max(1_000, wait + 1_000),
-          );
-          timer.unref?.();
-          this.wakeTimers.set(threadId, timer);
-        }
+        this.wakeAfter(threadId, wait + 1_000);
         return;
       }
       // One credential per turn: the fires of watches set under the first one's.
-      const credentialId = pending[0]!.watch.credentialId;
-      const batch = pending.filter((p) => p.watch.credentialId === credentialId);
+      const under = (watch: CoordinatorWatch) => this.options.gateway.carriedOn(watch.credentialId);
+      const credentialId = under(pending[0]!.watch);
+      const batch = pending.filter((p) => under(p.watch) === credentialId);
       const actor: MutationActor = { principalId: thread.owner, credentialId };
       if (batch.some((p) => p.watch.owner !== thread.owner) || !this.options.gateway.ownerInForce(actor)) {
         // The credential no longer holds: none of its fires reaches a prompt, and its watches end.
@@ -3385,11 +3506,11 @@ export class CoordinatorService implements CoordinatorModel {
           const now = (await this.options.journal.state(threadId)).thread;
           if (!now || now.status !== "open") return;
           for (const watch of Object.values(now.watches))
-            if (watch.status === "active" && watch.credentialId === credentialId)
+            if (watch.status === "active" && under(watch) === credentialId)
               await this.endWatch(now, watch, "authority");
         });
         // Other credentials' fires get their own turn.
-        again = pending.some((p) => p.watch.credentialId !== credentialId);
+        again = pending.some((p) => under(p.watch) !== credentialId);
         return;
       }
       // Each fire's run, read again as the credential stands now: a fire was checked when it was
@@ -3435,6 +3556,8 @@ ${w.runId}`;
         again = true;
         return;
       }
+      // Every coordinator session is answering in another thread: the fires wait for one, untold.
+      if (!(await this.sessionAhead(live, config)) || this.closed) return;
       const turnId = newId("turn", this.clock.now());
       const sessionId = live.sessionKey;
       await this.append(live, {
@@ -3462,6 +3585,16 @@ ${w.runId}`;
       if (live.idle) clearTimeout(live.idle);
       // The prompt is composed at dispatch, from the fires still readable then.
       turn.done = this.runTurn(live, turn, config, "");
+    };
+    await this.locked(live, async () => {
+      live.waking = true;
+      try {
+        await start();
+      } finally {
+        live.waking = false;
+        // Held for a turn that did not start after all.
+        if (!live.turn) this.releaseReserved(live);
+      }
     });
     if (again) this.wakeSoon(threadId);
   }
@@ -3759,10 +3892,6 @@ function heldTarget(action: CoordinatorAction): { runId: string; stepRunId: stri
   return typeof runId === "string" && typeof stepRunId === "string" ? { runId, stepRunId } : undefined;
 }
 
-function mandateApprover(mandate: CoordinatorMandate): MutationActor {
-  return { principalId: mandate.approver, credentialId: mandate.credentialId };
-}
-
 /**
  * A mandate request narrowed by the person's approval (#1894): the same series with at most the
  * count and time asked; undefined when `narrow` asks for more, or the request cannot be read.
@@ -3796,6 +3925,14 @@ function admittedRun(result: unknown): string[] {
 export interface CoordinatorRetentionSweep {
   purged: string[];
   kept: { threadId: string; reason: CoordinatorPurgeBlocker["reason"] | "live"; actionId?: string }[];
+}
+
+/** When `fireId` may have a turn (#2676): at once, or some time after the last turn that failed under it. */
+function retellAt(thread: CoordinatorThread, fireId: string): number {
+  const failed = Object.values(thread.turns).filter((t) => coordinatorTellFailed(t) && t.fires?.includes(fireId));
+  const last = failed.filter((t) => t.status === "failed").at(-1);
+  if (last?.endedAt === undefined) return 0;
+  return coordinatorInstant(last.endedAt) + (RETELL_AFTER_MS[failed.length - 1] ?? RETELL_AFTER_MS.at(-1)!);
 }
 
 function isNoSlot(error: unknown): boolean {

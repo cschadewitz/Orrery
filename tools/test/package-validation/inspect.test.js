@@ -236,7 +236,7 @@ describe("content refusals", () => {
   it("refuses an understated EOCD count hiding a trailing traversal entry", () => {
     const bytes = windowsArchive(VERSION, "x64", source, { extra: [{ name: "../unseen", body: "x" }] });
     const count = bytes.readUInt16LE(bytes.length - 22 + 10);
-    expect(count).toBe(16);
+    expect(count).toBe(17);
     bytes.writeUInt16LE(count - 1, bytes.length - 22 + 8);
     bytes.writeUInt16LE(count - 1, bytes.length - 22 + 10);
     expect(refusal(run({ [windows]: bytes }), windows)).toMatch(/zip_directory_invalid/);
@@ -902,9 +902,17 @@ describe("what sits beside the daemon follows the candidate's build rule (#704, 
     expect(daemonLayout(WORKER_BUILD_RULE, true)).toBe("daemon-hook-and-worker");
   });
 
-  it("reads main's own build-daemon.js as the worker layout", () => {
+  it("tells the scripted agent of every bundle from the one of a server's (#2687)", () => {
+    const agent = '["../../testing/dist/scripted-agent/main.js", "scripted-agent/main.js"]';
+    expect(daemonLayout(`${WORKER_BUILD_RULE}if (values.server) helpers.push(${agent});\n`, true)).toBe(
+      "daemon-hook-and-worker",
+    );
+    expect(daemonLayout(`${WORKER_BUILD_RULE}helpers.push(${agent});\n`, true)).toBe("daemon-hook-worker-and-agent");
+  });
+
+  it("reads main's own build-daemon.js as the layout with the worker and the scripted agent", () => {
     const own = readFileSync(new URL("../../../packages/app/scripts/build-daemon.js", import.meta.url), "utf8");
-    expect(daemonLayout(own, true)).toBe("daemon-hook-and-worker");
+    expect(daemonLayout(own, true)).toBe("daemon-hook-worker-and-agent");
   });
 });
 

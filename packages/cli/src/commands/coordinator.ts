@@ -129,6 +129,13 @@ type Call = ((method: string, params: unknown, options?: { timeoutMs?: number })
   offers: (method: string) => boolean;
 };
 
+/**
+ * How long `daemons` waits: the daemon dials each linked one before it answers, and one that is off the
+ * network or asleep answers nothing at all, so its dial runs to ssh's own limit (15 s) before the
+ * row says unreachable. Longer than that and the calls on a slow link.
+ */
+const DAEMONS_TIMEOUT_MS = 60_000;
+
 /** Test seams: how often a running turn is read again, where chat lines come from, and Ctrl-C. */
 export interface CoordinatorCommandOptions {
   pollMs?: number;
@@ -241,7 +248,7 @@ export async function coordinatorCommand(
       const result = CoordinatorDaemonsListResultSchema.parse(
         await (
           await connect(ctx, url)
-        )(COORDINATOR_DAEMONS_LIST_METHOD, {}),
+        )(COORDINATOR_DAEMONS_LIST_METHOD, {}, { timeoutMs: DAEMONS_TIMEOUT_MS }),
       );
       if (ctx.flags.json) ctx.out(JSON.stringify(result, null, 2));
       else for (const daemon of result.daemons) ctx.out(daemonLine(daemon));

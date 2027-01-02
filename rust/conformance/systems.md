@@ -76,6 +76,7 @@ still play. A new scenario that needs something of the lists below says it too: 
 
 - `proxy-socket`, `tailnet-ingress` and `triggers` play on Linux alone (`needsLinux`): elsewhere no daemon opens those
   two listeners, and a run has no checkout of its own (`isolateRoots`), which a feedback trigger asks for.
+- `claude-left-running` too: a launch of Claude Code is marked and written down there alone.
 - `two-windows` (`needsOtherThanMac`): the update window is provisioned with `diskutil info`, which answers for a
   volume's own folder and no other. The TypeScript does the same and is refused.
 - `wire-dashboard-browser`, `wire-dashboard-sessions`, `wire-dashboard-signin`, `wire-deployment` and `wire-session`

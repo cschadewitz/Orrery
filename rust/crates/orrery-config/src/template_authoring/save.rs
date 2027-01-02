@@ -4,18 +4,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use orrery_base::Result;
-use orrery_core::util::hash::sha256;
-use orrery_core::workflow::{ValidationContext, parse_workflow, validate_workflow};
 use orrery_protocol::generated::config::ConfigApplyResultOutcome;
 use orrery_protocol::{
-    ConfigApplyParams, ConfigApplyResult, TemplateAssignmentParams, TemplateAssignmentResult, TemplateDeleteParams,
-    TemplateDeleteResult, TemplatePublicationParams, TemplateSaveResult, TemplateSourceCandidate,
+    ConfigApplyParams, ConfigApplyResult, TemplateDeleteParams, TemplateDeleteResult, TemplatePublicationParams,
+    TemplateSaveResult, TemplateSourceCandidate,
 };
 use orrery_sys::fs;
-use orrery_yaml::{Document, Key, ParseOptions};
 
 use super::Templates;
-use super::catalog::{Loaded, Mode, Uses, selections};
+use super::catalog::{Loaded, Mode, Uses};
 use super::rewrite::use_label;
 use crate::refusals::{invalid, one_or, stale};
 use crate::source_files::atomic_source;
@@ -63,10 +60,11 @@ impl Templates {
             if reviewed.review.candidate_revision != candidate_revision {
                 return Err(stale("Reviewed template content changed."));
             }
-            if !reviewed.review.errors.is_empty() {
-                return Err(invalid(
-                    "Template validation refused this source. Retain and repair the draft.",
-                ));
+            if let Some(wrong) = reviewed.review.errors.first() {
+                return Err(invalid(format!(
+                    "Template validation refused this source. {} The draft is kept.",
+                    wrong.message
+                )));
             }
             // A new template (#1379) saves into a folder that already exists; none is made.
             self.writable(&reviewed.path).await?;
@@ -185,8 +183,11 @@ impl Templates {
                     if current.snapshot.config_revision != params.expected_config_revision {
                         return Err(stale("Saved configuration changed."));
                     }
-                    if !current.snapshot.errors.is_empty() {
-                        return Err(invalid("Saved catalog is invalid. Repair references before Apply."));
+                    if let Some(wrong) = current.snapshot.errors.first() {
+                        return Err(invalid(format!(
+                            "Saved catalog is invalid. {} Then apply again.",
+                            wrong.message
+                        )));
                     }
                     let sources = current.sources.into_iter();
                     reviewed.replace(sources.map(|source| (source.key, source.revision)).collect());
@@ -205,95 +206,6 @@ impl Templates {
                     .await?;
             }
             Ok(result)
-        })
-        .await
-    }
-
-    pub(super) async fn assign(
-        &self,
-        params: &TemplateAssignmentParams,
-        authorize: &Check,
-    ) -> Result<TemplateAssignmentResult> {
-        exclusive(&*self.options.host, async || {
-            authorize().await?;
-            let loaded = self.current(params).await?;
-            if !loaded.has_template(&params.template_id) {
-                return Err(invalid("Select a current catalog template ID."));
-            }
-            let found = loaded.workflows.iter().find_map(|source| {
-                let mut choices = selections(&source.workflow).into_iter();
-                Some((source, choices.find(|choice| choice.key(source) == params.key)?))
-            });
-            let Some((source, choice)) = found.filter(|(source, _)| source.revision == params.expected_source_revision)
-            else {
-                return Err(stale("Workflow instruction source changed."));
-            };
-            if source.path.ends_with(".json") {
-                return Err(invalid(
-                    "Comment-preserving assignment currently requires YAML workflow source.",
-                ));
-            }
-            let mut document = Document::parse(&source.text, ParseOptions::default());
-            let field = |name: &str| -> Vec<Key> {
-                choice
-                    .path
-                    .iter()
-                    .map(|part| &**part)
-                    .chain([name])
-                    .map(Key::from)
-                    .collect()
-            };
-            document.set_in(&field("template"), &*params.template_id)?;
-            document.delete_in(&field("prompt"))?;
-            document.set("version", &*params.version)?;
-            let text = document.write()?;
-            let workflow = parse_workflow(&text, &source.path)?;
-            let context = ValidationContext {
-                has_template: Some(Rc::new(|id: &str| loaded.has_template(id))),
-                ..ValidationContext::default()
-            };
-            if !validate_workflow(&workflow, &context).ok {
-                return Err(invalid("Workflow assignment validation refused."));
-            }
-            if params.version == source.workflow.version {
-                return Err(invalid(
-                    "Choose a new workflow version for changed instruction assignment.",
-                ));
-            }
-            let candidate_revision = sha256(&text);
-            if params.validate_only == Some(true) {
-                return Ok(TemplateAssignmentResult {
-                    written: false,
-                    candidate_revision,
-                    snapshot: loaded.snapshot.clone(),
-                });
-            }
-            if params.candidate_revision.as_ref() != Some(&candidate_revision) {
-                return Err(stale("Review the exact workflow assignment before saving."));
-            }
-            self.writable(&source.path).await?;
-            authorize().await?;
-            self.current(params).await?;
-            atomic_source(&source.path, &text, false).await?;
-            self.options.host.changed().await?;
-            let snapshot = self.loaded(&params.target, Mode::Write).await?.snapshot;
-            authorize().await?;
-            let assigned = snapshot
-                .assignments
-                .iter()
-                .find(|assignment| assignment.key == params.key);
-            if snapshot.generation != params.expected_config_generation
-                || assigned.is_none_or(|assignment| assignment.revision != candidate_revision)
-            {
-                return Err(stale(
-                    "Workflow source changed before acknowledgement. Read and reconcile.",
-                ));
-            }
-            Ok(TemplateAssignmentResult {
-                written: true,
-                candidate_revision,
-                snapshot,
-            })
         })
         .await
     }

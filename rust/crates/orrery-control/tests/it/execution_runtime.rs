@@ -768,3 +768,16 @@ fn first_attachment_refuses_a_policy_of_the_other_kind_of_admission() {
         }
     });
 }
+
+#[test]
+fn runs_an_original_launch_without_runs_control_which_only_a_renewed_authority_needs() {
+    local(async {
+        let permissions = [Permission::RunsStart, Permission::RunsRead, Permission::InputsAnswer];
+        let f = fixture(granted("alice", &permissions, scope("visible", RunScope::Owned))).await;
+        let id = f.root().await;
+        f.runtime.prepare_execution(&id).await.unwrap();
+        assert!(!f.signal(&id).aborted());
+        let pending = live_ask(&f, &id, "permission");
+        assert_eq!(f.runtime.port().inspect(&pending.target), LiveInputState::Pending);
+    });
+}

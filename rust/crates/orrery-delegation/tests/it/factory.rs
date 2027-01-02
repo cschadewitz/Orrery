@@ -295,7 +295,7 @@ fn waits_out_an_enrollment_under_way_and_gives_up_in_the_end() {
         let (reason, message) = refused_with(json!({}), enrolling).await;
         assert_eq!(reason, "enrollment-in-progress");
         assert!(
-            message.contains("member.json.lock) and that has not finished"),
+            message.contains("has not finished") && message.contains("member.json.lock."),
             "{message}"
         );
 

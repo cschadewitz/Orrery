@@ -58,7 +58,8 @@ impl DocumentStore<WorkItem> for Slow {
     }
 
     async fn list(&self) -> Result<Vec<WorkItem>> {
-        self.answer(self.inner.list().await).await
+        self.answer(()).await;
+        self.inner.list().await
     }
 }
 
@@ -246,5 +247,30 @@ fn reads_what_the_extractors_of_plugins_answer_and_reports_one_that_fails() {
         // The artifact itself was recorded before its signals were read.
         let api = f.stores.work_items.get(&api.id).await.unwrap().unwrap();
         assert_eq!(api.produced["plan"], "art_2");
+    });
+}
+
+#[test]
+fn an_item_that_appears_while_a_schedule_is_made_is_seen_with_what_it_waits_for() {
+    local(async {
+        let Slowly { f, pause } = Slowly::new();
+        let p = f.ensure("roadmap", Some("req_1")).await;
+        let items = json!([{ "slug": "api", "title": "API", "dependsOn": ["external:core"] }]);
+        f.register(&p, json!({ "requestId": "req_1", "items": items })).await;
+        let before = f.plan.snapshot(&p.id).await.unwrap();
+        let (item, dependency) = (before.items[0].clone(), before.dependencies[0].clone());
+        f.stores.work_items.delete(&item.id).await.unwrap();
+        f.stores.plan.dependencies.delete(&dependency.id).await.unwrap();
+
+        let (reached, go) = Pause::default();
+        pause.replace(Some((reached.clone(), go.clone())));
+        let (schedule, ()) = futures_util::join!(f.schedule(&p), async {
+            reached.notified().await;
+            f.stores.plan.dependencies.put(dependency).await.unwrap();
+            f.stores.work_items.put(item).await.unwrap();
+            go.notify_one();
+        });
+        assert!(schedule.ready.is_empty());
+        assert_eq!(schedule.waiting.len(), 1);
     });
 }

@@ -118,6 +118,7 @@ impl Orchestrator {
         })
         .await?;
         acknowledge.resolve(());
+        self.begin_driving(&rc);
         self.execute(&rc).await
     }
 }

@@ -7,13 +7,13 @@ note = "Bound by local submission authorities only, which serve has none of."
 [[source]]
 ts = "packages/cli/src/bootstrap.ts"
 state = "ported"
-blob = "68a2676571ca6ef4d2aa4673a831244f42c92439"
+blob = "fb3395f7bc1091efbda4c7544d10514d91640639"
 rust = ["rust/crates/orrery-daemon/src/bootstrap.rs", "rust/crates/orrery-daemon/src/config_file.rs", "rust/crates/orrery-daemon/src/plugins.rs", "rust/crates/orrery-daemon/src/session_factory.rs", "rust/crates/orrery-daemon/src/session_factory/claude_sdk.rs", "rust/crates/orrery-daemon/src/session_factory/pre_tool_hook.rs", "rust/crates/orrery-daemon/src/typed_workspace.rs", "rust/crates/orrery-daemon/src/workspaces.rs"]
 
 [[source]]
 ts = "packages/cli/src/commands/index.ts"
 state = "ported"
-blob = "0521dd80a521d9ed5cc3e7cc1544f3eef44a50f2"
+blob = "1ab2a18d327ca53d496792fef67fecfc6ca68d57"
 rust = ["rust/crates/orrery-daemon/src/serve.rs", "rust/crates/orrery-daemon/src/args.rs", "rust/crates/orrery-daemon/src/program.rs", "rust/crates/orrery-daemon/src/models.rs", "rust/crates/orrery-daemon/src/admissions.rs", "rust/crates/orrery-daemon/src/judge.rs", "rust/crates/orrery-daemon/src/memory.rs", "rust/crates/orrery-daemon/src/revisions.rs", "rust/crates/orrery-daemon/src/serve_dashboard.rs", "rust/crates/orrery-daemon/src/stop_signals.rs", "rust/crates/orrery-daemon/src/triggers.rs"]
 note = "The command serve. The other commands stay TypeScript."
 
@@ -116,7 +116,7 @@ rust = ["rust/crates/orrery-daemon/build.rs", "rust/crates/orrery-daemon/src/lau
 [[source]]
 ts = "packages/core/src/errors.ts"
 state = "ported"
-blob = "ed6bf2fa66358fe1f90b30d4a5aea5289ef4f5c8"
+blob = "6bc15964c69e92c9b5264dbb44fd28c4895fece2"
 rust = ["rust/crates/orrery-base/src/error.rs", "rust/crates/orrery-base/src/error_code.rs"]
 
 [[source]]
@@ -152,7 +152,7 @@ rust = ["rust/crates/orrery-daemon/src/update_handoff.rs"]
 [[source]]
 ts = "packages/protocol/src/update-window.ts"
 state = "ported"
-blob = "345f09aadbf1cce12a4c7025bd88ca38b2cea714"
+blob = "217df459fb8dd1daea32325d875290a5e3e7c3ed"
 rust = ["rust/crates/orrery-daemon/src/update_window.rs"]
 note = "The daemon's side. What only the app calls (the supervisor) stays TypeScript."
 

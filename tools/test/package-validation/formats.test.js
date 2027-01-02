@@ -95,7 +95,7 @@ describe("tar.gz", () => {
 // each supported form is read, everything outside it is refused with a named code.
 describe("tar.gz contract", () => {
   const read = (blocks, options) => readTarGz(tarGz(blocks, options));
-  const names = (blocks) => read(blocks).map((m) => [m.name, m.kind, m.linkName]);
+  const names = (blocks, options) => read(blocks, options).map((m) => [m.name, m.kind, m.linkName]);
   const longDir = `top/${"d".repeat(150)}/${"e".repeat(150)}`;
 
   describe("supported", () => {

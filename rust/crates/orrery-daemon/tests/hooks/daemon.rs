@@ -68,6 +68,7 @@ async fn containment() -> HookContainmentChoice {
     let probe = async |kind| match kind {
         HookContainmentKind::Cgroup => probe_hook_cgroup(own_hook_cgroup(), holder()),
         HookContainmentKind::PidNamespace => probe_hook_pid_namespace(system_bubblewrap(), holder()).await,
+        HookContainmentKind::JobObject => Err("not Windows".to_owned()),
     };
     choose_hook_containment("linux", &HOOK_CONTAINMENT_ORDER, probe).await
 }
@@ -349,6 +350,7 @@ impl Daemon {
             run_id: Some(run_id.to_owned()),
             state: None,
             limit: None,
+            assurance: false,
         };
         let mut deliveries = self.hooks.deliveries(params, None).await.unwrap().deliveries;
         deliveries.sort_by(|a, b| a.hook_ref.cmp(&b.hook_ref));

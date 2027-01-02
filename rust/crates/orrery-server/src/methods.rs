@@ -57,6 +57,7 @@ use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
     announced_capabilities, deployment_for_reader,
 };
+use orrery_protocol::hooks::HOOK_FIELDS;
 use orrery_protocol::host_resources::host_reading_methods_of;
 use orrery_protocol::legacy_wire::{LEGACY_VERSION_FIELD, VERSION_FIELD};
 use orrery_protocol::subscriptions::{
@@ -93,7 +94,7 @@ pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
-pub use triggers::TriggerSources;
+pub use triggers::{CallerMay, TriggerSources};
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -210,8 +211,10 @@ pub struct MethodSources {
     pub triggers: Option<Rc<TriggersModel>>,
     /// The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired.
     pub intake: Option<Rc<IntakeModel>>,
-    /// `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`.
+    /// `triggers.setEnabled` (#1852, 2.81) and `triggers.settleEffect` (#454, 2.180): flag on, a control source given, and never `--read-only`.
     pub triggers_control: Option<Rc<TriggersControl>>,
+    /// Whether the caller holds `triggers.manage` on its credential as it stands at this call; without it nobody does.
+    pub may_manage_triggers: Option<CallerMay>,
     /// Evals (#2474), present only with the `evals` flag on and a source wired. The server makes it from
     /// `DaemonOptions::evals`.
     pub evals: Option<EvalsMethods>,
@@ -278,6 +281,7 @@ impl MethodSources {
             triggers: None,
             intake: None,
             triggers_control: None,
+            may_manage_triggers: None,
             evals: None,
             peer_bridge: None,
             dashboard: None,
@@ -533,6 +537,11 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
         let fields = admissions::admit_fields(sources.bridges_collaboration());
         put(&mut hello, "admitFields", Some(&fields));
     }
+    put(
+        &mut hello,
+        "hookFields",
+        sources.hooks.as_ref().map(|_| HOOK_FIELDS).as_ref(),
+    );
     Ok(Json::Object(hello))
 }
 

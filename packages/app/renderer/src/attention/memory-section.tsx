@@ -15,7 +15,10 @@
 import { useEffect, useRef, useState, type JSX, type RefObject } from "react";
 import type { MemoryEntryView } from "@orrery/protocol";
 import { useWritability } from "../chrome/use-connection.js";
+import { useConfigurationStudio } from "../config/configuration-studio-context.js";
 import { useTransientLayer } from "../layers-context.js";
+import { privateNotesState, tellPrivateEdits } from "../memory/memory-model.js";
+import { settingsUrl } from "../route-table.js";
 import { Button, Card, ObjectId, Text, Time, counted, textClass } from "../ui/index.js";
 import {
   DIGEST_NOTE,
@@ -27,7 +30,23 @@ import {
 } from "./memory-review.js";
 import type { MemoryReview } from "./use-memory-review.js";
 
-export function MemorySection({ review }: { review: MemoryReview }): JSX.Element | null {
+export interface MemorySectionProps {
+  review: MemoryReview;
+  /** The period the digest covers, in the words its headings use. Attention's is the last week. */
+  period?: string;
+  /** When this digest is made, said under the heading: it differs by surface. */
+  note?: string;
+  /** Opens an `orrery://` URL: Settings, where private notes are let into sessions. */
+  onOpen?: ((url: string) => void) | undefined;
+}
+
+/** Attention's section, and the Digest half of the Memory surface (#1407): one digest, drawn once. */
+export function MemorySection({
+  review,
+  period = "this week",
+  note = DIGEST_NOTE,
+  onOpen,
+}: MemorySectionProps): JSX.Element | null {
   const writability = useWritability();
   const { state } = review;
   if (state.phase === "off") return null;
@@ -49,7 +68,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
       <Text style="eyebrow" as="h2">
         Memory
       </Text>
-      <Text style="caption">{DIGEST_NOTE}</Text>
+      <Text style="caption">{note}</Text>
       {state.phase === "loading" && <Text style="caption">Reading the memory digest.</Text>}
       {state.phase === "error" && (
         <div role="status">
@@ -64,13 +83,13 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
           </Text>
           <div className="orrery-attn__cards">
             {waiting.map((entry) => (
-              <ProposalCard key={entry.id} entry={entry} review={review} cannot={cannot} />
+              <ProposalCard key={entry.id} entry={entry} review={review} cannot={cannot} onOpen={onOpen} />
             ))}
           </div>
           <Text style="body-strong" as="h3">
             {admitted.length === 0
-              ? "Nothing was made active on its own this week"
-              : `${counted(admitted.length, "note")} made active on its own this week`}
+              ? `Nothing was made active on its own ${period}`
+              : `${counted(admitted.length, "note")} made active on its own ${period}`}
           </Text>
           {admitted.length === 0 && (
             <Text style="caption">
@@ -107,7 +126,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
 }
 
 /** Arms a no-way-back action on one card: Keep first and focused, Esc keeps. */
-function useArm(): {
+export function useArm(): {
   armed: boolean;
   arm: () => void;
   keep: () => void;
@@ -139,14 +158,83 @@ function Outcome({ review, id }: { review: MemoryReview; id: string }): JSX.Elem
   );
 }
 
-function ProposalCard({
+/**
+ * What answering a private note does not do (#2678). Every learned note is private, and a private
+ * note is left out of briefs and searches until `memory.privateEntries` is on, so without this an
+ * accepted note looks like it did nothing. Silent for a shareable note, and where private notes are
+ * told already. The change is made in the Settings draft, where a person reviews and saves it.
+ */
+function PrivateNote({
+  entry,
+  lead,
+  onOpen,
+}: {
+  entry: MemoryEntryView;
+  /** What the answer does, before what it does not. */
+  lead: string;
+  onOpen?: ((url: string) => void) | undefined;
+}): JSX.Element | null {
+  const studio = useConfigurationStudio();
+  if (entry.visibility !== "private") return null;
+  if (studio === undefined)
+    return (
+      <Text style="caption">
+        {`This note is private. ${lead}, but agents are told it only if memory.privateEntries is on in Settings.`}
+      </Text>
+    );
+  const { told, drafted } = privateNotesState(studio.source.config.parsed, studio.value);
+  if (told) return null;
+  const edits = tellPrivateEdits(studio.value);
+  const access = studio.editAccess(edits);
+  const cannot =
+    studio.mode !== "form"
+      ? "The configuration is open in Edit YAML. Change it there, or switch Settings back to Form."
+      : access.allowed
+        ? undefined
+        : access.reason;
+  return (
+    <>
+      <Text style="caption">
+        {`This note is private. ${lead}, but no agent is told it while memory.privateEntries is off. Turn that on to tell agents every private note, or make only this note shareable with Edit in Memory once it is accepted.`}
+      </Text>
+      {drafted !== undefined && (
+        <Text style="caption">A change to tell agents private notes is waiting in Settings to be saved.</Text>
+      )}
+      {onOpen !== undefined && (
+        <div>
+          {drafted !== undefined ? (
+            <Button size="sm" onClick={() => onOpen(settingsUrl())}>
+              Review in Settings
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={cannot !== undefined}
+              {...(cannot === undefined ? {} : { disabledReason: cannot })}
+              onClick={() => {
+                studio.edit(edits);
+                onOpen(settingsUrl());
+              }}
+            >
+              Tell agents private notes, in Settings
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function ProposalCard({
   entry,
   review,
   cannot,
+  onOpen,
 }: {
   entry: MemoryEntryView;
   review: MemoryReview;
   cannot: string | undefined;
+  onOpen?: ((url: string) => void) | undefined;
 }): JSX.Element {
   const [editing, setEditing] = useState(false);
   const [words, setWords] = useState(entry.text);
@@ -157,7 +245,7 @@ function ProposalCard({
   const replaces = entry.replaces;
   return (
     <Card tone="gate" eyebrow={entryEyebrow(entry)}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         {/* A note's text is prose a person or an agent wrote about how to work, in sans. */}
         <Text style="body-strong">{entry.text}</Text>
         {entry.why && <Text style="body">{entry.why}</Text>}
@@ -170,6 +258,7 @@ function ProposalCard({
         <Text style="mono-id">
           <ObjectId id={entry.id} /> · <Time at={new Date(entry.createdAt)} show="both" />
         </Text>
+        <PrivateNote entry={entry} lead="Accepting keeps it in memory" onOpen={onOpen} />
         {editing && (
           <label className={textClass("caption")}>
             Your words
@@ -247,7 +336,7 @@ function AdmissionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={item.entry ? entryEyebrow(item.entry) : "forgotten"}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         {item.entry ? (
           <Text style="body-strong">{item.entry.text}</Text>
         ) : (
@@ -305,7 +394,7 @@ function SuggestionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={entryEyebrow(entry)}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         <Text style="body-strong">{entry.text}</Text>
         <Text style="caption">
           Read {counted(item.reads, "time")} and confirmed {counted(item.confirmations, "time")}.

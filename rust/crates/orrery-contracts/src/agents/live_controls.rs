@@ -49,7 +49,7 @@ pub enum LiveSessionControl {
     PermissionMode {
         mode: LivePermissionMode,
     },
-    /// Stop a background task (a backgrounded shell command or subagent) the session reported.
+    /// Stop a background task (a backgrounded shell command, terminal or subagent) the session reported.
     StopTask {
         task_id: String,
     },
@@ -236,6 +236,9 @@ pub struct LiveSessionDiagnostics {
     pub context: Option<LiveContextUsage>,
     pub mcp_servers: Vec<LiveMcpServer>,
     pub tasks: Vec<LiveTask>,
+    /// Set when the agent did not say which tasks run (#1652): `tasks` is then empty and means nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tasks_unavailable: bool,
     /// The reasoning efforts the current model takes (`effort` control), when the agent lists them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub efforts: Option<Vec<String>>,

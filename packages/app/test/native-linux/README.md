@@ -55,6 +55,14 @@ In CI this is the `linux-native` job of `.github/workflows/app-smoke.yml`, on a 
 `ubuntu-24.04` runner (it needs sudo for apt and `/opt`), by manual dispatch and from release
 publishing.
 
+When a connection to the bundled daemon never comes, `connected()` attaches `start-evidence`: fixed
+codes for what the app and its daemon reported (credentials ready, listening, an error code, an exit
+code or signal, a handshake timeout), timed from launch, and the roles of the processes still alive.
+The artifact is public, so no output line, path or command line is in it; `start-evidence.ts` is the
+allowlist, and `packages/app/test/native-start-evidence.test.ts` tests it with synthetic secrets. A
+first-run setup that fails also attaches `first-run-start-record`, the names and times of the
+workspace's ownership files. Together they tell a slow start from a failed one (#2159).
+
 ## How the pieces work
 
 - **`session.ts`** starts `Xvfb -displayfd`, a private `dbus-daemon`, and

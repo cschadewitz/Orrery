@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_core::events::reduce_run;
+use orrery_core::workflow::phone_gate_of;
 use orrery_guards::standing_preview::standing_rule_preview;
 use orrery_js::json;
 use orrery_js::string::locale_compare;
@@ -15,7 +16,8 @@ use orrery_model::{
 };
 use orrery_protocol::{
     AgentHostType, AlwaysDecisionDecision, EvalTrialsFilter, InputAgent, InputKind, InputsListParams, InputsListResult,
-    LiveDecisionTarget, LiveInputView, LiveInputViewState, OpenInputView, OpenInputViewStanding,
+    LiveDecisionTarget, LiveInputView, LiveInputViewState, OpenInputView, OpenInputViewPhoneGate,
+    OpenInputViewStanding,
 };
 use orrery_run::live_input;
 use orrery_run::orchestrator::IncludeRun;
@@ -62,12 +64,49 @@ pub struct ListedDecision<'a> {
     pub options: Vec<&'a str>,
 }
 
+/// What the definition a run pinned says of one of its decisions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InputDeclaration {
+    /// The action that only a Request revision may take.
+    pub revision_action_id: Option<String>,
+    /// The gate as a phone may answer it (#476, protocol 2.172).
+    pub phone_gate: Option<OpenInputViewPhoneGate>,
+}
+
 fn input_kind(kind: HumanInputRequestKind) -> InputKind {
     match kind {
         HumanInputRequestKind::Decision => InputKind::Decision,
         HumanInputRequestKind::Permission => InputKind::Permission,
         HumanInputRequestKind::Question => InputKind::Question,
     }
+}
+
+/// A phone gate's marker (#476, protocol 2.172) for `node_id` of a pinned definition: only for a gate
+/// marked `phone: continue-or-stop` that verifies (`phone_gate_of`), whose recorded and listed options
+/// are exactly the ones it declares, in order. The workflow id is the run's root id.
+fn phone_gate_marker(
+    definition: &WorkflowDefinition,
+    node_id: &str,
+    root_id: &str,
+    recorded: &[GateOption],
+    listed: &[&str],
+) -> Option<OpenInputViewPhoneGate> {
+    let gate = phone_gate_of(definition, node_id)?.ok()?;
+    let NodeDef::Gate(node) = definition.nodes.get(node_id)? else {
+        return None;
+    };
+    let declared = || node.options.iter().map(|option| option.id.as_str());
+    let recorded = recorded.iter().map(|option| option.id.as_str());
+    if !recorded.eq(declared()) || !listed.iter().copied().eq(declared()) {
+        return None;
+    }
+    Some(OpenInputViewPhoneGate {
+        shape: gate.shape,
+        workflow_id: root_id.to_owned(),
+        step_name: gate.step_name,
+        continue_option_id: gate.continue_option_id,
+        stop_option_id: gate.stop_option_id,
+    })
 }
 
 /// Resolve an inline graph only within the stored root, without any live-definition fallback.
@@ -191,8 +230,23 @@ impl ReadModel {
     /// authorize and filter the input first. No protected journal, payload or lease is read.
     /// A legacy run without a recorded pin is deliberately not inferred from current defaults.
     pub async fn input_revision_action_id(&self, input: &OpenInputView) -> Result<Option<String>> {
+        Ok(self.input_declaration(input).await?.revision_action_id)
+    }
+
+    /// Whether this pending input is a phone gate (#476, protocol 2.172): a durable workflow gate whose
+    /// node, in the definition the run pinned, is marked `phone: continue-or-stop` and verifies
+    /// (`phone_gate_of`), offered with exactly the two options that definition declares. A run that
+    /// pinned no definition (it predates versioning) has no phone gate. As for
+    /// [`input_revision_action_id`](Self::input_revision_action_id), the caller authorizes and filters
+    /// the input first. Every doubt is `None`, which keeps the gate on the desktop.
+    pub async fn input_phone_gate(&self, input: &OpenInputView) -> Option<OpenInputViewPhoneGate> {
+        self.input_declaration(input).await.ok()?.phone_gate
+    }
+
+    /// Both of the above, from one lookup of the pinned definition: never a second one.
+    pub async fn input_declaration(&self, input: &OpenInputView) -> Result<InputDeclaration> {
         if input.kind != InputKind::Decision || input.live.is_some() {
-            return Ok(None);
+            return Ok(InputDeclaration::default());
         }
         let decision = ListedDecision {
             id: &input.id,
@@ -201,18 +255,22 @@ impl ReadModel {
             node_id: input.node_id.as_deref(),
             options: input.options.iter().map(|option| option.id.as_str()).collect(),
         };
-        self.decision_revision_action_id(&decision).await
+        self.declaration(&decision).await
     }
 
     /// [`input_revision_action_id`](Self::input_revision_action_id) of a decision that no live call waits for.
     pub async fn decision_revision_action_id(&self, input: &ListedDecision<'_>) -> Result<Option<String>> {
+        Ok(self.declaration(input).await?.revision_action_id)
+    }
+
+    async fn declaration(&self, input: &ListedDecision<'_>) -> Result<InputDeclaration> {
         let before = self.pinned_input(input).await?;
         let created = before.payload();
         if !created.workflow_stored {
             // Legacy agent-origin decisions are not workflow gates. Their recorded node class
             // cannot declare a corrective branch; unpinned gates/decisions remain unavailable.
             if before.step.node_type != "gate" && before.step.node_type != "decision" {
-                return Ok(None);
+                return Ok(InputDeclaration::default());
             }
             return Err(unavailable());
         }
@@ -243,7 +301,7 @@ impl ReadModel {
             NodeDef::Decision(node) => node.revision.as_ref(),
             _ => None,
         };
-        let action_id = revision.map(|revision| revision.action_id.clone());
+        let revision_action_id = revision.map(|revision| revision.action_id.clone());
         if let Some(revision) = revision {
             let listed = input.options.contains(&revision.action_id.as_str());
             let recorded = before.options.iter().any(|option| option.id == revision.action_id);
@@ -253,6 +311,13 @@ impl ReadModel {
                 return Err(unavailable());
             }
         }
+        let phone_gate = phone_gate_marker(
+            &definition,
+            &before.step.node_id,
+            root_id,
+            &before.options,
+            &input.options,
+        );
         let after = self.pinned_input(input).await?;
         if after.created != before.created
             || after.step.node_id != before.step.node_id
@@ -260,7 +325,10 @@ impl ReadModel {
         {
             return Err(unavailable());
         }
-        Ok(action_id)
+        Ok(InputDeclaration {
+            revision_action_id,
+            phone_gate,
+        })
     }
 
     async fn pinned_input(&self, input: &ListedDecision<'_>) -> Result<PinnedInput> {
@@ -362,6 +430,7 @@ impl ReadModel {
         Ok(OpenInputView {
             revision: None,
             revision_action_id: None,
+            phone_gate: None,
             // A durable gate's revision as shown (#474); a live ask binds its own exact identity.
             presentation_revision: live.is_none().then(|| presentation_revision(&request)),
             live,

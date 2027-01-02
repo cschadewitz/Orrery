@@ -8,17 +8,18 @@
 //!
 //! From packages/daemon/test/coordinator-watches-1895.test.ts.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use orrery_auth::bootstrap::read_local_token;
 use orrery_auth::credentials::{CredentialStore, IssueOptions, Issued};
 use orrery_auth::principal::{Permission, PresetName};
 use orrery_auth::private_file::write_private_file;
-use orrery_base::{FakeClock, Json, Promise, Resolver, Result, json, system_clock};
+use orrery_base::{FakeClock, Json, OrreryError, Promise, Resolver, Result, json, system_clock};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
 use orrery_coordinator::gateway::{ActionApproval, CoordinatorApprovals, CoordinatorMandateLimits, ReadApproval};
 use orrery_core::coordinator::CoordinatorThreadState;
@@ -169,15 +170,24 @@ pub struct Shared {
     journal: Rc<HeldJournal>,
     pub clock: FakeClock,
     thread: RefCell<Option<String>>,
-    _home: TempWorkspace,
+    home: TempWorkspace,
 }
 
 impl Shared {
     pub async fn new() -> Rc<Self> {
+        Self::owned(async |credentials, _| issue(credentials, "laptop").await).await
+    }
+
+    /// Owned by the local owner, whose credential is a new one at each start of the daemon.
+    async fn local() -> Rc<Self> {
+        Self::owned(starts).await
+    }
+
+    async fn owned(owner: impl AsyncFnOnce(&CredentialStore, &Path) -> Issued) -> Rc<Self> {
         let home = TempWorkspace::new();
         let file = home.path().join("credentials.json");
         let credentials = Rc::new(CredentialStore::open(&file).unwrap());
-        let owner = issue(&credentials, "laptop").await;
+        let owner = owner(&credentials, home.path()).await;
         let clock = FakeClock::at(system_clock().now());
         Rc::new(Shared {
             fixture: Rc::new(Fixture::runs().await),
@@ -187,8 +197,13 @@ impl Shared {
             journal: HeldJournal::new(&clock),
             clock,
             thread: RefCell::default(),
-            _home: home,
+            home,
         })
+    }
+
+    /// The daemon starts again: the local owner's credential now.
+    async fn starts(&self) -> Issued {
+        starts(&self.credentials, self.home.path()).await
     }
 
     /// Another credential of `principal`, as an owner.
@@ -255,6 +270,22 @@ impl Shared {
     }
 }
 
+/// A daemon's start: the local owner's credential replaced, as `bootstrap_local_owner` does it.
+async fn starts(credentials: &CredentialStore, dir: &Path) -> Issued {
+    let options = IssueOptions {
+        principal: "local-owner".to_owned(),
+        preset: Some(PresetName::Owner),
+        ..IssueOptions::default()
+    };
+    let file = dir.join("local-client.token");
+    let id = credentials.bootstrap(options, &file).await.unwrap();
+    let credential = credentials.list().into_iter().find(|held| held.id == id).unwrap();
+    Issued {
+        token: read_local_token(&file).unwrap(),
+        credential,
+    }
+}
+
 async fn issue(credentials: &CredentialStore, principal: &str) -> Issued {
     let options = IssueOptions {
         principal: principal.to_owned(),
@@ -274,6 +305,8 @@ struct Opens {
     inner: Factory,
     /// Awaited before each agent session opens: holds the session's setup.
     opening: Option<Rc<Gate>>,
+    /// The agent does not start.
+    broken: Rc<Cell<bool>>,
     /// Told once each agent session has opened, before the turn prepares its prompt.
     opened: Option<Box<dyn Fn()>>,
 }
@@ -283,6 +316,9 @@ impl SessionFactory for Opens {
     async fn open(&self, options: OpenSessionOptions, origin: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
         if let Some(opening) = &self.opening {
             opening.wait().await;
+        }
+        if self.broken.get() {
+            return Err(OrreryError::plain("the agent did not start"));
         }
         let session = self.inner.open(options, origin).await?;
         if let Some(opened) = &self.opened {
@@ -296,6 +332,8 @@ impl SessionFactory for Opens {
 pub struct Given {
     pub mandates: CoordinatorMandateLimits,
     pub opening: Option<Rc<Gate>>,
+    /// While it is set, no agent starts.
+    pub broken: Rc<Cell<bool>>,
     pub opened: Option<Box<dyn Fn()>>,
     /// Mount the person's views (#1974), for a test that also turns `agent-ui` on.
     pub views: bool,
@@ -311,6 +349,7 @@ impl Default for Given {
                 max_hours: 24,
             },
             opening: None,
+            broken: Rc::default(),
             opened: None,
             views: false,
             steps: vec![say("Ready.")],
@@ -348,6 +387,7 @@ impl Talk {
         let opens = Opens {
             inner: Factory(script.clone()),
             opening: given.opening,
+            broken: given.broken,
             opened: given.opened,
         };
         service.with = Some(Box::new(move |source| {
@@ -933,6 +973,197 @@ fn catches_up_from_the_journals_cursor_after_a_restart() {
         assert_includes(&values(&journal["watches"])[0], ended);
         second.close().await;
     });
+}
+
+// ------------------------------------------------------- a watch's news is kept until a turn can tell it
+//
+// #2676: a fire is told by a turn that did something, or ended. One that could not start, failed or was
+// cut off has told nothing.
+
+fn statuses(turns: &[Json]) -> Vec<&str> {
+    turns.iter().map(|turn| text(&turn["status"])).collect()
+}
+
+/// Where the first fire of the thread's first watch stands.
+async fn fire_state(s: &Talk) -> String {
+    text(&s.thread().await["watches"][0]["fires"][0]["state"]).to_owned()
+}
+
+#[test]
+fn waits_with_no_turn_started_while_the_one_session_answers_in_another_thread_and_is_told_after() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let s = Talk::start().await;
+        s.turn(vec![watch("finished")]).await;
+        let opened = s.ok("coordinator.threads.open", json!({})).await;
+        let other = text(&opened["thread"]["id"]).to_owned();
+        s.script(vec![Step::Hang]);
+        let message = json!({ "threadId": other, "text": "take your time" });
+        let sent = s.ok("coordinator.send", message).await;
+        let asked = || s.prompts().iter().any(|prompt| prompt.contains("take your time"));
+        until(asked).await;
+        s.run_completes().await;
+        settled(async || s.thread().await["watches"][0]["fires"][0].is_object()).await;
+        a_while().await;
+        assert_eq!(s.watch_turns().await, none());
+        assert_eq!(fire_state(&s).await, "waiting");
+        s.script(vec![call("notify_user", json!({ "title": "run-gate finished" }))]);
+        let stop = json!({ "threadId": other, "turnId": sent["turnId"] });
+        s.ok("coordinator.cancelTurn", stop).await;
+        s.woken(1, 0).await;
+        assert_eq!(statuses(&s.watch_turns().await), ["completed"]);
+        assert_eq!(fire_state(&s).await, "told");
+        let journal = s.shared.journaled().await;
+        assert_eq!(journal["notifications"][0]["title"], "run-gate finished");
+        s.close().await;
+    });
+}
+
+#[test]
+fn is_told_by_another_turn_a_while_after_one_whose_agent_did_not_start() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let shared = Shared::new().await;
+        let broken = Rc::new(Cell::new(false));
+        let given = || Given {
+            broken: broken.clone(),
+            ..Given::default()
+        };
+        let first = Talk::over(&shared, given()).await;
+        first.turn(vec![watch("finished")]).await;
+        first.close().await;
+        shared.append("run.completed", json!({ "outcome": "success" })).await;
+        broken.set(true);
+        let second = Talk::over(&shared, given()).await;
+        second.woken(1, 0).await;
+        assert_eq!(statuses(&second.watch_turns().await), ["failed"]);
+        assert_eq!(fire_state(&second).await, "waiting");
+        // Not at once: an agent that cannot start is not started over and over.
+        a_while().await;
+        assert_eq!(second.watch_turns().await.len(), 1);
+        second.close().await;
+        broken.set(false);
+        shared.clock.advance(60_000);
+        let third = Talk::over(&shared, given()).await;
+        third.woken(2, 0).await;
+        assert_eq!(statuses(&third.watch_turns().await), ["failed", "completed"]);
+        assert!(third.prompts().join("\n").contains("on run run-gate: finished"));
+        assert_eq!(fire_state(&third).await, "told");
+        third.close().await;
+    });
+}
+
+#[test]
+fn is_told_after_a_restart_that_cut_off_the_turn_telling_it() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let shared = Shared::new().await;
+        let first = Talk::over(&shared, Given::default()).await;
+        first.turn(vec![watch("finished")]).await;
+        first.script(vec![Step::Hang]);
+        first.run_completes().await;
+        settled(async || first.thread().await.get("runningTurn").is_some()).await;
+        first.close().await;
+        let second = Talk::over(&shared, Given::default()).await;
+        second.woken(2, 0).await;
+        assert_eq!(statuses(&second.watch_turns().await), ["cancelled", "completed"]);
+        assert_eq!(fire_state(&second).await, "told");
+        second.close().await;
+    });
+}
+
+// ------------------------------------------------------- a local owner's watches outlive a restart
+//
+// #2675: the local owner's credential is a new one at each start of the daemon, and the last one is
+// revoked. What the owner set or granted under it carries on as the new one; what they set under a
+// credential they revoked themselves does not.
+
+#[test]
+fn tells_a_local_owners_news_and_makes_their_mandates_call_as_their_credential_after_a_restart() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let shared = Shared::local().await;
+        let first = shared.owner.credential.id.clone();
+        let before = Talk::over(&shared, Given::default()).await;
+        before.turn(vec![watch("step-change")]).await;
+        before.grant_cancel().await;
+        before.close().await;
+        let owner = shared.starts().await;
+        let after = Talk::over(&shared, Given::default()).await;
+        after.use_token(&owner.token);
+        after.script(vec![cancel()]);
+        after.step_starts().await;
+        settled(async || after.cancelled().await.len() == 1).await;
+        settled(async || statuses(&after.watch_turns().await).first() == Some(&"completed")).await;
+        let journal = shared.journaled().await;
+        let watched = &values(&journal["watches"])[0];
+        assert_eq!(watched["credentialId"], first);
+        assert_eq!(watched["fires"][0].get("withheld"), None);
+        let mandate = &values(&journal["mandates"])[0];
+        assert_eq!(mandate["actions"].as_array().unwrap().len(), 1);
+        // The old credential itself has no authority back.
+        assert!(shared.credentials.current(&first).is_err());
+        assert!(shared.credentials.current(&owner.credential.id).is_ok());
+        after.close().await;
+    });
+}
+
+/// Which of the local owner's credentials the person revokes themselves, and when.
+#[derive(PartialEq)]
+enum Revoked {
+    BeforeTheRestart,
+    TheOneInUse,
+    /// The one they were set under, by name, once the restart replaced it.
+    TheReplacedOne,
+}
+
+fn ends_what_a_revoked_local_owner_set(revoked: &Revoked) {
+    let _coordinator = coordinator_on();
+    local(async {
+        let shared = Shared::local().await;
+        let before = Talk::over(&shared, Given::default()).await;
+        before.turn(vec![watch("finished")]).await;
+        before.grant_cancel().await;
+        before.close().await;
+        let first = shared.owner.credential.id.clone();
+        if *revoked == Revoked::BeforeTheRestart {
+            assert!(shared.credentials.revoke(&first).await.unwrap());
+        }
+        let second = shared.starts().await.credential.id;
+        match revoked {
+            Revoked::BeforeTheRestart => {}
+            Revoked::TheOneInUse => assert!(shared.credentials.revoke(&second).await.unwrap()),
+            Revoked::TheReplacedOne => {
+                assert!(shared.credentials.revoke(&first).await.unwrap());
+                assert!(shared.credentials.current(&second).is_ok());
+            }
+        }
+        let other = shared.issue("local-owner").await;
+        let after = Talk::over(&shared, Given::default()).await;
+        after.use_token(&other.token);
+        let asked = after.turn(vec![cancel()]).await;
+        assert_includes(&asked[0], json!({ "waiting": true }));
+        after.run_completes().await;
+        let ended = async || values(&shared.journaled().await["watches"])[0]["endReason"] == "authority";
+        settled(ended).await;
+        assert_eq!(after.watch_turns().await, none());
+        after.close().await;
+    });
+}
+
+#[test]
+fn ends_what_the_local_owner_set_under_a_credential_they_revoked_before_the_restart() {
+    ends_what_a_revoked_local_owner_set(&Revoked::BeforeTheRestart);
+}
+
+#[test]
+fn ends_what_the_local_owner_set_when_they_revoke_the_credential_that_took_its_place() {
+    ends_what_a_revoked_local_owner_set(&Revoked::TheOneInUse);
+}
+
+#[test]
+fn ends_what_the_local_owner_set_when_they_revoke_the_replaced_credential_by_name() {
+    ends_what_a_revoked_local_owner_set(&Revoked::TheReplacedOne);
 }
 
 // ------------------------------------------------------- a fire's authority is carried to the prompt

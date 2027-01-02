@@ -1,6 +1,7 @@
 /**
  * The chrome's own shortcuts from docs/design/50-accessibility-and-keyboard.md — ⌘1 onward
- * for the surfaces in the rail (a surface the daemon does not offer has no key), ⌘\ for the panel — registered in the keyboard map like every other
+ * for the surfaces in the rail (a surface the daemon does not offer has no key, and the tenth is in the
+ * palette without one), ⌘\ for the panel — registered in the keyboard map like every other
  * shortcut, so the palette lists them with their keys and nothing here dispatches its own
  * `keydown`. The surface keys are filed under the palette's navigation section; the panel
  * toggle acts on the window, so it is an action.
@@ -26,7 +27,7 @@ export function useChromeShortcuts({ onSurface, onTogglePanel, surfaces = ALWAYS
       ...surfaces.map((surface) =>
         keyboard.register({
           scope: "global",
-          key: `Mod+${surface.shortcut}`,
+          ...(surface.shortcut === undefined ? {} : { key: `Mod+${surface.shortcut}` }),
           label: `Go to ${surface.label}`,
           section: "navigation",
           action: () => onSurface(surface.id),

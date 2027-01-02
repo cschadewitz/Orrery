@@ -9,7 +9,9 @@ use orrery_protocol::generated::operator_reads::{OperatorCollection, OperatorPag
 use orrery_store::{Document, DocumentStore, EventStore};
 
 use super::events::first;
-use super::{OpenCollection, OperatorCollections, OperatorSnapshot, open_collection, read_rows, revision_digest};
+use super::{
+    OpenCollection, OperatorCollections, OperatorSnapshot, RevisionOf, open_collection, read_rows, revision_digest,
+};
 
 /// What the request and item collections are read from.
 #[derive(Clone)]
@@ -70,7 +72,7 @@ fn linked<T: Linked + 'static>(events: Rc<dyn EventStore>, documents: Rc<dyn Doc
         let (events, documents) = (events.clone(), documents.clone());
         async move {
             let records = index(&*events, &*documents, &params).await?;
-            let revision = revision_digest("operator-document-revision", &records);
+            let revision = revision_digest(RevisionOf::Document, &records);
             let rows = {
                 let documents = documents.clone();
                 read_rows(records.into_iter(), move |mut records| {
@@ -91,7 +93,7 @@ fn linked<T: Linked + 'static>(events: Rc<dyn EventStore>, documents: Rc<dyn Doc
                 let (events, documents, params) = (events.clone(), documents.clone(), params.clone());
                 async move {
                     let records = index(&*events, &*documents, &params).await?;
-                    Ok(revision_digest("operator-document-revision", &records))
+                    Ok(revision_digest(RevisionOf::Document, &records))
                 }
             }))
         }

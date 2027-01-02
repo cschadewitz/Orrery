@@ -10,7 +10,6 @@ use orrery_js::{buffer, json, string};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::elicitation::is_reserved;
 use crate::{
     Env, EnvValue, HostSpec, SecretDefinition, SecretDefinitionEnvPurpose, SecretRef, SecretSource, SecretSourceEnv,
     SecretSourceFile, SecretsConfig,
@@ -220,18 +219,19 @@ pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIs
         }
     }
     for (id, def) in secrets {
-        let feedback = matches!(
-            def.purpose(),
-            Some(SecretPurpose::FeedbackSource | SecretPurpose::FeedbackPublisher)
-        );
-        if let Some(destination) = def.destination().filter(|_| feedback)
+        let token = match def.purpose() {
+            None | Some(SecretPurpose::ReviewJudge) => continue,
+            Some(SecretPurpose::FeedbackSource | SecretPurpose::FeedbackPublisher) => "feedback trigger",
+            Some(SecretPurpose::TrackerSource) => "tracker",
+        };
+        if let Some(destination) = def.destination()
             && canonical_api_destination(destination).as_deref() != Some(destination)
         {
             issue(
                 format!("secrets.{id}.destination"),
                 format!(
-                    "secret '{id}' is a feedback trigger token, so its destination must be an API endpoint written in \
-                     canonical form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)"
+                    "secret '{id}' is a {token} token, so its destination must be an API endpoint written in canonical \
+                     form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)"
                 ),
             );
         }
@@ -271,16 +271,7 @@ pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIs
         for (name, SecretRef { secret }) in secret_refs(env) {
             let path = format!("{path}.{name}");
             let Some(def) = secrets.get(secret) else {
-                // The TypeScript looks the id up in a plain object, so one that every object has, like
-                // `constructor`, is found there, bound to no host. For an agent that is another host's
-                // secret, and in a catalog server, whose host is not known here, nothing is said. What it
-                // accepts is kept, so that both read the same files: a session is refused before any read
-                // (`plan_session_secrets`), as it is there.
-                if !is_reserved(secret) {
-                    issue(path, format!("no secret '{secret}' is defined in secrets"));
-                } else if let Some(host_id) = host_id {
-                    issue(path, bound_elsewhere(secret, "undefined", host_id));
-                }
+                issue(path, format!("no secret '{secret}' is defined in secrets"));
                 continue;
             };
             if let Some(destination) = def.destination() {

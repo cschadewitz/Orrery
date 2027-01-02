@@ -9,6 +9,7 @@
 //! The caller is the guard's (`orrery_auth::guard`, the `file` resource), before any of this runs.
 
 mod artifact;
+mod media;
 pub mod media_type;
 pub mod name;
 pub mod prepared_bodies;
@@ -24,6 +25,8 @@ use orrery_protocol::{
     ProtocolOnlyErrorCode,
 };
 use orrery_run::orchestrator::OrchestratorControl;
+use orrery_store::{Redactor, Stores, protected_needles};
+use serde_json::Value;
 
 use prepared_bodies::PreparedBodies;
 
@@ -41,9 +44,24 @@ pub enum ResolvedFile {
     Omitted(FileOmitted),
 }
 
+/// What is protected in the files of `run_id`.
+async fn protected_values(stores: &Stores, run_id: &str) -> Result<Vec<String>> {
+    let inputs = stores.execution.get_inputs(run_id).await?;
+    let mut needles = inputs.map_or_else(Vec::new, |inputs| protected_needles(&inputs.secrets));
+    // An empty key of a protected object is no value to look for.
+    needles.retain(|needle| !needle.is_empty());
+    Ok(needles)
+}
+
+fn redactor_of(needles: Vec<String>) -> Redactor {
+    let secrets: Vec<Value> = needles.into_iter().map(Value::String).collect();
+    Redactor::new(&secrets)
+}
+
 /// The files of runs as bytes.
 pub struct FilesModel {
     orc: Rc<dyn OrchestratorControl>,
+    /// One for every kind, so the memory it may hold is one amount.
     prepared: PreparedBodies,
 }
 
@@ -56,10 +74,13 @@ impl FilesModel {
     }
 
     /// Finds what a ref names as this daemon would send it now. A ref that names nothing fails with the
-    /// not-found of its kind, the one the guard gives a caller who may not see it. The artifact is the
-    /// one kind there is: with another in the protocol, `FileRef` is an enum and this no longer compiles.
-    async fn resolve(&self, FileRef { artifact_id }: &FileRef) -> Result<ResolvedFile> {
-        artifact::resolve(self.orc.stores(), &self.prepared, artifact_id).await
+    /// not-found of its kind, the one the guard gives a caller who may not see it.
+    async fn resolve(&self, r#ref: &FileRef) -> Result<ResolvedFile> {
+        let stores = self.orc.stores();
+        match r#ref {
+            FileRef::Artifact(found) => artifact::resolve(stores, &self.prepared, &found.artifact_id).await,
+            FileRef::Media(found) => media::resolve(stores, &self.prepared, found).await,
+        }
     }
 
     pub async fn stat(&self, r#ref: FileRef) -> Result<FilesStatResult> {

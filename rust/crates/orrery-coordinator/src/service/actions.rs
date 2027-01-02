@@ -319,7 +319,7 @@ impl CoordinatorService {
             let holds = |mandate: &CoordinatorMandate| {
                 mandate.status == CoordinatorActiveStatus::Active
                     && mandate.approver == approver.principal_id
-                    && Some(&mandate.credential_id) == approver.credential_id.as_ref()
+                    && self.mandate_approver(mandate).credential_id == approver.credential_id
                     && !coordinator_deadline_passed(&mandate.expires_at, &self.iso_now())
                     && self.gateway().may_use_mandate(approver, &action.tool)
             };
@@ -438,6 +438,8 @@ impl CoordinatorService {
         for thread_id in ids.unwrap_or_default() {
             self.expire_due(&thread_id).await;
         }
+        // A slot may also have come back with no turn or session of this service ending (#2676).
+        self.slot_freed();
     }
 
     /// Expire what is due in one thread. Never fails.

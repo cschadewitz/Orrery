@@ -13,19 +13,33 @@ import type {
   TriggerEffectView,
   TriggerLaneView,
   TriggerSummaryView,
+  TriggersSetEnabledResult,
+  TriggersSettleEffectResult,
 } from "@orrery/protocol";
 import {
+  INTAKE_READ_METHODS,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
+  TRIGGERS_SETTLE_EFFECT_METHOD,
   triggerAttention,
 } from "@orrery/protocol";
 import { counted } from "../../ui/index.js";
 
-/** Whether the daemon offers the reads, and whether it takes pause and resume. */
-export function triggersSupport(methods: readonly string[]): { read: boolean; manage: boolean } {
+/** What the daemon offers: the reads, pause, resume and cancel, the feedback it saw, and stopping an open effect. */
+export function triggersSupport(methods: readonly string[]): {
+  read: boolean;
+  manage: boolean;
+  inspect: boolean;
+  settle: boolean;
+} {
   const read = methods.includes(TRIGGERS_LIST_METHOD) && methods.includes(TRIGGERS_GET_METHOD);
-  return { read, manage: read && methods.includes(TRIGGERS_SET_ENABLED_METHOD) };
+  return {
+    read,
+    manage: read && methods.includes(TRIGGERS_SET_ENABLED_METHOD),
+    inspect: read && INTAKE_READ_METHODS.every((method) => methods.includes(method)),
+    settle: read && methods.includes(TRIGGERS_SETTLE_EFFECT_METHOD),
+  };
 }
 
 /** Reason codes as words. A code this build does not know is shown as the daemon sent it. */
@@ -58,6 +72,7 @@ const REASON_WORDS: Readonly<Record<string, string>> = {
   "binding-not-current": "binding changed since the run",
   "effect-uncertain": "publication outcome unknown",
   "provider-refused": "GitHub refused it",
+  "settled-by-person": "stopped by a person, not confirmed",
 };
 
 /** A reason code as words, with the code itself kept for a person who searches for it. */
@@ -171,6 +186,42 @@ export function effectText(effect: TriggerEffectView): string {
 }
 
 /**
+ * Why an effect is left open for a person, or nothing: the lane still publishes its batch, carries
+ * a reason (#2152), and the effect has no settled outcome. Sent back with a stop, so the daemon
+ * refuses one for an effect that has moved on.
+ */
+export function openEffectReason(
+  lane: Pick<TriggerLaneView, "state" | "reason" | "activeBatchId">,
+  batch: Pick<TriggerBatchView, "batchId">,
+  effect: TriggerEffectView,
+): string | undefined {
+  if (lane.state !== "publishing" || lane.activeBatchId !== batch.batchId) return undefined;
+  return !effect.outcome || effect.outcome.outcome === "uncertain" ? lane.reason : undefined;
+}
+
+/** Where a person deals with an effect left open, for a place that cannot do it (Attention). */
+export const OPEN_EFFECT_HINT = "Check the pull request on GitHub, then open it in Runs, Triggers.";
+
+/** What stopping an open effect says before it is confirmed. */
+export function stopOffer(effect: Pick<TriggerEffectView, "kind">): { label: string; consequence: string } {
+  const what = effect.kind === "push" ? "push" : "comment";
+  // The batch's summary comment is another effect: stopping its push does not stop that.
+  const summary = effect.kind === "push" ? " Orrery can still post its summary comment." : "";
+  return {
+    label: `Stop trying this ${what}`,
+    consequence: `Orrery records this ${what} as not confirmed and never sends it again. Check the pull request on GitHub first: it may already be there. The pull request can then take new feedback.${summary}`,
+  };
+}
+
+/** What a stop did, from the daemon's answer alone: a last read of GitHub may have decided it first. */
+export function stopReport({ settledBy, kind, outcome, reason }: TriggersSettleEffectResult): string {
+  const what = kind === "push" ? "push" : "comment";
+  if (settledBy === "person") return `Stopped. Orrery will not send this ${what} again.`;
+  if (outcome === "success") return `Orrery found this ${what} on GitHub, so it is recorded as published.`;
+  return `Orrery settled this ${what} first: ${reason ? reasonText(reason) : outcome}.`;
+}
+
+/**
  * Whether a binding can be paused, resumed, or neither, as a person sees it. A suspended binding is
  * neither: it waits on its remediation, which a pause would erase and a resume would skip, so the
  * daemon refuses both (#1994). An enrolling one is neither until its baseline is taken.
@@ -179,6 +230,64 @@ export function pauseAction(view: Pick<TriggerSummaryView, "state">): "pause" | 
   if (view.state === "enabled") return "pause";
   if (view.state === "disabled") return "resume";
   return undefined;
+}
+
+/** Asking to cancel a binding's runs: the control, what confirming says, and what it does. */
+export interface CancelOffer {
+  label: string;
+  confirm: string;
+  consequence: string;
+}
+
+/**
+ * The cancel a binding offers, only while a pull request's run is running. A binding that is on is
+ * paused by it as well, because its next review would otherwise start another run; a paused one
+ * still has the runs the pause left alone. A binding that can be neither paused nor resumed takes
+ * no cancel either.
+ */
+export function cancelOffer(
+  view: Pick<TriggerSummaryView, "state" | "lanes" | "repositoryName">,
+): CancelOffer | undefined {
+  const running = view.lanes.running ?? 0;
+  const action = pauseAction(view);
+  if (!running || !action) return undefined;
+  const runs = counted(running, "run");
+  const after = "A cancelled run cannot be continued, and its pull request is held until its next accepted review.";
+  return action === "pause"
+    ? {
+        label: "Pause and cancel runs",
+        confirm: "Confirm pause and cancel",
+        consequence: `Pauses ${view.repositoryName} and cancels ${runs}. ${after}`,
+      }
+    : { label: "Cancel runs", confirm: "Confirm cancel", consequence: `Cancels ${runs}. ${after}` };
+}
+
+/** Why a run was not cancelled, as words. */
+const NOT_CANCELLED_WORDS: Readonly<Record<string, string>> = {
+  "principal-revoked": "the trigger's credential was revoked",
+  "run-not-owned": "the trigger did not start it",
+  "run-ended": "it had already ended",
+  "run-leased-elsewhere": "another process is driving it",
+  "cancel-requested": "it was asked to stop and has not finished stopping",
+  "cancel-failed": "the daemon could not cancel it",
+  "not-answered": "the daemon did not say whether it was cancelled",
+};
+
+/** What a pause with cancel did, from the daemon's answer alone. */
+export function cancelReport({
+  cancelled,
+  notCancelled,
+}: Pick<TriggersSetEnabledResult, "cancelled" | "notCancelled">): {
+  message: string;
+  failed: boolean;
+} {
+  const done = cancelled.length ? `Cancelled ${counted(cancelled.length, "run")}.` : "No run was cancelled.";
+  if (!notCancelled.length) return { message: `Paused. ${done}`, failed: false };
+  const why = [...new Set(notCancelled.map(({ reason }) => NOT_CANCELLED_WORDS[reason] ?? reason))].join("; ");
+  return {
+    message: `Paused. ${done} ${counted(notCancelled.length, "run")} not cancelled: ${why}.`,
+    failed: notCancelled.some(({ reason }) => reason !== "run-ended" && reason !== "cancel-requested"),
+  };
 }
 
 /**

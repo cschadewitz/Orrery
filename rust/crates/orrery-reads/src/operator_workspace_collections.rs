@@ -29,7 +29,7 @@ use orrery_protocol::operator_reads::{OperatorCollection, OperatorPageParams, Op
 
 use crate::agent_model::AgentModel;
 use crate::operator_read_model::{
-    AllowsRun, OperatorCollections, OperatorSnapshot, listed_rows, open_collection, revision_digest,
+    AllowsRun, OperatorCollections, OperatorSnapshot, RevisionOf, listed_rows, open_collection, revision_digest,
 };
 use crate::plan_model::PlanModel;
 
@@ -48,7 +48,7 @@ async fn captured<F>(
 where
     F: Future<Output = Result<Vec<OperatorRow>>> + 'static,
 {
-    let digest = move |rows: &[OperatorRow]| revision_digest("operator-workspace-revision", &revision_of(rows));
+    let digest = move |rows: &[OperatorRow]| revision_digest(RevisionOf::Workspace, &revision_of(rows));
     let rows = read().await?;
     let revision = digest(&rows);
     let current = move || {

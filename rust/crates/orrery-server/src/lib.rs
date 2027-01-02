@@ -4,6 +4,7 @@
 
 pub mod callers;
 mod change_feeds;
+pub mod hook_operator;
 pub mod http;
 pub mod methods;
 pub mod revisions;
@@ -20,8 +21,8 @@ pub use methods::{
 pub use revisions::RevisionSources;
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
-    DaemonOptions, DashboardLan, DevicePush, DevicesSource, OneOffLaunch, OperatorSources, PeerPrincipalSource,
-    PeersSource, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, dispatch, start_daemon,
+    DaemonOptions, DashboardLan, DevicePush, DevicesSource, OnHookOperator, OneOffLaunch, OperatorSources,
+    PeerPrincipalSource, PeersSource, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, dispatch, start_daemon,
 };
 pub use session_rpc::SessionRpcOptions;
 #[rustfmt::skip]

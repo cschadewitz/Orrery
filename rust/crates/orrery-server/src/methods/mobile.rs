@@ -1,4 +1,4 @@
-//! `mobile.*` (#472, #475, #476): what a paired phone reads and does, with the incubating
+//! `mobile.*` (#472, #475, #476): what a paired phone reads and does, with the experimental
 //! `mobile-companion` flag on.
 //!
 //! The parameters are read by the facade, after it has established who is asking, and a refusal of them

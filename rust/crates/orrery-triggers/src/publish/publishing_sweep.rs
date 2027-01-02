@@ -23,8 +23,13 @@
 //!     the batcher lifts with the next feedback, and the round is given back (#2327);
 //!   - a push refused by the remote because the branch moved (`head-moved`): free as well, so the
 //!     next batch seals against the new head;
+//!   - a push a person stopped (`settled-by-person`): free as well, they have looked at it;
 //!   - a push held by a gate or refused for any other reason: `held` with that reason, which the
 //!     batcher does not lift by itself unless it is one it checks again (the pull request reasons).
+//! - **A person can stop an open effect** (`settle`, `triggers.settleEffect`): only one the lane
+//!   already asks a person about, and only after reading it once more could not decide it. That read
+//!   never sends the effect again, whatever a sweep would be allowed to do. The caller runs it
+//!   between sweeps, never beside one.
 //! - **Nothing guessed.** A run whose end cannot be read, a lane without its batch or intent, a run
 //!   id that was never recorded, or a read that failed: the lane stays as it is.
 //!
@@ -39,7 +44,10 @@ use orrery_js::string;
 use orrery_model::{FeedbackDispatchIntent, FeedbackLane, FeedbackLaneKey, FeedbackLaneState, FeedbackReasonCode};
 use orrery_store::{EffectState, FeedbackLaneStore, FeedbackLaneWriter, feedback_lane_id};
 
-use super::publication::{FeedbackPublicationResult, FeedbackPublisher, FeedbackRunEnd, FeedbackRunEndStatus};
+use super::publication::{
+    FeedbackAuthorize, FeedbackOpenEffect, FeedbackPublicationResult, FeedbackPublisher, FeedbackRunEnd,
+    FeedbackRunEndStatus, FeedbackSettled, effect_moved,
+};
 use crate::batcher::{feedback_round_refunded, write_lane};
 use crate::dispatcher::is_stale;
 
@@ -86,7 +94,11 @@ pub struct FeedbackPublishingOutcome {
 pub fn feedback_publication_hold(result: &FeedbackPublicationResult) -> Option<FeedbackReasonCode> {
     let push = result.push.as_ref().filter(|push| push.state != EffectState::Success)?;
     let reason = push.outcome.as_ref().and_then(|outcome| outcome.reason());
-    if push.state == EffectState::Failed && reason == Some(FeedbackReasonCode::HeadMoved) {
+    let frees = matches!(
+        reason,
+        Some(FeedbackReasonCode::HeadMoved | FeedbackReasonCode::SettledByPerson)
+    );
+    if push.state == EffectState::Failed && frees {
         return None;
     }
     reason.or(result.reason).or(Some(FeedbackReasonCode::ProviderRefused))
@@ -158,6 +170,44 @@ impl FeedbackPublishingSweep {
             *self.cursor.borrow_mut() = Some(id);
         }
         Ok(outcomes)
+    }
+
+    /// Stop the open effect a person was asked about, so its lane can go on. Refused (`REVISION_STALE`,
+    /// nothing read or written) unless the lane still publishes that effect's batch for the reason they
+    /// were shown and it is the effect the batch waits for. It is then settled without being sent
+    /// (`FeedbackPublisher::settle_open`). Only once its outcome is durable is the lane published as in
+    /// any sweep, which ends it or goes on to the batch's summary comment, another effect; if that
+    /// fails, or the caller lost the right to it by then, the next sweep does it.
+    pub async fn settle(
+        &self,
+        key: &FeedbackLaneKey,
+        effect: &FeedbackOpenEffect,
+        authorize: &FeedbackAuthorize,
+    ) -> Result<FeedbackSettled> {
+        let lanes = &self.deps.lanes;
+        let is_asked = |lane: &FeedbackLane| {
+            lane.state == FeedbackLaneState::Publishing
+                && lane.reason.is_some_and(|shown| shown.as_str() == effect.reason)
+        };
+        let lane = lanes.get(key).await?.filter(is_asked);
+        let batch = match lane.and_then(|lane| lane.active_batch_id) {
+            Some(batch_id) => lanes.get_batch(&batch_id).await?,
+            None => None,
+        };
+        let Some(batch) = batch else {
+            return Err(effect_moved(&effect.effect_id));
+        };
+
+        let settled = self.deps.publication.settle_open(&batch, effect, authorize).await?;
+        let same = |now: &FeedbackLane| {
+            now.state == FeedbackLaneState::Publishing && now.active_batch_id.as_ref() == Some(&batch.batch_id)
+        };
+        if let Some(now) = lanes.get(key).await?.filter(same)
+            && authorize().is_ok()
+        {
+            let _ = self.publish(&now).await;
+        }
+        Ok(settled)
     }
 
     async fn write(&self, lane: &FeedbackLane, next: FeedbackLane) -> Result<()> {

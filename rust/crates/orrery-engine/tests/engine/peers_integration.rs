@@ -220,6 +220,7 @@ mod the_orchestrator_with_the_default_server_and_steering {
                     text: Some("working".to_owned()),
                     ..AgentUpdateSummary::new("agent_message".to_owned())
                 },
+                media: Rc::default(),
                 at: 0,
             });
             if let Some(server) = server {

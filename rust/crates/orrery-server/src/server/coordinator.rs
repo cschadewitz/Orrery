@@ -408,6 +408,14 @@ impl Behalf {
         let behalf = self.clone();
         options.owner_in_force = Some(Rc::new(move |actor| behalf.approver_now(actor).is_some()));
         let behalf = self.clone();
+        options.carried_on = Some(Rc::new(move |credential_id| {
+            let token = behalf.0.get().and_then(|daemon| daemon.auth.token());
+            match token {
+                Some(token) => token.credentials.carried_on(credential_id),
+                None => credential_id.to_owned(),
+            }
+        }));
+        let behalf = self.clone();
         options.grant_key = Some(Rc::new(move |actor| behalf.grant_key(actor)));
         options
     }

@@ -179,12 +179,17 @@ impl From<ToolCallUpdate> for Value {
 pub struct ToolCallContent(pub Map<String, Value>);
 
 impl ToolCallContent {
-    /// `{ type: "content", content: { type: "text", text } }`.
-    pub fn text(text: impl Into<String>) -> Self {
+    /// `{ type: "content", content }`, with a content block.
+    pub fn block(content: Value) -> Self {
         let mut object = Map::new();
         object.insert("type".into(), "content".into());
-        object.insert("content".into(), json!({ "type": "text", "text": text.into() }));
-        Self(object)
+        object.insert("content".into(), content);
+        ToolCallContent(object)
+    }
+
+    /// `{ type: "content", content: { type: "text", text } }`.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::block(json!({ "type": "text", "text": text.into() }))
     }
 
     /// `{ type: "diff", path, oldText, newText }`; `None` writes `oldText: null`, a new file.

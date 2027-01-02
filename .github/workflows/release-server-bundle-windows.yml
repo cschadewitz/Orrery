@@ -95,6 +95,7 @@ jobs:
       contents: read
     outputs:
       built: ${{ steps.carried.outputs.built }}
+      hooks: ${{ steps.carried.outputs.hooks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,7 +109,11 @@ jobs:
         run: |
           set -euo pipefail
           if grep -q -e '"--native-dir"' tools/deploy/server-bundle.py; then built=true; else built=false; fi
+          # Command hooks on Windows (#2073) came after release/0.11: that line's bundle has no
+          # hook_job.node, and its daemon refuses them.
+          if grep -q -e '"hook_job.node"' tools/packaged-windows/server-native-files.js 2>/dev/null; then hooks=true; else hooks=false; fi
           echo "built=$built" >> "$GITHUB_OUTPUT"
+          echo "hooks=$hooks" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.carried.outputs.built == 'true'
@@ -354,6 +359,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           NATIVE: ${{ needs.native.outputs.built }}
+          HOOKS: ${{ needs.native.outputs.hooks }}
         run: |
           $ErrorActionPreference = "Stop"
           $bundle = Join-Path $env:RUNNER_TEMP "clean\bundle"
@@ -376,7 +382,7 @@ jobs:
           node tools/deploy/server-bundle-smoke.mjs $root
           if ($LASTEXITCODE -ne 0) { throw "the bundle does not run" }
           if ($env:NATIVE -eq "true") {
-            tools/deploy/server-bundle-native-check.ps1 -Bundle $root
+            tools/deploy/server-bundle-native-check.ps1 -Bundle $root -NoHooks:($env:HOOKS -eq "false")
           }
           "Verified and ran $stem on a clean Windows host with its own node.exe." >> $env:GITHUB_STEP_SUMMARY
 
