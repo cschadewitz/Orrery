@@ -252,14 +252,18 @@ pub fn orrery_protected_paths(config_dir: &str, store_dir: &str, config_file: Op
     }
 }
 
-/// The files the configuration names because they hold a secret, each where what reads it looks. A
+/// The files the configuration names because they hold a secret, each as what reads it asks for it. A
 /// workspace may be the config directory, so they can be in it, and no one is served one as a file of a
 /// run (#2539). Every one is refused on every host.
+///
+/// What is opened by the path as it is written is given as it is written: `..` after a linked folder leads
+/// somewhere else once the text is made shorter, and the path may be another system's.
 pub fn configured_secret_files(config: &OrreryConfig, config_dir: &str) -> Vec<String> {
     // `ssh -i`: `~/` is the home folder, and any other relative path is from where the daemon was started.
     let key = |file: &String| match file.strip_prefix("~/") {
-        Some(rest) => homedir().ok().map(|home| path::join(&[&home, rest])),
-        None => Some(path::resolve(&[file])),
+        Some(rest) => homedir().ok().map(|home| home + path::SEP + rest),
+        None if path::is_absolute(file) => Some(file.clone()),
+        None => Some(path::resolve(&[]) + path::SEP + file),
     };
     let hosts = config.hosts.iter().filter_map(|host| match host {
         HostSpec::Ssh(host) => host.identity_file.as_ref(),
@@ -270,7 +274,7 @@ pub fn configured_secret_files(config: &OrreryConfig, config_dir: &str) -> Vec<S
         remote.identity_file.iter().chain(jump)
     });
     let mut named: IndexSet<String> = hosts.chain(remotes).filter_map(key).collect();
-    // Read by the daemon: under the config directory, and `~` is a name like any other.
+    // What reads these resolves a relative one's text, under the config directory; `~` is a name like any other.
     let push = match config.mobile.as_ref().and_then(|mobile| mobile.push.as_ref()) {
         Some(MobilePushConfig::Relay(relay)) => Some(&relay.credential_file),
         Some(MobilePushConfig::Apns(apns)) => Some(&apns.key_file),
@@ -280,18 +284,19 @@ pub fn configured_secret_files(config: &OrreryConfig, config_dir: &str) -> Vec<S
         .remotes
         .iter()
         .filter_map(|remote| remote.credential_file.as_ref());
-    named.extend(credentials.chain(push).map(|file| path::resolve(&[config_dir, file])));
-    // Absolute on the host the secret is bound to, which may be another system: as it is there.
-    for secret in config.secrets.iter().flat_map(|secrets| secrets.values()) {
-        if let SecretDefinition::File(secret) = secret {
-            let there = |host: &HostSpec| matches!(host, HostSpec::Ssh(host) if host.id == secret.host);
-            named.insert(if config.hosts.iter().any(there) {
-                path::posix::normalize(&secret.path)
-            } else {
-                path::resolve(&[&secret.path])
-            });
+    named.extend(credentials.chain(push).map(|file| {
+        if path::is_absolute(file) {
+            file.clone()
+        } else {
+            path::resolve(&[config_dir, file])
         }
-    }
+    }));
+    // Absolute on the host the secret is bound to.
+    let secrets = config.secrets.iter().flat_map(|secrets| secrets.values());
+    named.extend(secrets.filter_map(|secret| match secret {
+        SecretDefinition::File(secret) => Some(secret.path.clone()),
+        SecretDefinition::Env(_) => None,
+    }));
     named.into_iter().collect()
 }
 
@@ -405,14 +410,14 @@ mod tests {
 
     #[test]
     fn names_the_key_of_an_ssh_connection_where_ssh_looks_for_it() {
-        let here = |file: &str| vec![path::resolve(&[file])];
-        let home = path::join(&[&homedir().unwrap(), "keys/far"]);
+        let home = homedir().unwrap() + path::SEP + "keys/far";
+        let here = path::resolve(&[]) + path::SEP + "link/../far";
         assert_eq!(named(Some("~/keys/far"), &[]), [home]);
-        assert_eq!(named(Some("keys/far"), &[]), here("keys/far"));
-        assert_eq!(named(Some("/keys/far"), &[]), here("/keys/far"));
-        assert_eq!(named(None, &remote("identityFile", json!("/keys/r"))), here("/keys/r"));
+        assert_eq!(named(Some("link/../far"), &[]), [here]);
+        assert_eq!(named(Some("/keys/link/../far"), &[]), ["/keys/link/../far"]);
+        assert_eq!(named(None, &remote("identityFile", json!("/keys/r"))), ["/keys/r"]);
         let jump = json!({ "destination": "u@jump.example", "identityFile": "/keys/jump" });
-        assert_eq!(named(None, &remote("jump", jump)), here("/keys/jump"));
+        assert_eq!(named(None, &remote("jump", jump)), ["/keys/jump"]);
     }
 
     #[test]
@@ -422,11 +427,11 @@ mod tests {
             [("mobile", json!({ "push": push }))]
         };
         for (file, expected) in [
-            ("keys/r.token", "/w/keys/r.token"),
-            ("/keys/r.token", "/keys/r.token"),
-            ("~/r.token", "/w/~/r.token"),
+            ("keys/r.token", path::resolve(&["/w/keys/r.token"])),
+            ("/keys/link/../r.token", "/keys/link/../r.token".to_owned()),
+            ("~/r.token", path::resolve(&["/w/~/r.token"])),
         ] {
-            let expected = [path::resolve(&[expected])];
+            let expected = [expected];
             assert_eq!(named(None, &remote("credentialFile", json!(file))), expected);
             assert_eq!(named(None, &push(file)), expected);
         }
@@ -434,13 +439,12 @@ mod tests {
 
     /// Also where these tests run on Windows.
     #[test]
-    fn names_a_secrets_file_as_its_own_host_has_it() {
-        let secret = |file: &str, host: &str| {
-            let secret = json!({ "provider": "file", "path": file, "host": host });
-            [("secrets", json!({ "t": secret }))]
-        };
-        assert_eq!(named(None, &secret("/run/t", "local")), [path::resolve(&["/run/t"])]);
-        assert_eq!(named(None, &secret("/home/u/./ws/token", "far")), ["/home/u/ws/token"]);
+    fn names_a_secrets_file_as_it_is_written() {
+        let token = "/home/u/link/../token";
+        for host in ["local", "far"] {
+            let secret = json!({ "provider": "file", "path": token, "host": host });
+            assert_eq!(named(None, &[("secrets", json!({ "t": secret }))]), [token]);
+        }
         assert!(named(None, &[]).is_empty());
     }
 }

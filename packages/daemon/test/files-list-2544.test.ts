@@ -66,8 +66,8 @@ async function start(host: AgentHost, more: Work = {}): Promise<void> {
       hosts: [host],
       files: {
         refuse: [p("ws", ".orrery"), p("ws", "orrery.config.yaml")],
-        // As when the configuration names a file with a key in it.
-        named: () => [p("ws", "deploy.key")],
+        // As when the configuration names two files with a key in them, one through a linked folder.
+        named: () => [p("ws", "deploy.key"), `${p("ws")}/at/../key`],
         copies: new Snapshots(p("copies")),
         delegated: delegatedWorkspaces({
           receiptsDir: p("delegations"),
@@ -450,7 +450,10 @@ describe("the files of a run in a plain folder", () => {
     await writeFile(p("ws", "orrery.config.yaml"), "SECRET");
     await writeFile(p("ws", "deploy.key"), "SECRET");
     await writeFile(p("ws", "ok.txt"), "ok");
-    await tool([".orrery/log", "orrery.config.yaml", "deploy.key", "ok.txt"].map((path) => p("ws", path)));
+    await mkdir(p("ws", "src", "inner"));
+    await symlink("src/inner", p("ws", "at"));
+    await writeFile(p("ws", "src", "key"), "SECRET");
+    await tool([".orrery/log", "orrery.config.yaml", "deploy.key", "src/key", "ok.txt"].map((path) => p("ws", path)));
     const before = await list();
     expect(before.entries.map(short)).toEqual([`written ok.txt by ${STEP}`]);
     expect(before.incomplete).not.toMatch(/names/);
@@ -667,7 +670,10 @@ describe("the host of a run", () => {
     closing.push(() => host.close());
     await start(host);
     await symlink("/etc/passwd", p("ws", "out"));
-    await tool([p("ws", "src", "main.ts"), p("ws", "out"), p("ws", "nothing")]);
+    await mkdir(p("ws", "src", "inner"));
+    await symlink("src/inner", p("ws", "at"));
+    await writeFile(p("ws", "src", "key"), "SECRET");
+    await tool([p("ws", "src", "main.ts"), p("ws", "out"), p("ws", "nothing"), p("ws", "src", "key")]);
     const { entries } = await list();
     expect(entries.map(short)).toEqual([`written src/main.ts by ${STEP}`]);
     const answer = await h.rpc(h.tokens.alice, "files.stat", { ref: entries[0]!.ref });

@@ -307,6 +307,17 @@ describe.each([
     }
   });
 
+  it("is refused as the file a configured path opens, and not as what its text comes to", async () => {
+    await mkdir(p("ws", "src", "inner"));
+    await symlink("src/inner", p("ws", "at"));
+    await writeFile(p("ws", "src", "key"), "SECRET");
+    await writeFile(p("ws", "key"), "not it");
+    named = [`${p("ws")}/at/../key`];
+    expect(await readFile(named[0]!, "utf8")).toBe("SECRET");
+    expect((await statOf("src/key")).body.error?.code).toBe("FILE_NOT_FOUND");
+    await fileOf("key");
+  });
+
   it("is gone for every path once the workspace is removed", async () => {
     // The store is not in this one, so that it outlives it.
     await h.close();

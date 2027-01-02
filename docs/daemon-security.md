@@ -1540,8 +1540,9 @@ the refused folders are looked through; a file with a second name is refused whe
 100,000 entries or cannot be read. On an SSH host the same paths are refused there. **So is a file the
 configuration names in one of these fields**, on every host: `identityFile` of an SSH host, of a remote and of
 its `jump`; `credentialFile` of a remote; `credentialFile` or `keyFile` of `mobile.push`; and `path` of a
-secret with `provider: file`. The key that `--dashboard-tls-key` names is too. A path is taken as its reader
-takes it: `~/` is the home folder for `ssh` only, and a secret's path is the one on the host it is bound to.
+secret with `provider: file`. The key that `--dashboard-tls-key` names is too. A path leads to
+the file its reader opens, also through linked folders: `~/` is the daemon's home folder, for `ssh` only, and
+a secret's path is the one on the host it is bound to.
 They are taken from the configuration in use when the file is asked for; a version that was given before
 can still be read to its end. Not known: a hard link to a version of the configuration that Orrery has
 since replaced, a secret those fields do not name, such as a key in `sshArgs`, in `~/.ssh/config` or in an

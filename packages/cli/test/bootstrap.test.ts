@@ -5,7 +5,7 @@
  */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve, win32 } from "node:path";
+import { join, resolve, sep, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, parseOrreryConfig, silentLogger, toGateOption, type OrreryConfig } from "@orrery/core";
@@ -132,27 +132,28 @@ describe("configuredSecretFiles", () => {
   it("has the key of an SSH connection where `ssh` looks for it", () => {
     expect(named({ hosts: hosts("~/keys/far") })).toEqual([join(homedir(), "keys", "far")]);
     expect(named({ hosts: hosts("keys/far") })).toEqual([resolve("keys/far")]);
-    expect(named({ hosts: hosts("/keys/far") })).toEqual([resolve("/keys/far")]);
+    expect(named({ hosts: hosts("/keys/link/../far") })).toEqual(["/keys/link/../far"]);
+    expect(named({ hosts: hosts("link/../far") })).toEqual([`${process.cwd()}${sep}link/../far`]);
     const jump = { destination: "u@jump.example", identityFile: "/keys/jump" };
-    expect(named(remote({ identityFile: "/keys/r", jump }))).toEqual([resolve("/keys/r"), resolve("/keys/jump")]);
+    expect(named(remote({ identityFile: "/keys/r", jump }))).toEqual(["/keys/r", "/keys/jump"]);
   });
 
   it("has a credential where the daemon reads it: under the config directory, with no home folder in `~`", () => {
     for (const config of [(path: string) => remote({ credentialFile: path }), push]) {
       expect(named(config("keys/r.token"))).toEqual([join(dir, "keys", "r.token")]);
-      expect(named(config("/keys/r.token"))).toEqual([resolve("/keys/r.token")]);
+      expect(named(config("/keys/link/../r.token"))).toEqual(["/keys/link/../r.token"]);
       expect(named(config("~/r.token"))).toEqual([join(dir, "~", "r.token")]);
     }
     const apns = { provider: "apns", keyFile: "keys/k.p8", keyId: "ABCDEFGHIJ", teamId: "ABCDEFGHIJ", topic: "a.b" };
     expect(named({ mobile: { push: apns } })).toEqual([join(dir, "keys", "k.p8")]);
   });
 
-  it("has a secret's file as its own host has it, also when this daemon runs on Windows", () => {
-    expect(named(secret("/run/t", "local"))).toEqual([resolve("/run/t")]);
-    expect(named(secret("/home/u/./ws/token", "far"))).toEqual(["/home/u/ws/token"]);
+  it("has a secret's file as it is written, also when this daemon runs on Windows", () => {
+    for (const host of ["local", "far"])
+      expect(named(secret("/home/u/link/../token", host))).toEqual(["/home/u/link/../token"]);
     const windows = (config: Record<string, unknown>) => named(config, "C:\\project", win32);
-    expect(windows(secret("/home/u/ws/token", "far"))).toEqual(["/home/u/ws/token"]);
-    expect(windows(secret("C:/keys/t", "local"))).toEqual(["C:\\keys\\t"]);
+    expect(windows(secret("/home/u/link/../token", "far"))).toEqual(["/home/u/link/../token"]);
+    expect(windows(secret("C:/keys/t", "local"))).toEqual(["C:/keys/t"]);
     expect(windows(remote({ credentialFile: "keys/r.token" }))).toEqual(["C:\\project\\keys\\r.token"]);
   });
 

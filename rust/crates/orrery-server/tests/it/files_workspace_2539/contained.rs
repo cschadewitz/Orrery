@@ -132,6 +132,7 @@ on_either_host! {
     arrives_whole_in_pieces_named_and_typed_by_what_it_is
     is_refused_in_one_way_whatever_the_reason_and_whether_or_not_anything_is_there
     is_refused_like_orrerys_own_when_the_configuration_names_it_as_a_secret_from_then_on
+    is_refused_as_the_file_a_configured_path_opens_and_not_as_what_its_text_comes_to
     is_gone_for_every_path_once_the_workspace_is_removed
     keeps_to_one_version_while_it_is_rewritten_between_the_pieces_and_shows_the_new_one_after
     is_searched_for_what_the_run_protects_text_without_it_and_anything_else_not_at_all
@@ -255,6 +256,21 @@ async fn is_refused_like_orrerys_own_when_the_configuration_names_it_as_a_secret
         assert_eq!(code(&f.alice(path).await), "FILE_NOT_FOUND", "{path}");
         assert_includes(&f.read(), json!({ "outcome": "denied", "reason": "protected" }));
     }
+    f.h.close().await;
+}
+
+async fn is_refused_as_the_file_a_configured_path_opens_and_not_as_what_its_text_comes_to(place: Place) {
+    let folder = Folder::new();
+    let f = folder.start(place.host()).await;
+    fs::create_dir(folder.at("ws/src/inner")).unwrap();
+    symlink("src/inner", folder.at("ws/at")).unwrap();
+    folder.write("ws/src/key", "SECRET");
+    folder.write("ws/key", "not it");
+    let named = folder.named("ws/at/../key");
+    assert_eq!(fs::read_to_string(&named).unwrap(), "SECRET");
+    folder.secrets.borrow_mut().push(named);
+    assert_eq!(code(&f.alice("src/key").await), "FILE_NOT_FOUND");
+    f.alices("key").await;
     f.h.close().await;
 }
 
