@@ -13,5 +13,5 @@ pub use registry::{PromptTemplate, TemplateRegistry, parse_prompt_template};
 pub use render::{
     EachTag, ExpressionUse, OnExpression, RenamedPartial, RenderOptions, TEMPLATE_AUTHORING_BOUNDS, Tag,
     TemplateAuthoringBounds, check_template, format_value, parse_each_tag, rename_partial, render_template, scan_tags,
-    template_references, template_values, unknown_item,
+    template_references, unknown_item,
 };

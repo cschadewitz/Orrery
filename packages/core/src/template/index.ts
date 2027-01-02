@@ -4,7 +4,6 @@ export {
   renderTemplate,
   checkTemplate,
   templateReferences,
-  templateValues,
   renamePartial,
   formatValue,
   type RenderOptions,

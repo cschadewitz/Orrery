@@ -302,6 +302,73 @@ const FILES = [
   }),
 ];
 
+/** What counts as showing a file, and what is not known (#2770). */
+const SIGHTS = [
+  ..."inputs.x.content|inputs.x.path|inputs.x != null|!inputs.x|-inputs.x.content|inputs.x.content.length".split("|"),
+  ..."inputs.x.data|inputs.x.data.a|inputs.x.data.a.length|inputs.x.data.a * 2|inputs.x[vars.a]".split("|"),
+  ..."'a' + inputs.x|'a' + inputs.x.content|'a' + inputs.x.data|inputs.x.data.a + 1".split("|"),
+  ..."inputs.x && inputs.x.content|vars.a && inputs.x.content|inputs.x || vars.a|vars.a || inputs.x".split("|"),
+  ..."inputs.x ? inputs.x.content : 1|vars.a ? 1 : inputs.x|(vars.a ? inputs.x : inputs.y).content".split("|"),
+  ..."exists(inputs.x) && inputs.x.content|!empty(inputs.x) ? inputs.x : 0|!empty(inputs.y) ? inputs.x : 0".split("|"),
+  ..."[inputs.x.content]|[inputs.x][0].content|inputs[1]|inputs[1.5]|inputs[null]|inputs.length".split("|"),
+  ..."values(inputs)|values(inputs).length|values(inputs)[0].content|values(inputs)[0].path|keys(inputs)".split("|"),
+  ..."values(inputs.x)|values(inputs.x.content)|values(inputs.x.data)|first(values(inputs)).content|last(inputs.x.data.a)".split(
+    "|",
+  ),
+  ...["content", "path", "data"].map((key) => `pluck(values(inputs), '${key}')`),
+  ..."pluck(values(inputs), vars.a)|pluck(inputs.x.data.a, 'b')|join(inputs.x.data.a)|join([inputs.x.content])|join(inputs)".split(
+    "|",
+  ),
+  ..."default(inputs.x, inputs.y).content|default(vars.a, inputs.x.content)|str(inputs.x)|json(inputs)|str(inputs.x).content".split(
+    "|",
+  ),
+  ..."lower(inputs.x)|upper(inputs.x.content)|trim(inputs.x.data.a)|len(inputs.x.content)|num(inputs.x.data.a)".split(
+    "|",
+  ),
+  ..."max(inputs.x.data.a, 1)|nope(inputs.x)|default()|len()|artifactsByKind|artifactsByKind.generic.content".split(
+    "|",
+  ),
+]
+  .map((e) => `{{ ${e} }}`)
+  .concat(
+    ...[
+      "inputs",
+      "inputs.x",
+      "inputs.x.content",
+      "inputs.x.data.a",
+      "exists(inputs.x)",
+      "vars.a",
+      "inputs.y",
+      "bad(",
+    ].flatMap((e) => [
+      `{{#if ${e}}}{{ inputs.x.content }}{{/if}}`,
+      `{{#if ${e}}}{{else}}{{ inputs.x.content }}{{/if}}`,
+      `{{#if inputs.x}}{{#if ${e}}}{{ inputs.x.data }}{{/if}}{{/if}}`,
+    ]),
+    ...[
+      "inputs",
+      "values(inputs)",
+      "inputs.x",
+      "inputs.x.content",
+      "inputs.x.data",
+      "inputs.x.data.a",
+      "[inputs.x]",
+      "vars.a",
+      "bad(",
+    ].flatMap((e) =>
+      ["i", "i[1].content", "i[0]", "i[vars.a]", "i.content", "i.path", "n", "inputs.x.content"].map(
+        (body) => `{{#each ${e} as i, n}}{{#if i}}{{ ${body} }}{{/if}}{{/each}}`,
+      ),
+    ),
+    "{{#each inputs as i}}{{#each i as j}}{{ j }}{{/each}}{{/each}}{{ i }}",
+    "{{#each vars.a as inputs}}{{ inputs.x.content }}{{/each}}",
+    "{{#each values(inputs) as i}}{{#if vars.a}}{{ i }}{{/if}}{{/each}}",
+    "{{#each values(inputs) as i}}" + "{{#each [i, i] as i}}".repeat(12) + "{{ i }}" + "{{/each}}".repeat(13),
+    `{{#each [${Array.from({ length: 101 }, (_, i) => `inputs.a${i}`)}] as i}}{{ i }}{{/each}}`,
+    "{{#if inputs.x}}".repeat(201) + "{{ inputs.x }}" + "{{/if}}".repeat(201),
+    "{{#if inputs.x}}".repeat(200) + "{{ inputs.x }}" + "{{/if}}".repeat(200),
+  );
+
 const asked = ({ type: _, ...turn }) => ({ kind: "agent", ...turn });
 
 /** What a prompt says of files made by other steps (#2770). Last, as the files above. */
@@ -341,7 +408,9 @@ const SHOWN = [
       "word .orrery",
     ],
   )
-  .flatMap((prompt) =>
+  .map((prompt) => ({ prompt }))
+  .concat(SIGHTS.map((prompt) => ({ prompt, some: true })))
+  .flatMap(({ prompt, some }) =>
     [
       undefined,
       [{ name: "x" }, { name: "x", as: "y", required: false }],
@@ -350,7 +419,9 @@ const SHOWN = [
         { name: "", fromNode: "make" },
         { name: "x y", as: "", required: false },
       ],
-    ].map((inputs) => ({ ...agent, prompt, ...(inputs ? { inputs } : {}) })),
+    ]
+      .slice(...(some ? [1, 3] : [0]))
+      .map((inputs) => ({ ...agent, prompt, ...(inputs ? { inputs } : {}) })),
   )
   .map((use, i) =>
     line({

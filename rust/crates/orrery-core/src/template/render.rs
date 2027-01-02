@@ -71,7 +71,7 @@ pub fn unknown_item() -> JsValue {
 const MAX_BLOCK_NESTING: u32 = 200;
 
 #[derive(Debug, Clone, PartialEq)]
-enum Node {
+pub(crate) enum Node {
     Text(String),
     Expr(String),
     Partial(String),
@@ -91,7 +91,7 @@ enum Node {
 /// A block's content. Blocks can nest as deeply as a text is long, so they are dropped from the outside
 /// in, without recursion.
 #[derive(Debug, Clone, PartialEq, Default)]
-struct Nodes(Vec<Node>);
+pub(crate) struct Nodes(pub(crate) Vec<Node>);
 
 impl Drop for Nodes {
     fn drop(&mut self) {
@@ -303,7 +303,7 @@ struct Frame {
     open: Option<Open>,
 }
 
-fn parse_template(src: &str) -> Result<Nodes, OrreryError> {
+pub(crate) fn parse_template(src: &str) -> Result<Nodes, OrreryError> {
     let mut stack: Vec<Frame> = Vec::new();
     let mut top = Frame::default();
     let mut last = 0;
@@ -618,30 +618,4 @@ pub fn template_references(body: &str) -> Result<Vec<String>, OrreryError> {
     let mut partials = Vec::new();
     walk(&parse_template(body)?, &mut partials, 0)?;
     Ok(partials)
-}
-
-/// The expressions `body` puts into its text, or repeats over, in every branch. None when it does not parse.
-pub fn template_values(body: &str) -> Vec<String> {
-    fn walk(nodes: &Nodes, values: &mut Vec<String>, nesting: u32) -> bool {
-        nesting <= MAX_BLOCK_NESTING
-            && nodes.0.iter().all(|node| match node {
-                Node::Text(_) | Node::Partial(_) => true,
-                Node::Expr(src) => {
-                    values.push(src.clone());
-                    true
-                }
-                Node::If { then, otherwise, .. } => {
-                    walk(then, values, nesting + 1) && walk(otherwise, values, nesting + 1)
-                }
-                Node::Each { src, body, .. } => {
-                    values.push(src.clone());
-                    walk(body, values, nesting + 1)
-                }
-            })
-    }
-    let mut values = Vec::new();
-    match parse_template(body) {
-        Ok(nodes) if walk(&nodes, &mut values, 0) => values,
-        _ => Vec::new(),
-    }
 }

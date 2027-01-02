@@ -41,12 +41,10 @@ use orrery_model::{
 use orrery_schema::{Detail, Issue, Schema, Segment};
 use serde::Serialize;
 
+use super::shown_files::{Root, Sight, shown_files};
 use super::validate::{
     CapabilityCheck, CollaborationCheck, Issues, NodeValidation, ValidationContext, validate_workflow,
 };
-use crate::expr::ast::{ExprNode, Literal};
-use crate::expr::{Expr, parse_expression};
-use crate::template::template_values;
 use crate::util::hash::sha256;
 
 /// A graph as Orrery reads it, defaults filled in. Orrery sets the rest of the definition.
@@ -464,9 +462,9 @@ pub fn check_one_off_workflow(args: &CheckOneOffWorkflowArgs, context: &OneOffCh
         true => unmade_files(&graph),
         false => Vec::new(),
     };
-    let unseen = unseen_files(&graph, &unmade);
+    let unseen = unseen_files(&graph, &unmade, !reach.reached.is_empty());
     errors.extend(unmade);
-    errors.extend(unseen);
+    errors.extend(unseen.errors);
     let ignored = raw.keys().filter(|key| has(IGNORED_FIELDS, key)).map(|field| {
         let message = "is ignored: Orrery sets a one-off workflow's id and version and names it after the task";
         ValidationIssue::new(format!("graph.{field}"), message)
@@ -474,6 +472,7 @@ pub fn check_one_off_workflow(args: &CheckOneOffWorkflowArgs, context: &OneOffCh
     let warnings = ignored
         .chain(checked.warnings.into_iter().map(from_graph))
         .chain(inputs.validation.warnings.into_iter().map(from_inputs))
+        .chain(unseen.warnings)
         .collect();
     if !errors.is_empty() {
         return refused(errors, warnings);
@@ -822,76 +821,6 @@ fn unmade_files(graph: &OneOffGraph) -> Vec<ValidationIssue> {
         .collect()
 }
 
-/// What a prompt's text shows of the run's files: by `inputs.<name>`, `artifacts.<name>` or
-/// `artifactsByKind.<kind>`.
-#[derive(Default)]
-struct Shown {
-    inputs: IndexSet<String>,
-    artifacts: IndexSet<String>,
-    artifacts_by_kind: IndexSet<String>,
-    /// It goes through them all, or picks one while it runs.
-    any: bool,
-}
-
-impl Shown {
-    fn of(prompt: &str) -> Self {
-        let mut shown = Self::default();
-        for src in template_values(prompt) {
-            // The validator says what is wrong with one that does not parse.
-            let Ok(expression) = parse_expression(&src) else {
-                continue;
-            };
-            // The last is the next: a stack of its own, since `a + b + …` is as deep as it is long.
-            let mut waiting: Vec<&Expr> = vec![&expression];
-            while let Some(e) = waiting.pop() {
-                let named = match &e.node {
-                    ExprNode::Member { obj, prop } => Some((&**obj, prop)),
-                    ExprNode::Index { obj, idx } => match &idx.node {
-                        ExprNode::Lit(Literal::String(name)) => Some((&**obj, name)),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                if let Some((obj, name)) = named
-                    && let Some(files) = shown.files(obj)
-                {
-                    files.insert(name.to_string());
-                } else if shown.files(e).is_some() {
-                    shown.any = true;
-                } else {
-                    waiting.extend(below(e).into_iter().rev());
-                }
-            }
-        }
-        shown
-    }
-
-    fn files(&mut self, e: &Expr) -> Option<&mut IndexSet<String>> {
-        match &e.node {
-            ExprNode::Ident(name) => match &**name {
-                "inputs" => Some(&mut self.inputs),
-                "artifacts" => Some(&mut self.artifacts),
-                "artifactsByKind" => Some(&mut self.artifacts_by_kind),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-}
-
-/// The expressions `e` is made of, from left to right.
-fn below(e: &Expr) -> Vec<&Expr> {
-    match &e.node {
-        ExprNode::Lit(_) | ExprNode::Ident(_) => Vec::new(),
-        ExprNode::Member { obj, .. } => vec![obj],
-        ExprNode::Index { obj, idx } => vec![obj, idx],
-        ExprNode::Unary { x, .. } => vec![x],
-        ExprNode::Bin { l, r, .. } => vec![l, r],
-        ExprNode::Cond { c, a, b } => vec![c, a, b],
-        ExprNode::Call { args: items, .. } | ExprNode::List(items) => items.iter().collect(),
-    }
-}
-
 /// A path as a prompt would write it.
 fn plain_path(path: &str) -> &str {
     let path = string::trim(path);
@@ -924,167 +853,198 @@ fn names(text: &str, path: &str) -> bool {
     false
 }
 
-/// Files an agent is told of and never gets. Orrery keeps a produced file with the run, not at its
+#[derive(Default)]
+struct Unseen {
+    errors: Vec<ValidationIssue>,
+    warnings: Vec<ValidationIssue>,
+}
+
+/// Files an agent is told of and would not get. Orrery keeps a produced file with the run, not at its
 /// `path`, and an input is only in the prompt where an expression puts it. So each of these runs to its
-/// end, and the agent works without what the step before it found (#2770). `unmade` holds the inputs that
-/// were answered already.
-fn unseen_files(graph: &OneOffGraph, unmade: &[ValidationIssue]) -> Vec<ValidationIssue> {
-    struct Made {
-        name: String,
-        kind: String,
-        path: String,
+/// end, and the agent works without what the step before it found (#2770). What cannot be told from the
+/// text only warns: this reads how the graph is written, and does not promise that an agent gets a whole
+/// file. `unmade` holds the inputs that were answered already, and `more` says that a published workflow
+/// may make files too.
+fn unseen_files(graph: &OneOffGraph, unmade: &[ValidationIssue], more: bool) -> Unseen {
+    struct Made<'a> {
+        name: &'a str,
+        kind: &'a str,
+        path: &'a str,
+        by: &'a str,
     }
     struct Turn<'a> {
         at: String,
         prompt: Option<&'a str>,
         inputs: &'a [ArtifactRef],
-        paths: Vec<String>,
+        files: &'a [ArtifactSpec],
     }
-    fn given(text: &Option<String>) -> Option<&String> {
-        text.as_ref().filter(|text| !text.is_empty())
+    fn given(text: &Option<String>) -> Option<&str> {
+        text.as_deref().filter(|text| !text.is_empty())
     }
     let mut made: Vec<Made> = Vec::new();
     let mut turns = Vec::new();
     for Step { node, at, id } in steps(graph.into(), "graph") {
+        // A typed result and a decision without a file of its own have no path.
+        let mut pathless = |name, kind| {
+            made.push(Made {
+                name,
+                kind,
+                path: "",
+                by: id,
+            });
+        };
         let (at, template, prompt, inputs, files): (_, _, _, &[ArtifactRef], &[ArtifactSpec]) = match node {
             NodeDef::Agent(step) => {
-                // A typed result has no path.
                 if let Some(output) = &step.output {
-                    made.push(Made {
-                        name: output.name.clone().unwrap_or_else(|| id.to_owned()),
-                        kind: output.kind.clone(),
-                        path: String::new(),
-                    });
+                    pathless(output.name.as_deref().unwrap_or(id), &output.kind);
                 }
                 (at, &step.template, &step.prompt, &step.inputs, &step.produces)
             }
             NodeDef::Decision(node) => match &node.source {
                 DecisionSource::Agent(source) => {
+                    if source.produces.is_none() {
+                        pathless("decision", "decision");
+                    }
                     let files = source.produces.as_slice();
-                    (
-                        format!("{at}.source"),
-                        &source.template,
-                        &source.prompt,
-                        &source.inputs,
-                        files,
-                    )
+                    let at = format!("{at}.source");
+                    (at, &source.template, &source.prompt, &source.inputs, files)
                 }
                 _ => continue,
             },
             _ => continue,
         };
-        let paths: Vec<_> = files.iter().map(|file| plain_path(&file.path).to_owned()).collect();
-        made.extend(files.iter().zip(&paths).map(|(file, path)| Made {
-            name: file.name.as_ref().unwrap_or(&file.kind).clone(),
-            kind: file.kind.clone(),
-            path: path.clone(),
+        made.extend(files.iter().map(|file| Made {
+            name: file.name.as_ref().unwrap_or(&file.kind),
+            kind: &file.kind,
+            path: plain_path(&file.path),
+            by: id,
         }));
         turns.push(Turn {
             at,
             // A template is not read here, so what it shows is not known.
             prompt: prompt.as_deref().filter(|_| given(template).is_none()),
             inputs,
-            paths,
+            files,
         });
     }
-    let mut by_path: IndexMap<&str, Vec<&str>> = IndexMap::new();
+    let mut by_path: IndexMap<&str, IndexSet<&str>> = IndexMap::new();
+    let mut kinds: IndexMap<&str, IndexSet<&str>> = IndexMap::new();
+    let mut of_kind: IndexMap<&str, IndexSet<&str>> = IndexMap::new();
     for file in &made {
-        by_path.entry(&file.path).or_default().push(&file.name);
+        by_path.entry(file.path).or_default().insert(file.name);
+        kinds.entry(file.name).or_default().insert(file.kind);
+        of_kind.entry(file.kind).or_default().insert(file.name);
     }
-    let of_kind = |kind: Option<&String>| -> Vec<&str> {
-        let files = made.iter().filter(|file| kind.is_none_or(|kind| file.kind == *kind));
-        files.map(|file| file.name.as_str()).collect()
+    // The files `input` may turn out to be.
+    let files_of = |input: &ArtifactRef| -> Vec<String> {
+        if let Some(name) = given(&input.name) {
+            return vec![name.to_owned()];
+        }
+        let is = |wanted: &Option<String>, is: &str| given(wanted).is_none_or(|wanted| wanted == is);
+        let files = made.iter();
+        let files = files.filter(|file| is(&input.kind, file.kind) && is(&input.from_node, file.by));
+        files.map(|file| file.name.to_owned()).collect()
     };
     let show = |name: &str| format!("{{{{ inputs[{}].content }}}}", shortened(name));
 
-    let mut issues = Vec::new();
+    let mut found = Unseen::default();
     for Turn {
         at,
         prompt,
         inputs,
-        paths,
+        files,
     } in turns
     {
         let Some(prompt) = prompt else { continue };
-        let mut shown = Shown::of(prompt);
-        for kind in &shown.artifacts_by_kind {
-            let kind = Some(kind).filter(|kind| !kind.is_empty());
-            shown.artifacts.extend(of_kind(kind).into_iter().map(str::to_owned));
-        }
+        let shown = shown_files(prompt);
+        // Of a file by its name. `artifactsByKind` has the latest of a kind, which is this one if it is the
+        // only one.
+        let sight = |name: &str| {
+            let latest = kinds.get(name).into_iter().flatten().map(|kind| {
+                let only = !more && of_kind[kind].len() == 1;
+                let most = if only { Sight::Yes } else { Sight::Maybe };
+                shown.of(Root::ArtifactsByKind, kind).min(most)
+            });
+            latest.fold(shown.of(Root::Artifacts, name), Sight::max)
+        };
         for (i, input) in inputs.iter().enumerate() {
             let path = format!("{at}.inputs[{i}]");
-            let alias = input.r#as.as_ref().or(input.name.as_ref());
-            // Which file one without a name turns out to be is not known, so any that is shown may be it.
-            let seen = shown.any
-                || match alias.filter(|alias| !alias.is_empty()) {
-                    Some(alias) => shown.inputs.contains(alias),
-                    None => !shown.inputs.is_empty(),
-                }
-                || match given(&input.name) {
-                    Some(name) => shown.artifacts.contains(name),
-                    None => !shown.artifacts.is_empty() || !shown.artifacts_by_kind.is_empty(),
-                }
-                || input
-                    .kind
-                    .as_ref()
-                    .is_some_and(|kind| shown.artifacts_by_kind.contains(kind));
-            if seen || unmade.iter().any(|issue| issue.path == path) {
+            if unmade.iter().any(|issue| issue.path == path) {
                 continue;
             }
-            let first = || of_kind(given(&input.kind)).first().copied().or(input.kind.as_deref());
-            let put = show(alias.map(String::as_str).or_else(first).unwrap_or("NAME"));
-            issues.push(ValidationIssue::new(
-                path,
-                format!("the agent does not see this file: put {put} in the prompt"),
-            ));
+            let written = input.r#as.as_deref().or(input.name.as_deref());
+            let alias = written.filter(|alias| !alias.is_empty());
+            let maybe = files_of(input);
+            let each = maybe.iter().map(|file| match alias {
+                Some(_) => sight(file),
+                None => sight(file).max(shown.of(Root::Inputs, file)),
+            });
+            let each: Vec<_> = each.collect();
+            let of_these = match (each.iter().min(), each.iter().max()) {
+                (Some(Sight::Yes), _) => Sight::Yes,
+                (_, Some(most)) => *most.min(&Sight::Maybe),
+                _ => shown.any(),
+            };
+            let latest = match (given(&input.name), given(&input.kind), given(&input.from_node)) {
+                (None, Some(kind), None) => shown.of(Root::ArtifactsByKind, kind),
+                _ => Sight::No,
+            };
+            let by_alias = alias.map_or(Sight::No, |alias| shown.of(Root::Inputs, alias));
+            let first = || maybe.first().map(String::as_str).or(input.kind.as_deref());
+            let put = show(written.or_else(first).unwrap_or("NAME"));
+            match by_alias.max(latest).max(of_these) {
+                Sight::No => {
+                    let message = format!("the agent does not see this file: put {put} in the prompt");
+                    found.errors.push(ValidationIssue::new(path, message));
+                }
+                Sight::Maybe => {
+                    let message = format!(
+                        "this check cannot tell whether the agent sees this file: if it always needs it, put {put} in the prompt, outside any condition"
+                    );
+                    found.warnings.push(ValidationIssue::new(path, message));
+                }
+                Sight::Yes => {}
+            }
         }
         let aliases: Vec<_> = inputs
             .iter()
-            .map(|input| input.r#as.as_ref().or(input.name.as_ref()))
+            .map(|input| input.r#as.as_deref().or(input.name.as_deref()))
             .collect();
         if aliases.iter().all(|alias| alias.is_some_and(|alias| !alias.is_empty())) {
-            let unlisted = shown.inputs.iter().filter(|name| !aliases.contains(&Some(name)));
-            issues.extend(unlisted.map(|name| {
-                ValidationIssue::new(
-                    format!("{at}.prompt"),
-                    format!(
-                        "inputs[{}] is empty here: list the file under 'inputs' of this step",
-                        shortened(name)
-                    ),
-                )
+            let unlisted = shown.asked.iter().filter(|name| !aliases.contains(&Some(name)));
+            found.errors.extend(unlisted.map(|name| {
+                let message = format!(
+                    "inputs[{}] is empty here: list the file under 'inputs' of this step",
+                    shortened(name)
+                );
+                ValidationIssue::new(format!("{at}.prompt"), message)
             }));
         }
-        let listed = |name: &str| {
-            inputs.iter().any(|input| match given(&input.name) {
-                Some(input) => input == name,
-                None => of_kind(given(&input.kind)).contains(&name),
-            })
-        };
-        let told = |name: &str| shown.inputs.contains(name) || shown.artifacts.contains(name) || listed(name);
-        for (path, files) in &by_path {
-            if shown.any
-                || paths.iter().any(|own| own == path)
-                || files.iter().any(|name| told(name))
-                || !names(prompt, path)
-            {
+        let listed: IndexSet<String> = inputs.iter().flat_map(files_of).collect();
+        for (path, here) in &by_path {
+            let told = |name: &&str| shown.asked.contains(*name) || listed.contains(*name) || sight(name) == Sight::Yes;
+            if files.iter().any(|own| plain_path(&own.path) == *path) || !names(prompt, path) || here.iter().any(told) {
                 continue;
             }
-            let own = match path.starts_with(".orrery/") {
-                true => "",
-                false => "; if the workspace has a file of its own there, change that 'path'",
+            // The workspace may well have a file of its own at any other path.
+            let hidden = path.starts_with(".orrery/");
+            let (to, more) = match hidden {
+                true if here.iter().all(|name| sight(name) == Sight::No) => (&mut found.errors, ""),
+                true => (&mut found.warnings, ""),
+                false => (&mut found.warnings, "if the prompt means that file, "),
             };
-            issues.push(ValidationIssue::new(
+            to.push(ValidationIssue::new(
                 format!("{at}.prompt"),
                 format!(
-                    "names {}, where Orrery does not keep the file {}: list it under 'inputs' and put {} in the prompt{own}",
+                    "names {}, where Orrery does not keep the file {}: {more}list it under 'inputs' and put {} in the prompt",
                     shortened(path),
-                    shortened(files[0]),
-                    show(files[0]),
+                    shortened(here[0]),
+                    show(here[0]),
                 ),
             ));
         }
     }
-    issues
+    found
 }
 
 /// Something a published workflow has that a one-off graph may not: `what` is the field, or `plugin`.

@@ -81,10 +81,20 @@ hand:
   `inputs` had one, so each agent would have been told to read a file it never got. The format did not say
   this, and the hand-written graphs had the same fault.
 
-#2770 fixed both. The check refuses a listed file that the prompt does not show, a prompt that shows a file the
-step does not list, and a prompt that names another step's file by its `path`. The format says how to show a
-file, and its example does it. A dry run of that example proves that the second agent is sent the first one's
-file. **The format changed with this, and no real model has been asked since.**
+#2770 is for both. The format says how to show a file, and its example does it. A dry run of that example proves
+that the second agent is sent the first one's file. The check reads each prompt without running it, and:
+
+- **Refuses** a listed file of which the prompt shows nothing, or only its path, a count or whether it exists;
+  a prompt that shows a file the step does not list; and a prompt that names another step's file by a `path`
+  under `.orrery/`.
+- **Warns** when it cannot tell: a file shown only under some condition, one of several of a kind, a name picked
+  while the graph runs, or a path where the workspace may have a file of its own.
+- **Does not read** a step's `template`, so it says nothing of what that shows.
+
+This is a check of how the graph is written. It is no assurance that every agent saw the whole file when the
+graph ran.
+
+**The format changed with this, and no real model has been asked since.**
 
 What this does not show:
 

@@ -315,10 +315,11 @@ describe("what a check reports", () => {
         message: "the agent does not see this file: put {{ inputs['verdict'].content }} in the prompt",
       },
     ];
+    const clean = { ok: true, errors: [], warnings: [] };
     const byPath = (path: string, more = "") => [
       {
         path: "graph.nodes.use.prompt",
-        message: `names '${path}', where Orrery does not keep the file 'verdict': list it under 'inputs' and put {{ inputs['verdict'].content }} in the prompt${more}`,
+        message: `names '${path}', where Orrery does not keep the file 'verdict': ${more}list it under 'inputs' and put {{ inputs['verdict'].content }} in the prompt`,
       },
     ];
 
@@ -330,27 +331,105 @@ describe("what a check reports", () => {
       );
     });
 
+    const shows = (shown: string[], more: Steps = { inputs }) => {
+      for (const prompt of shown) expect(check(use(prompt, more)).validation, prompt).toEqual(clean);
+    };
+
     it("is not told when the prompt shows it, however it is written", () => {
-      for (const shown of [
-        "{{ inputs.verdict.content }}",
+      shows([
+        "{{ inputs.verdict.content }}\nIt was at .orrery/work/verdict.md.",
         "{{ inputs['verdict'].content }}",
+        "{{ inputs.verdict }}",
+        "{{ inputs }}",
         "{{ artifacts.verdict.data.cause }}",
         "{{ artifactsByKind.decision.content }}",
         "{{#if inputs.verdict}}Found: {{ inputs.verdict.content }}{{/if}}",
-        "{{#each inputs as file}}{{ file.content }}{{/each}}",
-        "{{ inputs[vars.which].content }}",
+        "{{#if exists(inputs.verdict.content)}}{{ inputs.verdict.content }}{{else}}Nothing.{{/if}}",
+        "{{#if !empty(inputs.verdict)}}{{ inputs.verdict.content }}{{/if}}",
+        "{{#each inputs as file}}{{ file[1].content }}{{/each}}",
+        "{{#each values(inputs) as file}}{{#if file.content}}{{ file.name }}: {{ file.content }}{{/if}}{{/each}}",
+        "{{#each inputs.verdict.data.causes as cause}}- {{ cause }}{{/each}}",
         "{{ default(inputs.verdict.content, 'nothing') }}",
-      ])
-        expect(errors(use(`${shown}\nIt was at .orrery/work/verdict.md.`, { inputs })), shown).toEqual([]);
+        "{{ inputs.verdict && inputs.verdict.content }}",
+        "{{ inputs.verdict ? 'Found: ' + trim(inputs.verdict.content) : 'Nothing.' }}",
+        "{{ join(pluck(values(inputs), 'content'), '') }}{{ inputs.verdict.content }}",
+      ]);
       // Shown without being listed, by a step that is given it all the same.
-      expect(errors(use("{{ artifacts.verdict.content }}"))).toEqual([]);
-      expect(errors(use("{{ inputs.why.content }}", { inputs: [{ name: "verdict", as: "why" }] }))).toEqual([]);
-      expect(errors(use("{{ inputs.verdict.content }}", { inputs: [{ kind: "decision" }] }))).toEqual([]);
-      expect(errors(use("{{ inputs.verdict.content }}", { inputs: [{ fromNode: "look" }] }))).toEqual([]);
+      shows(["{{ artifacts.verdict.content }}"], {});
+      shows(["{{ inputs.why.content }}"], { inputs: [{ name: "verdict", as: "why" }] });
+      shows(["{{ inputs.verdict.content }}"], { inputs: [{ kind: "decision" }] });
+      shows(["{{ inputs.verdict.content }}"], { inputs: [{ fromNode: "look" }] });
     });
 
-    it("is told when the prompt only asks whether there is one", () => {
-      expect(errors(use("{{#if inputs.verdict}}Fix what it found.{{/if}}", { inputs }))).toEqual(unseen);
+    it("is told when the prompt only says something about it", () => {
+      for (const prompt of [
+        "Fix the finding at {{ inputs.verdict.path }}",
+        "{{ inputs.verdict != null }}",
+        "{{ exists(inputs.verdict) }} {{ len(inputs.verdict.content) }} {{ inputs.verdict.content.length }}",
+        "{{ inputs.verdict.content contains 'bug' }} {{ !inputs.verdict.content }}",
+        "{{#if inputs.verdict}}Fix what it found.{{/if}}",
+        "{{#each inputs as file}}ignored{{/each}}",
+        // A loop over `inputs` gives pairs of a name and a file.
+        "{{#each inputs as file}}{{ file.content }}{{/each}}",
+        "{{#each inputs as file}}{{ file[0] }}{{/each}}",
+        "{{#each vars.xs as inputs}}{{ inputs.verdict.content }}{{/each}}",
+        "{{ 'See ' + inputs.verdict }}",
+        "{{ inputs.verdict.body }} {{ inputs.verdict.path || 'x' }} {{ keys(inputs) }}",
+        "{{ pluck(values(inputs), 'path') }}",
+      ])
+        expect(check(use(prompt, { inputs })).validation, prompt).toMatchObject({ errors: unseen, warnings: [] });
+    });
+
+    it("only warns when the text cannot tell", () => {
+      const warning = {
+        path: "graph.nodes.use.inputs[0]",
+        message:
+          "this check cannot tell whether the agent sees this file: if it always needs it, put {{ inputs['verdict'].content }} in the prompt, outside any condition",
+      };
+      for (const prompt of [
+        "{{#if vars.x}}{{ inputs.verdict.content }}{{/if}}",
+        "{{#if inputs.verdict.data.blocked}}{{ inputs.verdict.content }}{{/if}}",
+        "{{#if inputs.verdict}}{{else}}{{ inputs.verdict.content }}{{/if}}",
+        "{{#each vars.xs as x}}{{ inputs.verdict.content }}{{/each}}",
+        "{{#each values(inputs) as file}}{{#if vars.x}}{{ file.content }}{{/if}}{{/each}}",
+        "{{#each [inputs.verdict] as file}}{{ file.content }}{{/each}}",
+        "{{ inputs[vars.which].content }}",
+        "{{ inputs.verdict[vars.which] }}",
+        "{{ vars.x ? inputs.verdict.content : '' }}",
+        "{{ vars.x || inputs.verdict.content }}",
+        "{{ default(vars.x, inputs.verdict.content) }}",
+        "{{ inputs.verdict.data.score * 100 }}",
+        "{{ first(values(inputs)).content }}",
+        "{{> shared/findings }}",
+      ])
+        expect(check(use(prompt, { inputs })).validation, prompt).toEqual({ ...clean, warnings: [warning] });
+    });
+
+    it("tells the latest of a kind from the others of that kind", () => {
+      const second = { ...agent, produces: [{ ...verdict, name: "second", path: ".orrery/work/second.md" }] };
+      const both = { inputs: [{ name: "verdict" }, { name: "second" }] };
+      const graph = (prompt: string, more: Steps = both) =>
+        check(line({ look, second, use: { ...agent, prompt, ...more } })).validation;
+      const at = (issues: { path: string }[]) => issues.map((issue) => issue.path);
+      const latest = graph("{{ artifactsByKind.decision.content }}");
+      expect([latest.errors, at(latest.warnings)]).toEqual([
+        [],
+        ["graph.nodes.use.inputs[0]", "graph.nodes.use.inputs[1]"],
+      ]);
+      const one = graph("{{ artifactsByKind.decision.content }}{{ inputs.second.content }}");
+      expect([one.errors, at(one.warnings)]).toEqual([[], ["graph.nodes.use.inputs[0]"]]);
+      // An input by its kind is the latest one too.
+      expect(graph("{{ artifactsByKind.decision.content }}", { inputs: [{ kind: "decision" }] })).toEqual(clean);
+    });
+
+    it("is read in a bounded time, however the prompt is written", () => {
+      const nest = (open: string, close: string) => `${open.repeat(300)}{{ i }}${close.repeat(300)}`;
+      for (const prompt of [
+        `{{#each values(inputs) as i}}${nest("{{#each [i, i] as i}}", "{{/each}}")}{{/each}}`,
+        nest("{{#if inputs.verdict}}", "{{/if}}"),
+        `{{ 1${" + 1".repeat(3_000)} + inputs.verdict.content }}`,
+      ])
+        expect(errors(use(prompt, { inputs })), prompt.slice(0, 50)).toEqual([]);
     });
 
     it("is told when the prompt shows one the step does not list", () => {
@@ -382,9 +461,12 @@ describe("what a check reports", () => {
     it("tells a path from a longer one, and from a file of the step's own", () => {
       const at = (path: string, prompt: string, more: Steps = {}) =>
         errors(line({ look: { ...agent, produces: [{ ...verdict, path }] }, use: { ...agent, prompt, ...more } }));
-      const other = "; if the workspace has a file of its own there, change that 'path'";
-      expect(at("out/verdict.md", "See out/verdict.md.")).toEqual(byPath("out/verdict.md", other));
-      expect(at("./verdict.md", "See `verdict.md`")).toEqual(byPath("verdict.md", other));
+      // The workspace may have a file of its own there, so this only warns.
+      const warned = (path: string, prompt: string) =>
+        check(line({ look: { ...agent, produces: [{ ...verdict, path }] }, use: { ...agent, prompt } })).validation;
+      const other = (path: string) => ({ ...clean, warnings: byPath(path, "if the prompt means that file, ") });
+      expect(warned("out/verdict.md", "See out/verdict.md.")).toEqual(other("out/verdict.md"));
+      expect(warned("./verdict.md", "See `verdict.md`")).toEqual(other("verdict.md"));
       const shown = ".orrery/work/verdict.md";
       for (const prompt of [`See /home/me/app/${shown}`, `(${shown})`, `a${shown} ${shown}, then`])
         expect(at(shown, prompt), prompt).toEqual(byPath(shown));
@@ -393,7 +475,7 @@ describe("what a check reports", () => {
         ["verdict.md", "See docs/verdict.md and my-verdict.md"],
         ["verdict", "Give your verdict"],
       ] as const)
-        expect(at(path, prompt), prompt).toEqual([]);
+        expect(warned(path, prompt), prompt).toEqual(clean);
       // Told where to write its own, as a second round of the same work is.
       const own = { produces: [{ ...verdict, name: "second" }] };
       expect(at(shown, `Write ${shown}`, own)).toEqual([]);
